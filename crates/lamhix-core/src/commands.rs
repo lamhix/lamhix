@@ -1,0 +1,379 @@
+//! Built-in commands: system actions (lock, sleep, restart…) and Lamhix's own.
+//! Found by name or keyword, in English or Arabic.
+
+use crate::items::{Action, Glyph, Item};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Lock,
+    Sleep,
+    Restart,
+    ShutDown,
+    SignOut,
+    EmptyTrash,
+    /// Handled by the app, not [`run_system`].
+    Quit,
+    Rescan,
+    ToggleAutostart,
+    OpenSettings,
+    ClearClipboard,
+}
+
+impl Command {
+    /// Whether [`run_system`] carries it out (the rest are the app's own).
+    pub fn is_system(self) -> bool {
+        matches!(
+            self,
+            Self::Lock
+                | Self::Sleep
+                | Self::Restart
+                | Self::ShutDown
+                | Self::SignOut
+                | Self::EmptyTrash
+        )
+    }
+}
+
+/// What a row in the command list does.
+#[derive(Debug, Clone, Copy)]
+pub enum Target {
+    Run(Command),
+    /// Switch to a mode by typing its prefix.
+    Mode(&'static str),
+}
+
+pub struct Spec {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    /// Other words that find it. Arabic is written normalized (see `layouts::normalize_arabic`).
+    pub keywords: &'static [&'static str],
+    pub glyph: &'static str,
+    pub target: Target,
+    pub confirm: bool,
+}
+
+const TRASH: &str = if cfg!(windows) {
+    "Empty Recycle Bin"
+} else {
+    "Empty Trash"
+};
+const SIGN_OUT: &str = if cfg!(target_os = "macos") {
+    "Log Out"
+} else {
+    "Sign Out"
+};
+
+pub const COMMANDS: &[Spec] = &[
+    Spec {
+        id: "cmd:lock",
+        title: "Lock Screen",
+        subtitle: "Lock the computer",
+        keywords: &["lock", "قفل", "اقفال الشاشه", "قفل الشاشه"],
+        glyph: "🔒",
+        target: Target::Run(Command::Lock),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:sleep",
+        title: "Sleep",
+        subtitle: "Put the computer to sleep",
+        keywords: &["sleep", "suspend", "سكون", "نوم", "وضع السكون"],
+        glyph: "🌙",
+        target: Target::Run(Command::Sleep),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:restart",
+        title: "Restart",
+        subtitle: "Restart the computer",
+        keywords: &[
+            "restart",
+            "reboot",
+            "اعاده تشغيل",
+            "اعاده التشغيل",
+            "ريستارت",
+        ],
+        glyph: "↻",
+        target: Target::Run(Command::Restart),
+        confirm: true,
+    },
+    Spec {
+        id: "cmd:shutdown",
+        title: "Shut Down",
+        subtitle: "Turn the computer off",
+        keywords: &[
+            "shut down",
+            "shutdown",
+            "power off",
+            "turn off",
+            "اطفاء",
+            "ايقاف التشغيل",
+        ],
+        glyph: "⏻",
+        target: Target::Run(Command::ShutDown),
+        confirm: true,
+    },
+    Spec {
+        id: "cmd:signout",
+        title: SIGN_OUT,
+        subtitle: "End this session",
+        keywords: &[
+            "sign out",
+            "log out",
+            "logout",
+            "logoff",
+            "تسجيل الخروج",
+            "تسجيل خروج",
+        ],
+        glyph: "⎋",
+        target: Target::Run(Command::SignOut),
+        confirm: true,
+    },
+    Spec {
+        id: "cmd:trash",
+        title: TRASH,
+        subtitle: "Delete everything in it for good",
+        keywords: &[
+            "empty trash",
+            "recycle bin",
+            "trash",
+            "تفريغ سله المحذوفات",
+            "سله المحذوفات",
+        ],
+        glyph: "🗑",
+        target: Target::Run(Command::EmptyTrash),
+        confirm: true,
+    },
+    Spec {
+        id: "cmd:quit",
+        title: "Quit Lamhix",
+        subtitle: "Stop Lamhix until you start it again",
+        keywords: &["quit", "exit", "close lamhix", "اغلاق لمحه", "خروج"],
+        glyph: "✕",
+        target: Target::Run(Command::Quit),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:rescan",
+        title: "Rescan Apps",
+        subtitle: "Look for newly installed apps",
+        keywords: &["rescan", "refresh", "reload apps", "تحديث التطبيقات"],
+        glyph: "⟳",
+        target: Target::Run(Command::Rescan),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:autostart",
+        title: "Start at Login",
+        subtitle: "Turn starting Lamhix at login on or off",
+        keywords: &[
+            "autostart",
+            "startup",
+            "launch at login",
+            "تشغيل تلقائي",
+            "بدء التشغيل",
+        ],
+        glyph: "⚡",
+        target: Target::Run(Command::ToggleAutostart),
+        confirm: false,
+    },
+];
+
+/// Command rows whose title or keywords match `query`, with their match score.
+pub fn matching(
+    searcher: &mut crate::search::Searcher,
+    query: &str,
+    frecency: &crate::frecency::Frecency,
+    now: u64,
+    specs: &[&Spec],
+) -> Vec<(Item, f32)> {
+    specs
+        .iter()
+        .filter_map(|spec| {
+            let texts = std::iter::once(spec.title).chain(spec.keywords.iter().copied());
+            let score = searcher.score(query, texts, spec.id, frecency, now)?;
+            Some((item(spec), score))
+        })
+        .collect()
+}
+
+pub fn item(spec: &Spec) -> Item {
+    let action = match spec.target {
+        Target::Run(command) => Action::Run(command),
+        Target::Mode(prefix) => Action::SetQuery(prefix.to_string()),
+    };
+    let mut item = Item::new(spec.id, spec.title, action)
+        .kind("Command")
+        .glyph(Glyph::Text(spec.glyph.into()))
+        .subtitle(spec.subtitle)
+        .highlighted();
+    item.confirm = spec.confirm;
+    item
+}
+
+/// Carry out a system command. Lamhix's own commands are the app's to run.
+pub fn run_system(command: Command) -> anyhow::Result<()> {
+    anyhow::ensure!(command.is_system(), "{command:?} is not a system command");
+    platform::run(command)
+}
+
+#[cfg(target_os = "windows")]
+mod platform {
+    use std::os::windows::process::CommandExt as _;
+    use std::process::Command as Process;
+
+    use anyhow::Context as _;
+    use windows::Win32::System::Power::SetSuspendState;
+    use windows::Win32::System::Shutdown::LockWorkStation;
+    use windows::Win32::UI::Shell::{
+        SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
+    };
+    use windows::core::PCWSTR;
+
+    use super::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    fn shutdown(arg: &str) -> anyhow::Result<()> {
+        Process::new("shutdown")
+            .args([arg, "/t", "0"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .context("running shutdown.exe")?;
+        Ok(())
+    }
+
+    pub fn run(command: Command) -> anyhow::Result<()> {
+        match command {
+            Command::Lock => unsafe { LockWorkStation() }.context("locking"),
+            Command::Sleep => {
+                // Not hibernate, keep wake events.
+                let ok = unsafe { SetSuspendState(false, false, false) };
+                anyhow::ensure!(ok, "the system refused to sleep");
+                Ok(())
+            }
+            Command::Restart => shutdown("/r"),
+            Command::ShutDown => shutdown("/s"),
+            Command::SignOut => {
+                Process::new("shutdown")
+                    .arg("/l")
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .context("running shutdown.exe")?;
+                Ok(())
+            }
+            Command::EmptyTrash => {
+                let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+                // Fails when the bin is already empty; that is fine.
+                if let Err(err) = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), flags) } {
+                    log::info!("recycle bin: {err}");
+                }
+                Ok(())
+            }
+            _ => unreachable!("checked by run_system"),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use anyhow::Context as _;
+
+    use super::Command;
+
+    fn osascript(script: &str) -> anyhow::Result<()> {
+        std::process::Command::new("osascript")
+            .args(["-e", script])
+            .spawn()
+            .context("running osascript")?;
+        Ok(())
+    }
+
+    pub fn run(command: Command) -> anyhow::Result<()> {
+        match command {
+            // Locks when "require password after sleep" is immediate, the default.
+            Command::Lock => {
+                std::process::Command::new("pmset")
+                    .arg("displaysleepnow")
+                    .spawn()
+                    .context("running pmset")?;
+                Ok(())
+            }
+            Command::Sleep => osascript(r#"tell application "System Events" to sleep"#),
+            Command::Restart => osascript(r#"tell application "System Events" to restart"#),
+            Command::ShutDown => osascript(r#"tell application "System Events" to shut down"#),
+            Command::SignOut => osascript(r#"tell application "System Events" to log out"#),
+            Command::EmptyTrash => osascript(r#"tell application "Finder" to empty trash"#),
+            _ => unreachable!("checked by run_system"),
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod platform {
+    use anyhow::Context as _;
+
+    use super::Command;
+
+    fn spawn(program: &str, args: &[&str]) -> anyhow::Result<()> {
+        std::process::Command::new(program)
+            .args(args)
+            .spawn()
+            .with_context(|| format!("running {program}"))?;
+        Ok(())
+    }
+
+    pub fn run(command: Command) -> anyhow::Result<()> {
+        match command {
+            Command::Lock => spawn("loginctl", &["lock-session"]),
+            Command::Sleep => spawn("systemctl", &["suspend"]),
+            Command::Restart => spawn("systemctl", &["reboot"]),
+            Command::ShutDown => spawn("systemctl", &["poweroff"]),
+            Command::SignOut => {
+                let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+                spawn("loginctl", &["terminate-session", &session])
+            }
+            Command::EmptyTrash => spawn("gio", &["trash", "--empty"]),
+            _ => unreachable!("checked by run_system"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::results::tests::{app, titles};
+
+    #[test]
+    fn finds_commands_by_name_and_keyword() {
+        let apps = [app("Steam")];
+        assert_eq!(titles("lock", &apps)[0], "Lock Screen");
+        assert_eq!(titles("reboot", &apps)[0], "Restart");
+        assert_eq!(titles("إطفاء", &apps)[0], "Shut Down");
+        assert_eq!(titles("قفل", &apps)[0], "Lock Screen");
+        // Typed on the wrong layout: "lock" on Arabic keys.
+        assert_eq!(titles("مخؤن", &apps)[0], "Lock Screen");
+    }
+
+    #[test]
+    fn commands_stay_out_of_the_way_when_browsing() {
+        let apps = [app("Steam")];
+        assert_eq!(titles("", &apps), vec!["Steam"]);
+    }
+
+    #[test]
+    fn dangerous_commands_ask_twice() {
+        for spec in super::COMMANDS {
+            let dangerous = matches!(
+                spec.target,
+                super::Target::Run(
+                    super::Command::Restart
+                        | super::Command::ShutDown
+                        | super::Command::SignOut
+                        | super::Command::EmptyTrash
+                )
+            );
+            assert_eq!(spec.confirm, dangerous, "{}", spec.title);
+        }
+    }
+}

@@ -12,7 +12,10 @@ const FRECENCY_WEIGHT: f32 = 12.0;
 const FRECENCY_CAP: f32 = 240.0;
 
 fn patterns(query: &str) -> Vec<Pattern> {
+    let normalized = crate::layouts::normalize_arabic(query);
+    let normalized = (normalized != query).then_some(normalized);
     std::iter::once(query.to_string())
+        .chain(normalized)
         .chain(crate::layouts::query_variants(query))
         .map(|q| Pattern::parse(&q, CaseMatching::Ignore, Normalization::Smart))
         .collect()

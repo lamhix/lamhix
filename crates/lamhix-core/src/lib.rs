@@ -3,6 +3,7 @@
 
 pub mod apps;
 pub mod calc;
+pub mod commands;
 pub mod frecency;
 pub mod icons;
 pub mod items;

@@ -16,6 +16,7 @@ use gpui::{
     Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, size, uniform_list,
 };
+use lamhix_core::commands::Command;
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
@@ -418,6 +419,15 @@ impl Launcher {
                 self.input.update(cx, |input, cx| input.set_text(&text, cx));
                 return;
             }
+            Action::Run(command) if command.is_system() => {
+                // Hide first: locking or sleeping with the launcher up looks broken.
+                self.hide(window, cx);
+                lamhix_core::commands::run_system(*command)
+            }
+            Action::Run(command) => {
+                self.run_own(*command, window, cx);
+                return;
+            }
         };
         match result {
             Ok(()) => {
@@ -428,6 +438,27 @@ impl Launcher {
             Err(err) => log::error!("could not {} {}: {err:#}", item.action.verb(), item.title),
         }
         self.hide(window, cx);
+    }
+
+    /// Commands that act on Lamhix itself.
+    fn run_own(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::Quit => cx.quit(),
+            Command::Rescan => {
+                self.catalog.update(cx, |_, cx| Catalog::rescan(cx));
+                self.input.update(cx, |input, cx| input.clear(cx));
+            }
+            Command::ToggleAutostart => {
+                let enable = !crate::autostart::is_enabled();
+                match crate::autostart::set_enabled(enable) {
+                    Ok(()) => log::info!("start at login: {enable}"),
+                    Err(err) => log::error!("could not change start at login: {err:#}"),
+                }
+                crate::tray::sync(cx);
+                self.hide(window, cx);
+            }
+            other => log::warn!("{other:?} is not available yet"),
+        }
     }
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {

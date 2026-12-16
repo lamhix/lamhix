@@ -12,6 +12,7 @@ pub enum Action {
     Open(String),
     /// Replace the search text (enters a mode such as clipboard history).
     SetQuery(String),
+    Run(crate::commands::Command),
 }
 
 impl Action {
@@ -21,6 +22,7 @@ impl Action {
             Self::Launch(_) | Self::Open(_) => "open",
             Self::Copy(_) => "copy",
             Self::SetQuery(_) => "go",
+            Self::Run(_) => "run",
         }
     }
 }

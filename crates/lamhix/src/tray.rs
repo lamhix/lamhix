@@ -4,10 +4,14 @@
 //! without one.
 
 #[cfg(target_os = "windows")]
-pub use windows_tray::init;
+pub use windows_tray::{init, sync};
 
 #[cfg(not(target_os = "windows"))]
 pub fn init(_cx: &mut gpui::App) {}
+
+/// Bring the menu's check marks in line after a change made elsewhere.
+#[cfg(not(target_os = "windows"))]
+pub fn sync(_cx: &mut gpui::App) {}
 
 #[cfg(target_os = "windows")]
 mod windows_tray {
@@ -121,15 +125,20 @@ mod windows_tray {
                         if let Err(err) = autostart::set_enabled(!autostart::is_enabled()) {
                             log::error!("could not change autostart: {err:#}");
                         }
-                        cx.global::<Tray>()
-                            .autostart
-                            .set_checked(autostart::is_enabled());
+                        sync(cx);
                     }
                     TrayAction::Quit => cx.quit(),
                 });
             }
         })
         .detach();
+    }
+
+    /// Bring the menu's check marks in line after a change made elsewhere.
+    pub fn sync(cx: &mut App) {
+        if let Some(tray) = cx.try_global::<Tray>() {
+            tray.autostart.set_checked(autostart::is_enabled());
+        }
     }
 
     /// The Lamhix mark, drawn in code: an eye-like glance, a blue-violet ring around a

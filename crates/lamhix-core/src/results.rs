@@ -5,6 +5,7 @@
 
 use crate::apps::AppEntry;
 use crate::calc;
+use crate::commands::{self, COMMANDS};
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
@@ -18,8 +19,26 @@ pub struct Sources<'a> {
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     let mut items = answers(query);
-    let ranked = searcher.rank_scored(query, sources.apps, sources.frecency, sources.now);
-    items.extend(ranked.into_iter().map(|(i, _)| Item::app(&sources.apps[i])));
+
+    // Apps and commands, merged by score. Apps come first on equal scores (stable sort),
+    // and commands only show once something is typed.
+    let mut ranked: Vec<(Item, f32)> = searcher
+        .rank_scored(query, sources.apps, sources.frecency, sources.now)
+        .into_iter()
+        .map(|(i, score)| (Item::app(&sources.apps[i]), score))
+        .collect();
+    if !query.trim().is_empty() {
+        let specs: Vec<_> = COMMANDS.iter().collect();
+        ranked.extend(commands::matching(
+            searcher,
+            query,
+            sources.frecency,
+            sources.now,
+            &specs,
+        ));
+        ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    }
+    items.extend(ranked.into_iter().map(|(item, _)| item));
     items
 }
 
