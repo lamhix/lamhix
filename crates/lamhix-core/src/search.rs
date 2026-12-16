@@ -56,9 +56,18 @@ impl Searcher {
                 .collect()
         };
 
+        // Equal scores: when searching, the shorter name is the tighter match; when
+        // browsing (empty query), alphabetical is easier to scan.
+        let browsing = query.is_empty();
         scored.sort_by(|(ia, sa), (ib, sb)| {
-            sb.total_cmp(sa)
-                .then_with(|| apps[*ia].name.len().cmp(&apps[*ib].name.len()))
+            sb.total_cmp(sa).then_with(|| {
+                let (a, b) = (&apps[*ia].name, &apps[*ib].name);
+                if browsing {
+                    a.to_lowercase().cmp(&b.to_lowercase())
+                } else {
+                    a.len().cmp(&b.len())
+                }
+            })
         });
         scored.into_iter().map(|(i, _)| i).collect()
     }
@@ -149,8 +158,19 @@ mod tests {
     #[test]
     fn reports_matched_characters() {
         let mut searcher = Searcher::default();
-        assert_eq!(searcher.match_indices("vsc", "Visual Studio Code"), vec![0, 7, 14]);
+        assert_eq!(
+            searcher.match_indices("vsc", "Visual Studio Code"),
+            vec![0, 7, 14]
+        );
         assert!(searcher.match_indices("", "Firefox").is_empty());
         assert!(searcher.match_indices("zzz", "Firefox").is_empty());
+    }
+
+    #[test]
+    fn browsing_without_history_is_alphabetical() {
+        let list = apps(&["zed", "EA", "Brave"]);
+        let order = Searcher::default().rank("", &list, &Frecency::default(), 0);
+        let names: Vec<_> = order.iter().map(|&i| list[i].name.as_str()).collect();
+        assert_eq!(names, ["Brave", "EA", "zed"]);
     }
 }
