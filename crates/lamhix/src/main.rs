@@ -8,12 +8,14 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod autostart;
 mod catalog;
 mod hotkey;
 mod ipc;
 mod launcher;
 mod native;
 mod text_input;
+mod tray;
 
 use std::time::Instant;
 
@@ -51,6 +53,7 @@ fn main() {
             catalog::init(cx);
             hotkey::init(cx);
             ipc::serve(cx);
+            tray::init(cx);
             if start_hidden {
                 launcher::prewarm(cx);
             } else {
