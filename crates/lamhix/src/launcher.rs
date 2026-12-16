@@ -520,7 +520,8 @@ impl Launcher {
             ..Default::default()
         };
         let matched = if item.highlight {
-            self.searcher.match_indices(query, &item.title)
+            self.searcher
+                .match_indices(results::highlight_query(query), &item.title)
         } else {
             Vec::new()
         };
@@ -680,6 +681,7 @@ fn glyph_tile(text: String) -> impl IntoElement {
         .rounded_md()
         .bg(rgb(colors::TILE))
         .text_color(rgb(colors::FAST))
+        .text_size(px(17.))
         .child(text)
 }
 

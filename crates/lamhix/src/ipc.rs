@@ -27,13 +27,14 @@ pub enum Command {
 impl Command {
     /// Parse one line from the socket, or the words after `lamhix` on the command line.
     pub fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
+        // Keep trailing spaces of a search: "clip " and "w " are modes.
+        let text = text.trim_start().trim_end_matches(['\n', '\r']);
         let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
-        match word {
+        match word.trim_end() {
             "toggle" => Some(Self::Toggle),
             "show" => Some(Self::Show),
             "hide" => Some(Self::Hide),
-            "search" => Some(Self::Search(rest.trim().to_string())),
+            "search" => Some(Self::Search(rest.trim_start().to_string())),
             _ => None,
         }
     }
@@ -131,6 +132,10 @@ mod tests {
         assert_eq!(
             Command::parse("search 5 km to mi\n"),
             Some(Command::Search("5 km to mi".into()))
+        );
+        assert_eq!(
+            Command::parse("search clip \r\n"),
+            Some(Command::Search("clip ".into()))
         );
         let line = Command::Search("a\nb".into()).to_line();
         assert_eq!(Command::parse(&line), Some(Command::Search("a b".into())));

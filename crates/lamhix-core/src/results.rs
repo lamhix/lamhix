@@ -26,6 +26,19 @@ pub struct Sources<'a> {
     pub aliases: &'a std::collections::BTreeMap<String, String>,
 }
 
+/// The part of `query` to highlight in titles: without a mode's prefix.
+pub fn highlight_query(query: &str) -> &str {
+    let start = query.trim_start();
+    [
+        crate::emoji::PREFIX,
+        crate::clipboard::PREFIX,
+        crate::open_windows::PREFIX,
+    ]
+    .iter()
+    .find_map(|prefix| start.strip_prefix(prefix))
+    .unwrap_or(query)
+}
+
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     // Modes: a prefix that shows one kind of result only.
     if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
