@@ -146,6 +146,15 @@ pub const COMMANDS: &[Spec] = &[
         confirm: true,
     },
     Spec {
+        id: "mode:emoji",
+        title: "Search Emoji",
+        subtitle: "Or type : and a word",
+        keywords: &["emoji", "smiley", "ايموجي", "رموز تعبيريه", "وجوه"],
+        glyph: "😀",
+        target: Target::Mode(crate::emoji::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "cmd:quit",
         title: "Quit Lamhix",
         subtitle: "Stop Lamhix until you start it again",

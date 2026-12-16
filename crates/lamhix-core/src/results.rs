@@ -21,6 +21,11 @@ pub struct Sources<'a> {
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
+    // Modes: a prefix that shows one kind of result only.
+    if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
+        return items;
+    }
+
     // An explicit site prefix ("yt lofi") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
