@@ -1,10 +1,12 @@
 //! Lamhix: a fast, native, cross-platform launcher.
 //!
+//! Runs in the background; Alt+Space toggles the launcher window.
 //! `lamhix --hidden` starts without showing the window (for autostart).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod catalog;
+mod hotkey;
 mod launcher;
 mod text_input;
 
@@ -26,6 +28,7 @@ fn main() {
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
             catalog::init(cx);
+            hotkey::init(cx);
             if !start_hidden {
                 launcher::toggle(started, cx);
             }
