@@ -15,6 +15,8 @@ pub enum Action {
     Run(crate::commands::Command),
     /// Bring an open window to the front (see `open_windows`).
     Focus(u64),
+    /// Put text on the clipboard and paste it into the app that was in front.
+    Paste(String),
 }
 
 impl Action {
@@ -26,6 +28,7 @@ impl Action {
             Self::SetQuery(_) => "go",
             Self::Run(_) => "run",
             Self::Focus(_) => "switch",
+            Self::Paste(_) => "paste",
         }
     }
 }

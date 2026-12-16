@@ -17,6 +17,7 @@ pub mod prayer;
 pub mod results;
 pub mod search;
 pub mod settings;
+pub mod snippets;
 pub mod system_settings;
 pub mod tools;
 pub mod web;

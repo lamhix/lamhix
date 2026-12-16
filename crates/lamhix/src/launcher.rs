@@ -375,6 +375,7 @@ impl Launcher {
             windows: &self.windows,
             aliases: &settings.aliases,
             prayer: &settings.prayer,
+            snippets: &settings.snippets,
             rates: crate::rates::get(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
@@ -449,6 +450,19 @@ impl Launcher {
                 native::focus_window(*id);
                 Ok(())
             }
+            Action::Paste(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                self.hide(window, cx);
+                // Give focus a moment to return to the previous app, then paste there.
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    native::paste_keystroke();
+                })
+                .detach();
+                Ok(())
+            }
         };
         match result {
             Ok(()) => {
@@ -457,7 +471,8 @@ impl Launcher {
                 let remember = matches!(
                     item.action,
                     Action::Launch(_) | Action::Open(_) | Action::Run(_)
-                ) || item.id.starts_with("emoji:");
+                ) || item.id.starts_with("emoji:")
+                    || item.id.starts_with("snippet:");
                 if remember {
                     self.catalog
                         .update(cx, |catalog, _| catalog.record_launch(&item.id));

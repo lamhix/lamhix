@@ -56,6 +56,36 @@ pub fn focus_window(id: u64) {
     let _ = id;
 }
 
+/// Press the paste shortcut in whatever app is in front (after Lamhix hides).
+/// macOS needs Accessibility permission for this, Linux `xdotool` (X11) or `wtype`
+/// (Wayland); without them the text is still on the clipboard.
+pub fn paste_keystroke() {
+    #[cfg(target_os = "windows")]
+    windows_impl::paste_keystroke();
+    #[cfg(target_os = "macos")]
+    {
+        let script = r#"tell application "System Events" to keystroke "v" using command down"#;
+        if let Err(err) = std::process::Command::new("osascript")
+            .args(["-e", script])
+            .spawn()
+        {
+            log::warn!("could not paste: {err}");
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let (program, args): (&str, &[&str]) = if wayland {
+            ("wtype", &["-M", "ctrl", "v", "-m", "ctrl"])
+        } else {
+            ("xdotool", &["key", "--clearmodifiers", "ctrl+v"])
+        };
+        if let Err(err) = std::process::Command::new(program).args(args).spawn() {
+            log::warn!("could not paste ({program} missing?): {err}");
+        }
+    }
+}
+
 /// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
 /// `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
@@ -212,6 +242,39 @@ mod windows_impl {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
             let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    pub fn paste_keystroke() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LMENU, VK_RMENU, VK_V,
+        };
+        let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        KEYBD_EVENT_FLAGS(0)
+                    },
+                    ..Default::default()
+                },
+            },
+        };
+        // Release Alt first, in case the hotkey's Alt is still held.
+        let inputs = [
+            key(VK_LMENU, true),
+            key(VK_RMENU, true),
+            key(VK_CONTROL, false),
+            key(VK_V, false),
+            key(VK_V, true),
+            key(VK_CONTROL, true),
+        ];
+        unsafe {
+            SendInput(&inputs, size_of::<INPUT>() as i32);
         }
     }
 

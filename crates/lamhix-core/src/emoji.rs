@@ -107,7 +107,7 @@ fn item(emoji: &emojis::Emoji) -> Item {
     let mut item = Item::new(
         format!("emoji:{}", emoji.as_str()),
         name,
-        Action::Copy(emoji.as_str().to_string()),
+        Action::Paste(emoji.as_str().to_string()),
     )
     .kind("Emoji")
     .glyph(Glyph::Text(emoji.as_str().to_string()))
@@ -125,7 +125,7 @@ mod tests {
     fn first(query: &str) -> Option<String> {
         let found = search(&mut Searcher::default(), query, &Frecency::default(), 0)?;
         found.first().map(|item| match &item.action {
-            Action::Copy(text) => text.clone(),
+            Action::Paste(text) => text.clone(),
             _ => unreachable!(),
         })
     }

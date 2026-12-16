@@ -25,6 +25,7 @@ pub struct Sources<'a> {
     /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
     pub prayer: &'a crate::prayer::PrayerSettings,
+    pub snippets: &'a std::collections::BTreeMap<String, String>,
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
 }
@@ -50,6 +51,7 @@ impl<'a> Sources<'a> {
             windows: &[],
             aliases: &NO_ALIASES,
             prayer: &NO_PRAYER,
+            snippets: &NO_ALIASES,
             rates: None,
         }
     }
@@ -62,6 +64,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::emoji::PREFIX,
         crate::clipboard::PREFIX,
         crate::open_windows::PREFIX,
+        crate::snippets::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -79,12 +82,17 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
     if let Some(items) = crate::open_windows::search(searcher, query, sources.windows) {
         return items;
     }
+    let latest_clip = sources.clips.first().map(|clip| clip.text.as_str());
+    if let Some(items) = crate::snippets::browse(searcher, query, sources.snippets, latest_clip) {
+        return items;
+    }
 
     // An explicit site prefix ("yt lofi") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
         .chain(web::translate(query))
         .chain(crate::settings::alias_items(query, sources.aliases))
+        .chain(crate::snippets::named(query, sources.snippets, latest_clip))
         .collect();
     items.extend(answers(query));
     items.extend(crate::prayer::answers(query, sources.prayer));

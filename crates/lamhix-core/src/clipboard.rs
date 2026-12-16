@@ -130,7 +130,7 @@ fn item(clip: &Clip, now: u64) -> Item {
     } else {
         format!("{chars} characters")
     };
-    Item::new("clip", title, Action::Copy(clip.text.clone()))
+    Item::new("clip", title, Action::Paste(clip.text.clone()))
         .subtitle(format!("{} · {size}", ago(now.saturating_sub(clip.at))))
         .kind("Clipboard")
         .glyph(Glyph::Text("📋".into()))
