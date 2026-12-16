@@ -4,7 +4,9 @@
 pub mod apps;
 pub mod frecency;
 pub mod launch;
+pub mod search;
 
 pub use apps::{AppEntry, Launch, discover};
 pub use frecency::{Frecency, now_secs};
 pub use launch::launch;
+pub use search::Searcher;
