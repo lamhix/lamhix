@@ -64,6 +64,7 @@ fn answers(query: &str) -> Vec<Item> {
                 .large(),
         );
     }
+    items.extend(crate::tools::answers(query));
     items.extend(web::address(query));
     items
 }
