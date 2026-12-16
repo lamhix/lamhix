@@ -11,6 +11,13 @@ use crate::frecency::Frecency;
 const FRECENCY_WEIGHT: f32 = 12.0;
 const FRECENCY_CAP: f32 = 240.0;
 
+fn patterns(query: &str) -> Vec<Pattern> {
+    std::iter::once(query.to_string())
+        .chain(crate::layouts::query_variants(query))
+        .map(|q| Pattern::parse(&q, CaseMatching::Ignore, Normalization::Smart))
+        .collect()
+}
+
 pub struct Searcher {
     matcher: Matcher,
     buf: Vec<char>,
@@ -44,13 +51,16 @@ impl Searcher {
                 .map(|(i, app)| (i, bonus(app)))
                 .collect()
         } else {
-            let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
+            // What was typed, plus what it means in another keyboard layout or in Arabic.
+            let patterns = patterns(query);
             apps.iter()
                 .enumerate()
                 .filter_map(|(i, app)| {
                     let haystack = Utf32Str::new(&app.name, &mut self.buf);
-                    pattern
-                        .score(haystack, &mut self.matcher)
+                    patterns
+                        .iter()
+                        .filter_map(|p| p.score(haystack, &mut self.matcher))
+                        .max()
                         .map(|s| (i, s as f32 + bonus(app)))
                 })
                 .collect()
@@ -79,15 +89,17 @@ impl Searcher {
         if query.is_empty() {
             return Vec::new();
         }
-        let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
-        let mut indices = Vec::new();
         let haystack = Utf32Str::new(name, &mut self.buf);
-        if pattern
-            .indices(haystack, &mut self.matcher, &mut indices)
-            .is_none()
-        {
-            return Vec::new();
+        let mut best: Option<(u32, Vec<u32>)> = None;
+        for pattern in patterns(query) {
+            let mut indices = Vec::new();
+            if let Some(score) = pattern.indices(haystack, &mut self.matcher, &mut indices)
+                && best.as_ref().is_none_or(|(top, _)| score > *top)
+            {
+                best = Some((score, indices));
+            }
         }
+        let mut indices = best.map(|(_, indices)| indices).unwrap_or_default();
         indices.sort_unstable();
         indices.dedup();
         indices
@@ -172,5 +184,23 @@ mod tests {
         let order = Searcher::default().rank("", &list, &Frecency::default(), 0);
         let names: Vec<_> = order.iter().map(|&i| list[i].name.as_str()).collect();
         assert_eq!(names, ["Brave", "EA", "zed"]);
+    }
+
+    #[test]
+    fn finds_apps_typed_in_the_wrong_layout_or_in_arabic() {
+        let list = apps(&["Google Chrome", "Settings", "Calculator", "Steam"]);
+        let mut searcher = Searcher::default();
+        let first = |searcher: &mut Searcher, q: &str| {
+            let order = searcher.rank(q, &list, &Frecency::default(), 0);
+            list[order[0]].name.clone()
+        };
+        assert_eq!(first(&mut searcher, "ؤاقخةث"), "Google Chrome");
+        assert_eq!(first(&mut searcher, "إعدادات"), "Settings");
+        assert_eq!(first(&mut searcher, "حاسبة"), "Calculator");
+        assert_eq!(first(&mut searcher, "ыеуфь"), "Steam");
+        assert_eq!(
+            searcher.match_indices("ؤاقخةث", "Google Chrome"),
+            vec![7, 8, 9, 10, 11, 12]
+        );
     }
 }

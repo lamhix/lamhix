@@ -5,6 +5,7 @@ pub mod apps;
 pub mod frecency;
 pub mod icons;
 pub mod launch;
+pub mod layouts;
 pub mod search;
 #[cfg(target_os = "windows")]
 mod win;
