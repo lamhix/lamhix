@@ -40,6 +40,22 @@ pub fn prepare(window: &Window) {
     let _ = window;
 }
 
+/// Open windows of other apps, front-most first. Empty where not supported yet.
+pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
+    #[cfg(target_os = "windows")]
+    return windows_impl::list_windows();
+    #[cfg(not(target_os = "windows"))]
+    Vec::new()
+}
+
+/// Bring a window from [`list_windows`] to the front, restoring it if minimised.
+pub fn focus_window(id: u64) {
+    #[cfg(target_os = "windows")]
+    windows_impl::focus_window(id);
+    #[cfg(not(target_os = "windows"))]
+    let _ = id;
+}
+
 /// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
 /// `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
@@ -86,6 +102,116 @@ mod windows_impl {
             } else {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
+        }
+    }
+
+    pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
+        use windows::Win32::Foundation::LPARAM;
+        use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+        use windows::core::BOOL;
+
+        unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let found = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+            found.push(hwnd);
+            true.into()
+        }
+
+        let mut handles: Vec<HWND> = Vec::new();
+        // EnumWindows walks top-level windows in z-order: front-most first.
+        let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut handles as *mut _ as isize)) };
+        let own = std::process::id();
+        handles
+            .into_iter()
+            .filter_map(|hwnd| switchable(hwnd, own))
+            .collect()
+    }
+
+    /// The window as a switcher entry, if it is one a user would switch to.
+    fn switchable(hwnd: HWND, own_pid: u32) -> Option<lamhix_core::open_windows::OpenWindow> {
+        use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+            GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
+        };
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || GetWindow(hwnd, GW_OWNER).is_ok() {
+                return None;
+            }
+            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            if ex_style & WS_EX_TOOLWINDOW.0 != 0 {
+                return None;
+            }
+            // Cloaked: on another virtual desktop, or a suspended Store app.
+            let mut cloaked = 0u32;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut _ as *mut _,
+                size_of::<u32>() as u32,
+            );
+            if cloaked != 0 {
+                return None;
+            }
+            let length = GetWindowTextLengthW(hwnd);
+            if length <= 0 {
+                return None;
+            }
+            let mut buffer = vec![0u16; length as usize + 1];
+            let copied = GetWindowTextW(hwnd, &mut buffer);
+            let title = String::from_utf16_lossy(&buffer[..copied.max(0) as usize]);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == own_pid || title.trim().is_empty() {
+                return None;
+            }
+            Some(lamhix_core::open_windows::OpenWindow {
+                id: hwnd.0 as usize as u64,
+                title,
+                app: process_name(pid).unwrap_or_default(),
+            })
+        }
+    }
+
+    /// The executable's name without extension ("Code", "firefox").
+    fn process_name(pid: u32) -> Option<String> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        use windows::core::PWSTR;
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 1024];
+            let mut size = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut size,
+            );
+            let _ = CloseHandle(process);
+            ok.ok()?;
+            let path = String::from_utf16_lossy(&buffer[..size as usize]);
+            let stem = std::path::Path::new(&path)
+                .file_stem()?
+                .to_string_lossy()
+                .into_owned();
+            Some(match stem.as_str() {
+                "ApplicationFrameHost" => "App".into(),
+                _ => stem,
+            })
+        }
+    }
+
+    pub fn focus_window(id: u64) {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_RESTORE};
+        let hwnd = HWND(id as usize as *mut _);
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(hwnd);
         }
     }
 

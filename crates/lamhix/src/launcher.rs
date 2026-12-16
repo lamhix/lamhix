@@ -241,6 +241,8 @@ pub struct Launcher {
     selected: usize,
     /// Row waiting for a second Enter (restart, shut down…).
     armed: Option<usize>,
+    /// Open windows, listed when the query asks for them.
+    windows: Vec<lamhix_core::open_windows::OpenWindow>,
     scroll: UniformListScrollHandle,
     visible: bool,
     /// Set once the window has been active since it was shown, so a deactivation that
@@ -289,6 +291,7 @@ impl Launcher {
             items: Vec::new(),
             selected: 0,
             armed: None,
+            windows: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             visible: show,
             was_active: false,
@@ -353,6 +356,14 @@ impl Launcher {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).text().to_owned();
+        if lamhix_core::open_windows::is_mode(&query) {
+            // Listed once per entry into the mode, not on every key.
+            if self.windows.is_empty() {
+                self.windows = native::list_windows();
+            }
+        } else {
+            self.windows.clear();
+        }
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
@@ -362,6 +373,7 @@ impl Launcher {
             now: now_secs(),
             search_engine: "google",
             clips: crate::clipboard_watch::clips(cx),
+            windows: &self.windows,
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
@@ -430,13 +442,19 @@ impl Launcher {
                 self.run_own(*command, window, cx);
                 return;
             }
+            Action::Focus(id) => {
+                native::focus_window(*id);
+                Ok(())
+            }
         };
         match result {
             Ok(()) => {
                 log::info!("{} {}", item.action.verb(), item.id);
                 // Remember what was picked, not one-off answers (a password, a clip).
-                let remember =
-                    !matches!(item.action, Action::Copy(_)) || item.id.starts_with("emoji:");
+                let remember = matches!(
+                    item.action,
+                    Action::Launch(_) | Action::Open(_) | Action::Run(_)
+                ) || item.id.starts_with("emoji:");
                 if remember {
                     self.catalog
                         .update(cx, |catalog, _| catalog.record_launch(&item.id));

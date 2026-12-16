@@ -13,6 +13,8 @@ pub enum Action {
     /// Replace the search text (enters a mode such as clipboard history).
     SetQuery(String),
     Run(crate::commands::Command),
+    /// Bring an open window to the front (see `open_windows`).
+    Focus(u64),
 }
 
 impl Action {
@@ -23,6 +25,7 @@ impl Action {
             Self::Copy(_) => "copy",
             Self::SetQuery(_) => "go",
             Self::Run(_) => "run",
+            Self::Focus(_) => "switch",
         }
     }
 }

@@ -20,6 +20,8 @@ pub struct Sources<'a> {
     pub search_engine: &'a str,
     /// Clipboard history, newest first (empty when it is off).
     pub clips: &'a [crate::clipboard::Clip],
+    /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
+    pub windows: &'a [crate::open_windows::OpenWindow],
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
@@ -28,6 +30,9 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         return items;
     }
     if let Some(items) = crate::clipboard::search(searcher, query, sources.clips, sources.now) {
+        return items;
+    }
+    if let Some(items) = crate::open_windows::search(searcher, query, sources.windows) {
         return items;
     }
 
@@ -103,6 +108,7 @@ pub(crate) mod tests {
             now: 0,
             search_engine: "google",
             clips: &[],
+            windows: &[],
         };
         build(&mut Searcher::default(), query, &sources)
             .into_iter()

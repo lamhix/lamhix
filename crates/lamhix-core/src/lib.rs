@@ -11,6 +11,7 @@ pub mod icons;
 pub mod items;
 pub mod launch;
 pub mod layouts;
+pub mod open_windows;
 pub mod results;
 pub mod search;
 pub mod tools;

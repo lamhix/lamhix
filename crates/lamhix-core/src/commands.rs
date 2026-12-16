@@ -181,6 +181,15 @@ pub const COMMANDS: &[Spec] = &[
         confirm: true,
     },
     Spec {
+        id: "mode:windows",
+        title: "Switch Windows",
+        subtitle: "Jump to an open window. Or type w and a space",
+        keywords: &["windows", "switch", "alt tab", "نوافذ", "النوافذ", "شبابيك"],
+        glyph: "▣",
+        target: Target::Mode(crate::open_windows::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "cmd:quit",
         title: "Quit Lamhix",
         subtitle: "Stop Lamhix until you start it again",
