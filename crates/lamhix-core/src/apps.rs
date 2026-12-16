@@ -8,8 +8,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 /// One launchable application.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppEntry {
     /// Stable key used for frecency (the file the entry came from).
     pub id: String,
@@ -24,7 +26,7 @@ pub struct AppEntry {
 }
 
 /// How to start an [`AppEntry`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Launch {
     /// Hand the path to the OS (a `.lnk` on Windows, an `.app` bundle on macOS).
     Open(PathBuf),
@@ -38,6 +40,27 @@ pub fn discover() -> Vec<AppEntry> {
     dedupe_by_name(&mut apps);
     apps.sort_by_key(|a| a.name.to_lowercase());
     apps
+}
+
+/// Where the last scan is kept, so the next start can show apps before scanning.
+pub fn default_cache_path() -> Option<PathBuf> {
+    dirs::cache_dir().map(|d| d.join("lamhix").join("apps.json"))
+}
+
+/// The app list saved by [`save_cache`], or `None` if missing or unreadable.
+pub fn load_cache(path: &Path) -> Option<Vec<AppEntry>> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// Save the app list atomically (write a temp file, then rename).
+pub fn save_cache(path: &Path, apps: &[AppEntry]) -> anyhow::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(apps)?)?;
+    std::fs::rename(tmp, path)?;
+    Ok(())
 }
 
 /// Keep the first entry for each case-insensitive name (user entries are scanned first,
@@ -290,6 +313,25 @@ mod tests {
     fn filters_noise_shortcuts() {
         assert!(is_noise_shortcut("Uninstall Foo"));
         assert!(!is_noise_shortcut("Visual Studio Code"));
+    }
+
+    #[test]
+    fn cache_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("apps.json");
+        let apps = vec![AppEntry {
+            id: "a".into(),
+            name: "Alpha".into(),
+            launch: Launch::Exec {
+                command: "alpha".into(),
+                terminal: true,
+            },
+            icon: Some("alpha".into()),
+            packaged: false,
+        }];
+        save_cache(&path, &apps).unwrap();
+        assert_eq!(load_cache(&path), Some(apps));
+        assert_eq!(load_cache(&dir.path().join("missing.json")), None);
     }
 
     #[test]

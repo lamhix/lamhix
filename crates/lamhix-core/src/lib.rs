@@ -10,6 +10,10 @@ pub mod search;
 mod win;
 
 pub use apps::{AppEntry, Launch, discover};
+pub mod app_cache {
+    //! Saving the app list between runs.
+    pub use crate::apps::{default_cache_path, load_cache, save_cache};
+}
 pub use frecency::{Frecency, now_secs};
 pub use icons::{Icon, load_icons};
 pub use launch::launch;
