@@ -1,0 +1,286 @@
+//! Finding installed applications on each platform.
+//!
+//! - Windows: `.lnk` shortcuts in the user and machine Start Menu folders.
+//! - macOS: `.app` bundles in the standard Applications folders.
+//! - Linux/BSD: freedesktop `.desktop` entries in the XDG data dirs.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+/// One launchable application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppEntry {
+    /// Stable key used for frecency (the file the entry came from).
+    pub id: String,
+    /// Display name, also what we fuzzy-match against.
+    pub name: String,
+    pub launch: Launch,
+}
+
+/// How to start an [`AppEntry`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launch {
+    /// Hand the path to the OS (a `.lnk` on Windows, an `.app` bundle on macOS).
+    Open(PathBuf),
+    /// A freedesktop `Exec=` command line with field codes already removed.
+    Exec { command: String, terminal: bool },
+}
+
+/// Scan the platform's usual locations. Never fails: unreadable folders are skipped.
+pub fn discover() -> Vec<AppEntry> {
+    let mut apps = platform_discover();
+    dedupe_by_name(&mut apps);
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
+}
+
+/// Keep the first entry for each case-insensitive name (user entries are scanned first,
+/// so they win over system-wide ones).
+fn dedupe_by_name(apps: &mut Vec<AppEntry>) {
+    let mut seen = HashSet::new();
+    apps.retain(|a| seen.insert(a.name.to_lowercase()));
+}
+
+#[cfg(target_os = "windows")]
+fn platform_discover() -> Vec<AppEntry> {
+    let mut roots = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        roots.push(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs"));
+    }
+    if let Some(programdata) = std::env::var_os("ProgramData") {
+        roots.push(PathBuf::from(programdata).join(r"Microsoft\Windows\Start Menu\Programs"));
+    }
+    let mut apps = Vec::new();
+    for root in roots {
+        walk(&root, 4, &mut |path| {
+            if has_extension(path, "lnk")
+                && let Some(name) = file_stem(path)
+                && !is_noise_shortcut(&name)
+            {
+                apps.push(AppEntry {
+                    id: path.to_string_lossy().into_owned(),
+                    name,
+                    launch: Launch::Open(path.to_path_buf()),
+                });
+            }
+            false
+        });
+    }
+    apps
+}
+
+#[cfg(target_os = "macos")]
+fn platform_discover() -> Vec<AppEntry> {
+    let mut roots = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+        PathBuf::from("/System/Applications/Utilities"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        roots.insert(0, home.join("Applications"));
+    }
+    let mut apps = Vec::new();
+    for root in roots {
+        walk(&root, 2, &mut |path| {
+            if has_extension(path, "app") {
+                if let Some(name) = file_stem(path) {
+                    apps.push(AppEntry {
+                        id: path.to_string_lossy().into_owned(),
+                        name,
+                        launch: Launch::Open(path.to_path_buf()),
+                    });
+                }
+                return true; // don't descend into the bundle
+            }
+            false
+        });
+    }
+    apps
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn platform_discover() -> Vec<AppEntry> {
+    let mut apps = Vec::new();
+    for dir in xdg_application_dirs() {
+        walk(&dir, 3, &mut |path| {
+            if has_extension(path, "desktop") {
+                if let Ok(text) = std::fs::read_to_string(path) {
+                    if let Some(entry) = parse_desktop_entry(&text, path) {
+                        apps.push(entry);
+                    }
+                }
+            }
+            false
+        });
+    }
+    apps
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn xdg_application_dirs() -> Vec<PathBuf> {
+    let mut dirs_out = Vec::new();
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")));
+    if let Some(home) = data_home {
+        dirs_out.push(home.join("applications"));
+    }
+    let data_dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    for d in data_dirs.split(':').filter(|d| !d.is_empty()) {
+        dirs_out.push(Path::new(d).join("applications"));
+    }
+    dirs_out
+}
+
+/// Parse the `[Desktop Entry]` group of a freedesktop `.desktop` file.
+/// Returns `None` for entries that should not be shown (hidden, NoDisplay, not an app).
+pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
+    let mut in_main_group = false;
+    let mut name = None;
+    let mut exec = None;
+    let mut terminal = false;
+    let mut is_app = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            in_main_group = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main_group || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "Type" => is_app = value.trim() == "Application",
+            "Name" => name = Some(value.trim().to_string()),
+            "Exec" => exec = Some(value.trim().to_string()),
+            "Terminal" => terminal = value.trim() == "true",
+            "NoDisplay" | "Hidden" if value.trim() == "true" => return None,
+            _ => {}
+        }
+    }
+    if !is_app {
+        return None;
+    }
+    let command = strip_field_codes(&exec?);
+    if command.is_empty() {
+        return None;
+    }
+    Some(AppEntry {
+        id: source.to_string_lossy().into_owned(),
+        name: name?,
+        launch: Launch::Exec { command, terminal },
+    })
+}
+
+/// Remove `%f %F %u %U %i %c %k` style field codes from an `Exec=` value. `%%` becomes `%`.
+pub fn strip_field_codes(exec: &str) -> String {
+    let mut out = String::with_capacity(exec.len());
+    let mut chars = exec.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            if let Some('%') = chars.next() {
+                out.push('%')
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Uninstallers and docs clutter Windows Start Menu folders.
+pub fn is_noise_shortcut(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    ["uninstall", "readme", "release notes", "documentation"]
+        .iter()
+        .any(|w| lower.contains(w))
+}
+
+/// Depth-limited directory walk. `visit` returns `true` to skip descending into a directory.
+#[allow(dead_code)]
+fn walk(dir: &Path, depth: usize, visit: &mut dyn FnMut(&Path) -> bool) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        let skip = visit(&path);
+        if !skip && depth > 0 && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            walk(&path, depth - 1, visit);
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn has_extension(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+#[allow(dead_code)]
+fn file_stem(path: &Path) -> Option<String> {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_normal_desktop_entry() {
+        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nTerminal=false\n\n[Desktop Action new-window]\nName=New Window\nExec=firefox --new-window %u\n";
+        let entry = parse_desktop_entry(text, Path::new("/usr/share/applications/firefox.desktop"))
+            .unwrap();
+        assert_eq!(entry.name, "Firefox");
+        assert_eq!(
+            entry.launch,
+            Launch::Exec {
+                command: "firefox".into(),
+                terminal: false
+            }
+        );
+    }
+
+    #[test]
+    fn skips_hidden_and_non_apps() {
+        let hidden = "[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n";
+        assert!(parse_desktop_entry(hidden, Path::new("x.desktop")).is_none());
+        let link = "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com\n";
+        assert!(parse_desktop_entry(link, Path::new("s.desktop")).is_none());
+    }
+
+    #[test]
+    fn strips_field_codes() {
+        assert_eq!(strip_field_codes("code --new %F"), "code --new");
+        assert_eq!(strip_field_codes("app --pct=50%% %u"), "app --pct=50%");
+    }
+
+    #[test]
+    fn filters_noise_shortcuts() {
+        assert!(is_noise_shortcut("Uninstall Foo"));
+        assert!(!is_noise_shortcut("Visual Studio Code"));
+    }
+
+    #[test]
+    fn dedupes_case_insensitively() {
+        let mk = |id: &str, name: &str| AppEntry {
+            id: id.into(),
+            name: name.into(),
+            launch: Launch::Open(PathBuf::from(id)),
+        };
+        let mut apps = vec![
+            mk("user", "Zed"),
+            mk("system", "zed"),
+            mk("other", "Firefox"),
+        ];
+        dedupe_by_name(&mut apps);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].id, "user");
+    }
+}
