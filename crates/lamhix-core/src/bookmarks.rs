@@ -210,8 +210,22 @@ pub fn matching(
     if query.trim().chars().count() < 2 {
         return Vec::new();
     }
+    // Fuzzy matches in long titles are noise among other results: every word must appear.
+    let words: Vec<String> = query
+        .split_whitespace()
+        .map(|w| crate::layouts::normalize_arabic(&w.to_lowercase()))
+        .collect();
+    let has_words = |bookmark: &Bookmark| {
+        let text = crate::layouts::normalize_arabic(&format!(
+            "{} {}",
+            bookmark.title.to_lowercase(),
+            host(&bookmark.url)
+        ));
+        words.iter().all(|word| text.contains(word.as_str()))
+    };
     scored(searcher, query, bookmarks, frecency, now)
         .into_iter()
+        .filter(|(i, _)| has_words(&bookmarks[*i]))
         .take(IN_RESULTS)
         .map(|(i, score)| (item(&bookmarks[i]), score - PENALTY))
         .collect()
@@ -267,5 +281,12 @@ mod tests {
         assert_eq!(titles("b zed"), vec!["Zed"]);
         assert_eq!(host("https://www.github.com/pulls?x"), "github.com");
         assert!(matching(&mut Searcher::default(), "z", &bookmarks, &frecency, 0).is_empty());
+        let normal = |q: &str| matching(&mut Searcher::default(), q, &bookmarks, &frecency, 0);
+        assert_eq!(normal("pull req").len(), 1);
+        assert!(
+            normal("prq").is_empty(),
+            "scattered letters only match in b mode"
+        );
+        assert_eq!(titles("b prq"), vec!["Pull requests"]);
     }
 }
