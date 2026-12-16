@@ -81,6 +81,25 @@ Mark each one ✅ or ❌, with a note if ❌.
 22. Starting `./target/release/lamhix` a second time shows the running one instead of a second copy.
 23. Cmd+Q / Ctrl+Q quits. `pgrep lamhix` shows nothing after.
 
+**Commands, web and tools**
+
+25. `lock` → Lock Screen first. Enter locks the screen. (macOS: turns the display off, which locks
+    when a password is required after sleep.)
+26. `restart` → Enter once shows "press enter again" in orange; Esc cancels. Don't press twice
+    unless you want to restart.
+27. `قفل` and `إطفاء` find Lock Screen and Shut Down.
+28. `yt lofi` opens YouTube search. `github.com` opens the site. `rust gpui` ends with
+    "Search Google for …".
+29. `#ff8800` shows three colour rows with an orange swatch. `uuid`, `password 24`, `ip` copy.
+30. `b64 hello` → `aGVsbG8=`; `time in tokyo`; `1700000000` shows a date.
+31. `:fire` shows 🔥 first; Enter copies it. Do emoji render in colour?
+32. **Lamhix Settings** opens `settings.toml` in an editor. Change `hotkey` to `"Ctrl+Shift+Space"`,
+    save, open Lamhix once with the old key: the new key works from then on. Put
+    `[aliases]` `gh = "https://github.com"`, then type `gh`.
+33. Clipboard history (off by default on macOS and Linux): add `clipboard_history = true` to
+    settings and restart Lamhix, copy three texts, type `clip `. Enter copies the old one back.
+34. `w ` (window switcher): expected empty on macOS and Linux for now; on Windows it lists windows.
+
 **Resources**
 
 24. Memory after a few minutes: `ps -o rss= -p $(pgrep lamhix)` (in KB).

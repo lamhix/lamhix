@@ -45,6 +45,31 @@ Type more than app names:
 | `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
 | `إعدادات`, `حاسبة` | Settings, Calculator: Arabic words for apps |
 | `٣ × ٤`, `٥ km الى m` | Arabic digits and words work in maths too |
+| `lock`, `sleep`, `restart`, `قفل`, `إطفاء` | System commands (restart, shut down, sign out and emptying the bin ask for a second Enter) |
+| `yt lofi`, `gh gpui`, `wiki rust`, `maps cafe`, `g …`, `ddg …` | Search that site; any query ends with a web search row |
+| `github.com/lamhix`, `localhost:3000` | Open the address |
+| `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English |
+| `#ff8800`, `rgb(…)`, `hsl(…)` | The colour in every format, with a swatch |
+| `uuid`, `password 24`, `ip` | Generate or look up, Enter copies |
+| `b64 text`, `b64d …`, `urlencode …`, `urldecode …` | Encode and decode |
+| `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
+| `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter copies |
+| `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied (Windows; opt-in elsewhere) |
+| `w ` | Switch to an open window (Windows for now) |
+| Your aliases | Whatever you mapped them to in settings |
+
+Settings live in `settings.toml` in your config folder (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
+`~/.config/lamhix`). Type **Lamhix Settings** to create and open it. Changes apply the next time the
+launcher opens:
+
+```toml
+hotkey = "Alt+Space"          # or "Ctrl+Shift+K", "Super+Space"
+search_engine = "google"      # ddg, bing, brave, kagi
+clipboard_history = true      # default: on for Windows only
+[aliases]
+gh = "https://github.com/notifications"
+dl = "~/Downloads"
+```
 
 Apps you open often rise to the top (frecency, stored in your data folder under `lamhix/frecency.json`).
 
@@ -55,7 +80,9 @@ On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has
 
 - `crates/lamhix-core`: no UI. App discovery (`shell:AppsFolder` on Windows, `.app` on macOS,
   XDG `.desktop` on Linux), icons with a disk cache, fuzzy ranking (nucleo) and frecency,
-  keyboard-layout and Arabic query variants (`layouts.rs`), calculator (`calc.rs`).
+  keyboard-layout and Arabic query variants (`layouts.rs`), and every other source of results:
+  calculator, commands, web, tools, emoji, clipboard, windows, settings. `results.rs` puts them
+  together into `Item`s.
   `cargo run -p lamhix-core --example list_apps -- --all` shows what it finds.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, `lamhix toggle` socket,
   tray icon and the native bits GPUI doesn't expose yet (`native.rs`).
