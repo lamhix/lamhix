@@ -506,6 +506,10 @@ impl Launcher {
                 }
                 self.hide(window, cx);
             }
+            Command::Place(placement) => {
+                self.hide(window, cx);
+                native::place_previous_window(placement);
+            }
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.input.update(cx, |input, cx| input.clear(cx));

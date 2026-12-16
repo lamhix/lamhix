@@ -17,6 +17,8 @@ pub enum Command {
     ToggleAutostart,
     OpenSettings,
     ClearClipboard,
+    /// Move the window that was in front before Lamhix opened.
+    Place(crate::placement::Placement),
 }
 
 impl Command {
@@ -64,7 +66,131 @@ const SIGN_OUT: &str = if cfg!(target_os = "macos") {
     "Sign Out"
 };
 
+const fn layout(
+    id: &'static str,
+    title: &'static str,
+    keywords: &'static [&'static str],
+    glyph: &'static str,
+    placement: crate::placement::Placement,
+) -> Spec {
+    Spec {
+        id,
+        title,
+        subtitle: "Move the window you were in",
+        keywords,
+        glyph,
+        target: Target::Run(Command::Place(placement)),
+        confirm: false,
+    }
+}
+
+use crate::placement::Placement as P;
+
 pub const COMMANDS: &[Spec] = &[
+    layout(
+        "layout:left",
+        "Left Half",
+        &["left", "snap left", "نص يسار", "النصف الايسر", "يسار"],
+        "◧",
+        P::LeftHalf,
+    ),
+    layout(
+        "layout:right",
+        "Right Half",
+        &["right", "snap right", "نص يمين", "النصف الايمن", "يمين"],
+        "◨",
+        P::RightHalf,
+    ),
+    layout(
+        "layout:top",
+        "Top Half",
+        &["top", "النصف العلوي", "فوق"],
+        "⬒",
+        P::TopHalf,
+    ),
+    layout(
+        "layout:bottom",
+        "Bottom Half",
+        &["bottom", "النصف السفلي", "تحت"],
+        "⬓",
+        P::BottomHalf,
+    ),
+    layout(
+        "layout:left3",
+        "Left Third",
+        &["first third", "الثلث الايسر"],
+        "▏",
+        P::LeftThird,
+    ),
+    layout(
+        "layout:center3",
+        "Center Third",
+        &["middle third", "الثلث الاوسط"],
+        "▕",
+        P::CenterThird,
+    ),
+    layout(
+        "layout:right3",
+        "Right Third",
+        &["last third", "الثلث الايمن"],
+        "▕",
+        P::RightThird,
+    ),
+    layout(
+        "layout:left23",
+        "Left Two Thirds",
+        &["first two thirds", "ثلثين يسار"],
+        "◧",
+        P::LeftTwoThirds,
+    ),
+    layout(
+        "layout:right23",
+        "Right Two Thirds",
+        &["last two thirds", "ثلثين يمين"],
+        "◨",
+        P::RightTwoThirds,
+    ),
+    layout(
+        "layout:max",
+        "Maximize Window",
+        &[
+            "maximize",
+            "full",
+            "fill",
+            "تكبير",
+            "تكبير النافذه",
+            "ملء الشاشه",
+        ],
+        "⬜",
+        P::Maximize,
+    ),
+    layout(
+        "layout:almost",
+        "Almost Maximize",
+        &["almost maximize", "تكبير تقريبا"],
+        "▢",
+        P::AlmostMaximize,
+    ),
+    layout(
+        "layout:center",
+        "Center Window",
+        &["center", "centre", "توسيط", "الوسط", "بالنص"],
+        "⊡",
+        P::Center,
+    ),
+    layout(
+        "layout:next",
+        "Next Display",
+        &[
+            "next display",
+            "other monitor",
+            "move to screen",
+            "الشاشه التاليه",
+            "الشاشه الثانيه",
+        ],
+        "⇥",
+        P::NextDisplay,
+    ),
     Spec {
         id: "cmd:lock",
         title: "Lock Screen",

@@ -25,6 +25,7 @@ ureq = "3.6.0"
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_System_DataExchange",
     "Win32_System_Registry",
     "Win32_System_Threading",

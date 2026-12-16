@@ -56,6 +56,14 @@ pub fn focus_window(id: u64) {
     let _ = id;
 }
 
+/// Move the window that was in front before Lamhix showed. Windows only for now.
+pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
+    #[cfg(target_os = "windows")]
+    windows_impl::place_previous_window(placement);
+    #[cfg(not(target_os = "windows"))]
+    log::warn!("window layouts are not available on this platform yet ({placement:?})");
+}
+
 /// Press the paste shortcut in whatever app is in front (after Lamhix hides).
 /// macOS needs Accessibility permission for this, Linux `xdotool` (X11) or `wtype`
 /// (Wayland); without them the text is still on the clipboard.
@@ -122,10 +130,17 @@ mod windows_impl {
         }
     }
 
+    /// The window that was in front when Lamhix last showed (for layouts).
+    static PREVIOUS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
     pub fn set_visible(window: &Window, visible: bool) {
         let Some(hwnd) = hwnd(window) else { return };
         unsafe {
             if visible {
+                let front = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+                if front != hwnd && !front.0.is_null() {
+                    PREVIOUS.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+                }
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 // Allowed: we just received the hotkey, the user's latest input.
                 let _ = SetForegroundWindow(hwnd);
@@ -241,6 +256,106 @@ mod windows_impl {
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
+        use lamhix_core::placement::{Placement, Rect, place};
+        use windows::Win32::Foundation::{LPARAM, RECT};
+        use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+        use windows::Win32::Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
+            MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, IsWindow, IsZoomed, SW_MAXIMIZE, SW_RESTORE, SWP_NOACTIVATE,
+            SWP_NOZORDER, SetWindowPos,
+        };
+        use windows::core::BOOL;
+
+        let hwnd = HWND(PREVIOUS.load(std::sync::atomic::Ordering::Relaxed) as *mut _);
+        if hwnd.0.is_null() || !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            log::warn!("no window to move");
+            return;
+        }
+        let to_rect = |r: RECT| Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
+        let work_area = |monitor: HMONITOR| -> Option<Rect> {
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            unsafe { GetMonitorInfoW(monitor, &mut info) }
+                .as_bool()
+                .then(|| to_rect(info.rcWork))
+        };
+
+        unsafe {
+            if placement == Placement::Maximize {
+                let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+                let _ = SetForegroundWindow(hwnd);
+                return;
+            }
+            if IsZoomed(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let mut outer = RECT::default();
+            if GetWindowRect(hwnd, &mut outer).is_err() {
+                return;
+            }
+            // The visible frame; Windows 10/11 windows have an invisible resize border.
+            let mut frame = outer;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut frame as *mut _ as *mut _,
+                size_of::<RECT>() as u32,
+            );
+            let current = to_rect(frame);
+            let Some(mut work) = work_area(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))
+            else {
+                return;
+            };
+
+            if placement == Placement::NextDisplay {
+                unsafe extern "system" fn collect(
+                    monitor: HMONITOR,
+                    _: HDC,
+                    _: *mut RECT,
+                    data: LPARAM,
+                ) -> BOOL {
+                    unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) }.push(monitor);
+                    true.into()
+                }
+                let mut monitors: Vec<HMONITOR> = Vec::new();
+                let _ = EnumDisplayMonitors(
+                    None,
+                    None,
+                    Some(collect),
+                    LPARAM(&mut monitors as *mut _ as isize),
+                );
+                let mut areas: Vec<Rect> = monitors.into_iter().filter_map(work_area).collect();
+                areas.sort_by_key(|r| (r.x, r.y));
+                if areas.len() < 2 {
+                    return;
+                }
+                let here = areas.iter().position(|r| *r == work).unwrap_or(0);
+                work = areas[(here + 1) % areas.len()];
+            }
+
+            let target = place(placement, work, current);
+            // Grow by the invisible border so the visible frame lands on the target.
+            let (left, top) = (frame.left - outer.left, frame.top - outer.top);
+            let (right, bottom) = (outer.right - frame.right, outer.bottom - frame.bottom);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                target.x - left,
+                target.y - top,
+                target.width + left + right,
+                target.height + top + bottom,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
             let _ = SetForegroundWindow(hwnd);
         }
     }
