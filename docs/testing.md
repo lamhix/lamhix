@@ -1,0 +1,101 @@
+# Testing a build by hand
+
+A checklist for macOS and Linux. Run all of it in one go and write down what you see in the
+report at the end: what worked, what didn't, the log, and a screenshot of the window.
+
+## 1. Build
+
+```sh
+git clone https://github.com/lamhix/lamhix.git && cd lamhix
+cargo test --workspace                   # all should pass
+cargo build --release -p lamhix
+```
+
+Linux (Debian/Ubuntu) needs these first:
+
+```sh
+sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
+  libxcb1-dev libfontconfig-dev libvulkan-dev libgtk-3-dev libxdo-dev
+```
+
+Fedora: `sudo dnf install libxkbcommon-x11-devel wayland-devel libxcb-devel fontconfig-devel vulkan-loader-devel gtk3-devel libxdo-devel`.
+Arch: `sudo pacman -S libxkbcommon-x11 wayland libxcb fontconfig vulkan-icd-loader gtk3 xdotool`.
+
+## 2. Run with logs
+
+```sh
+RUST_LOG=lamhix=info,lamhix_core=info ./target/release/lamhix --hidden 2> lamhix.log &
+sleep 3
+./target/release/lamhix show
+```
+
+Keep `lamhix.log`: it has the app count, timings, and every error.
+
+## 3. What to try
+
+Mark each one ✅ or ❌, with a note if ❌.
+
+**Start and show**
+
+1. `lamhix.log` says `N apps from cache` or `scanned N apps`. Write down N and the times.
+2. The window appears centred, with rounded corners and a blurred or dark background.
+3. Hotkey: Option+Space (macOS) or Alt+Space (Linux X11). On Wayland the hotkey can't work;
+   instead bind `lamhix toggle` in your compositor (sway: `bindsym Mod4+space exec /path/to/lamhix toggle`;
+   GNOME: Settings → Keyboard → Custom Shortcuts; Hyprland: `bind = SUPER, SPACE, exec, /path/to/lamhix toggle`).
+4. Press the hotkey (or run `lamhix toggle`) ten times quickly. Does it open and close every
+   time? Write down the `request -> first frame` lines from the log (fastest and slowest).
+5. When it opens, can you type right away, without clicking?
+6. Click another window: does Lamhix hide?
+7. After hiding, does focus go back to the app you were in?
+
+**Apps**
+
+8. Are the apps you have installed there? Name any that are missing.
+   `cargo run -p lamhix-core --example list_apps -- --all` lists everything it found.
+9. Do the apps show real icons? How many show only a letter?
+10. Enter opens the selected app. Alt+1 … Alt+9 open the first nine.
+11. Open the same app three times, then open Lamhix with nothing typed: is that app on top?
+12. Cmd+R / Ctrl+R rescans. Install or remove an app and check it appears/disappears.
+
+**Search**
+
+13. Type part of a name with letters missing (`vsc`, `frfx`): the right app is first and the
+    matched letters are highlighted.
+14. Wrong keyboard layout: switch to the Arabic layout and type `chrome` (or `firefox`, `brave`,
+    any installed app) as if on English keys. It should still find it. Try Russian too if you have it.
+15. Arabic words: `إعدادات`, `حاسبة`, `طرفية` (with the Arabic layout).
+
+**Calculator**
+
+16. `(2^10 + 24) * 3` shows `3,144` on top; Enter copies it. Paste somewhere to check.
+17. `5 km to mi`, `100 c to f`, `1.5 gb to mb`, `90 min to h`.
+18. `٣ × ٤` (Arabic digits) gives 12.
+19. Typing an app name never shows a calculator row.
+
+**Commands**
+
+20. `./target/release/lamhix search "2+2"` opens with `2+2` typed.
+21. `./target/release/lamhix autostart on`, log out and back in: is Lamhix running
+    (`pgrep lamhix`)? Then `autostart off`. The file is
+    `~/Library/LaunchAgents/com.lamhix.launcher.plist` on macOS, `~/.config/autostart/lamhix.desktop` on Linux.
+22. Starting `./target/release/lamhix` a second time shows the running one instead of a second copy.
+23. Cmd+Q / Ctrl+Q quits. `pgrep lamhix` shows nothing after.
+
+**Resources**
+
+24. Memory after a few minutes: `ps -o rss= -p $(pgrep lamhix)` (in KB).
+
+## 4. Report
+
+```
+OS and version:            (e.g. macOS 15.2 M2 / Ubuntu 24.04 GNOME Wayland / Arch sway)
+Display server (Linux):    X11 or Wayland, which compositor
+cargo test:                pass / fail (paste failures)
+Checklist:                 1 ✅  2 ✅  3 ❌ (note) ...
+Apps found / time:
+Open time (fastest/slowest):
+Memory:
+Missing apps or icons:
+```
+
+Attach `lamhix.log` and one screenshot of the open window with a search typed.
