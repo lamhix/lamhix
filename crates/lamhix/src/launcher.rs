@@ -375,6 +375,15 @@ impl Launcher {
         self.was_active = false;
         self.shown += 1;
         self.rise(window, cx);
+        // Logical pixels; the screenshot scripts in scripts/test read this line.
+        log::info!(
+            "window at {} {} {} {} scale {}",
+            f32::from(self.home.origin.x),
+            f32::from(self.home.origin.y),
+            f32::from(self.home.size.width),
+            f32::from(self.home.size.height),
+            window.scale_factor()
+        );
         native::set_visible(window, true, cx);
         window.activate_window();
         window.focus(&self.input.focus_handle(cx), cx);
