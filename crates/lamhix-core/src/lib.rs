@@ -5,8 +5,10 @@ pub mod apps;
 pub mod calc;
 pub mod frecency;
 pub mod icons;
+pub mod items;
 pub mod launch;
 pub mod layouts;
+pub mod results;
 pub mod search;
 #[cfg(target_os = "windows")]
 mod win;
@@ -18,5 +20,6 @@ pub mod app_cache {
 }
 pub use frecency::{Frecency, now_secs};
 pub use icons::{Icon, load_icons};
-pub use launch::launch;
+pub use items::{Action, Glyph, Item};
+pub use launch::{launch, open_target};
 pub use search::Searcher;

@@ -31,3 +31,8 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
         }
     }
 }
+
+/// Open a URL, file or folder with the system's default handler.
+pub fn open_target(target: &str) -> anyhow::Result<()> {
+    open::that_detached(target).with_context(|| format!("opening {target}"))
+}

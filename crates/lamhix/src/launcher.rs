@@ -1,4 +1,4 @@
-//! The launcher window: a search field over a ranked list of apps.
+//! The launcher window: a search field over a ranked list of results.
 //!
 //! The window is created once and then hidden and shown (where [`native::CAN_HIDE`]),
 //! so the hotkey only has to flip visibility and paint one frame.
@@ -16,7 +16,7 @@ use gpui::{
     Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
     actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, size, uniform_list,
 };
-use lamhix_core::{AppEntry, Searcher, calc, now_secs};
+use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
 use crate::native;
@@ -50,6 +50,7 @@ mod colors {
     pub const TILE: u32 = 0x23253a;
     pub const KEYCAP: u32 = 0xffffff0d;
     pub const FAST: u32 = 0x7ee0a1;
+    pub const WARN: u32 = 0xffb86b;
 }
 
 #[cfg(target_os = "macos")]
@@ -232,13 +233,13 @@ pub struct Launcher {
     input: Entity<TextInput>,
     catalog: Entity<Catalog>,
     searcher: Searcher,
-    /// Snapshot of the app list the current `results` index into.
+    /// Snapshot of the app list the results were built from.
     apps: Arc<Vec<AppEntry>>,
     icons: Rc<HashMap<String, ImageSource>>,
-    results: Vec<usize>,
-    /// Calculator answer for the query; shown as the first row when present.
-    answer: Option<calc::Answer>,
+    items: Vec<Item>,
     selected: usize,
+    /// Row waiting for a second Enter (restart, shut down…).
+    armed: Option<usize>,
     scroll: UniformListScrollHandle,
     visible: bool,
     /// Set once the window has been active since it was shown, so a deactivation that
@@ -284,9 +285,9 @@ impl Launcher {
             searcher: Searcher::default(),
             apps: Arc::default(),
             icons: Rc::default(),
-            results: Vec::new(),
-            answer: None,
+            items: Vec::new(),
             selected: 0,
+            armed: None,
             scroll: UniformListScrollHandle::new(),
             visible: show,
             was_active: false,
@@ -354,30 +355,26 @@ impl Launcher {
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
-        self.results = self
-            .searcher
-            .rank(&query, &self.apps, &catalog.frecency, now_secs());
-        self.answer = calc::evaluate(&query);
+        let sources = results::Sources {
+            apps: &self.apps,
+            frecency: &catalog.frecency,
+            now: now_secs(),
+        };
+        self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
+        self.armed = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
 
-    /// Rows in the list: the calculator answer (if any), then the apps.
     fn row_count(&self) -> usize {
-        self.results.len() + usize::from(self.answer.is_some())
-    }
-
-    /// Which app a row shows; `None` for the calculator row.
-    fn app_at(&self, row: usize) -> Option<&AppEntry> {
-        let offset = usize::from(self.answer.is_some());
-        let ix = row.checked_sub(offset)?;
-        self.results.get(ix).map(|&i| &self.apps[i])
+        self.items.len()
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
+            self.armed = None;
             self.scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Nearest);
             cx.notify();
@@ -387,6 +384,7 @@ impl Launcher {
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         if self.row_count() > 0 {
             self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
+            self.armed = None;
             self.scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Nearest);
             cx.notify();
@@ -398,24 +396,36 @@ impl Launcher {
     }
 
     fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if ix == 0
-            && let Some(answer) = &self.answer
-        {
-            cx.write_to_clipboard(ClipboardItem::new_string(answer.text.clone()));
-            log::info!("copied {}", answer.text);
-            self.hide(window, cx);
-            return;
-        }
-        let Some(app) = self.app_at(ix).cloned() else {
+        let Some(item) = self.items.get(ix).cloned() else {
             return;
         };
-        match lamhix_core::launch(&app) {
-            Ok(()) => {
-                log::info!("launched {}", app.name);
-                self.catalog
-                    .update(cx, |catalog, _| catalog.record_launch(&app.id));
+        if item.confirm && self.armed != Some(ix) {
+            self.selected = ix;
+            self.armed = Some(ix);
+            cx.notify();
+            return;
+        }
+        self.armed = None;
+        let result = match &item.action {
+            Action::Launch(app) => lamhix_core::launch(app),
+            Action::Open(target) => lamhix_core::open_target(target),
+            Action::Copy(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                Ok(())
             }
-            Err(err) => log::error!("could not launch {}: {err:#}", app.name),
+            Action::SetQuery(text) => {
+                let text = text.clone();
+                self.input.update(cx, |input, cx| input.set_text(&text, cx));
+                return;
+            }
+        };
+        match result {
+            Ok(()) => {
+                log::info!("{} {}", item.action.verb(), item.title);
+                self.catalog
+                    .update(cx, |catalog, _| catalog.record_launch(&item.id));
+            }
+            Err(err) => log::error!("could not {} {}: {err:#}", item.action.verb(), item.title),
         }
         self.hide(window, cx);
     }
@@ -428,91 +438,90 @@ impl Launcher {
         self.catalog.update(cx, |_, cx| Catalog::rescan(cx));
     }
 
-    fn render_answer(&self, answer: &calc::Answer, cx: &mut Context<Self>) -> AnyElement {
-        let selected = self.selected == 0;
-        div()
-            .id("answer")
-            .relative()
-            .h(px(ROW_HEIGHT))
-            .w_full()
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_3()
-            .rounded_lg()
-            .cursor_pointer()
-            .when(selected, |row| row.bg(rgba(colors::ACCENT_SOFT)))
-            .on_click(cx.listener(|this, _, window, cx| this.launch(0, window, cx)))
-            .child(
-                div()
-                    .size(px(ICON_SIZE))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .bg(rgb(colors::TILE))
-                    .text_color(rgb(colors::FAST))
-                    .child("="),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(answer.text.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(rgb(colors::MUTED))
-                    .child("Calculator"),
-            )
-            .when(selected, |row| row.child(keycap("enter = copy")))
-            .into_any_element()
-    }
-
     fn render_row(&mut self, ix: usize, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        if ix == 0
-            && let Some(answer) = self.answer.clone()
-        {
-            return self.render_answer(&answer, cx);
-        }
-        let Some(app) = self.app_at(ix).cloned() else {
+        let Some(item) = self.items.get(ix) else {
             return div().into_any_element();
         };
-        let app = &app;
         let selected = ix == self.selected;
-        let name: SharedString = app.name.clone().into();
-        let matched = self.searcher.match_indices(query, &app.name);
+        let armed = self.armed == Some(ix);
+        let title: SharedString = item.title.clone().into();
         let highlight = HighlightStyle {
             color: Some(rgb(colors::ACCENT).into()),
             font_weight: Some(FontWeight::SEMIBOLD),
             ..Default::default()
         };
-        let label = StyledText::new(name.clone()).with_highlights(
-            char_ranges_to_byte_ranges(&app.name, &matched)
+        let matched = if item.highlight {
+            self.searcher.match_indices(query, &item.title)
+        } else {
+            Vec::new()
+        };
+        let label = StyledText::new(title.clone()).with_highlights(
+            char_ranges_to_byte_ranges(&item.title, &matched)
                 .into_iter()
                 .map(|range| (range, highlight)),
         );
-        let icon = match self.icons.get(&app.id) {
-            Some(source) => img(source.clone())
+        let icon = match &item.glyph {
+            Glyph::App(id) => match self.icons.get(id) {
+                Some(source) => img(source.clone())
+                    .size(px(ICON_SIZE))
+                    .flex_none()
+                    .into_any_element(),
+                None => letter_tile(&title).into_any_element(),
+            },
+            Glyph::Text(text) => glyph_tile(text.clone()).into_any_element(),
+            Glyph::Color(color) => div()
                 .size(px(ICON_SIZE))
                 .flex_none()
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(colors::BORDER))
+                .bg(rgb(*color))
                 .into_any_element(),
-            None => letter_tile(&name).into_any_element(),
         };
-        let kind = if app.packaged { "Store app" } else { "App" };
-        let hint: Option<SharedString> = if selected {
-            Some("enter".into())
+        let hint: Option<AnyElement> = if armed {
+            Some(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(colors::WARN))
+                    .child("press enter again")
+                    .into_any_element(),
+            )
+        } else if selected {
+            let verb = item.action.verb();
+            Some(
+                keycap(if verb == "open" {
+                    "enter".to_string()
+                } else {
+                    format!("enter = {verb}")
+                })
+                .into_any_element(),
+            )
         } else if ix < 9 {
-            Some(format!("{QUICK_PREFIX}{}", ix + 1).into())
+            Some(keycap(format!("{QUICK_PREFIX}{}", ix + 1)).into_any_element())
         } else {
             None
         };
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .truncate()
+                    .when(item.large, |title| {
+                        title.text_size(px(18.)).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(label),
+            )
+            .children(item.subtitle.clone().map(|subtitle| {
+                div()
+                    .truncate()
+                    .text_xs()
+                    .text_color(rgb(colors::MUTED))
+                    .child(subtitle)
+            }));
 
         div()
             .id(ix)
@@ -527,6 +536,7 @@ impl Launcher {
             .cursor_pointer()
             .hover(|row| row.bg(rgba(0xffffff08)))
             .when(selected, |row| {
+                let bar = if armed { colors::WARN } else { colors::ACCENT };
                 row.bg(rgba(colors::ACCENT_SOFT)).child(
                     div()
                         .absolute()
@@ -535,20 +545,20 @@ impl Launcher {
                         .bottom(px(12.))
                         .w(px(3.))
                         .rounded_full()
-                        .bg(rgb(colors::ACCENT)),
+                        .bg(rgb(bar)),
                 )
             })
             .on_click(cx.listener(move |this, _, window, cx| this.launch(ix, window, cx)))
             .child(icon)
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(text)
             .child(
                 div()
                     .flex_none()
                     .text_xs()
                     .text_color(rgb(colors::MUTED))
-                    .child(kind),
+                    .child(item.kind),
             )
-            .children(hint.map(keycap))
+            .children(hint)
             .into_any_element()
     }
 }
@@ -589,6 +599,19 @@ fn letter_tile(name: &str) -> impl IntoElement + use<> {
         .text_color(rgb(colors::ACCENT))
         .text_sm()
         .child(initial)
+}
+
+fn glyph_tile(text: String) -> impl IntoElement {
+    div()
+        .size(px(ICON_SIZE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .bg(rgb(colors::TILE))
+        .text_color(rgb(colors::FAST))
+        .child(text)
 }
 
 fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
@@ -715,7 +738,7 @@ impl Render for Launcher {
                             .flex()
                             .gap_3()
                             .children(speed)
-                            .child(format!("{} apps", self.results.len())),
+                            .child(format!("{count} results")),
                     )
                     .child(
                         div()

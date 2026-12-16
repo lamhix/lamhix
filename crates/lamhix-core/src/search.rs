@@ -41,6 +41,21 @@ impl Searcher {
         frecency: &Frecency,
         now: u64,
     ) -> Vec<usize> {
+        self.rank_scored(query, apps, frecency, now)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// [`Self::rank`] with each app's score (match quality plus frecency bonus), so other
+    /// kinds of results can be merged in by [`Self::score`].
+    pub fn rank_scored(
+        &mut self,
+        query: &str,
+        apps: &[AppEntry],
+        frecency: &Frecency,
+        now: u64,
+    ) -> Vec<(usize, f32)> {
         let bonus =
             |app: &AppEntry| (frecency.score(&app.id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP);
         let query = query.trim();
@@ -79,7 +94,35 @@ impl Searcher {
                 }
             })
         });
-        scored.into_iter().map(|(i, _)| i).collect()
+        scored
+    }
+
+    /// How well `query` matches any of `texts` (best one), plus the frecency bonus of `id`;
+    /// `None` if none match. Comparable with [`Self::rank_scored`] scores.
+    pub fn score<'a>(
+        &mut self,
+        query: &str,
+        texts: impl IntoIterator<Item = &'a str>,
+        id: &str,
+        frecency: &Frecency,
+        now: u64,
+    ) -> Option<f32> {
+        let query = query.trim();
+        let bonus = (frecency.score(id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP);
+        if query.is_empty() {
+            return Some(bonus);
+        }
+        let patterns = patterns(query);
+        let mut best = None;
+        for text in texts {
+            let haystack = Utf32Str::new(text, &mut self.buf);
+            let score = patterns
+                .iter()
+                .filter_map(|p| p.score(haystack, &mut self.matcher))
+                .max();
+            best = best.max(score);
+        }
+        best.map(|s| s as f32 + bonus)
     }
 
     /// Char positions in `name` that `query` matched, sorted, for highlighting.

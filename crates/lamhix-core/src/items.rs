@@ -1,0 +1,110 @@
+//! One row in the launcher, whatever produced it: an app, a calculator answer, a command…
+
+use crate::apps::AppEntry;
+
+/// What Enter does on a row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Launch(Box<AppEntry>),
+    /// Put text on the clipboard.
+    Copy(String),
+    /// Open a URL or path with the system's default handler.
+    Open(String),
+    /// Replace the search text (enters a mode such as clipboard history).
+    SetQuery(String),
+}
+
+impl Action {
+    /// Verb for the Enter hint.
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Self::Launch(_) | Self::Open(_) => "open",
+            Self::Copy(_) => "copy",
+            Self::SetQuery(_) => "go",
+        }
+    }
+}
+
+/// The picture at the start of a row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Glyph {
+    /// The icon of the app with this id, or its initial while icons load.
+    App(String),
+    /// A symbol or emoji drawn as text.
+    Text(String),
+    /// A colour swatch, 0xRRGGBB.
+    Color(u32),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    /// Stable id, used for frecency. Apps use their [`AppEntry::id`].
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    /// Short label on the right: "App", "Calculator"…
+    pub kind: &'static str,
+    pub glyph: Glyph,
+    pub action: Action,
+    /// Highlight the query's matched letters in the title.
+    pub highlight: bool,
+    /// Ask for a second Enter before acting (restart, shut down…).
+    pub confirm: bool,
+    /// Draw the title large (answers).
+    pub large: bool,
+}
+
+impl Item {
+    pub fn new(id: impl Into<String>, title: impl Into<String>, action: Action) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            subtitle: None,
+            kind: "",
+            glyph: Glyph::Text("•".into()),
+            action,
+            highlight: false,
+            confirm: false,
+            large: false,
+        }
+    }
+
+    pub fn app(app: &AppEntry) -> Self {
+        Self {
+            kind: if app.packaged { "Store app" } else { "App" },
+            glyph: Glyph::App(app.id.clone()),
+            highlight: true,
+            ..Self::new(&app.id, &app.name, Action::Launch(Box::new(app.clone())))
+        }
+    }
+
+    pub fn kind(mut self, kind: &'static str) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn glyph(mut self, glyph: Glyph) -> Self {
+        self.glyph = glyph;
+        self
+    }
+
+    pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    pub fn highlighted(mut self) -> Self {
+        self.highlight = true;
+        self
+    }
+
+    pub fn confirmed(mut self) -> Self {
+        self.confirm = true;
+        self
+    }
+
+    pub fn large(mut self) -> Self {
+        self.large = true;
+        self
+    }
+}
