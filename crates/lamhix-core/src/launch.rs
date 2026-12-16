@@ -36,3 +36,30 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
 pub fn open_target(target: &str) -> anyhow::Result<()> {
     open::that_detached(target).with_context(|| format!("opening {target}"))
 }
+
+/// Show `path` selected in the file manager (its folder, where selecting isn't possible).
+pub fn reveal(path: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{path}"))
+            .spawn()
+            .context("running explorer")?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .args(["-R", path])
+            .spawn()
+            .context("running open -R")?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let folder = std::path::Path::new(path)
+            .parent()
+            .map_or(path.into(), |p| p.to_string_lossy().into_owned());
+        open_target(&folder)
+    }
+}

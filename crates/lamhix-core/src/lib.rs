@@ -1,6 +1,7 @@
 //! The UI-free heart of Lamhix: finding apps, ranking them, launching them.
 //! Kept free of GPUI so it builds and tests in seconds.
 
+pub mod actions;
 pub mod apps;
 pub mod bookmarks;
 pub mod calc;
@@ -36,5 +37,5 @@ pub mod app_cache {
 pub use frecency::{Frecency, now_secs};
 pub use icons::{Icon, load_icons};
 pub use items::{Action, Glyph, Item};
-pub use launch::{launch, open_target};
+pub use launch::{launch, open_target, reveal};
 pub use search::Searcher;

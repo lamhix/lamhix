@@ -26,8 +26,22 @@ use crate::text_input::{InputEdited, TextInput, primary};
 actions!(
     launcher,
     [
-        SelectNext, SelectPrev, Confirm, Dismiss, Quit, Rescan, Quick1, Quick2, Quick3, Quick4,
-        Quick5, Quick6, Quick7, Quick8, Quick9
+        SelectNext,
+        SelectPrev,
+        Confirm,
+        Dismiss,
+        Quit,
+        Rescan,
+        ToggleActions,
+        Quick1,
+        Quick2,
+        Quick3,
+        Quick4,
+        Quick5,
+        Quick6,
+        Quick7,
+        Quick8,
+        Quick9
     ]
 );
 
@@ -58,6 +72,17 @@ mod colors {
 const QUICK_PREFIX: &str = "⌥";
 #[cfg(not(target_os = "macos"))]
 const QUICK_PREFIX: &str = "Alt ";
+#[cfg(target_os = "macos")]
+const ACTIONS_KEY: &str = "⌘K";
+#[cfg(not(target_os = "macos"))]
+const ACTIONS_KEY: &str = "Ctrl K";
+
+/// The open action panel: what it is for and what it offers.
+struct ActionPanel {
+    item: Item,
+    actions: Vec<(String, Action)>,
+    selected: usize,
+}
 
 macro_rules! quick_bindings {
     ($($action:ident => $key:literal),* $(,)?) => {
@@ -76,6 +101,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
         KeyBinding::new(primary!("r"), Rescan, Some(CONTEXT)),
+        KeyBinding::new(primary!("k"), ToggleActions, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
     ]);
     cx.bind_keys(quick_bindings!(
@@ -241,6 +267,8 @@ pub struct Launcher {
     selected: usize,
     /// Row waiting for a second Enter (restart, shut down…).
     armed: Option<usize>,
+    /// The action panel (Ctrl+K / Cmd+K), when open.
+    panel: Option<ActionPanel>,
     /// Open windows, listed when the query asks for them.
     windows: Vec<lamhix_core::open_windows::OpenWindow>,
     scroll: UniformListScrollHandle,
@@ -291,6 +319,7 @@ impl Launcher {
             items: Vec::new(),
             selected: 0,
             armed: None,
+            panel: None,
             windows: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             visible: show,
@@ -383,6 +412,7 @@ impl Launcher {
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
+        self.panel = None;
         self.selected = 0;
         self.armed = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -394,7 +424,10 @@ impl Launcher {
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        if self.row_count() > 0 {
+        if let Some(panel) = &mut self.panel {
+            panel.selected = (panel.selected + 1) % panel.actions.len();
+            cx.notify();
+        } else if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
             self.armed = None;
             self.scroll
@@ -404,7 +437,11 @@ impl Launcher {
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
-        if self.row_count() > 0 {
+        if let Some(panel) = &mut self.panel {
+            let count = panel.actions.len();
+            panel.selected = (panel.selected + count - 1) % count;
+            cx.notify();
+        } else if self.row_count() > 0 {
             self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
             self.armed = None;
             self.scroll
@@ -414,7 +451,27 @@ impl Launcher {
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.panel.take() {
+            if let Some((_, action)) = panel.actions.into_iter().nth(panel.selected) {
+                self.perform(panel.item, action, window, cx);
+            }
+            return;
+        }
         self.launch(self.selected, window, cx);
+    }
+
+    fn toggle_actions(&mut self, _: &ToggleActions, _: &mut Window, cx: &mut Context<Self>) {
+        if self.panel.take().is_none()
+            && let Some(item) = self.items.get(self.selected).cloned()
+        {
+            let actions = lamhix_core::actions::for_item(&item, &self.catalog.read(cx).frecency);
+            self.panel = Some(ActionPanel {
+                item,
+                actions,
+                selected: 0,
+            });
+        }
+        cx.notify();
     }
 
     fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -428,7 +485,43 @@ impl Launcher {
             return;
         }
         self.armed = None;
-        let result = match &item.action {
+        let action = item.action.clone();
+        self.perform(item, action, window, cx);
+    }
+
+    /// Do `action` for `item` (its Enter action, or one from the action panel).
+    fn perform(&mut self, item: Item, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let result = match &action {
+            Action::Reveal(path) => lamhix_core::reveal(path),
+            Action::TogglePin(id) => {
+                let id = id.clone();
+                self.catalog.update(cx, |catalog, _| {
+                    catalog.change_frecency(|f| {
+                        let pinned = f.toggle_pin(&id);
+                        log::info!("{} {id}", if pinned { "pinned" } else { "unpinned" });
+                    })
+                });
+                self.refresh(cx);
+                return;
+            }
+            Action::Forget(id) => {
+                let id = id.clone();
+                self.catalog
+                    .update(cx, |catalog, _| catalog.change_frecency(|f| f.forget(&id)));
+                self.refresh(cx);
+                return;
+            }
+            Action::CloseWindow(id) => {
+                native::close_window(*id);
+                self.windows.retain(|w| w.id != *id);
+                self.refresh(cx);
+                return;
+            }
+            Action::DeleteClip(text) => {
+                crate::clipboard_watch::remove(text, cx);
+                self.refresh(cx);
+                return;
+            }
             Action::Launch(app) => lamhix_core::launch(app),
             Action::Open(target) => lamhix_core::open_target(target),
             Action::Copy(text) => {
@@ -478,19 +571,21 @@ impl Launcher {
         };
         match result {
             Ok(()) => {
-                log::info!("{} {}", item.action.verb(), item.id);
+                log::info!("{} {}", action.verb(), item.id);
                 // Remember what was picked, not one-off answers (a password, a clip).
-                let remember = matches!(
-                    item.action,
-                    Action::Launch(_) | Action::Open(_) | Action::Run(_)
-                ) || item.id.starts_with("emoji:")
+                let remember = action == item.action
+                    && matches!(
+                        item.action,
+                        Action::Launch(_) | Action::Open(_) | Action::Run(_)
+                    )
+                    || item.id.starts_with("emoji:")
                     || item.id.starts_with("snippet:");
                 if remember {
                     self.catalog
                         .update(cx, |catalog, _| catalog.record_launch(&item.id));
                 }
             }
-            Err(err) => log::error!("could not {} {}: {err:#}", item.action.verb(), item.title),
+            Err(err) => log::error!("could not {} {}: {err:#}", action.verb(), item.title),
         }
         self.hide(window, cx);
     }
@@ -531,6 +626,10 @@ impl Launcher {
     }
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel.take().is_some() {
+            cx.notify();
+            return;
+        }
         self.hide(window, cx);
     }
 
@@ -657,10 +756,69 @@ impl Launcher {
                     .flex_none()
                     .text_xs()
                     .text_color(rgb(colors::MUTED))
-                    .child(item.kind),
+                    .child(if item.pinned {
+                        format!("★ {}", item.kind)
+                    } else {
+                        item.kind.to_string()
+                    }),
             )
             .children(hint)
             .into_any_element()
+    }
+}
+
+impl Launcher {
+    fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let panel = self.panel.as_ref()?;
+        let rows = panel.actions.iter().enumerate().map(|(ix, (label, _))| {
+            div()
+                .id(("action", ix))
+                .h(px(32.))
+                .px_3()
+                .flex()
+                .items_center()
+                .justify_between()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|row| row.bg(rgba(0xffffff0a)))
+                .when(ix == panel.selected, |row| {
+                    row.bg(rgba(colors::ACCENT_SOFT))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(panel) = &mut this.panel {
+                        panel.selected = ix;
+                    }
+                    this.confirm(&Confirm, window, cx);
+                }))
+                .child(label.clone())
+                .when(ix == 0, |row| row.child(keycap("enter")))
+        });
+        Some(
+            div()
+                .absolute()
+                .right(px(12.))
+                .bottom(px(8.))
+                .w(px(280.))
+                .p_1()
+                .flex()
+                .flex_col()
+                .rounded_lg()
+                .border_1()
+                .border_color(rgba(colors::BORDER))
+                .bg(rgb(0x181a26))
+                .shadow_lg()
+                .child(
+                    div()
+                        .px_3()
+                        .py_1p5()
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(colors::MUTED))
+                        .child(panel.item.title.clone()),
+                )
+                .children(rows)
+                .into_any_element(),
+        )
     }
 }
 
@@ -782,6 +940,7 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
+            .on_action(cx.listener(Self::toggle_actions))
             .on_action(cx.listener(|this, _: &Quick1, w, cx| this.launch(0, w, cx)))
             .on_action(cx.listener(|this, _: &Quick2, w, cx| this.launch(1, w, cx)))
             .on_action(cx.listener(|this, _: &Quick3, w, cx| this.launch(2, w, cx)))
@@ -823,7 +982,16 @@ impl Render for Launcher {
                     ),
             )
             .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(list)
+                    .children(self.render_panel(cx)),
+            )
             .child(
                 div()
                     .px_4()
@@ -848,6 +1016,13 @@ impl Render for Launcher {
                             .items_center()
                             .gap_3()
                             .child(div().flex().gap_1().child(keycap("enter")).child("open"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_1()
+                                    .child(keycap(ACTIONS_KEY))
+                                    .child("actions"),
+                            )
                             .child(
                                 div()
                                     .flex()

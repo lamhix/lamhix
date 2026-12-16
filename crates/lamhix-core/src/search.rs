@@ -10,6 +10,19 @@ use crate::frecency::Frecency;
 /// daily wins a close race, small enough that a clearly better match still wins.
 const FRECENCY_WEIGHT: f32 = 12.0;
 const FRECENCY_CAP: f32 = 240.0;
+/// Pinned results: always on top of the list you see on opening, and a strong lift when
+/// they match a search.
+const PIN_BROWSING: f32 = 100_000.0;
+const PIN_SEARCHING: f32 = 120.0;
+
+fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
+    let pin = match (frecency.is_pinned(id), browsing) {
+        (false, _) => 0.,
+        (true, true) => PIN_BROWSING,
+        (true, false) => PIN_SEARCHING,
+    };
+    (frecency.score(id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP) + pin
+}
 
 fn patterns(query: &str) -> Vec<Pattern> {
     let normalized = crate::layouts::normalize_arabic(query);
@@ -59,9 +72,8 @@ impl Searcher {
         frecency: &Frecency,
         now: u64,
     ) -> Vec<(usize, f32)> {
-        let bonus =
-            |app: &AppEntry| (frecency.score(&app.id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP);
         let query = query.trim();
+        let bonus = |app: &AppEntry| bonus(frecency, &app.id, now, query.is_empty());
 
         let mut scored: Vec<(usize, f32)> = if query.is_empty() {
             apps.iter()
@@ -132,7 +144,7 @@ impl Searcher {
         now: u64,
     ) -> Option<f32> {
         let query = query.trim();
-        let bonus = (frecency.score(id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP);
+        let bonus = bonus(frecency, id, now, query.is_empty());
         if query.is_empty() {
             return Some(bonus);
         }

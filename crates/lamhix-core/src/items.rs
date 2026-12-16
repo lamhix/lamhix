@@ -20,6 +20,15 @@ pub enum Action {
     /// Start a timer: seconds and a label (may be empty).
     StartTimer(u64, String),
     CancelTimer(u64),
+    /// Show a file or folder in the file manager.
+    Reveal(String),
+    /// Pin or unpin the item with this id.
+    TogglePin(String),
+    /// Forget how often this id was used.
+    Forget(String),
+    CloseWindow(u64),
+    /// Remove this text from clipboard history.
+    DeleteClip(String),
 }
 
 impl Action {
@@ -34,6 +43,11 @@ impl Action {
             Self::Paste(_) => "paste",
             Self::StartTimer(..) => "start",
             Self::CancelTimer(_) => "cancel",
+            Self::Reveal(_) => "show",
+            Self::TogglePin(_) => "pin",
+            Self::Forget(_) => "reset",
+            Self::CloseWindow(_) => "close",
+            Self::DeleteClip(_) => "delete",
         }
     }
 }
@@ -65,6 +79,8 @@ pub struct Item {
     pub confirm: bool,
     /// Draw the title large (answers).
     pub large: bool,
+    /// Pinned to the top by the user.
+    pub pinned: bool,
 }
 
 impl Item {
@@ -79,6 +95,7 @@ impl Item {
             highlight: false,
             confirm: false,
             large: false,
+            pinned: false,
         }
     }
 

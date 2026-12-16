@@ -117,7 +117,12 @@ impl Catalog {
     }
 
     pub fn record_launch(&mut self, id: &str) {
-        self.frecency.record(id, lamhix_core::now_secs());
+        self.change_frecency(|frecency| frecency.record(id, lamhix_core::now_secs()));
+    }
+
+    /// Change usage or pins and save them.
+    pub fn change_frecency(&mut self, change: impl FnOnce(&mut lamhix_core::Frecency)) {
+        change(&mut self.frecency);
         if let Some(path) = &self.frecency_path
             && let Err(err) = self.frecency.save(path)
         {

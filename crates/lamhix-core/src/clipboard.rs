@@ -74,6 +74,13 @@ impl History {
         self.clips.clear();
     }
 
+    /// Remove one clip; returns whether it was there.
+    pub fn remove(&mut self, text: &str) -> bool {
+        let before = self.clips.len();
+        self.clips.retain(|clip| clip.text != text);
+        self.clips.len() != before
+    }
+
     /// What [`save_to`] writes, so the write can happen off the UI thread.
     pub fn snapshot(&self) -> (Option<PathBuf>, Vec<Clip>) {
         (self.path.clone(), self.clips.clone())

@@ -92,6 +92,14 @@ pub fn clips(cx: &App) -> &[Clip] {
         .map_or(&[], |state| state.history.clips())
 }
 
+pub fn remove(text: &str, cx: &mut App) {
+    if cx.has_global::<ClipboardHistory>()
+        && cx.global_mut::<ClipboardHistory>().history.remove(text)
+    {
+        save(cx);
+    }
+}
+
 pub fn clear(cx: &mut App) {
     if cx.has_global::<ClipboardHistory>() {
         cx.global_mut::<ClipboardHistory>().history.clear();

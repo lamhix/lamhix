@@ -127,8 +127,22 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         .into_iter()
         .map(|(i, score)| (Item::app(&sources.apps[i]), score))
         .collect();
-    if !query.trim().is_empty() {
-        let specs: Vec<_> = COMMANDS.iter().collect();
+    // Commands and the rest only show once something is typed, unless pinned.
+    let browsing = query.trim().is_empty();
+    let specs: Vec<_> = COMMANDS
+        .iter()
+        .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
+        .collect();
+    if browsing {
+        ranked.extend(commands::matching(
+            searcher,
+            query,
+            sources.frecency,
+            sources.now,
+            &specs,
+        ));
+        ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    } else {
         ranked.extend(commands::matching(
             searcher,
             query,
@@ -152,6 +166,9 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
+    for item in &mut items {
+        item.pinned = sources.frecency.is_pinned(&item.id);
+    }
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }
@@ -208,6 +225,20 @@ pub(crate) mod tests {
             titles("youtube", &apps),
             vec!["YouTube Music", "Search Google for “youtube”"]
         );
+    }
+
+    #[test]
+    fn pinned_items_lead_the_list_when_browsing() {
+        let apps = [app("Alpha"), app("Zulu")];
+        let mut frecency = Frecency::default();
+        frecency.toggle_pin("zulu");
+        frecency.toggle_pin("cmd:lock");
+        let sources = Sources::new(&apps, &frecency, 0);
+        let items = build(&mut Searcher::default(), "", &sources);
+        let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles[..2], ["Zulu", "Lock Screen"]);
+        assert!(items[0].pinned);
+        assert_eq!(titles[2], "Alpha");
     }
 
     #[test]

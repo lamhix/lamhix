@@ -56,6 +56,14 @@ pub fn focus_window(id: u64) {
     let _ = id;
 }
 
+/// Ask a window to close (like clicking its close button).
+pub fn close_window(id: u64) {
+    #[cfg(target_os = "windows")]
+    windows_impl::close_window(id);
+    #[cfg(not(target_os = "windows"))]
+    let _ = id;
+}
+
 /// Move the window that was in front before Lamhix showed. Windows only for now.
 pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     #[cfg(target_os = "windows")]
@@ -257,6 +265,15 @@ mod windows_impl {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
             let _ = SetForegroundWindow(hwnd);
+        }
+    }
+
+    pub fn close_window(id: u64) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        let hwnd = HWND(id as usize as *mut _);
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
     }
 

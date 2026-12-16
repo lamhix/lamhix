@@ -19,6 +19,9 @@ pub struct Usage {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Frecency {
     entries: HashMap<String, Usage>,
+    /// Ids the user pinned to the top, in pin order.
+    #[serde(default)]
+    pinned: Vec<String>,
 }
 
 impl Frecency {
@@ -57,6 +60,26 @@ impl Frecency {
         let usage = self.entries.entry(id.to_string()).or_default();
         usage.count = usage.count.saturating_add(1);
         usage.last_used = now;
+    }
+
+    pub fn is_pinned(&self, id: &str) -> bool {
+        self.pinned.iter().any(|p| p == id)
+    }
+
+    /// Pin or unpin; returns whether it is now pinned.
+    pub fn toggle_pin(&mut self, id: &str) -> bool {
+        if self.is_pinned(id) {
+            self.pinned.retain(|p| p != id);
+            false
+        } else {
+            self.pinned.push(id.to_string());
+            true
+        }
+    }
+
+    /// Forget how often `id` was used (its pin stays).
+    pub fn forget(&mut self, id: &str) {
+        self.entries.remove(id);
     }
 
     pub fn usage(&self, id: &str) -> Option<Usage> {
@@ -119,6 +142,17 @@ mod tests {
                 last_used: 42
             })
         );
+    }
+
+    #[test]
+    fn pins_toggle_and_survive_old_files() {
+        let mut f = Frecency::default();
+        assert!(f.toggle_pin("zed"));
+        assert!(f.is_pinned("zed"));
+        assert!(!f.toggle_pin("zed"));
+        // Files written before pins existed still load.
+        let old: Frecency = serde_json::from_str(r#"{"entries":{}}"#).unwrap();
+        assert!(!old.is_pinned("zed"));
     }
 
     #[test]
