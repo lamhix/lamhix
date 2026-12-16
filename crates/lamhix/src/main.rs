@@ -5,6 +5,7 @@
 //! - `lamhix`: start (or show the already running one).
 //! - `lamhix --hidden`: start without showing the window (for autostart).
 //! - `lamhix toggle | show | hide`: control the running one (bind these on Wayland).
+//! - `lamhix autostart [on|off]`: start at login, or check whether it does.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -36,6 +37,9 @@ fn main() {
         eprintln!("Lamhix is not running. Start it with `lamhix --hidden`.");
         std::process::exit(1);
     }
+    if args.first().map(String::as_str) == Some("autostart") {
+        std::process::exit(autostart_command(args.get(1).map(String::as_str)));
+    }
     let start_hidden = args.iter().any(|arg| arg == "--hidden");
     // Single instance: hand over to the copy that is already running.
     if ipc::is_running() {
@@ -60,4 +64,24 @@ fn main() {
                 launcher::toggle(started, cx);
             }
         });
+}
+
+/// `lamhix autostart [on|off]`: turn starting at login on or off, or print whether it is.
+fn autostart_command(arg: Option<&str>) -> i32 {
+    let result = match arg {
+        Some("on") => autostart::set_enabled(true),
+        Some("off") => autostart::set_enabled(false),
+        None | Some("status") => Ok(()),
+        Some(other) => {
+            eprintln!("unknown option `{other}`: use `lamhix autostart on|off`");
+            return 2;
+        }
+    };
+    if let Err(err) = result {
+        eprintln!("{err:#}");
+        return 1;
+    }
+    let state = if autostart::is_enabled() { "on" } else { "off" };
+    println!("Start at login: {state}");
+    0
 }
