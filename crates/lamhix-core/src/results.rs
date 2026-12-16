@@ -9,16 +9,24 @@ use crate::commands::{self, COMMANDS};
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
+use crate::web;
 
 /// Everything results can come from.
 pub struct Sources<'a> {
     pub apps: &'a [AppEntry],
     pub frecency: &'a Frecency,
     pub now: u64,
+    /// Engine for the "Search the web" row, by name or prefix (see [`web::SITES`]).
+    pub search_engine: &'a str,
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
-    let mut items = answers(query);
+    // An explicit site prefix ("yt lofi") is what the user asked for: first.
+    let mut items: Vec<Item> = web::prefixed(query)
+        .into_iter()
+        .chain(web::translate(query))
+        .collect();
+    items.extend(answers(query));
 
     // Apps and commands, merged by score. Apps come first on equal scores (stable sort),
     // and commands only show once something is typed.
@@ -39,6 +47,9 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
+    if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
+        items.extend(web::fallback(query, web::engine(sources.search_engine)));
+    }
     items
 }
 
@@ -53,6 +64,7 @@ fn answers(query: &str) -> Vec<Item> {
                 .large(),
         );
     }
+    items.extend(web::address(query));
     items
 }
 
@@ -78,6 +90,7 @@ pub(crate) mod tests {
             apps,
             frecency: &frecency,
             now: 0,
+            search_engine: "google",
         };
         build(&mut Searcher::default(), query, &sources)
             .into_iter()
@@ -86,10 +99,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn web_rows_go_first_when_asked_for_and_last_otherwise() {
+        let apps = [app("YouTube Music")];
+        assert_eq!(titles("yt lofi", &apps)[0], "Search YouTube for “lofi”");
+        assert_eq!(titles("github.com", &apps)[0], "Open github.com");
+        assert_eq!(
+            titles("youtube", &apps),
+            vec!["YouTube Music", "Search Google for “youtube”"]
+        );
+    }
+
+    #[test]
     fn answers_come_before_apps() {
         let apps = [app("Calculator"), app("Steam")];
-        assert_eq!(titles("2+2", &apps), vec!["4"]);
-        assert_eq!(titles("calc", &apps), vec!["Calculator"]);
+        assert_eq!(titles("2+2", &apps), vec!["4", "Search Google for “2+2”"]);
+        assert_eq!(
+            titles("calc", &apps),
+            vec!["Calculator", "Search Google for “calc”"]
+        );
         assert_eq!(titles("", &apps), vec!["Calculator", "Steam"]);
     }
 }

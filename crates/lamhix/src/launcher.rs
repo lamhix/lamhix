@@ -360,6 +360,7 @@ impl Launcher {
             apps: &self.apps,
             frecency: &catalog.frecency,
             now: now_secs(),
+            search_engine: "google",
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
