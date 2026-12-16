@@ -88,6 +88,8 @@ pub fn bind_keys(cx: &mut App) {
 struct LauncherWindow {
     handle: Option<WindowHandle<Launcher>>,
     opening: bool,
+    /// Text for a window that is still being created (`lamhix search` on a cold start).
+    pending_query: Option<String>,
 }
 impl Global for LauncherWindow {}
 
@@ -134,6 +136,23 @@ pub fn show(requested_at: Instant, cx: &mut App) {
         return;
     }
     open(requested_at, true, cx);
+}
+
+/// Show the launcher with `text` typed into it.
+pub fn search(text: String, requested_at: Instant, cx: &mut App) {
+    show(requested_at, cx);
+    if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        handle
+            .update(cx, |launcher, _, cx| {
+                launcher
+                    .input
+                    .update(cx, |input, cx| input.set_text(&text, cx));
+            })
+            .ok();
+    } else {
+        // Still being created: type it once the window exists.
+        cx.default_global::<LauncherWindow>().pending_query = Some(text);
+    }
 }
 
 /// Hide the launcher if it is showing.
@@ -188,6 +207,15 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
             match result {
                 Ok(handle) => {
                     state.handle = Some(handle);
+                    if let Some(text) = state.pending_query.take() {
+                        handle
+                            .update(cx, |launcher, _, cx| {
+                                launcher
+                                    .input
+                                    .update(cx, |input, cx| input.set_text(&text, cx));
+                            })
+                            .ok();
+                    }
                     if show {
                         cx.activate(true);
                     }

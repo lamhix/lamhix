@@ -5,6 +5,7 @@
 //! - `lamhix`: start (or show the already running one).
 //! - `lamhix --hidden`: start without showing the window (for autostart).
 //! - `lamhix toggle | show | hide`: control the running one (bind these on Wayland).
+//! - `lamhix search <text>`: show it with `<text>` already typed.
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -30,7 +31,7 @@ fn main() {
     .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    if let Some(command) = args.first().and_then(|arg| ipc::Command::parse(arg)) {
+    if let Some(command) = ipc::Command::parse(&args.join(" ")) {
         if ipc::send(command) {
             return;
         }

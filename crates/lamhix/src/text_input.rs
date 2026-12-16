@@ -113,6 +113,16 @@ impl TextInput {
         &self.content
     }
 
+    /// Replace the text and put the cursor at its end.
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.content = text.to_string().into();
+        self.selected_range = self.content.len()..self.content.len();
+        self.selection_reversed = false;
+        self.marked_range = None;
+        cx.emit(InputEdited);
+        cx.notify();
+    }
+
     /// Empty the field (used when the launcher is shown again).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if self.content.is_empty() {

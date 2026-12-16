@@ -15,28 +15,36 @@ use interprocess::local_socket::{
 use crate::launcher;
 
 /// What a client can ask for. One per line on the socket.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Toggle,
     Show,
     Hide,
+    /// Show the launcher with this text already typed.
+    Search(String),
 }
 
 impl Command {
+    /// Parse one line from the socket, or the words after `lamhix` on the command line.
     pub fn parse(text: &str) -> Option<Self> {
-        match text.trim() {
+        let text = text.trim();
+        let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
+        match word {
             "toggle" => Some(Self::Toggle),
             "show" => Some(Self::Show),
             "hide" => Some(Self::Hide),
+            "search" => Some(Self::Search(rest.trim().to_string())),
             _ => None,
         }
     }
 
-    fn as_str(self) -> &'static str {
+    fn to_line(&self) -> String {
         match self {
-            Self::Toggle => "toggle",
-            Self::Show => "show",
-            Self::Hide => "hide",
+            Self::Toggle => "toggle".into(),
+            Self::Show => "show".into(),
+            Self::Hide => "hide".into(),
+            // One command per line: keep the text on it.
+            Self::Search(text) => format!("search {}", text.replace(['\n', '\r'], " ")),
         }
     }
 }
@@ -63,7 +71,7 @@ pub fn send(command: Command) -> bool {
         return false;
     };
     stream
-        .write_all(format!("{}\n", command.as_str()).as_bytes())
+        .write_all(format!("{}\n", command.to_line()).as_bytes())
         .is_ok()
 }
 
@@ -103,6 +111,7 @@ pub fn serve(cx: &mut App) {
                 Command::Toggle => launcher::toggle(at, cx),
                 Command::Show => launcher::show(at, cx),
                 Command::Hide => launcher::hide(cx),
+                Command::Search(text) => launcher::search(text, at, cx),
             });
         }
     })
@@ -119,5 +128,11 @@ mod tests {
         assert_eq!(Command::parse(" show "), Some(Command::Show));
         assert_eq!(Command::parse("hide"), Some(Command::Hide));
         assert_eq!(Command::parse("rm -rf"), None);
+        assert_eq!(
+            Command::parse("search 5 km to mi\n"),
+            Some(Command::Search("5 km to mi".into()))
+        );
+        let line = Command::Search("a\nb".into()).to_line();
+        assert_eq!(Command::parse(&line), Some(Command::Search("a b".into())));
     }
 }
