@@ -1,10 +1,12 @@
+<img src="assets/lamhix-128.png" width="96" alt="Lamhix icon">
+
 # Lamhix
 
 A fast, native launcher for Windows, macOS and Linux, built in Rust with [GPUI](https://github.com/zed-industries/gpui).
 
 ![Lamhix on Windows](docs/screenshot-windows.png)
 
-**Status:** early prototype. App search and launching.
+**Status:** early prototype: apps, commands, files, bookmarks, clipboard, snippets, maths, currency, prayer times, timers and window layouts.
 
 | Measured on Windows 11 (release build) | |
 |---|---|
