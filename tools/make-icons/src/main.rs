@@ -82,7 +82,5 @@ fn main() {
         )
         .unwrap();
     }
-    // The window's footer shows the mark too.
-    fs::copy(&mark, embedded.join("mark.svg")).unwrap();
     println!("icons written to assets/ and crates/lamhix/resources/");
 }

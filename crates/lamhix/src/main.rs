@@ -10,6 +10,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod assets;
 mod autostart;
 mod bookmarks;
 mod catalog;
@@ -57,6 +58,7 @@ fn main() {
     }
 
     gpui_platform::application()
+        .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             text_input::bind_keys(cx);

@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
-    ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, Image,
-    ImageFormat, ImageSource, KeyBinding, Pixels, ScrollStrategy, SharedString, StyledText,
-    Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, div, ease_out_quint, img, point, prelude::*,
-    px, rgb, rgba, size, transparent_black, uniform_list,
+    ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource,
+    KeyBinding, Pixels, ScrollStrategy, SharedString, StyledText, Subscription, Task,
+    UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, actions, div, ease_out_quint, img, point, prelude::*, px, rgb, rgba,
+    size, svg, transparent_black, uniform_list,
 };
 use lamhix_core::commands::Command;
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
@@ -55,13 +55,27 @@ const ICON_SIZE: f32 = 30.;
 const RISE: f32 = 22.;
 const RISE_STEPS: u32 = 8;
 
-fn svg_image(bytes: &'static [u8]) -> Arc<Image> {
-    Arc::new(Image::from_bytes(ImageFormat::SVG, bytes.to_vec()))
+/// The Lamhix mark (three circles, as in assets/mark.svg) drawn with GPUI shapes, so it is
+/// sharp at any size and screen scale. `side` is the width of its 64-unit square.
+fn mark(side: f32) -> impl IntoElement {
+    let unit = side / 64.;
+    let circle = |cx: f32, r: f32, color: u32| {
+        div()
+            .absolute()
+            .left(px((cx - r) * unit))
+            .top(px((32. - r) * unit))
+            .size(px(2. * r * unit))
+            .rounded_full()
+            .bg(rgb(color))
+    };
+    div()
+        .relative()
+        .flex_none()
+        .size(px(side))
+        .child(circle(9., 6., 0x9aa86f))
+        .child(circle(21., 10., 0xc3cd9e))
+        .child(circle(42., 18., 0xeef1de))
 }
-static MARK: std::sync::LazyLock<Arc<Image>> =
-    std::sync::LazyLock::new(|| svg_image(include_bytes!("../resources/mark.svg")));
-static SEARCH: std::sync::LazyLock<Arc<Image>> =
-    std::sync::LazyLock::new(|| svg_image(include_bytes!("../resources/search.svg")));
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
 mod colors {
@@ -1000,11 +1014,7 @@ impl Render for Launcher {
                 .items_center()
                 .justify_center()
                 .gap_3()
-                .child(
-                    img(ImageSource::Image(MARK.clone()))
-                        .size(px(44.))
-                        .opacity(0.5),
-                )
+                .child(div().opacity(0.5).child(mark(48.)))
                 .child(
                     div()
                         .text_color(rgb(colors::MUTED))
@@ -1063,9 +1073,12 @@ impl Render for Launcher {
             .items_center()
             .gap_3()
             .child(
-                img(ImageSource::Image(SEARCH.clone()))
+                // Vector, drawn at the screen's resolution (an img would be a bitmap).
+                svg()
+                    .path(crate::assets::SEARCH_ICON)
                     .size(px(20.))
-                    .flex_none(),
+                    .flex_none()
+                    .text_color(rgb(colors::MUTED)),
             )
             .child(
                 div()
@@ -1092,7 +1105,7 @@ impl Render for Launcher {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(img(ImageSource::Image(MARK.clone())).size(px(26.)))
+                    .child(mark(26.))
                     .child(div().text_color(rgb(colors::TEXT)).child("Lamhix"))
                     .children(speed),
             )
