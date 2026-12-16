@@ -100,6 +100,30 @@ Mark each one ✅ or ❌, with a note if ❌.
     settings and restart Lamhix, copy three texts, type `clip `. Enter copies the old one back.
 34. `w ` (window switcher): expected empty on macOS and Linux for now; on Windows it lists windows.
 
+**Batch 3**
+
+35. `bluetooth`, `display`, `wifi`, `sound`: the Settings rows open the right page (System
+    Settings on macOS; GNOME or KDE settings on Linux).
+36. `prayer` shows six times for your city (guessed from the time zone; set `[prayer]` in settings
+    otherwise) with the next one marked. `qibla` and `hijri` answer too.
+37. `100 usd to jod` and `50 eur in try` convert (the first run needs the network). The log says
+    `exchange rates updated`.
+38. Add `[snippets]` with `sig = "Best,\nName"` and `stamp = "{datetime}"` to settings. In a text
+    editor, open Lamhix, type `sig`, Enter: the text is pasted there. macOS asks once for
+    Accessibility permission; Linux needs `xdotool` (X11) or `wtype` (Wayland). `;` lists all.
+39. `:fire` and `clip ` now paste too. Without the permission or tools the text is still copied.
+40. `timer 10s`, Enter: a notification about ten seconds later. `timer` lists running timers;
+    Enter on one cancels it.
+41. `f ` and part of a file name in your home folder (the log says `indexed N files … in …`).
+    Write down N and the time.
+42. `github` (or a site you bookmarked in Chrome, Brave or Edge) shows bookmarks; `b ` lists
+    only bookmarks. The log says `N bookmarks`.
+43. Ctrl+K / Cmd+K on a result opens the action panel; ↑ ↓ and Enter pick, Esc closes it.
+    On an app: **Show in folder**, **Pin to top**. Pin one, open Lamhix with nothing typed:
+    it is first with a ★. Unpin it again.
+44. `left half` etc.: expected "not available on this platform yet" in the log on macOS and
+    Linux for now.
+
 **Resources**
 
 24. Memory after a few minutes: `ps -o rss= -p $(pgrep lamhix)` (in KB).

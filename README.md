@@ -32,6 +32,7 @@ to a key in your compositor.
 | ↑ ↓, Ctrl+N / Ctrl+P, Tab | Move selection |
 | Enter, click | Open the selected app |
 | Alt+1 … Alt+9 | Open one of the first nine results |
+| Ctrl+K (Cmd+K) | More actions: show in folder, copy path, pin to top, close window… |
 | Ctrl+R (Cmd+R) | Rescan installed apps |
 | Esc | Close |
 | Ctrl+Q (Cmd+Q) | Quit Lamhix |
@@ -53,8 +54,16 @@ Type more than app names:
 | `uuid`, `password 24`, `ip` | Generate or look up, Enter copies |
 | `b64 text`, `b64d …`, `urlencode …`, `urldecode …` | Encode and decode |
 | `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
-| `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter copies |
-| `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied (Windows; opt-in elsewhere) |
+| `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
+| `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied, Enter pastes (Windows; opt-in elsewhere) |
+| `f invoice` | Files and folders in your home folder |
+| `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
+| `100 usd to jod`, `50 دينار بالدولار` | Currency conversion with daily rates |
+| `prayer`, `مواعيد الصلاة`, `qibla`, `hijri` | Prayer times (next one marked), Qibla direction, Hijri date |
+| `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels |
+| `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows for now) |
+| `bluetooth`, `display`, `wifi` | Open that page of the system settings |
+| Your snippets, `;` | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
 
