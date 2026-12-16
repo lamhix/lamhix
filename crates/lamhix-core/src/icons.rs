@@ -132,10 +132,87 @@ fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
         .collect()
 }
 
-/// macOS icons need AppKit (`NSWorkspace iconForFile:`); not wired up yet.
+/// macOS: the bundle's `.icns` (named in `Info.plist`), decoded in pure Rust.
 #[cfg(target_os = "macos")]
-fn platform_load_icons(apps: &[AppEntry], _size: u32) -> Vec<Option<Icon>> {
-    vec![None; apps.len()]
+fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
+    apps.iter()
+        .map(|app| match &app.launch {
+            crate::apps::Launch::Open(bundle) => mac_bundle_icon(bundle, size),
+            crate::apps::Launch::Exec { .. } => None,
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn mac_bundle_icon(bundle: &Path, size: u32) -> Option<Icon> {
+    let contents = bundle.join("Contents");
+    let info = plist::Value::from_file(contents.join("Info.plist")).ok()?;
+    let name = info
+        .as_dictionary()
+        .and_then(|d| d.get("CFBundleIconFile"))
+        .and_then(|v| v.as_string())
+        .unwrap_or("AppIcon");
+    let mut file = contents.join("Resources").join(name);
+    if file.extension().is_none() {
+        file.set_extension("icns");
+    }
+    let reader = std::io::BufReader::new(std::fs::File::open(file).ok()?);
+    let family = icns::IconFamily::read(reader).ok()?;
+    // Smallest icon at least `size` wide, else the largest there is.
+    let mut types = family.available_icons();
+    types.sort_by_key(|t| t.pixel_width());
+    let chosen = types
+        .iter()
+        .find(|t| t.pixel_width() >= size)
+        .or(types.last())?;
+    let image = family
+        .get_icon_with_type(*chosen)
+        .ok()?
+        .convert_to(icns::PixelFormat::RGBA);
+    let (width, height) = (image.width(), image.height());
+    let (width, height, rgba) = downscale(width, height, image.into_data().into_vec(), size);
+    let mut bgra = rgba;
+    bgra.as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| p.swap(0, 2));
+    Some(Icon::Bgra {
+        width,
+        height,
+        pixels: bgra,
+        premultiplied: false,
+    })
+}
+
+/// Box-filter `rgba` down by a whole factor until it is no wider than about `size`,
+/// so a 1024px icon doesn't sit in memory to be drawn at 28px.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn downscale(width: u32, height: u32, rgba: Vec<u8>, size: u32) -> (u32, u32, Vec<u8>) {
+    let factor = (width / size.max(1)).max(1);
+    if factor == 1 || !width.is_multiple_of(factor) || !height.is_multiple_of(factor) {
+        return (width, height, rgba);
+    }
+    let (w, h) = (width / factor, height / factor);
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let area = factor * factor;
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = [0u32; 4];
+            for dy in 0..factor {
+                for dx in 0..factor {
+                    let i = (((y * factor + dy) * width + x * factor + dx) * 4) as usize;
+                    for c in 0..4 {
+                        sum[c] += rgba[i + c] as u32;
+                    }
+                }
+            }
+            let o = ((y * w + x) * 4) as usize;
+            for c in 0..4 {
+                out[o + c] = (sum[c] / area) as u8;
+            }
+        }
+    }
+    (w, h, out)
 }
 
 #[cfg(test)]
@@ -154,6 +231,21 @@ mod tests {
         };
         write_cached(&path, &icon).unwrap();
         assert_eq!(read_cached(&path), Some(icon));
+    }
+
+    #[test]
+    fn downscales_by_whole_factors() {
+        // 4x2 image: left half white, right half black -> 2x1 at factor 2.
+        let mut rgba = Vec::new();
+        for _ in 0..2 {
+            rgba.extend_from_slice(&[255, 255, 255, 255, 255, 255, 255, 255]);
+            rgba.extend_from_slice(&[0, 0, 0, 255, 0, 0, 0, 255]);
+        }
+        let (w, h, out) = downscale(4, 2, rgba, 2);
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(out, vec![255, 255, 255, 255, 0, 0, 0, 255]);
+        // Already small enough: untouched.
+        assert_eq!(downscale(2, 2, vec![0; 16], 64).0, 2);
     }
 
     #[test]
