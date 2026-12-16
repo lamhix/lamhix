@@ -18,6 +18,7 @@ mod hotkey;
 mod ipc;
 mod launcher;
 mod native;
+mod rates;
 mod text_input;
 mod tray;
 
@@ -67,6 +68,7 @@ fn main() {
                 cx,
             );
             hotkey::init(&settings.hotkey, cx);
+            rates::init(cx);
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {

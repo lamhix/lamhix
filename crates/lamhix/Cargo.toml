@@ -19,6 +19,7 @@ gpui_platform.workspace = true
 log.workspace = true
 raw-window-handle = "0.6"
 interprocess = "2"
+ureq = "3.6.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

@@ -40,7 +40,7 @@ pub fn evaluate(query: &str) -> Option<Answer> {
 }
 
 /// Arabic-Indic digits, Arabic separators and operators to ASCII.
-fn normalize(query: &str) -> String {
+pub(crate) fn normalize(query: &str) -> String {
     let mut out: String = query
         .chars()
         .map(|c| match c {

@@ -25,6 +25,8 @@ pub struct Sources<'a> {
     /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
     pub prayer: &'a crate::prayer::PrayerSettings,
+    /// Exchange rates, once fetched.
+    pub rates: Option<&'a crate::currency::Rates>,
 }
 
 static NO_PRAYER: crate::prayer::PrayerSettings = crate::prayer::PrayerSettings {
@@ -48,6 +50,7 @@ impl<'a> Sources<'a> {
             windows: &[],
             aliases: &NO_ALIASES,
             prayer: &NO_PRAYER,
+            rates: None,
         }
     }
 }
@@ -85,6 +88,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         .collect();
     items.extend(answers(query));
     items.extend(crate::prayer::answers(query, sources.prayer));
+    items.extend(crate::currency::answer(query, sources.rates));
 
     // Apps and commands, merged by score. Apps come first on equal scores (stable sort),
     // and commands only show once something is typed.

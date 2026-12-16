@@ -375,6 +375,7 @@ impl Launcher {
             windows: &self.windows,
             aliases: &settings.aliases,
             prayer: &settings.prayer,
+            rates: crate::rates::get(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
