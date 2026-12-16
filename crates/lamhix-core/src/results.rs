@@ -28,6 +28,7 @@ pub struct Sources<'a> {
     pub snippets: &'a std::collections::BTreeMap<String, String>,
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
+    pub timers: &'a [crate::timers::Timer],
 }
 
 static NO_PRAYER: crate::prayer::PrayerSettings = crate::prayer::PrayerSettings {
@@ -53,6 +54,7 @@ impl<'a> Sources<'a> {
             prayer: &NO_PRAYER,
             snippets: &NO_ALIASES,
             rates: None,
+            timers: &[],
         }
     }
 }
@@ -97,6 +99,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
     items.extend(answers(query));
     items.extend(crate::prayer::answers(query, sources.prayer));
     items.extend(crate::currency::answer(query, sources.rates));
+    items.extend(crate::timers::answers(query, sources.timers, sources.now));
 
     // Apps and commands, merged by score. Apps come first on equal scores (stable sort),
     // and commands only show once something is typed.

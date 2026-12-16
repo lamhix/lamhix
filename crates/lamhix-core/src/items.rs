@@ -17,6 +17,9 @@ pub enum Action {
     Focus(u64),
     /// Put text on the clipboard and paste it into the app that was in front.
     Paste(String),
+    /// Start a timer: seconds and a label (may be empty).
+    StartTimer(u64, String),
+    CancelTimer(u64),
 }
 
 impl Action {
@@ -29,6 +32,8 @@ impl Action {
             Self::Run(_) => "run",
             Self::Focus(_) => "switch",
             Self::Paste(_) => "paste",
+            Self::StartTimer(..) => "start",
+            Self::CancelTimer(_) => "cancel",
         }
     }
 }

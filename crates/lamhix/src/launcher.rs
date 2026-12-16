@@ -377,6 +377,7 @@ impl Launcher {
             prayer: &settings.prayer,
             snippets: &settings.snippets,
             rates: crate::rates::get(cx),
+            timers: crate::timers::running(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
@@ -449,6 +450,15 @@ impl Launcher {
             Action::Focus(id) => {
                 native::focus_window(*id);
                 Ok(())
+            }
+            Action::StartTimer(seconds, label) => {
+                crate::timers::start(*seconds, label.clone(), cx);
+                Ok(())
+            }
+            Action::CancelTimer(id) => {
+                crate::timers::cancel(*id, cx);
+                self.input.update(cx, |input, cx| input.clear(cx));
+                return;
             }
             Action::Paste(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));

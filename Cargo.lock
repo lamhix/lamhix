@@ -3279,6 +3279,7 @@ dependencies = [
  "interprocess",
  "lamhix-core",
  "log",
+ "notify-rust",
  "raw-window-handle",
  "tray-icon",
  "unicode-segmentation",

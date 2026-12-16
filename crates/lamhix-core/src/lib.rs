@@ -20,6 +20,7 @@ pub mod search;
 pub mod settings;
 pub mod snippets;
 pub mod system_settings;
+pub mod timers;
 pub mod tools;
 pub mod web;
 #[cfg(target_os = "windows")]

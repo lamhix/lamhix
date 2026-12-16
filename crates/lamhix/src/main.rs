@@ -20,6 +20,7 @@ mod launcher;
 mod native;
 mod rates;
 mod text_input;
+mod timers;
 mod tray;
 
 use std::time::Instant;
