@@ -146,12 +146,11 @@ fn platform_discover() -> Vec<AppEntry> {
     let mut apps = Vec::new();
     for dir in xdg_application_dirs() {
         walk(&dir, 3, &mut |path| {
-            if has_extension(path, "desktop") {
-                if let Ok(text) = std::fs::read_to_string(path) {
-                    if let Some(entry) = parse_desktop_entry(&text, path) {
-                        apps.push(entry);
-                    }
-                }
+            if has_extension(path, "desktop")
+                && let Ok(text) = std::fs::read_to_string(path)
+                && let Some(entry) = parse_desktop_entry(&text, path)
+            {
+                apps.push(entry);
             }
             false
         });
