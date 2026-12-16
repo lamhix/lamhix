@@ -1,35 +1,66 @@
 //! The launcher window: a search field over a ranked list of apps.
+//!
+//! The window is created once and then hidden and shown (where [`native::CAN_HIDE`]),
+//! so the hotkey only has to flip visibility and paint one frame.
 
+use std::collections::HashMap;
+use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Global, KeyBinding,
-    ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, Context, ElementId,
+    Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource, KeyBinding,
+    ScrollStrategy, SharedString, StyledText, Subscription, UniformListScrollHandle, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
-    div, prelude::*, px, rgb, rgba, size, uniform_list,
+    div, ease_out_quint, img, prelude::*, px, rgb, rgba, size, uniform_list,
 };
 use lamhix_core::{AppEntry, Searcher, now_secs};
 
 use crate::catalog::{self, Catalog};
+use crate::native;
 use crate::text_input::{InputEdited, TextInput, primary};
 
-actions!(launcher, [SelectNext, SelectPrev, Confirm, Dismiss, Quit]);
+actions!(
+    launcher,
+    [
+        SelectNext, SelectPrev, Confirm, Dismiss, Quit, Rescan, Quick1, Quick2, Quick3, Quick4,
+        Quick5, Quick6, Quick7, Quick8, Quick9
+    ]
+);
 
 const CONTEXT: &str = "Launcher";
-const WIDTH: f32 = 680.;
-const HEIGHT: f32 = 440.;
-const ROW_HEIGHT: f32 = 44.;
+const WIDTH: f32 = 720.;
+const HEIGHT: f32 = 468.;
+const ROW_HEIGHT: f32 = 48.;
+const ICON_SIZE: f32 = 28.;
+const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
 mod colors {
-    pub const PANEL: u32 = 0x15161cff;
-    pub const BORDER: u32 = 0x2b2d3a;
-    pub const TEXT: u32 = 0xe8e9f0;
-    pub const MUTED: u32 = 0x8a8ca3;
+    /// Translucent so the blurred desktop shows through (acrylic on Windows 11).
+    pub const PANEL: u32 = 0x101117e0;
+    pub const BORDER: u32 = 0xffffff14;
+    pub const DIVIDER: u32 = 0xffffff0f;
+    pub const TEXT: u32 = 0xeceef6;
+    pub const MUTED: u32 = 0x8d90a8;
     pub const ACCENT: u32 = 0x8ab4ff;
-    pub const SELECTED: u32 = 0x8ab4ff24;
+    pub const ACCENT_SOFT: u32 = 0x8ab4ff1f;
     pub const SELECTION: u32 = 0x8ab4ff55;
-    pub const TILE: u32 = 0x262836;
+    pub const TILE: u32 = 0x23253a;
+    pub const KEYCAP: u32 = 0xffffff0d;
+    pub const FAST: u32 = 0x7ee0a1;
+}
+
+#[cfg(target_os = "macos")]
+const QUICK_PREFIX: &str = "⌥";
+#[cfg(not(target_os = "macos"))]
+const QUICK_PREFIX: &str = "Alt ";
+
+macro_rules! quick_bindings {
+    ($($action:ident => $key:literal),* $(,)?) => {
+        [$(KeyBinding::new(concat!("alt-", $key), $action, Some(CONTEXT))),*]
+    };
 }
 
 pub fn bind_keys(cx: &mut App) {
@@ -42,12 +73,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", SelectPrev, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
+        KeyBinding::new(primary!("r"), Rescan, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
     ]);
+    cx.bind_keys(quick_bindings!(
+        Quick1 => "1", Quick2 => "2", Quick3 => "3", Quick4 => "4", Quick5 => "5",
+        Quick6 => "6", Quick7 => "7", Quick8 => "8", Quick9 => "9",
+    ));
     cx.on_action(|_: &Quit, cx| cx.quit());
 }
 
-/// Tracks the open launcher window, if any, so the hotkey can toggle it.
+/// The launcher window, once created.
 #[derive(Default)]
 struct LauncherWindow {
     handle: Option<WindowHandle<Launcher>>,
@@ -55,24 +91,73 @@ struct LauncherWindow {
 }
 impl Global for LauncherWindow {}
 
-/// Show the launcher, or hide it if it is already showing. `requested_at` is when the user
-/// asked (the hotkey press), used to log hotkey-to-first-frame latency.
+/// Show the launcher, or hide it if it is showing. `requested_at` is when the user asked
+/// (the hotkey press); the time from it to the first painted frame is logged and shown.
 pub fn toggle(requested_at: Instant, cx: &mut App) {
     let state = cx.default_global::<LauncherWindow>();
     if state.opening {
         return;
     }
-    if let Some(handle) = state.handle.take()
+    if let Some(handle) = state.handle {
+        let alive = handle
+            .update(cx, |launcher, window, cx| {
+                if launcher.visible {
+                    launcher.hide(window, cx);
+                } else {
+                    launcher.show(requested_at, window, cx);
+                }
+            })
+            .is_ok();
+        if alive {
+            return;
+        }
+        cx.default_global::<LauncherWindow>().handle = None;
+    }
+    open(requested_at, true, cx);
+}
+
+/// Show the launcher (no-op if it is showing).
+pub fn show(requested_at: Instant, cx: &mut App) {
+    let state = cx.default_global::<LauncherWindow>();
+    if state.opening {
+        return;
+    }
+    if let Some(handle) = state.handle
         && handle
-            .update(cx, |_, window, _| window.remove_window())
+            .update(cx, |launcher, window, cx| {
+                if !launcher.visible {
+                    launcher.show(requested_at, window, cx);
+                }
+            })
             .is_ok()
     {
         return;
     }
-    open(requested_at, cx);
+    open(requested_at, true, cx);
 }
 
-fn open(requested_at: Instant, cx: &mut App) {
+/// Hide the launcher if it is showing.
+pub fn hide(cx: &mut App) {
+    if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        handle
+            .update(cx, |launcher, window, cx| {
+                if launcher.visible {
+                    launcher.hide(window, cx);
+                }
+            })
+            .ok();
+    }
+}
+
+/// Create the window hidden, so even the first hotkey press only has to show it.
+/// Does nothing where windows can't be hidden.
+pub fn prewarm(cx: &mut App) {
+    if native::CAN_HIDE {
+        open(Instant::now(), false, cx);
+    }
+}
+
+fn open(requested_at: Instant, show: bool, cx: &mut App) {
     let mut bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
     // Sit a little above centre, like other launchers.
     bounds.origin.y = (bounds.origin.y - px(HEIGHT * 0.25)).max(px(0.));
@@ -80,20 +165,20 @@ fn open(requested_at: Instant, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: None,
-        focus: true,
-        show: true,
+        focus: show,
+        show,
         kind: WindowKind::PopUp,
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
+        window_background: WindowBackgroundAppearance::Blurred,
         app_id: Some("lamhix".into()),
         ..Default::default()
     };
 
     cx.default_global::<LauncherWindow>().opening = true;
     let opening = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Launcher::new(requested_at, window, cx))
+        cx.new(|cx| Launcher::new(requested_at, show, window, cx))
     });
     cx.spawn(async move |cx| {
         let result = opening.await;
@@ -103,7 +188,9 @@ fn open(requested_at: Instant, cx: &mut App) {
             match result {
                 Ok(handle) => {
                     state.handle = Some(handle);
-                    cx.activate(true);
+                    if show {
+                        cx.activate(true);
+                    }
                 }
                 Err(err) => log::error!("could not open launcher window: {err:#}"),
             }
@@ -119,17 +206,24 @@ pub struct Launcher {
     searcher: Searcher,
     /// Snapshot of the app list the current `results` index into.
     apps: Arc<Vec<AppEntry>>,
+    icons: Rc<HashMap<String, ImageSource>>,
     results: Vec<usize>,
     selected: usize,
     scroll: UniformListScrollHandle,
-    /// Set once the window has been active, so the deactivation that can happen while it is
-    /// still being created does not close it.
+    visible: bool,
+    /// Set once the window has been active since it was shown, so a deactivation that
+    /// happens while it is still appearing does not hide it.
     was_active: bool,
+    /// Bumped on every show; keys the open animation so it replays.
+    shown: u64,
+    /// Hotkey-to-first-frame time of the latest show.
+    last_open: Option<Duration>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Launcher {
-    fn new(requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(requested_at: Instant, show: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        native::prepare(window);
         let input = cx.new(|cx| {
             TextInput::new(
                 "Search apps…",
@@ -143,18 +237,15 @@ impl Launcher {
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, _: &InputEdited, cx| this.refresh(cx)),
             cx.observe(&catalog, |this, _, cx| this.refresh(cx)),
-            cx.observe_window_activation(window, |this, window, _cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.was_active = true;
-                } else if this.was_active {
-                    window.remove_window();
+                } else if this.was_active && this.visible {
+                    this.hide(window, cx);
                 }
             }),
         ];
         window.focus(&input.focus_handle(cx), cx);
-        window.on_next_frame(move |_, _| {
-            log::info!("hotkey -> first frame: {:?}", requested_at.elapsed());
-        });
 
         let mut this = Self {
             focus_handle: cx.focus_handle(),
@@ -162,20 +253,76 @@ impl Launcher {
             catalog,
             searcher: Searcher::default(),
             apps: Arc::default(),
+            icons: Rc::default(),
             results: Vec::new(),
             selected: 0,
             scroll: UniformListScrollHandle::new(),
+            visible: show,
             was_active: false,
+            shown: 0,
+            last_open: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
+        if show {
+            // Cold start: logged, but not shown in the badge (it includes process startup).
+            this.measure_open(requested_at, false, window, cx);
+        }
         this
+    }
+
+    fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.clear(cx));
+        self.refresh(cx);
+        self.visible = true;
+        self.was_active = false;
+        self.shown += 1;
+        native::set_visible(window, true);
+        window.activate_window();
+        window.focus(&self.input.focus_handle(cx), cx);
+        self.measure_open(requested_at, true, window, cx);
+        cx.notify();
+    }
+
+    fn hide(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        self.visible = false;
+        self.was_active = false;
+        if native::CAN_HIDE {
+            native::set_visible(window, false);
+        } else {
+            window.remove_window();
+        }
+    }
+
+    /// Log the time from `requested_at` to the next painted frame, and show it in the
+    /// footer if `display`.
+    fn measure_open(
+        &mut self,
+        requested_at: Instant,
+        display: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.entity().downgrade();
+        window.on_next_frame(move |_, cx| {
+            let elapsed = requested_at.elapsed();
+            log::info!("request -> first frame: {elapsed:?}");
+            if !display {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                this.last_open = Some(elapsed);
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).text().to_owned();
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
+        self.icons = catalog.icons.clone();
         self.results = self
             .searcher
             .rank(&query, &self.apps, &catalog.frecency, now_secs());
@@ -206,11 +353,11 @@ impl Launcher {
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(app) = self
-            .results
-            .get(self.selected)
-            .map(|&i| self.apps[i].clone())
-        else {
+        self.launch(self.selected, window, cx);
+    }
+
+    fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(app) = self.results.get(ix).map(|&i| self.apps[i].clone()) else {
             return;
         };
         match lamhix_core::launch(&app) {
@@ -221,25 +368,51 @@ impl Launcher {
             }
             Err(err) => log::error!("could not launch {}: {err:#}", app.name),
         }
-        window.remove_window();
+        self.hide(window, cx);
     }
 
-    fn dismiss(&mut self, _: &Dismiss, window: &mut Window, _: &mut Context<Self>) {
-        window.remove_window();
+    fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
+        self.hide(window, cx);
     }
 
-    fn render_row(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn rescan(&mut self, _: &Rescan, _: &mut Window, cx: &mut Context<Self>) {
+        self.catalog.update(cx, |_, cx| Catalog::rescan(cx));
+    }
+
+    fn render_row(&mut self, ix: usize, query: &str, cx: &mut Context<Self>) -> AnyElement {
         let app = &self.apps[self.results[ix]];
-        let name: SharedString = app.name.clone().into();
-        let initial: SharedString = name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_default()
-            .into();
         let selected = ix == self.selected;
+        let name: SharedString = app.name.clone().into();
+        let matched = self.searcher.match_indices(query, &app.name);
+        let highlight = HighlightStyle {
+            color: Some(rgb(colors::ACCENT).into()),
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..Default::default()
+        };
+        let label = StyledText::new(name.clone()).with_highlights(
+            char_ranges_to_byte_ranges(&app.name, &matched)
+                .into_iter()
+                .map(|range| (range, highlight)),
+        );
+        let icon = match self.icons.get(&app.id) {
+            Some(source) => img(source.clone())
+                .size(px(ICON_SIZE))
+                .flex_none()
+                .into_any_element(),
+            None => letter_tile(&name).into_any_element(),
+        };
+        let kind = if app.packaged { "Store app" } else { "App" };
+        let hint: Option<SharedString> = if selected {
+            Some("enter".into())
+        } else if ix < 9 {
+            Some(format!("{QUICK_PREFIX}{}", ix + 1).into())
+        } else {
+            None
+        };
+
         div()
             .id(ix)
+            .relative()
             .h(px(ROW_HEIGHT))
             .w_full()
             .px_3()
@@ -248,31 +421,83 @@ impl Launcher {
             .gap_3()
             .rounded_lg()
             .cursor_pointer()
-            .when(selected, |row| row.bg(rgba(colors::SELECTED)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.selected = ix;
-                this.confirm(&Confirm, window, cx);
-            }))
+            .hover(|row| row.bg(rgba(0xffffff08)))
+            .when(selected, |row| {
+                row.bg(rgba(colors::ACCENT_SOFT)).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(12.))
+                        .bottom(px(12.))
+                        .w(px(3.))
+                        .rounded_full()
+                        .bg(rgb(colors::ACCENT)),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.launch(ix, window, cx)))
+            .child(icon)
+            .child(div().flex_1().min_w_0().truncate().child(label))
             .child(
                 div()
-                    .size(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .bg(rgb(colors::TILE))
-                    .text_color(rgb(colors::ACCENT))
-                    .text_sm()
-                    .child(initial),
-            )
-            .child(div().flex_1().truncate().child(name))
-            .child(
-                div()
+                    .flex_none()
                     .text_xs()
                     .text_color(rgb(colors::MUTED))
-                    .child("Application"),
+                    .child(kind),
             )
+            .children(hint.map(keycap))
+            .into_any_element()
     }
+}
+
+/// Turn sorted char positions into merged byte ranges of `text`.
+fn char_ranges_to_byte_ranges(text: &str, chars: &[u32]) -> Vec<Range<usize>> {
+    let mut wanted = chars.iter().peekable();
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for (char_ix, (byte_ix, ch)) in text.char_indices().enumerate() {
+        if wanted.peek() != Some(&&(char_ix as u32)) {
+            continue;
+        }
+        wanted.next();
+        let end = byte_ix + ch.len_utf8();
+        match ranges.last_mut() {
+            Some(last) if last.end == byte_ix => last.end = end,
+            _ => ranges.push(byte_ix..end),
+        }
+    }
+    ranges
+}
+
+fn letter_tile(name: &str) -> impl IntoElement + use<> {
+    let initial: SharedString = name
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_default()
+        .into();
+    div()
+        .size(px(ICON_SIZE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .bg(rgb(colors::TILE))
+        .text_color(rgb(colors::ACCENT))
+        .text_sm()
+        .child(initial)
+}
+
+fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px_1p5()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgba(colors::BORDER))
+        .bg(rgba(colors::KEYCAP))
+        .text_xs()
+        .text_color(rgb(colors::MUTED))
+        .child(label.into())
 }
 
 impl Focusable for Launcher {
@@ -301,8 +526,11 @@ impl Render for Launcher {
             uniform_list(
                 "results",
                 count,
-                cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                    range.map(|ix| this.render_row(ix, cx)).collect()
+                cx.processor(|this, range: Range<usize>, _window, cx| {
+                    let query = this.input.read(cx).text().to_owned();
+                    range
+                        .map(|ix| this.render_row(ix, &query, cx))
+                        .collect::<Vec<_>>()
                 }),
             )
             .track_scroll(&self.scroll)
@@ -311,6 +539,12 @@ impl Render for Launcher {
             .into_any_element()
         };
 
+        let speed = self.last_open.map(|elapsed| {
+            div()
+                .text_color(rgb(colors::FAST))
+                .child(format!("⚡ {} ms", elapsed.as_millis()))
+        });
+
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
@@ -318,38 +552,103 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::dismiss))
+            .on_action(cx.listener(Self::rescan))
+            .on_action(cx.listener(|this, _: &Quick1, w, cx| this.launch(0, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick2, w, cx| this.launch(1, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick3, w, cx| this.launch(2, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick4, w, cx| this.launch(3, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick5, w, cx| this.launch(4, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick6, w, cx| this.launch(5, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick7, w, cx| this.launch(6, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick8, w, cx| this.launch(7, w, cx)))
+            .on_action(cx.listener(|this, _: &Quick9, w, cx| this.launch(8, w, cx)))
             .size_full()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded_xl()
+            .rounded_lg()
             .border_1()
-            .border_color(rgb(colors::BORDER))
+            .border_color(rgba(colors::BORDER))
             .bg(rgba(colors::PANEL))
             .text_color(rgb(colors::TEXT))
             .text_sm()
             .child(
                 div()
                     .px_4()
-                    .py_3()
-                    .text_size(px(20.))
-                    .line_height(px(28.))
-                    .child(self.input.clone()),
+                    .py_3p5()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_size(px(18.))
+                            .text_color(rgb(colors::ACCENT))
+                            .child("›"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(20.))
+                            .line_height(px(28.))
+                            .child(self.input.clone()),
+                    ),
             )
-            .child(div().h(px(1.)).bg(rgb(colors::BORDER)))
+            .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
             .child(list)
             .child(
                 div()
                     .px_4()
                     .py_2()
                     .flex()
+                    .items_center()
                     .justify_between()
                     .border_t_1()
-                    .border_color(rgb(colors::BORDER))
+                    .border_color(rgba(colors::DIVIDER))
                     .text_xs()
                     .text_color(rgb(colors::MUTED))
-                    .child(format!("{count} results"))
-                    .child("↵ open   ↑↓ move   esc close"),
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .children(speed)
+                            .child(format!("{count} apps")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(div().flex().gap_1().child(keycap("enter")).child("open"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_1()
+                                    .child(keycap(format!("{QUICK_PREFIX}1–9")))
+                                    .child("quick open"),
+                            )
+                            .child(div().flex().gap_1().child(keycap("esc")).child("close")),
+                    ),
             )
+            .with_animation(
+                ElementId::NamedInteger("open".into(), self.shown),
+                Animation::new(OPEN_ANIMATION).with_easing(ease_out_quint()),
+                |panel, t| panel.opacity(0.35 + 0.65 * t),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::char_ranges_to_byte_ranges;
+
+    #[test]
+    fn merges_adjacent_matches_into_byte_ranges() {
+        assert_eq!(
+            char_ranges_to_byte_ranges("Visual Studio Code", &[0, 1, 7, 14]),
+            vec![0..2, 7..8, 14..15]
+        );
+        // Multi-byte characters: "é" is two bytes.
+        assert_eq!(char_ranges_to_byte_ranges("Café", &[3]), vec![3..5]);
+        assert!(char_ranges_to_byte_ranges("abc", &[]).is_empty());
     }
 }

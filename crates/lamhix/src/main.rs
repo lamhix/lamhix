@@ -8,6 +8,7 @@
 mod catalog;
 mod hotkey;
 mod launcher;
+mod native;
 mod text_input;
 
 use std::time::Instant;
@@ -20,7 +21,9 @@ fn main() {
         env_logger::Env::default().default_filter_or("lamhix=info,lamhix_core=info"),
     )
     .init();
-    let start_hidden = std::env::args().any(|arg| arg == "--hidden");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    let start_hidden = args.iter().any(|arg| arg == "--hidden");
 
     gpui_platform::application()
         .with_quit_mode(QuitMode::Explicit)
@@ -29,7 +32,9 @@ fn main() {
             launcher::bind_keys(cx);
             catalog::init(cx);
             hotkey::init(cx);
-            if !start_hidden {
+            if start_hidden {
+                launcher::prewarm(cx);
+            } else {
                 launcher::toggle(started, cx);
             }
         });
