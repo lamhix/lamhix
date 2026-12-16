@@ -190,6 +190,22 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: "cmd:settings",
+        title: "Lamhix Settings",
+        subtitle: "Hotkey, search engine, clipboard and aliases (settings.toml)",
+        keywords: &[
+            "settings",
+            "preferences",
+            "config",
+            "aliases",
+            "hotkey",
+            "اعدادات لمحه",
+        ],
+        glyph: "⚙",
+        target: Target::Run(Command::OpenSettings),
+        confirm: false,
+    },
+    Spec {
         id: "cmd:quit",
         title: "Quit Lamhix",
         subtitle: "Stop Lamhix until you start it again",

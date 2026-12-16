@@ -22,6 +22,8 @@ pub struct Sources<'a> {
     pub clips: &'a [crate::clipboard::Clip],
     /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
     pub windows: &'a [crate::open_windows::OpenWindow],
+    /// The user's aliases from settings.
+    pub aliases: &'a std::collections::BTreeMap<String, String>,
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
@@ -40,6 +42,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
         .chain(web::translate(query))
+        .chain(crate::settings::alias_items(query, sources.aliases))
         .collect();
     items.extend(answers(query));
 
@@ -109,6 +112,7 @@ pub(crate) mod tests {
             search_engine: "google",
             clips: &[],
             windows: &[],
+            aliases: &Default::default(),
         };
         build(&mut Searcher::default(), query, &sources)
             .into_iter()

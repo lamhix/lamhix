@@ -14,6 +14,7 @@ pub mod layouts;
 pub mod open_windows;
 pub mod results;
 pub mod search;
+pub mod settings;
 pub mod tools;
 pub mod web;
 #[cfg(target_os = "windows")]

@@ -1,21 +1,24 @@
-//! The global "show launcher" hotkey: Alt+Space (Option+Space on macOS).
+//! The global "show launcher" hotkey, Alt+Space unless settings say otherwise.
 //!
 //! Works on Windows, macOS and X11. Wayland has no global hotkey API for normal clients;
-//! there users will bind a compositor shortcut to `lamhix toggle` (coming with IPC).
+//! there users bind a compositor shortcut to `lamhix toggle`.
 
 use std::time::Instant;
 
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{App, Global};
 
-/// Keeps the hotkey registered for as long as the app runs.
-struct HotkeyRegistration {
-    _manager: GlobalHotKeyManager,
-}
-impl Global for HotkeyRegistration {}
+const DEFAULT: &str = "Alt+Space";
 
-pub fn init(cx: &mut App) {
+/// Keeps the hotkey registered for as long as the app runs.
+struct Registration {
+    manager: GlobalHotKeyManager,
+    current: Option<HotKey>,
+}
+impl Global for Registration {}
+
+pub fn init(spec: &str, cx: &mut App) {
     let manager = match GlobalHotKeyManager::new() {
         Ok(manager) => manager,
         Err(err) => {
@@ -23,11 +26,6 @@ pub fn init(cx: &mut App) {
             return;
         }
     };
-    let hotkey = HotKey::new(Some(Modifiers::ALT), Code::Space);
-    if let Err(err) = manager.register(hotkey) {
-        log::warn!("could not register Alt+Space (is another launcher using it?): {err}");
-        return;
-    }
 
     // The callback runs on the hotkey backend's thread; forward to GPUI's foreground executor.
     let (tx, rx) = async_channel::unbounded::<Instant>();
@@ -36,7 +34,11 @@ pub fn init(cx: &mut App) {
             let _ = tx.try_send(Instant::now());
         }
     }));
-    cx.set_global(HotkeyRegistration { _manager: manager });
+    cx.set_global(Registration {
+        manager,
+        current: None,
+    });
+    rebind(spec, cx);
 
     cx.spawn(async move |cx| {
         while let Ok(pressed_at) = rx.recv().await {
@@ -44,5 +46,27 @@ pub fn init(cx: &mut App) {
         }
     })
     .detach();
-    log::info!("Alt+Space opens the launcher");
+}
+
+/// Register `spec` ("Ctrl+Shift+K") in place of the current hotkey. An invalid spec
+/// falls back to Alt+Space.
+pub fn rebind(spec: &str, cx: &mut App) {
+    if !cx.has_global::<Registration>() {
+        return;
+    }
+    let hotkey = spec.parse::<HotKey>().unwrap_or_else(|err| {
+        log::error!("hotkey \"{spec}\" is not valid ({err}); using {DEFAULT}");
+        DEFAULT.parse().expect("the default hotkey parses")
+    });
+    let registration = cx.global_mut::<Registration>();
+    if let Some(old) = registration.current.take() {
+        let _ = registration.manager.unregister(old);
+    }
+    match registration.manager.register(hotkey) {
+        Ok(()) => {
+            registration.current = Some(hotkey);
+            log::info!("{spec} opens the launcher");
+        }
+        Err(err) => log::warn!("could not register {spec} (is another app using it?): {err}"),
+    }
 }

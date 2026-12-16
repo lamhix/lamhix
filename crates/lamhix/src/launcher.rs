@@ -308,6 +308,7 @@ impl Launcher {
     }
 
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        crate::config::reload_if_changed(cx);
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         self.visible = true;
@@ -364,6 +365,7 @@ impl Launcher {
         } else {
             self.windows.clear();
         }
+        let settings = crate::config::get(cx);
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
@@ -371,9 +373,10 @@ impl Launcher {
             apps: &self.apps,
             frecency: &catalog.frecency,
             now: now_secs(),
-            search_engine: "google",
+            search_engine: &settings.search_engine,
             clips: crate::clipboard_watch::clips(cx),
             windows: &self.windows,
+            aliases: &settings.aliases,
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
@@ -480,6 +483,12 @@ impl Launcher {
                     Err(err) => log::error!("could not change start at login: {err:#}"),
                 }
                 crate::tray::sync(cx);
+                self.hide(window, cx);
+            }
+            Command::OpenSettings => {
+                if let Err(err) = crate::config::open_in_editor(cx) {
+                    log::error!("could not open settings: {err:#}");
+                }
                 self.hide(window, cx);
             }
             Command::ClearClipboard => {

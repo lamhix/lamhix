@@ -1,0 +1,183 @@
+//! `settings.toml`: the hotkey, the web search engine, clipboard history and aliases.
+//!
+//! Every field is optional; a missing or broken file means defaults (and a broken one is
+//! reported, never fatal). The app reloads it when it changes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+
+use crate::items::{Action, Glyph, Item};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Shows and hides the launcher, e.g. "Alt+Space", "Ctrl+Shift+K", "Super+Space".
+    pub hotkey: String,
+    /// Engine for the "Search the web" row: google, ddg, bing, brave, kagi.
+    pub search_engine: String,
+    /// Keep clipboard history. Unset: on where private copies can be detected (Windows).
+    pub clipboard_history: Option<bool>,
+    /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
+    pub aliases: BTreeMap<String, String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            hotkey: "Alt+Space".into(),
+            search_engine: "google".into(),
+            clipboard_history: None,
+            aliases: BTreeMap::new(),
+        }
+    }
+}
+
+/// Written the first time settings are opened, so every option is visible.
+pub const TEMPLATE: &str = r#"# Lamhix settings. Saved changes apply the next time the launcher opens.
+
+# Shows and hides the launcher. Examples: "Alt+Space", "Ctrl+Shift+K", "Super+Space".
+# (On Wayland bind `lamhix toggle` in your compositor instead.)
+hotkey = "Alt+Space"
+
+# Engine for the "Search … for" row: google, ddg, bing, brave, kagi.
+search_engine = "google"
+
+# Keep a history of copied text (type "clip " to search it).
+# Unset means on for Windows, which skips copies password managers mark private.
+# clipboard_history = true
+
+# Type the name on the left, press Enter, and the right side opens:
+# a web address, a file or a folder.
+[aliases]
+# gh = "https://github.com/notifications"
+# dl = "~/Downloads"
+# mail = "https://mail.google.com"
+"#;
+
+impl Settings {
+    /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
+    pub fn default_path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("lamhix").join("settings.toml"))
+    }
+
+    /// Parse settings text. On an error, the defaults and a message for the user.
+    pub fn parse(text: &str) -> (Self, Option<String>) {
+        match toml::from_str(text) {
+            Ok(settings) => (settings, None),
+            Err(err) => (Self::default(), Some(err.to_string())),
+        }
+    }
+
+    /// Load `path`; a missing file is defaults without an error.
+    pub fn load(path: &Path) -> (Self, Option<String>) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(_) => (Self::default(), None),
+        }
+    }
+
+    /// Create `path` from [`TEMPLATE`] if it doesn't exist yet.
+    pub fn ensure_file(path: &Path) -> anyhow::Result<()> {
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(path, TEMPLATE)?;
+        }
+        Ok(())
+    }
+}
+
+/// When `path` was last changed, to notice edits.
+pub fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Alias rows for `query`: an exact name first, then names starting with it.
+pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<(&String, &String)> = aliases
+        .iter()
+        .filter(|(name, _)| name.to_lowercase().starts_with(&query))
+        .collect();
+    matches.sort_by_key(|(name, _)| (name.to_lowercase() != query, name.len()));
+    matches
+        .into_iter()
+        .map(|(name, target)| {
+            Item::new(
+                format!("alias:{name}"),
+                name.clone(),
+                Action::Open(expand_home(target)),
+            )
+            .subtitle(target.clone())
+            .kind("Alias")
+            .glyph(Glyph::Text("↗".into()))
+        })
+        .collect()
+}
+
+/// `~/x` to the home folder.
+fn expand_home(target: &str) -> String {
+    match (target.strip_prefix("~/"), dirs::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
+        _ => target.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_parses_to_the_defaults() {
+        assert_eq!(Settings::parse(TEMPLATE), (Settings::default(), None));
+    }
+
+    #[test]
+    fn partial_files_keep_other_defaults() {
+        let (settings, error) =
+            Settings::parse("search_engine = \"ddg\"\n[aliases]\ngh = \"https://github.com\"\n");
+        assert!(error.is_none());
+        assert_eq!(settings.search_engine, "ddg");
+        assert_eq!(settings.hotkey, "Alt+Space");
+        assert_eq!(settings.aliases["gh"], "https://github.com");
+    }
+
+    #[test]
+    fn broken_files_report_and_fall_back() {
+        let (settings, error) = Settings::parse("hotkey = ");
+        assert_eq!(settings, Settings::default());
+        assert!(error.is_some());
+    }
+
+    #[test]
+    fn aliases_match_exactly_first() {
+        let aliases = BTreeMap::from([
+            ("gh".to_string(), "https://github.com".to_string()),
+            ("ghost".to_string(), "https://ghost.org".to_string()),
+        ]);
+        let names: Vec<String> = alias_items("gh", &aliases)
+            .into_iter()
+            .map(|i| i.title)
+            .collect();
+        assert_eq!(names, vec!["gh", "ghost"]);
+        assert!(alias_items("x", &aliases).is_empty());
+        assert!(alias_items("", &aliases).is_empty());
+    }
+
+    #[test]
+    fn file_is_created_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lamhix").join("settings.toml");
+        Settings::ensure_file(&path).unwrap();
+        std::fs::write(&path, "hotkey = \"Ctrl+Space\"").unwrap();
+        Settings::ensure_file(&path).unwrap();
+        assert_eq!(Settings::load(&path).0.hotkey, "Ctrl+Space");
+    }
+}

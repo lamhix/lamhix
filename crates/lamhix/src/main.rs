@@ -13,6 +13,7 @@
 mod autostart;
 mod catalog;
 mod clipboard_watch;
+mod config;
 mod hotkey;
 mod ipc;
 mod launcher;
@@ -56,9 +57,16 @@ fn main() {
         .run(move |cx: &mut App| {
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
+            config::init(cx);
             catalog::init(cx);
-            clipboard_watch::init(clipboard_watch::DEFAULT_ENABLED, cx);
-            hotkey::init(cx);
+            let settings = config::get(cx).clone();
+            clipboard_watch::init(
+                settings
+                    .clipboard_history
+                    .unwrap_or(clipboard_watch::DEFAULT_ENABLED),
+                cx,
+            );
+            hotkey::init(&settings.hotkey, cx);
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {
