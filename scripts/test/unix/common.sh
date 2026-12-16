@@ -1,0 +1,65 @@
+# Shared by the macOS and Linux runners: start Lamhix with the test settings, capture it,
+# and press keys in it.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+exe="${LAMHIX:-${CARGO_TARGET_DIR:-$root/target}/release/lamhix}"
+out="${OUT:-$root/target/test-shots}"
+mkdir -p "$out"
+
+start_lamhix() { # $1 = log file
+    pkill -x lamhix 2>/dev/null || true
+    # Let the old one release its single-instance socket, or the new one just hands over.
+    sleep 1
+    LAMHIX_SETTINGS="$root/scripts/test/settings.toml" RUST_LOG=lamhix=info,lamhix_core=info \
+        "$exe" --hidden 2>"$1" &
+    sleep 6 # apps, icons, rates, bookmarks and the file index load
+}
+
+# Capture the launcher window into $1, using the "window at x y w h scale s" log line ($2).
+capture() {
+    local line x y w h s
+    line=$(grep -o 'window at .*' "$2" | tail -1)
+    read -r _ _ x y w h _ s <<<"$line"
+    if [ "$(uname)" = Darwin ]; then
+        # Points, not pixels. Needs Screen Recording permission for the terminal.
+        screencapture -x -R"${x%.*},${y%.*},${w%.*},${h%.*}" "$1"
+        return
+    fi
+    local px py pw ph
+    px=$(awk "BEGIN{print int($x*$s)}"); py=$(awk "BEGIN{print int($y*$s)}")
+    pw=$(awk "BEGIN{print int($w*$s)}"); ph=$(awk "BEGIN{print int($h*$s)}")
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        # Wayland hides window positions from apps: wlroots compositors work with grim,
+        # GNOME gets a full-screen capture.
+        if command -v grim >/dev/null; then grim "$1"
+        elif command -v gnome-screenshot >/dev/null; then gnome-screenshot -f "$1"
+        else echo "install grim (wlroots) or gnome-screenshot" >&2; fi
+    elif command -v maim >/dev/null; then maim -g "${pw}x${ph}+${px}+${py}" "$1"
+    elif command -v import >/dev/null; then import -window root -crop "${pw}x${ph}+${px}+${py}" "$1"
+    else echo "install maim or imagemagick for screenshots" >&2; fi
+}
+
+# Press keys in the front app. Names: Return, Down, Up, Escape, ctrl+k (cmd+k on macOS).
+press() {
+    if [ "$(uname)" = Darwin ]; then
+        for key in "$@"; do
+            case "$key" in
+                Return) osascript -e 'tell application "System Events" to key code 36' ;;
+                Down) osascript -e 'tell application "System Events" to key code 125' ;;
+                Up) osascript -e 'tell application "System Events" to key code 126' ;;
+                Escape) osascript -e 'tell application "System Events" to key code 53' ;;
+                ctrl+k) osascript -e 'tell application "System Events" to keystroke "k" using command down' ;;
+            esac
+            sleep 0.2
+        done
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        for key in "$@"; do
+            case "$key" in
+                ctrl+k) wtype -M ctrl k -m ctrl ;;
+                *) wtype -k "$key" ;;
+            esac
+            sleep 0.2
+        done
+    else
+        xdotool key --delay 150 "$@"
+    fi
+}

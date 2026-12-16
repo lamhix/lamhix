@@ -1,0 +1,8 @@
+# Settings for test runs (LAMHIX_SETTINGS points here), so your own stay untouched.
+hotkey = "Alt+Space"
+search_engine = "google"
+clipboard_history = true
+
+[snippets]
+sig = "Best regards,\nSam"
+stamp = "Checked on {datetime}"

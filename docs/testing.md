@@ -1,5 +1,8 @@
 # Testing a build by hand
 
+For the full scripted run (screenshots of every case, key-press checks and the numbers to
+compare with), see [test-runbook.md](test-runbook.md).
+
 A checklist for macOS and Linux. Run all of it in one go and write down what you see in the
 report at the end: what worked, what didn't, the log, and a screenshot of the window.
 

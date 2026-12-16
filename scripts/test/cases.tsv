@@ -1,0 +1,52 @@
+# Visual cases: id <TAB> what to type <TAB> what the screenshot should show.
+# The runners type each query into Lamhix, capture the window and write the expectation
+# next to the screenshot. Shared by Windows, macOS and Linux.
+empty		Pinned results first (★), then your most used apps; footer shows the mark, Lamhix, open time in ms
+fuzzy	vsc	Visual Studio Code first (if installed), with v, s, c highlighted
+fuzzy2	frfx	Firefox first (if installed)
+wrong-layout	لاقشرث	Brave first: "brave" typed with the Arabic layout on (if Brave is installed)
+wrong-layout2	بهقثبخء	Firefox first: "firefox" typed with the Arabic layout on (if installed)
+arabic-word	إعدادات	Settings (System Settings on macOS) first
+calc	(2^10 + 24) * 3	Big answer 3,144 on top, "enter = copy"
+calc-neg	-2^2	-4 (unary minus binds looser than power)
+units	5 km to mi	3.106855961 mi
+units2	72 f in c	22.22222222 °C
+arabic-digits	٣ × ٤	12
+currency	100 usd to jod	About 70.9 JOD with "rates by exchangerate-api.com" and a date
+currency2	50 eur in try	An amount in TRY (Turkish lira)
+command	lock	Lock Screen first, kind Command (do not press Enter)
+command-ar	إطفاء	Shut Down first
+dangerous	restart	Restart first (Enter would ask twice)
+settings-page	bluetooth	A Bluetooth row of kind Settings
+settings-page2	display	A Display row of kind Settings among the first (Next Display may come first)
+layout-cmd	left half	Left Half command, "Move the window you were in"
+layout-cmd-ar	نص يمين	Right Half command
+web-prefix	yt lofi	"Search YouTube for lofi" first
+web-address	github.com	Open github.com first
+web-fallback	rust gpui	Last row: Search Google for "rust gpui"
+translate	tr hello	Google Translate row
+color	#ff8800	Three colour rows (hex, rgb, hsl) with an orange swatch
+uuid	uuid	A random UUID, Enter copies
+password	password 24	A 24 character password
+ip	ip	Your local IP address
+b64	b64 hello	aGVsbG8=
+time-city	time in tokyo	Current time in Tokyo
+time-city-ar	الوقت في دبي	Current time in Dubai
+unix-time	1700000000	The date in your time zone (14 or 15 November 2023) and 2023-11-14T22:13:20Z in UTC
+days	days until 2027-01-01	Number of days
+prayer	prayer	Six prayer times for your city, the next one says "Next, in …"
+prayer-ar	مواعيد الصلاة	Same six prayer times
+qibla	qibla	Qibla bearing in degrees
+hijri	hijri	Today's Hijri date with the Arabic month
+timer	timer 25m tea	"Start a 25:00 timer", subtitle "tea · you'll get a notification"
+timer-ar	مؤقت ١٠ دقائق	"Start a 10:00 timer"
+emoji	:fire	🔥 first, Enter pastes
+emoji-ar	:قلب	Hearts
+snippets	;	The test snippets sig and stamp (stamp shows today's date and time)
+snippet-name	sig	The sig snippet, kind Snippet, "enter = paste"
+clip-mode	clip 	Clipboard chip in the search field; your recent copies with "… ago"
+windows-mode	w 	Windows chip; your open windows (empty on macOS and Linux for now)
+files	f downloads	Files chip; your Downloads folder first
+bookmarks	b github	Bookmarks chip; GitHub bookmarks from Chrome, Brave or Edge (if you have any)
+bookmark-mixed	github	Bookmarks mixed into normal results (only when every word matches)
+search-files-cmd	search files	The Search Files command
