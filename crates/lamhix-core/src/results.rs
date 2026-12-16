@@ -26,6 +26,23 @@ pub struct Sources<'a> {
     pub aliases: &'a std::collections::BTreeMap<String, String>,
 }
 
+static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+
+impl<'a> Sources<'a> {
+    /// Apps and frecency only; every other source empty, Google for web searches.
+    pub fn new(apps: &'a [AppEntry], frecency: &'a Frecency, now: u64) -> Self {
+        Self {
+            apps,
+            frecency,
+            now,
+            search_engine: "google",
+            clips: &[],
+            windows: &[],
+            aliases: &NO_ALIASES,
+        }
+    }
+}
+
 /// The part of `query` to highlight in titles: without a mode's prefix.
 pub fn highlight_query(query: &str) -> &str {
     let start = query.trim_start();
@@ -75,6 +92,12 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
             sources.now,
             &specs,
         ));
+        ranked.extend(crate::system_settings::matching(
+            searcher,
+            query,
+            sources.frecency,
+            sources.now,
+        ));
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
@@ -118,15 +141,7 @@ pub(crate) mod tests {
 
     pub fn titles(query: &str, apps: &[AppEntry]) -> Vec<String> {
         let frecency = Frecency::default();
-        let sources = Sources {
-            apps,
-            frecency: &frecency,
-            now: 0,
-            search_engine: "google",
-            clips: &[],
-            windows: &[],
-            aliases: &Default::default(),
-        };
+        let sources = Sources::new(apps, &frecency, 0);
         build(&mut Searcher::default(), query, &sources)
             .into_iter()
             .map(|item| item.title)

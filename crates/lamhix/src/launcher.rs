@@ -370,13 +370,11 @@ impl Launcher {
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
         let sources = results::Sources {
-            apps: &self.apps,
-            frecency: &catalog.frecency,
-            now: now_secs(),
             search_engine: &settings.search_engine,
             clips: crate::clipboard_watch::clips(cx),
             windows: &self.windows,
             aliases: &settings.aliases,
+            ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
