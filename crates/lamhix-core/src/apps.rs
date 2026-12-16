@@ -1,6 +1,7 @@
 //! Finding installed applications on each platform.
 //!
-//! - Windows: `.lnk` shortcuts in the user and machine Start Menu folders.
+//! - Windows: `shell:AppsFolder` (what the Start menu lists, Store apps included), falling
+//!   back to `.lnk` shortcuts in the Start Menu folders.
 //! - macOS: `.app` bundles in the standard Applications folders.
 //! - Linux/BSD: freedesktop `.desktop` entries in the XDG data dirs.
 
@@ -15,6 +16,11 @@ pub struct AppEntry {
     /// Display name, also what we fuzzy-match against.
     pub name: String,
     pub launch: Launch,
+    /// Icon theme name or path from a `.desktop` file (Linux); other platforms find icons
+    /// from `launch`.
+    pub icon: Option<String>,
+    /// A packaged (Store/MSIX) app on Windows.
+    pub packaged: bool,
 }
 
 /// How to start an [`AppEntry`].
@@ -43,6 +49,16 @@ fn dedupe_by_name(apps: &mut Vec<AppEntry>) {
 
 #[cfg(target_os = "windows")]
 fn platform_discover() -> Vec<AppEntry> {
+    let apps = crate::win::discover_apps();
+    if apps.is_empty() {
+        start_menu_shortcuts()
+    } else {
+        apps
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn start_menu_shortcuts() -> Vec<AppEntry> {
     let mut roots = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA") {
         roots.push(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs"));
@@ -61,6 +77,8 @@ fn platform_discover() -> Vec<AppEntry> {
                     id: path.to_string_lossy().into_owned(),
                     name,
                     launch: Launch::Open(path.to_path_buf()),
+                    icon: None,
+                    packaged: false,
                 });
             }
             false
@@ -88,6 +106,8 @@ fn platform_discover() -> Vec<AppEntry> {
                         id: path.to_string_lossy().into_owned(),
                         name,
                         launch: Launch::Open(path.to_path_buf()),
+                        icon: None,
+                        packaged: false,
                     });
                 }
                 return true; // don't descend into the bundle
@@ -142,6 +162,7 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
     let mut name = None;
     let mut exec = None;
     let mut terminal = false;
+    let mut icon = None;
     let mut is_app = false;
     for raw in text.lines() {
         let line = raw.trim();
@@ -160,6 +181,7 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
             "Name" => name = Some(value.trim().to_string()),
             "Exec" => exec = Some(value.trim().to_string()),
             "Terminal" => terminal = value.trim() == "true",
+            "Icon" => icon = Some(value.trim().to_string()).filter(|i| !i.is_empty()),
             "NoDisplay" | "Hidden" if value.trim() == "true" => return None,
             _ => {}
         }
@@ -175,6 +197,8 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
         id: source.to_string_lossy().into_owned(),
         name: name?,
         launch: Launch::Exec { command, terminal },
+        icon,
+        packaged: false,
     })
 }
 
@@ -234,10 +258,11 @@ mod tests {
 
     #[test]
     fn parses_a_normal_desktop_entry() {
-        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nTerminal=false\n\n[Desktop Action new-window]\nName=New Window\nExec=firefox --new-window %u\n";
+        let text = "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox %u\nIcon=firefox\nTerminal=false\n\n[Desktop Action new-window]\nName=New Window\nExec=firefox --new-window %u\n";
         let entry = parse_desktop_entry(text, Path::new("/usr/share/applications/firefox.desktop"))
             .unwrap();
         assert_eq!(entry.name, "Firefox");
+        assert_eq!(entry.icon.as_deref(), Some("firefox"));
         assert_eq!(
             entry.launch,
             Launch::Exec {
@@ -273,6 +298,8 @@ mod tests {
             id: id.into(),
             name: name.into(),
             launch: Launch::Open(PathBuf::from(id)),
+            icon: None,
+            packaged: false,
         };
         let mut apps = vec![
             mk("user", "Zed"),

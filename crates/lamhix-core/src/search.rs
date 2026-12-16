@@ -77,6 +77,8 @@ mod tests {
                 id: n.to_string(),
                 name: n.to_string(),
                 launch: Launch::Open(PathBuf::from(n)),
+                icon: None,
+                packaged: false,
             })
             .collect()
     }
