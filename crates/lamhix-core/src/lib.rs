@@ -2,6 +2,7 @@
 //! Kept free of GPUI so it builds and tests in seconds.
 
 pub mod apps;
+pub mod calc;
 pub mod frecency;
 pub mod icons;
 pub mod launch;
