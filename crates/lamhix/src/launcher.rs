@@ -280,18 +280,18 @@ impl Launcher {
         self.visible = true;
         self.was_active = false;
         self.shown += 1;
-        native::set_visible(window, true);
+        native::set_visible(window, true, cx);
         window.activate_window();
         window.focus(&self.input.focus_handle(cx), cx);
         self.measure_open(requested_at, true, window, cx);
         cx.notify();
     }
 
-    fn hide(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+    fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = false;
         self.was_active = false;
         if native::CAN_HIDE {
-            native::set_visible(window, false);
+            native::set_visible(window, false, cx);
         } else {
             window.remove_window();
         }

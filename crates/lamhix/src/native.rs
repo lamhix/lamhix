@@ -5,17 +5,31 @@
 //! hotkey-to-pixels time. Where this isn't implemented, callers fall back to closing and
 //! reopening the window.
 
-use gpui::Window;
+use gpui::{App, Window};
 
 /// Whether [`set_visible`] works on this platform.
-pub const CAN_HIDE: bool = cfg!(target_os = "windows");
+pub const CAN_HIDE: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 /// Hide or show `window` without destroying it. Showing also brings it to the front.
-pub fn set_visible(window: &Window, visible: bool) {
+pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
     #[cfg(target_os = "windows")]
-    windows_impl::set_visible(window, visible);
-    #[cfg(not(target_os = "windows"))]
-    let _ = (window, visible);
+    {
+        let _ = &cx;
+        windows_impl::set_visible(window, visible);
+    }
+    // macOS: hide the whole app, like other launchers. That also hands focus back to the
+    // app the user was in, and the window stays alive behind it.
+    #[cfg(target_os = "macos")]
+    {
+        if visible {
+            cx.activate(true);
+            window.activate_window();
+        } else {
+            cx.hide();
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let _ = (window, visible, cx);
 }
 
 /// One-time native touches after the window is created.
