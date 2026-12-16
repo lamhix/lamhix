@@ -1,3 +1,33 @@
 //! Lamhix: a fast, native, cross-platform launcher.
+//!
+//! `lamhix --hidden` starts without showing the window (for autostart).
 
-fn main() {}
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod catalog;
+mod launcher;
+mod text_input;
+
+use std::time::Instant;
+
+use gpui::{App, QuitMode};
+
+fn main() {
+    let started = Instant::now();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("lamhix=info,lamhix_core=info"),
+    )
+    .init();
+    let start_hidden = std::env::args().any(|arg| arg == "--hidden");
+
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::Explicit)
+        .run(move |cx: &mut App| {
+            text_input::bind_keys(cx);
+            launcher::bind_keys(cx);
+            catalog::init(cx);
+            if !start_hidden {
+                launcher::toggle(started, cx);
+            }
+        });
+}
