@@ -31,6 +31,7 @@ pub struct Sources<'a> {
     pub timers: &'a [crate::timers::Timer],
     /// The file index, once built.
     pub files: Option<&'a crate::files::FileIndex>,
+    pub bookmarks: &'a [crate::bookmarks::Bookmark],
 }
 
 static NO_PRAYER: crate::prayer::PrayerSettings = crate::prayer::PrayerSettings {
@@ -58,6 +59,7 @@ impl<'a> Sources<'a> {
             rates: None,
             timers: &[],
             files: None,
+            bookmarks: &[],
         }
     }
 }
@@ -71,6 +73,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::open_windows::PREFIX,
         crate::snippets::PREFIX,
         crate::files::PREFIX,
+        crate::bookmarks::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -89,6 +92,15 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         return items;
     }
     if let Some(items) = crate::files::search(searcher, query, sources.files) {
+        return items;
+    }
+    if let Some(items) = crate::bookmarks::search(
+        searcher,
+        query,
+        sources.bookmarks,
+        sources.frecency,
+        sources.now,
+    ) {
         return items;
     }
     let latest_clip = sources.clips.first().map(|clip| clip.text.as_str());
@@ -123,6 +135,13 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
             sources.frecency,
             sources.now,
             &specs,
+        ));
+        ranked.extend(crate::bookmarks::matching(
+            searcher,
+            query,
+            sources.bookmarks,
+            sources.frecency,
+            sources.now,
         ));
         ranked.extend(crate::system_settings::matching(
             searcher,

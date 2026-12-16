@@ -379,6 +379,7 @@ impl Launcher {
             rates: crate::rates::get(cx),
             timers: crate::timers::running(cx),
             files: crate::file_index::get(cx),
+            bookmarks: crate::bookmarks::get(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);

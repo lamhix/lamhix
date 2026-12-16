@@ -11,6 +11,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod autostart;
+mod bookmarks;
 mod catalog;
 mod clipboard_watch;
 mod config;
@@ -72,6 +73,7 @@ fn main() {
             hotkey::init(&settings.hotkey, cx);
             rates::init(cx);
             file_index::init(cx);
+            bookmarks::init(cx);
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {
