@@ -81,7 +81,12 @@ search_engine = "google"
 
 impl Settings {
     /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
+    /// `LAMHIX_SETTINGS` if set (tests use their own file), else
+    /// `<config dir>/lamhix/settings.toml`.
     pub fn default_path() -> Option<PathBuf> {
+        if let Some(path) = std::env::var_os("LAMHIX_SETTINGS") {
+            return Some(PathBuf::from(path));
+        }
         dirs::config_dir().map(|d| d.join("lamhix").join("settings.toml"))
     }
 
