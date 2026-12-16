@@ -50,9 +50,9 @@ On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has
 ## Notes
 
 - On Windows, a deep checkout path can exceed MAX_PATH during the build. Fix it by setting `CARGO_TARGET_DIR` to a short path.
-- Wayland has no global hotkey API for normal apps. A `lamhix toggle` command you can bind in your compositor is planned.
+- Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
 - The window is kept alive and only hidden on Windows. macOS and Linux still recreate it on each
-  show, and have no tray icon or app icons yet.
+  show and have no tray icon. Linux icons come from the icon theme; macOS icons are not loaded yet.
 
 ## License
 
