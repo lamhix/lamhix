@@ -29,6 +29,8 @@ pub struct Sources<'a> {
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
+    /// The file index, once built.
+    pub files: Option<&'a crate::files::FileIndex>,
 }
 
 static NO_PRAYER: crate::prayer::PrayerSettings = crate::prayer::PrayerSettings {
@@ -55,6 +57,7 @@ impl<'a> Sources<'a> {
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
+            files: None,
         }
     }
 }
@@ -67,6 +70,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::clipboard::PREFIX,
         crate::open_windows::PREFIX,
         crate::snippets::PREFIX,
+        crate::files::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -82,6 +86,9 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         return items;
     }
     if let Some(items) = crate::open_windows::search(searcher, query, sources.windows) {
+        return items;
+    }
+    if let Some(items) = crate::files::search(searcher, query, sources.files) {
         return items;
     }
     let latest_clip = sources.clips.first().map(|clip| clip.text.as_str());

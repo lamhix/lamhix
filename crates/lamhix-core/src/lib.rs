@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod currency;
 pub mod emoji;
+pub mod files;
 pub mod frecency;
 pub mod icons;
 pub mod items;

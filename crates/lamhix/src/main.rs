@@ -14,6 +14,7 @@ mod autostart;
 mod catalog;
 mod clipboard_watch;
 mod config;
+mod file_index;
 mod hotkey;
 mod ipc;
 mod launcher;
@@ -70,6 +71,7 @@ fn main() {
             );
             hotkey::init(&settings.hotkey, cx);
             rates::init(cx);
+            file_index::init(cx);
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {

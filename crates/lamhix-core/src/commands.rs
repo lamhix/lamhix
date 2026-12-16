@@ -332,6 +332,23 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: "mode:files",
+        title: "Search Files",
+        subtitle: "Files and folders in your home folder. Or type f and a space",
+        keywords: &[
+            "files",
+            "find file",
+            "documents",
+            "folders",
+            "ملفات",
+            "الملفات",
+            "بحث ملف",
+        ],
+        glyph: "🔍",
+        target: Target::Mode(crate::files::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "cmd:quit",
         title: "Quit Lamhix",
         subtitle: "Stop Lamhix until you start it again",

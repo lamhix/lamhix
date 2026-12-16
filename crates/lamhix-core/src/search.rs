@@ -100,6 +100,27 @@ impl Searcher {
         scored
     }
 
+    /// Match one query against many texts (building its patterns once): indices and scores
+    /// of the texts that match, unsorted. No frecency.
+    pub fn score_batch<'a>(
+        &mut self,
+        query: &str,
+        texts: impl IntoIterator<Item = (usize, &'a str)>,
+    ) -> Vec<(usize, u32)> {
+        let patterns = patterns(query.trim());
+        texts
+            .into_iter()
+            .filter_map(|(i, text)| {
+                let haystack = Utf32Str::new(text, &mut self.buf);
+                patterns
+                    .iter()
+                    .filter_map(|p| p.score(haystack, &mut self.matcher))
+                    .max()
+                    .map(|score| (i, score))
+            })
+            .collect()
+    }
+
     /// How well `query` matches any of `texts` (best one), plus the frecency bonus of `id`;
     /// `None` if none match. Comparable with [`Self::rank_scored`] scores.
     pub fn score<'a>(
