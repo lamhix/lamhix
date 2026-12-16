@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
     ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, Image,
-    ImageFormat, ImageSource, KeyBinding, ScrollStrategy, SharedString, StyledText, Subscription,
-    UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, size,
-    transparent_black, uniform_list,
+    ImageFormat, ImageSource, KeyBinding, Pixels, ScrollStrategy, SharedString, StyledText,
+    Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, actions, div, ease_out_quint, img, point, prelude::*,
+    px, rgb, rgba, size, transparent_black, uniform_list,
 };
 use lamhix_core::commands::Command;
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
@@ -51,6 +51,9 @@ const WIDTH: f32 = 720.;
 const HEIGHT: f32 = 468.;
 const ROW_HEIGHT: f32 = 48.;
 const ICON_SIZE: f32 = 30.;
+/// How far below its place the window starts when it opens, rising into place.
+const RISE: f32 = 22.;
+const RISE_STEPS: u32 = 8;
 
 fn svg_image(bytes: &'static [u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::SVG, bytes.to_vec()))
@@ -223,8 +226,8 @@ pub fn prewarm(cx: &mut App) {
 
 fn open(requested_at: Instant, show: bool, cx: &mut App) {
     let mut bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
-    // Sit a little above centre, like other launchers.
-    bounds.origin.y = (bounds.origin.y - px(HEIGHT * 0.25)).max(px(0.));
+    // Just above the middle, where the eye already is; it rises into place on show.
+    bounds.origin.y = (bounds.origin.y - px(HEIGHT * 0.08)).max(px(0.));
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -242,7 +245,7 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
 
     cx.default_global::<LauncherWindow>().opening = true;
     let opening = cx.open_window(options, move |window, cx| {
-        cx.new(|cx| Launcher::new(requested_at, show, window, cx))
+        cx.new(|cx| Launcher::new(requested_at, show, bounds, window, cx))
     });
     cx.spawn(async move |cx| {
         let result = opening.await;
@@ -297,11 +300,20 @@ pub struct Launcher {
     shown: u64,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
+    /// Where the window rests; it rises into this on show.
+    home: Bounds<Pixels>,
+    rise: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Launcher {
-    fn new(requested_at: Instant, show: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        requested_at: Instant,
+        show: bool,
+        home: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         native::prepare(window);
         let input = cx.new(|cx| {
             TextInput::new(
@@ -343,6 +355,8 @@ impl Launcher {
             was_active: false,
             shown: 0,
             last_open: None,
+            home,
+            rise: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -360,11 +374,37 @@ impl Launcher {
         self.visible = true;
         self.was_active = false;
         self.shown += 1;
+        self.rise(window, cx);
         native::set_visible(window, true, cx);
         window.activate_window();
         window.focus(&self.input.focus_handle(cx), cx);
         self.measure_open(requested_at, true, window, cx);
         cx.notify();
+    }
+
+    /// Start a few pixels low and glide up into place, easing out.
+    fn rise(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let home = self.home;
+        let at = move |offset: f32| Bounds {
+            origin: point(home.origin.x, home.origin.y + px(offset)),
+            size: home.size,
+        };
+        window.set_bounds(at(RISE), None);
+        self.rise = Some(cx.spawn_in(window, async move |this, cx| {
+            for step in 1..=RISE_STEPS {
+                cx.background_executor()
+                    .timer(Duration::from_millis(13))
+                    .await;
+                let t = step as f32 / RISE_STEPS as f32;
+                let left = RISE * (1. - t).powi(3);
+                if this
+                    .update_in(cx, |_, window, _| window.set_bounds(at(left), None))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
     }
 
     fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
