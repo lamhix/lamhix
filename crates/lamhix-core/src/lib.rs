@@ -2,7 +2,9 @@
 //! Kept free of GPUI so it builds and tests in seconds.
 
 pub mod apps;
+pub mod frecency;
 pub mod launch;
 
 pub use apps::{AppEntry, Launch, discover};
+pub use frecency::{Frecency, now_secs};
 pub use launch::launch;
