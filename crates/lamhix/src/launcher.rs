@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, Context, ElementId,
-    Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource, KeyBinding,
-    ScrollStrategy, SharedString, StyledText, Subscription, UniformListScrollHandle, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
-    div, ease_out_quint, img, prelude::*, px, rgb, rgba, size, uniform_list,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
+    ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource,
+    KeyBinding, ScrollStrategy, SharedString, StyledText, Subscription, UniformListScrollHandle,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
+    actions, div, ease_out_quint, img, prelude::*, px, rgb, rgba, size, uniform_list,
 };
-use lamhix_core::{AppEntry, Searcher, now_secs};
+use lamhix_core::{AppEntry, Searcher, calc, now_secs};
 
 use crate::catalog::{self, Catalog};
 use crate::native;
@@ -208,6 +208,8 @@ pub struct Launcher {
     apps: Arc<Vec<AppEntry>>,
     icons: Rc<HashMap<String, ImageSource>>,
     results: Vec<usize>,
+    /// Calculator answer for the query; shown as the first row when present.
+    answer: Option<calc::Answer>,
     selected: usize,
     scroll: UniformListScrollHandle,
     visible: bool,
@@ -255,6 +257,7 @@ impl Launcher {
             apps: Arc::default(),
             icons: Rc::default(),
             results: Vec::new(),
+            answer: None,
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             visible: show,
@@ -326,14 +329,27 @@ impl Launcher {
         self.results = self
             .searcher
             .rank(&query, &self.apps, &catalog.frecency, now_secs());
+        self.answer = calc::evaluate(&query);
         self.selected = 0;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
 
+    /// Rows in the list: the calculator answer (if any), then the apps.
+    fn row_count(&self) -> usize {
+        self.results.len() + usize::from(self.answer.is_some())
+    }
+
+    /// Which app a row shows; `None` for the calculator row.
+    fn app_at(&self, row: usize) -> Option<&AppEntry> {
+        let offset = usize::from(self.answer.is_some());
+        let ix = row.checked_sub(offset)?;
+        self.results.get(ix).map(|&i| &self.apps[i])
+    }
+
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.results.is_empty() {
-            self.selected = (self.selected + 1) % self.results.len();
+        if self.row_count() > 0 {
+            self.selected = (self.selected + 1) % self.row_count();
             self.scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Nearest);
             cx.notify();
@@ -341,11 +357,8 @@ impl Launcher {
     }
 
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.results.is_empty() {
-            self.selected = self
-                .selected
-                .checked_sub(1)
-                .unwrap_or(self.results.len() - 1);
+        if self.row_count() > 0 {
+            self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
             self.scroll
                 .scroll_to_item(self.selected, ScrollStrategy::Nearest);
             cx.notify();
@@ -357,7 +370,15 @@ impl Launcher {
     }
 
     fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(app) = self.results.get(ix).map(|&i| self.apps[i].clone()) else {
+        if ix == 0
+            && let Some(answer) = &self.answer
+        {
+            cx.write_to_clipboard(ClipboardItem::new_string(answer.text.clone()));
+            log::info!("copied {}", answer.text);
+            self.hide(window, cx);
+            return;
+        }
+        let Some(app) = self.app_at(ix).cloned() else {
             return;
         };
         match lamhix_core::launch(&app) {
@@ -379,8 +400,63 @@ impl Launcher {
         self.catalog.update(cx, |_, cx| Catalog::rescan(cx));
     }
 
+    fn render_answer(&self, answer: &calc::Answer, cx: &mut Context<Self>) -> AnyElement {
+        let selected = self.selected == 0;
+        div()
+            .id("answer")
+            .relative()
+            .h(px(ROW_HEIGHT))
+            .w_full()
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded_lg()
+            .cursor_pointer()
+            .when(selected, |row| row.bg(rgba(colors::ACCENT_SOFT)))
+            .on_click(cx.listener(|this, _, window, cx| this.launch(0, window, cx)))
+            .child(
+                div()
+                    .size(px(ICON_SIZE))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .bg(rgb(colors::TILE))
+                    .text_color(rgb(colors::FAST))
+                    .child("="),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(answer.text.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(colors::MUTED))
+                    .child("Calculator"),
+            )
+            .when(selected, |row| row.child(keycap("enter = copy")))
+            .into_any_element()
+    }
+
     fn render_row(&mut self, ix: usize, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        let app = &self.apps[self.results[ix]];
+        if ix == 0
+            && let Some(answer) = self.answer.clone()
+        {
+            return self.render_answer(&answer, cx);
+        }
+        let Some(app) = self.app_at(ix).cloned() else {
+            return div().into_any_element();
+        };
+        let app = &app;
         let selected = ix == self.selected;
         let name: SharedString = app.name.clone().into();
         let matched = self.searcher.match_indices(query, &app.name);
@@ -508,7 +584,7 @@ impl Focusable for Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.results.len();
+        let count = self.row_count();
         let list = if count == 0 {
             div()
                 .flex_1()
@@ -611,7 +687,7 @@ impl Render for Launcher {
                             .flex()
                             .gap_3()
                             .children(speed)
-                            .child(format!("{count} apps")),
+                            .child(format!("{} apps", self.results.len())),
                     )
                     .child(
                         div()
