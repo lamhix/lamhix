@@ -1,0 +1,14 @@
+[package]
+name = "make-icons"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Renders assets/icon.svg and assets/mark.svg into the PNG, ICO, ICNS and tray files."
+
+# Standalone: not part of the main workspace or its CI.
+[workspace]
+
+[dependencies]
+resvg = "0.51"
+ico = "0.4"
+icns = "0.3"

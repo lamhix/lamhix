@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lamhix: a glance is quick. Three circles growing and brightening, in olive tones. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#55633a"/>
+      <stop offset="1" stop-color="#262d18"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="212" fill="url(#bg)"/>
+  <rect x="66" y="66" width="892" height="892" rx="210" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="4"/>
+  <circle cx="300" cy="512" r="62" fill="#7d8b56"/>
+  <circle cx="428" cy="512" r="98" fill="#aab783"/>
+  <circle cx="618" cy="512" r="150" fill="#eef1de"/>
+</svg>

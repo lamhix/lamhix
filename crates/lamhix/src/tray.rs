@@ -64,7 +64,7 @@ mod windows_tray {
             return;
         }
 
-        let icon = match Icon::from_rgba(glance_icon(32), 32, 32) {
+        let icon = match Icon::from_rgba(MARK_32.to_vec(), 32, 32) {
             Ok(icon) => icon,
             Err(err) => {
                 log::warn!("tray icon: {err}");
@@ -141,44 +141,18 @@ mod windows_tray {
         }
     }
 
-    /// The Lamhix mark, drawn in code: an eye-like glance, a blue-violet ring around a
-    /// bright pupil. RGBA, straight alpha.
-    pub(super) fn glance_icon(side: u32) -> Vec<u8> {
-        let mut rgba = Vec::with_capacity((side * side * 4) as usize);
-        let c = (side as f32 - 1.) / 2.;
-        let outer = side as f32 / 2. - 0.5;
-        for y in 0..side {
-            for x in 0..side {
-                let (dx, dy) = (x as f32 - c, y as f32 - c);
-                let d = (dx * dx + dy * dy).sqrt();
-                // Diagonal blue (#8ab4ff) to violet (#b18cff) gradient.
-                let t = ((dx + dy) / (2. * outer) + 0.5).clamp(0., 1.);
-                let lerp = |a: f32, b: f32| (a + (b - a) * t) as u8;
-                let ring = (lerp(138., 177.), lerp(180., 140.), 255u8);
-                let (r, g, b, a) = if d <= outer * 0.30 {
-                    (255, 255, 255, 1.)
-                } else if d <= outer * 0.52 {
-                    (16, 17, 23, 1.)
-                } else {
-                    // Anti-aliased outer edge.
-                    let alpha = (outer - d + 0.5).clamp(0., 1.);
-                    (ring.0, ring.1, ring.2, alpha)
-                };
-                rgba.extend_from_slice(&[r, g, b, (a * 255.) as u8]);
-            }
-        }
-        rgba
-    }
+    /// The Lamhix mark (assets/mark.svg rendered by tools/make-icons), RGBA, straight alpha.
+    pub(super) const MARK_32: &[u8] = include_bytes!("../resources/tray-32.rgba");
 }
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     #[test]
     fn icon_is_square_rgba_with_transparent_corners() {
-        let icon = super::windows_tray::glance_icon(32);
+        let icon = super::windows_tray::MARK_32;
         assert_eq!(icon.len(), 32 * 32 * 4);
         assert_eq!(icon[3], 0, "top-left corner should be transparent");
-        let centre = ((16 * 32 + 16) * 4) as usize;
-        assert_eq!(&icon[centre..centre + 4], &[255, 255, 255, 255]);
+        let big_circle = (16 * 32 + 21) * 4;
+        assert_eq!(icon[big_circle + 3], 255, "the big circle is opaque");
     }
 }
