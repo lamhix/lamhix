@@ -22,6 +22,8 @@ pub struct Settings {
     pub clipboard_history: Option<bool>,
     /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
     pub aliases: BTreeMap<String, String>,
+    /// Location and method for prayer times and the Qibla.
+    pub prayer: crate::prayer::PrayerSettings,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             search_engine: "google".into(),
             clipboard_history: None,
             aliases: BTreeMap::new(),
+            prayer: Default::default(),
         }
     }
 }
@@ -55,6 +58,15 @@ search_engine = "google"
 # gh = "https://github.com/notifications"
 # dl = "~/Downloads"
 # mail = "https://mail.google.com"
+
+# Prayer times and Qibla ("prayer", "مواعيد الصلاة", "qibla"). Without a location, the
+# capital of your time zone is used.
+[prayer]
+# latitude = 31.9539
+# longitude = 35.9106
+# city = "Amman"
+# method = "jordan"   # jordan, makkah, egypt, isna, mwl, karachi
+# asr = "hanafi"      # for the later Asr time
 "#;
 
 impl Settings {
