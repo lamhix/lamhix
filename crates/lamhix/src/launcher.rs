@@ -361,6 +361,7 @@ impl Launcher {
             frecency: &catalog.frecency,
             now: now_secs(),
             search_engine: "google",
+            clips: crate::clipboard_watch::clips(cx),
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
         self.selected = 0;
@@ -432,9 +433,14 @@ impl Launcher {
         };
         match result {
             Ok(()) => {
-                log::info!("{} {}", item.action.verb(), item.title);
-                self.catalog
-                    .update(cx, |catalog, _| catalog.record_launch(&item.id));
+                log::info!("{} {}", item.action.verb(), item.id);
+                // Remember what was picked, not one-off answers (a password, a clip).
+                let remember =
+                    !matches!(item.action, Action::Copy(_)) || item.id.starts_with("emoji:");
+                if remember {
+                    self.catalog
+                        .update(cx, |catalog, _| catalog.record_launch(&item.id));
+                }
             }
             Err(err) => log::error!("could not {} {}: {err:#}", item.action.verb(), item.title),
         }
@@ -457,6 +463,10 @@ impl Launcher {
                 }
                 crate::tray::sync(cx);
                 self.hide(window, cx);
+            }
+            Command::ClearClipboard => {
+                crate::clipboard_watch::clear(cx);
+                self.input.update(cx, |input, cx| input.clear(cx));
             }
             other => log::warn!("{other:?} is not available yet"),
         }

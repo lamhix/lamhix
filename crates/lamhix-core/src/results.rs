@@ -18,11 +18,16 @@ pub struct Sources<'a> {
     pub now: u64,
     /// Engine for the "Search the web" row, by name or prefix (see [`web::SITES`]).
     pub search_engine: &'a str,
+    /// Clipboard history, newest first (empty when it is off).
+    pub clips: &'a [crate::clipboard::Clip],
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     // Modes: a prefix that shows one kind of result only.
     if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
+        return items;
+    }
+    if let Some(items) = crate::clipboard::search(searcher, query, sources.clips, sources.now) {
         return items;
     }
 
@@ -97,6 +102,7 @@ pub(crate) mod tests {
             frecency: &frecency,
             now: 0,
             search_engine: "google",
+            clips: &[],
         };
         build(&mut Searcher::default(), query, &sources)
             .into_iter()

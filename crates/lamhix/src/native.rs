@@ -40,6 +40,23 @@ pub fn prepare(window: &Window) {
     let _ = window;
 }
 
+/// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
+/// `None` means "unknown, read it and compare".
+pub fn clipboard_token() -> Option<u32> {
+    #[cfg(target_os = "windows")]
+    return Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() });
+    #[cfg(not(target_os = "windows"))]
+    None
+}
+
+/// Whether the app that copied asked clipboard tools not to keep it (password managers do).
+pub fn clipboard_is_private() -> bool {
+    #[cfg(target_os = "windows")]
+    return windows_impl::clipboard_is_private();
+    #[cfg(not(target_os = "windows"))]
+    false
+}
+
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use gpui::Window;
@@ -70,6 +87,22 @@ mod windows_impl {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
         }
+    }
+
+    pub fn clipboard_is_private() -> bool {
+        use windows::Win32::System::DataExchange::{
+            IsClipboardFormatAvailable, RegisterClipboardFormatW,
+        };
+        use windows::core::w;
+        // Set by password managers and other apps for secrets.
+        let formats = [
+            w!("ExcludeClipboardContentFromMonitorProcessing"),
+            w!("Clipboard Viewer Ignore"),
+        ];
+        formats.into_iter().any(|name| unsafe {
+            let format = RegisterClipboardFormatW(name);
+            format != 0 && IsClipboardFormatAvailable(format).is_ok()
+        })
     }
 
     /// Windows 11 rounds normal windows but not borderless pop-ups; ask for it.

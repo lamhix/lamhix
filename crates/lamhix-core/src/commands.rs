@@ -155,6 +155,32 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: "mode:clipboard",
+        title: "Clipboard History",
+        subtitle: "What you copied recently. Or type clip and a space",
+        keywords: &[
+            "clipboard",
+            "paste",
+            "copied",
+            "حافظه",
+            "الحافظه",
+            "نسخ",
+            "المنسوخ",
+        ],
+        glyph: "📋",
+        target: Target::Mode(crate::clipboard::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:clearclipboard",
+        title: "Clear Clipboard History",
+        subtitle: "Forget everything Lamhix kept from the clipboard",
+        keywords: &["clear clipboard", "forget clipboard", "مسح الحافظه"],
+        glyph: "🧹",
+        target: Target::Run(Command::ClearClipboard),
+        confirm: true,
+    },
+    Spec {
         id: "cmd:quit",
         title: "Quit Lamhix",
         subtitle: "Stop Lamhix until you start it again",
@@ -380,6 +406,7 @@ mod tests {
                         | super::Command::ShutDown
                         | super::Command::SignOut
                         | super::Command::EmptyTrash
+                        | super::Command::ClearClipboard
                 )
             );
             assert_eq!(spec.confirm, dangerous, "{}", spec.title);

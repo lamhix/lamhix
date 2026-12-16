@@ -12,6 +12,7 @@
 
 mod autostart;
 mod catalog;
+mod clipboard_watch;
 mod hotkey;
 mod ipc;
 mod launcher;
@@ -56,6 +57,7 @@ fn main() {
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
             catalog::init(cx);
+            clipboard_watch::init(clipboard_watch::DEFAULT_ENABLED, cx);
             hotkey::init(cx);
             ipc::serve(cx);
             tray::init(cx);

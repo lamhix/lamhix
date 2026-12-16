@@ -3,6 +3,7 @@
 
 pub mod apps;
 pub mod calc;
+pub mod clipboard;
 pub mod commands;
 pub mod emoji;
 pub mod frecency;
