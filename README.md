@@ -19,6 +19,8 @@ A fast, native launcher for Windows, macOS and Linux, built in Rust with [GPUI](
 cargo run --release -p lamhix               # start and show the launcher
 cargo run --release -p lamhix -- --hidden   # start in the background (what autostart uses)
 lamhix toggle                               # show/hide the running copy (also: show, hide)
+lamhix search "5 km to mi"                  # show it with text already typed
+lamhix autostart on                         # start at login (off, or no argument to check)
 ```
 
 Starting Lamhix again shows the copy that is already running. On Wayland, bind `lamhix toggle`
@@ -34,6 +36,16 @@ to a key in your compositor.
 | Esc | Close |
 | Ctrl+Q (Cmd+Q) | Quit Lamhix |
 
+Type more than app names:
+
+| Type | Get |
+|---|---|
+| `(2^10 + 24) * 3`, `sqrt(2)`, `2*pi` | The answer on top; Enter copies it |
+| `5 km to mi`, `72 f in c`, `1.5 gb to mb`, `90 min to h` | Unit conversion |
+| `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
+| `إعدادات`, `حاسبة` | Settings, Calculator: Arabic words for apps |
+| `٣ × ٤`, `٥ km الى m` | Arabic digits and words work in maths too |
+
 Apps you open often rise to the top (frecency, stored in your data folder under `lamhix/frecency.json`).
 
 On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has a
@@ -42,7 +54,8 @@ On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has
 ## Layout
 
 - `crates/lamhix-core`: no UI. App discovery (`shell:AppsFolder` on Windows, `.app` on macOS,
-  XDG `.desktop` on Linux), icons with a disk cache, fuzzy ranking (nucleo) and frecency.
+  XDG `.desktop` on Linux), icons with a disk cache, fuzzy ranking (nucleo) and frecency,
+  keyboard-layout and Arabic query variants (`layouts.rs`), calculator (`calc.rs`).
   `cargo run -p lamhix-core --example list_apps -- --all` shows what it finds.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, `lamhix toggle` socket,
   tray icon and the native bits GPUI doesn't expose yet (`native.rs`).
@@ -51,8 +64,9 @@ On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has
 
 - On Windows, a deep checkout path can exceed MAX_PATH during the build. Fix it by setting `CARGO_TARGET_DIR` to a short path.
 - Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
-- The window is kept alive and only hidden on Windows. macOS and Linux still recreate it on each
-  show and have no tray icon. Linux icons come from the icon theme; macOS icons are not loaded yet.
+- The window is kept alive and hidden on Windows and macOS. Linux still recreates it on each
+  show. Only Windows has a tray icon so far. Icons: shell on Windows, the bundle's `.icns` on
+  macOS, the icon theme on Linux.
 
 ## License
 
