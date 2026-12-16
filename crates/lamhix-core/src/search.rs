@@ -62,6 +62,27 @@ impl Searcher {
         });
         scored.into_iter().map(|(i, _)| i).collect()
     }
+
+    /// Char positions in `name` that `query` matched, sorted, for highlighting.
+    /// Empty for an empty query or no match.
+    pub fn match_indices(&mut self, query: &str, name: &str) -> Vec<u32> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
+        let mut indices = Vec::new();
+        let haystack = Utf32Str::new(name, &mut self.buf);
+        if pattern
+            .indices(haystack, &mut self.matcher, &mut indices)
+            .is_none()
+        {
+            return Vec::new();
+        }
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+    }
 }
 
 #[cfg(test)]
@@ -123,5 +144,13 @@ mod tests {
         let list = apps(&["Firefox"]);
         let mut s = Searcher::default();
         assert_eq!(s.rank("FIRE", &list, &Frecency::default(), 0).len(), 1);
+    }
+
+    #[test]
+    fn reports_matched_characters() {
+        let mut searcher = Searcher::default();
+        assert_eq!(searcher.match_indices("vsc", "Visual Studio Code"), vec![0, 7, 14]);
+        assert!(searcher.match_indices("", "Firefox").is_empty());
+        assert!(searcher.match_indices("zzz", "Firefox").is_empty());
     }
 }
