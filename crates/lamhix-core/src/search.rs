@@ -14,6 +14,8 @@ const FRECENCY_CAP: f32 = 240.0;
 /// they match a search.
 const PIN_BROWSING: f32 = 100_000.0;
 const PIN_SEARCHING: f32 = 120.0;
+/// Bonus for typing a command's whole title or keyword.
+const EXACT: u32 = 40;
 
 fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
     let pin = match (frecency.is_pinned(id), browsing) {
@@ -149,13 +151,19 @@ impl Searcher {
             return Some(bonus);
         }
         let patterns = patterns(query);
+        let exact = [
+            query.to_lowercase(),
+            crate::layouts::normalize_arabic(query).to_lowercase(),
+        ];
         let mut best = None;
         for text in texts {
             let haystack = Utf32Str::new(text, &mut self.buf);
             let score = patterns
                 .iter()
                 .filter_map(|p| p.score(haystack, &mut self.matcher))
-                .max();
+                .max()
+                // A name or keyword typed in full beats one that only contains it.
+                .map(|s| s + EXACT * u32::from(exact.contains(&text.to_lowercase())));
             best = best.max(score);
         }
         best.map(|s| s as f32 + bonus)
