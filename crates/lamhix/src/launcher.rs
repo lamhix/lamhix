@@ -872,6 +872,7 @@ impl Launcher {
 
     /// Commands that act on Lamhix itself.
     fn run_own(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        log::info!("run {command:?}");
         match command {
             Command::Quit => cx.quit(),
             Command::Rescan => {

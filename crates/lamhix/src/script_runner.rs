@@ -59,7 +59,9 @@ pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
     let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     script_commands::ensure_dir(&dir)?;
     reload_if_changed(cx);
-    lamhix_core::open_target(&dir.to_string_lossy())
+    lamhix_core::open_target(&dir.to_string_lossy())?;
+    log::info!("opened {}", dir.display());
+    Ok(())
 }
 
 /// What a script printed.

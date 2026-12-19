@@ -34,6 +34,16 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
 
 /// Open a URL, file or folder with the system's default handler.
 pub fn open_target(target: &str) -> anyhow::Result<()> {
+    // On Windows the shell call the `open` crate makes for a folder can succeed without
+    // showing anything; starting Explorer on it always opens a window.
+    #[cfg(target_os = "windows")]
+    if std::path::Path::new(target).is_dir() {
+        Command::new("explorer")
+            .arg(target)
+            .spawn()
+            .with_context(|| format!("running explorer {target}"))?;
+        return Ok(());
+    }
     open::that_detached(target).with_context(|| format!("opening {target}"))
 }
 
