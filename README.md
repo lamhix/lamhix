@@ -61,7 +61,7 @@ Type more than app names:
 | `f invoice` | Files and folders in your home folder |
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `100 usd to jod`, `50 دينار بالدولار` | Currency conversion with daily rates |
-| `prayer`, `مواعيد الصلاة`, `qibla`, `hijri` | Prayer times (next one marked), Qibla direction, Hijri date |
+| `prayer`, `مواعيد الصلاة`, `qibla`, `hijri` | Prayer times (next one marked), Qibla direction, Hijri date (an extension: turn it on in settings) |
 | `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels |
 | `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows for now) |
 | `bluetooth`, `display`, `wifi` | Open that page of the system settings |
@@ -69,9 +69,16 @@ Type more than app names:
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
 
-Settings live in `settings.toml` in your config folder (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
-`~/.config/lamhix`). Type **Lamhix Settings** to create and open it. Changes apply the next time the
-launcher opens:
+**Settings** open inside the launcher: the gear at the right of the search field, Ctrl+,
+(Cmd+, on macOS), or **Settings…** in the tray menu. General (hotkey, start at login, web
+search), Clipboard, Snippets, Aliases and Extensions; every change applies at once.
+
+**Extensions** are features you turn on only if you want them. The first is Prayer Times
+(times, Qibla, Hijri date, with your city and calculation method).
+
+Everything is kept in `settings.toml` in your config folder (`%APPDATA%\lamhix`,
+`~/Library/Application Support/lamhix`, `~/.config/lamhix`), which you can also edit by hand;
+the screen keeps your comments:
 
 ```toml
 hotkey = "Alt+Space"          # or "Ctrl+Shift+K", "Super+Space"
@@ -80,6 +87,8 @@ clipboard_history = true      # default: on for Windows only
 [aliases]
 gh = "https://github.com/notifications"
 dl = "~/Downloads"
+[extensions]
+prayer = true
 ```
 
 Apps you open often rise to the top (frecency, stored in your data folder under `lamhix/frecency.json`).

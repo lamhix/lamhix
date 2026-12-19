@@ -5,18 +5,35 @@ Windows 11 as the reference. On a new machine (macOS, Linux) run the same steps 
 nothing here needs to be worked out again. `docs/testing.md` is the shorter checklist for
 someone trying a build by hand.
 
+**The short way:** one command runs everything below (format, clippy, tests, release build,
+the visual cases and the key presses) and writes `target/test-report.md` with ✅ / ❌ for
+each step and case:
+
+```sh
+bash scripts/test/unix/run-all.sh --interactive   # macOS, Linux (drop --interactive to skip key presses)
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-all.ps1
+```
+
+Read the report's ❌ lines first, then the 👀 cases (results that depend on the machine,
+judged from their screenshots), then the by-hand list in section 6.
+
 Scripts live in `scripts/test/`:
 
 | File | What it is |
 |---|---|
-| `cases.tsv` | Every visual case: id, what to type, what the window should show |
-| `settings.toml` | Settings for test runs (two snippets, clipboard history on); `LAMHIX_SETTINGS` points Lamhix at it so your own settings stay untouched |
+| `cases.tsv` | Every visual case: id, what to type, what the window should show, and what the first result must contain (checked automatically from the log) |
+| `settings.toml` | Settings for test runs (two snippets, clipboard history and the prayer extension on); each run copies it to `target/test-settings.toml` and points `LAMHIX_SETTINGS` there, so your own settings and this file stay untouched |
+| `windows/run-all.ps1`, `unix/run-all.sh` | Everything in one go, with a report |
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
-| `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, checked automatically |
+| `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 
-Both runners stop a running Lamhix and start the release build with the test settings.
+The runners start the release build as a separate copy (`LAMHIX_INSTANCE=test`: its own
+single-instance socket) with the test settings, so the Lamhix you use keeps running. The
+copy can't take your hotkey; the scripts drive it with `lamhix search …` instead.
 
 ## 1. Static checks
 
@@ -115,6 +132,7 @@ OK   center third           rect 633,0,654,1039
 OK   close from panel       Ctrl+K, Close window
 OK   timer                  a notification should have appeared
 OK   pin, unpin             interactive-pinned.png shows Calculator first with a star
+OK   settings screen        a snippet added there is in settings.toml; interactive-settings.png shows it
 ```
 
 The 7 px around the rectangles are Windows' invisible resize borders: the visible frame is
@@ -129,8 +147,8 @@ bash scripts/test/unix/run-interactive.sh
 Open an empty text editor first (TextEdit, gedit, kate…) and click into it when the script
 asks; keys go to whatever is in front. macOS needs **Accessibility** for the terminal, Linux
 `xdotool` (X11) or `wtype` (Wayland). It checks the snippet paste, the action panel
-(`interactive-panel.png`), a 3-second timer and pin/unpin (`PIN_APP=…` to choose the app;
-Calculator on macOS, Files on Linux). Window layouts and the window switcher are Windows
+(`interactive-panel.png`), a 3-second timer, pin/unpin (`PIN_APP=…` to choose the app;
+Calculator on macOS, Files on Linux) and adding a snippet in the settings screen. Window layouts and the window switcher are Windows
 only for now, so they are not in this run.
 
 ## 5. The log
@@ -160,6 +178,18 @@ Memory after a few minutes: about 100 MB.
 7. `restart`: one Enter shows "Press Enter again" in orange; Esc cancels.
 8. Starting Lamhix twice shows the running one; Ctrl+Q (Cmd+Q) quits.
 9. `lamhix autostart on`, log out and in: it is running.
+10. Settings screen (the gear at the right of the search field, or Ctrl+, / Cmd+,):
+    - ← → or Tab change section, ↑ ↓ move, Enter changes, Esc goes back.
+    - Each switch flips and stays flipped after closing and opening Lamhix.
+    - Web search opens a list; the choice shows in the last row of a search.
+    - Hotkey: Enter, then press a new combination (e.g. Ctrl+Shift+L); it works at once
+      from another app, and the old one no longer does. Set it back afterwards.
+    - Clipboard history off: copies are no longer recorded, with no restart.
+    - Extensions: Prayer Times off, then `salah` offers "Turn on Prayer Times"; on, it
+      shows the times. City "Amman" changes the subtitle to Amman.
+    - Snippets and Aliases: add, change (Enter on one), remove (Delete twice, or Remove).
+    - `settings.toml` keeps its comments after all that.
+11. The tray menu's **Settings…** opens the launcher on the settings screen.
 
 ## 7. Lessons from the Windows run
 
@@ -170,3 +200,13 @@ Memory after a few minutes: about 100 MB.
   the old one's single-instance pipe, hands over and exits (the runners do this).
 - Rebuild the release binary after every change: a stale build made the snippet cases fail
   once.
+- Windows only lets an app come to the front when it gets a real hotkey or click; a copy
+  started by a script and shown with `lamhix search` may stay behind the terminal. The
+  test settings give the copy its own hotkey (Ctrl+Alt+Shift+F11), which the Windows
+  runner presses before each check. While you are using the computer Windows may also
+  refuse to put the runner's test window in front; the runner then stops before pressing
+  anything. Run the key presses with hands off the computer.
+- .NET's SendKeys types letters as Unicode packets, which carry no key code. GPUI ignores
+  those as key presses (they still type text), so a shortcut with a letter, such as recording
+  Ctrl+Shift+L as the hotkey, must be sent with real key codes (`keybd_event`). A real
+  keyboard is fine.
