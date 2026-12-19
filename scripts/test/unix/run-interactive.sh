@@ -11,7 +11,11 @@ set -uo pipefail
 source "$(dirname "$0")/common.sh"
 log="$out/lamhix-interactive.log"
 start_lamhix "$log"
-result() { printf '%-5s %-18s %s\n' "$1" "$2" "$3"; }
+fails=0
+result() {
+    [ "$1" = FAIL ] && fails=$((fails + 1))
+    printf '%-5s %-18s %s\n' "$1" "$2" "$3"
+}
 
 echo "Click into an empty text editor now; pasting in 5 seconds…"
 sleep 5
@@ -36,3 +40,4 @@ app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
 pins=$(grep -oE "launcher\] (pinned|unpinned)" "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
+[ "$fails" -eq 0 ]

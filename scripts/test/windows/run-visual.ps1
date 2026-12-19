@@ -1,7 +1,8 @@
 # Types every query in scripts\test\cases.tsv into Lamhix and saves a screenshot of each.
 # Usage (from the repository root, after cargo build --release -p lamhix):
 #   powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-visual.ps1
-# Output: target\test-shots\<id>.png, expectations.txt and lamhix.log. Stops a running Lamhix.
+# Output: target\test-shots\<id>.png, expectations.txt, results.tsv (the automatic checks)
+# and lamhix.log. Stops a running Lamhix. Exit code 1 if a check failed.
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -10,15 +11,28 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $log = "$Out\lamhix.log"
 Start-Lamhix $Exe $log
 $expect = @()
+$results = @("id`tstatus`twant`tgot")
+$failed = 0
 foreach ($line in Get-Content -Encoding utf8 "$Root\scripts\test\cases.tsv") {
     if (-not $line -or $line.StartsWith("#")) { continue }
-    $id, $query, $want = $line -split "`t", 3
+    $id, $query, $want, $check = $line -split "`t", 4
     Send-Lamhix $Exe $query ""
     Save-LamhixWindow "$Out\$id.png"
+    # The first titles, from the debug line Lamhix logs for this exact query.
+    $marker = "results for `"$query`": "
+    $got = (Get-Content -Encoding utf8 $log | Where-Object { $_.Contains($marker) } | Select-Object -Last 1)
+    $got = if ($got) { $got.Substring($got.IndexOf($marker) + $marker.Length) } else { "" }
+    $first = ($got -split " \| ")[0]
+    $status = if (-not $check) { "LOOK" } elseif ($first.ToLower().Contains($check.ToLower())) { "OK" } else { $failed++; "FAIL" }
+    $results += "$id`t$status`t$check`t$got"
+    if ($status -eq "FAIL") { Write-Output ("FAIL {0,-18} wanted '{1}', first result '{2}'" -f $id, $check, $first) }
     & $Exe hide
     Start-Sleep -Milliseconds 200
     $expect += "{0,-18} {1}" -f $id, $want
 }
 $expect | Set-Content -Encoding utf8 "$Out\expectations.txt"
-Write-Output "Screenshots in $Out; compare each with expectations.txt."
+$results | Set-Content -Encoding utf8 "$Out\results.tsv"
+$checked = ($results | Select-Object -Skip 1 | Where-Object { $_ -notmatch "`tLOOK`t" }).Count
+Write-Output "Checks: $($checked - $failed) of $checked passed. Screenshots in $Out; compare each with expectations.txt."
 Select-String -Path $log -Pattern "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" | Select-Object -Last 12 | ForEach-Object { $_.Line }
+if ($failed) { exit 1 }

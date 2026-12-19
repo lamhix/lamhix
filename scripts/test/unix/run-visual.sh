@@ -2,21 +2,41 @@
 # Types every query in scripts/test/cases.tsv into Lamhix and saves a screenshot of each.
 # Usage (from the repository root, after cargo build --release -p lamhix):
 #   bash scripts/test/unix/run-visual.sh
-# Output: target/test-shots/<id>.png, expectations.txt and lamhix.log. Stops a running Lamhix.
+# Output: target/test-shots/<id>.png, expectations.txt, results.tsv (the automatic checks)
+# and lamhix.log. Stops a running Lamhix. Exit code 1 if a check failed.
 # macOS: allow Screen Recording for your terminal. Linux X11: maim or imagemagick.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 log="$out/lamhix.log"
 start_lamhix "$log"
 : >"$out/expectations.txt"
-while IFS=$'\t' read -r id query want; do
+printf 'id\tstatus\twant\tgot\n' >"$out/results.tsv"
+failed=0
+checked=0
+while IFS=$'\t' read -r id query want check; do
     [[ -z "$id" || "$id" == \#* ]] && continue
     "$exe" search "$query"
     sleep 0.7
     capture "$out/$id.png" "$log"
+    # The first titles, from the debug line Lamhix logs for this exact query.
+    marker="results for \"$query\": "
+    got=$(grep -F -- "$marker" "$log" | tail -1)
+    got="${got#*"$marker"}"
+    first="${got%% | *}"
+    if [ -z "$check" ]; then
+        status=LOOK
+    else
+        checked=$((checked + 1))
+        if printf '%s' "$first" | grep -qiF -- "$check"; then status=OK; else
+            status=FAIL; failed=$((failed + 1))
+            printf 'FAIL %-18s wanted %s, first result %s\n' "$id" "'$check'" "'$first'"
+        fi
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$id" "$status" "$check" "$got" >>"$out/results.tsv"
     "$exe" hide
     sleep 0.2
     printf '%-18s %s\n' "$id" "$want" >>"$out/expectations.txt"
 done <"$root/scripts/test/cases.tsv"
-echo "Screenshots in $out; compare each with expectations.txt."
+echo "Checks: $((checked - failed)) of $checked passed. Screenshots in $out; compare each with expectations.txt."
 grep -E "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" "$log" | tail -12
+[ "$failed" -eq 0 ]

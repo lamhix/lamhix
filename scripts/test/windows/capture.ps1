@@ -21,7 +21,7 @@ function Start-Lamhix([string]$Exe, [string]$Log) {
     # Let the old one release its single-instance pipe, or the new one just hands over.
     Start-Sleep 1
     $env:LAMHIX_SETTINGS = "$Root\scripts\test\settings.toml"
-    $env:RUST_LOG = "lamhix=info,lamhix_core=info"
+    $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
     Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden
     Start-Sleep 6   # apps, icons, rates, bookmarks and the file index load
 }

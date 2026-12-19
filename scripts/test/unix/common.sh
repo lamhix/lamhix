@@ -9,7 +9,7 @@ start_lamhix() { # $1 = log file
     pkill -x lamhix 2>/dev/null || true
     # Let the old one release its single-instance socket, or the new one just hands over.
     sleep 1
-    LAMHIX_SETTINGS="$root/scripts/test/settings.toml" RUST_LOG=lamhix=info,lamhix_core=info \
+    LAMHIX_SETTINGS="$root/scripts/test/settings.toml" RUST_LOG=lamhix=debug,lamhix_core=info \
         "$exe" --hidden 2>"$1" &
     sleep 6 # apps, icons, rates, bookmarks and the file index load
 }

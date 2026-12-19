@@ -17,7 +17,11 @@ for ($i = 0; $i -lt 20 -and -not (Test-Path $state); $i++) { Start-Sleep -Millis
 $handle = (Get-Process -Id $form.Id).MainWindowHandle
 [LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 300
 if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
-function Result([string]$Name, [bool]$Ok, [string]$Detail) { "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail }
+$script:fails = 0
+function Result([string]$Name, [bool]$Ok, [string]$Detail) {
+    if (-not $Ok) { $script:fails++ }
+    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
+}
 
 Send-Lamhix $Exe "sig" "{ENTER}"; Start-Sleep 1
 $text = (Get-Content $state | Select-Object -Skip 1) -join " "
@@ -47,3 +51,4 @@ Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe 
 Send-Lamhix $Exe "calculator" "^k{UP}{ENTER}"; & $Exe hide
 $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
 Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
+if ($script:fails) { exit 1 }
