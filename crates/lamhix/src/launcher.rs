@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
     ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource,
-    KeyBinding, Pixels, ScrollStrategy, SharedString, StyledText, Subscription, Task,
-    UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, actions, div, ease_out_quint, img, point, prelude::*, px, rgb, rgba,
-    size, svg, transparent_black, uniform_list,
+    KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, ScrollStrategy, SharedString,
+    StyledText, Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, anchored, deferred, div,
+    ease_out_quint, img, point, prelude::*, px, rgb, rgba, size, svg, transparent_black,
+    uniform_list,
 };
 use lamhix_core::commands::Command;
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
@@ -118,6 +119,9 @@ struct ActionPanel {
     item: Item,
     actions: Vec<(String, Action)>,
     selected: usize,
+    /// Where it was right-clicked (window coordinates); `None` for Ctrl+K / Cmd+K, which
+    /// opens it at the bottom right.
+    at: Option<Point<Pixels>>,
 }
 
 macro_rules! quick_bindings {
@@ -598,16 +602,26 @@ impl Launcher {
         if self.settings.is_some() {
             return;
         }
-        if self.panel.take().is_none()
-            && let Some(item) = self.items.get(self.selected).cloned()
-        {
-            let actions = lamhix_core::actions::for_item(&item, &self.catalog.read(cx).frecency);
-            self.panel = Some(ActionPanel {
-                item,
-                actions,
-                selected: 0,
-            });
+        if self.panel.take().is_none() {
+            self.open_panel(self.selected, None, cx);
         }
+        cx.notify();
+    }
+
+    /// The action panel for row `ix`, at a right-click's position or the usual corner.
+    fn open_panel(&mut self, ix: usize, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+        let Some(item) = self.items.get(ix).cloned() else {
+            return;
+        };
+        self.selected = ix;
+        self.armed = None;
+        let actions = lamhix_core::actions::for_item(&item, &self.catalog.read(cx).frecency);
+        self.panel = Some(ActionPanel {
+            item,
+            actions,
+            selected: 0,
+            at,
+        });
         cx.notify();
     }
 
@@ -885,6 +899,12 @@ impl Launcher {
                     .border_color(rgba(colors::WARN_BORDER))
             })
             .on_click(cx.listener(move |this, _, window, cx| this.launch(ix, window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.open_panel(ix, Some(event.position), cx)
+                }),
+            )
             .child(icon)
             .child(text)
             .child(
@@ -923,32 +943,51 @@ impl Launcher {
                 .child(label.clone())
                 .when(ix == 0, |row| row.child(keycap("enter")))
         });
-        Some(
-            div()
+        let card = div()
+            .id("action-panel")
+            .w(px(280.))
+            .p_1()
+            .flex()
+            .flex_col()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(rgba(colors::BORDER))
+            .bg(rgb(colors::PANEL_SOLID))
+            .shadow_lg()
+            .child(
+                div()
+                    .px_3()
+                    .py_1p5()
+                    .truncate()
+                    .text_xs()
+                    .text_color(rgb(colors::MUTED))
+                    .child(panel.item.title.clone()),
+            )
+            .children(rows)
+            // A click outside closes it, and only closes it (like a menu).
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                if this.panel.take().is_some() {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }));
+        Some(match panel.at {
+            // Drawn above everything, next to the pointer, kept inside the window.
+            Some(at) => deferred(
+                anchored()
+                    .position(at)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(card),
+            )
+            .with_priority(1)
+            .into_any_element(),
+            None => div()
                 .absolute()
                 .right(px(12.))
                 .bottom(px(8.))
-                .w(px(280.))
-                .p_1()
-                .flex()
-                .flex_col()
-                .rounded(px(12.))
-                .border_1()
-                .border_color(rgba(colors::BORDER))
-                .bg(rgb(colors::PANEL_SOLID))
-                .shadow_lg()
-                .child(
-                    div()
-                        .px_3()
-                        .py_1p5()
-                        .truncate()
-                        .text_xs()
-                        .text_color(rgb(colors::MUTED))
-                        .child(panel.item.title.clone()),
-                )
-                .children(rows)
+                .child(card)
                 .into_any_element(),
-        )
+        })
     }
 }
 
