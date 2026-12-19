@@ -117,6 +117,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         ))
         .collect();
     items.extend(answers(query));
+    items.extend(crate::text_tools::answers(query, latest_clip));
     match sources.prayer {
         Some(prayer) => items.extend(crate::prayer::answers(query, prayer)),
         None => items.extend(crate::extensions::hint(query, |id| {

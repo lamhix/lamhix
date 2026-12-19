@@ -26,6 +26,7 @@ pub mod search;
 pub mod settings;
 pub mod snippets;
 pub mod system_settings;
+pub mod text_tools;
 pub mod timers;
 pub mod tools;
 pub mod web;
