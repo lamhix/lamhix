@@ -68,6 +68,7 @@ Type more than app names:
 | Your snippets, `;` | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
+| `jira 123` (an alias with `{query}`) | A quicklink: the address with what you typed in place of `{query}` |
 
 **Settings** open inside the launcher: the gear at the right of the search field, Ctrl+,
 (Cmd+, on macOS), or **Settings…** in the tray menu. General (hotkey, start at login, web
@@ -93,6 +94,7 @@ clipboard_history = true      # default: on for Windows only
 [aliases]
 gh = "https://github.com/notifications"
 dl = "~/Downloads"
+jira = "https://example.atlassian.net/browse/{query}"   # "jira 123"
 [extensions]
 prayer = true
 ```

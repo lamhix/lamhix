@@ -59,9 +59,11 @@ search_engine = "google"
 # clipboard_history = true
 
 # Type the name on the left, press Enter, and the right side opens:
-# a web address, a file or a folder.
+# a web address, a file or a folder. Put {query} in it for a quicklink:
+# "jira 123" opens the address with 123 in place of {query}.
 [aliases]
 # gh = "https://github.com/notifications"
+# jira = "https://example.atlassian.net/browse/{query}"
 # dl = "~/Downloads"
 # mail = "https://mail.google.com"
 
@@ -135,7 +137,31 @@ pub fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// Alias rows for `query`: an exact name first, then names starting with it.
+///
+/// An alias whose target holds `{query}` is a quicklink: "jira 123" opens it with 123
+/// in place (percent-encoded in web addresses), and picking it without text puts its name
+/// in the search box, ready for the text.
 pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item> {
+    let typed = query.trim_start();
+    if let Some((name, text)) = typed.split_once(' ')
+        && let text = text.trim()
+        && !text.is_empty()
+        && let Some((name, target)) = aliases.iter().find(|(alias, target)| {
+            alias.to_lowercase() == name.to_lowercase() && takes_query(target)
+        })
+    {
+        let filled = fill(target, text);
+        return vec![
+            Item::new(
+                format!("alias:{name}"),
+                format!("{name}: {text}"),
+                Action::Open(expand_home(&filled)),
+            )
+            .subtitle(filled)
+            .kind("Quicklink")
+            .glyph(Glyph::Text("↗".into())),
+        ];
+    }
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return Vec::new();
@@ -148,16 +174,43 @@ pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item>
     matches
         .into_iter()
         .map(|(name, target)| {
-            Item::new(
-                format!("alias:{name}"),
-                name.clone(),
-                Action::Open(expand_home(target)),
-            )
-            .subtitle(target.clone())
-            .kind("Alias")
-            .glyph(Glyph::Text("↗".into()))
+            let item = if takes_query(target) {
+                Item::new(
+                    format!("alias:{name}"),
+                    name.clone(),
+                    Action::SetQuery(format!("{name} ")),
+                )
+                .kind("Quicklink")
+            } else {
+                Item::new(
+                    format!("alias:{name}"),
+                    name.clone(),
+                    Action::Open(expand_home(target)),
+                )
+                .kind("Alias")
+            };
+            item.subtitle(target.clone()).glyph(Glyph::Text("↗".into()))
         })
         .collect()
+}
+
+const PLACEHOLDERS: [&str; 2] = ["{query}", "{q}"];
+
+fn takes_query(target: &str) -> bool {
+    PLACEHOLDERS.iter().any(|p| target.contains(p))
+}
+
+/// `target` with its placeholders replaced by `text`, encoded when it is a web address.
+fn fill(target: &str, text: &str) -> String {
+    let web = target.starts_with("http://") || target.starts_with("https://");
+    let text = if web {
+        crate::web::encode(text)
+    } else {
+        text.to_string()
+    };
+    PLACEHOLDERS
+        .iter()
+        .fold(target.to_string(), |out, p| out.replace(p, &text))
 }
 
 /// `~/x` to the home folder.
@@ -207,6 +260,29 @@ mod tests {
         assert_eq!(names, vec!["gh", "ghost"]);
         assert!(alias_items("x", &aliases).is_empty());
         assert!(alias_items("", &aliases).is_empty());
+    }
+
+    #[test]
+    fn quicklinks_fill_the_typed_text() {
+        let aliases = BTreeMap::from([
+            (
+                "tw".to_string(),
+                "https://x.com/search?q={query}".to_string(),
+            ),
+            ("gh".to_string(), "https://github.com".to_string()),
+        ]);
+        let filled = alias_items("tw rust lang", &aliases);
+        assert_eq!(filled.len(), 1);
+        assert_eq!(filled[0].title, "tw: rust lang");
+        assert!(
+            matches!(&filled[0].action, Action::Open(url) if url == "https://x.com/search?q=rust%20lang")
+        );
+
+        let bare = alias_items("tw", &aliases);
+        assert!(matches!(&bare[0].action, Action::SetQuery(q) if q == "tw "));
+
+        // Text after a plain alias is a normal search, not a quicklink.
+        assert!(alias_items("gh zed", &aliases).is_empty());
     }
 
     #[test]
