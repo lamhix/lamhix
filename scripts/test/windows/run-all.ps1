@@ -13,7 +13,7 @@ $steps = @(); $failed = $false
 $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
 # Native programs' error output is plain text in the logs, not PowerShell error records.
 $ErrorActionPreference = 'Continue'
-$wasRunning = [bool](Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -notlike "$target*" })
+
 
 function Step([string]$Name, [scriptblock]$Command) {
     $logfile = "$out\step-$($Name -replace ' ', '-').log"
@@ -60,7 +60,4 @@ $report += @("", "## Log", "", '```') +
         Select-Object -Last 12 | ForEach-Object { $_.Line -replace '^\[[^\]]*\] ', '' }) + '```'
 $report | Set-Content -Encoding utf8 "$Root\target\test-report.md"
 Write-Output "Report: target\test-report.md"
-# The runners stop every Lamhix; bring back an installed one that was running before.
-$installed = Get-Command lamhix -ErrorAction SilentlyContinue
-if ($wasRunning -and $installed) { Start-Process $installed.Source -ArgumentList "--hidden" }
 if ($failed) { exit 1 }

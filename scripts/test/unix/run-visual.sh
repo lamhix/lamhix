@@ -3,7 +3,7 @@
 # Usage (from the repository root, after cargo build --release -p lamhix):
 #   bash scripts/test/unix/run-visual.sh
 # Output: target/test-shots/<id>.png, expectations.txt, results.tsv (the automatic checks)
-# and lamhix.log. Stops a running Lamhix. Exit code 1 if a check failed.
+# and lamhix.log. Runs its own copy beside yours. Exit code 1 if a check failed.
 # macOS: allow Screen Recording for your terminal. Linux X11: maim or imagemagick.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
@@ -39,4 +39,5 @@ while IFS=$'\t' read -r id query want check; do
 done <"$root/scripts/test/cases.tsv"
 echo "Checks: $((checked - failed)) of $checked passed. Screenshots in $out; compare each with expectations.txt."
 grep -E "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" "$log" | tail -12
+pkill -f -- "$exe --hidden" 2>/dev/null || true
 [ "$failed" -eq 0 ]

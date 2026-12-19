@@ -1,5 +1,5 @@
 # Checks that need key presses: paste into another app, window layouts, closing a window
-# from the action panel, a timer, pin and unpin. Uses its own test window, and refuses to
+# from the action panel, a timer, pin and unpin, and adding a snippet in the settings screen. Uses its own test window, and refuses to
 # press any key unless that window is really in front (keys must not land in your apps).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-interactive.ps1
 param([string]$Exe = "", [string]$Out = "")
@@ -39,7 +39,7 @@ Result "center third" ([math]::Abs([int]$b[0] - $wa.Width / 3) -le 10) "rect $($
 
 Send-Lamhix $Exe "w lamhix test" "^k"
 Save-LamhixWindow "$Out\interactive-panel.png"
-[System.Windows.Forms.SendKeys]::SendWait("{DOWN}{ENTER}"); Start-Sleep 1.5
+Send-LamhixKeys "{DOWN}{ENTER}"; Start-Sleep 1.5
 Result "close from panel" (-not (Get-Process -Id $form.Id -ErrorAction SilentlyContinue)) "Ctrl+K, Close window"
 & $Exe hide
 
@@ -51,4 +51,12 @@ Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe 
 Send-Lamhix $Exe "calculator" "^k{UP}{ENTER}"; & $Exe hide
 $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
 Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
+# Settings screen: Ctrl+, then Snippets (two sections right), Add, name, Tab, text, Enter.
+Send-Lamhix $Exe "" "^,{RIGHT}{RIGHT}{ENTER}"
+Send-LamhixKeys "tst{TAB}Hello from settings{ENTER}"; Start-Sleep -Milliseconds 600
+Save-LamhixWindow "$Out\interactive-settings.png"
+Send-LamhixKeys "{ESC}"; & $Exe hide
+$saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
+Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+Get-TestLamhix | Stop-Process -Force
 if ($script:fails) { exit 1 }

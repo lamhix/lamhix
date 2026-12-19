@@ -1,5 +1,7 @@
 # Settings for test runs (LAMHIX_SETTINGS points here), so your own stay untouched.
-hotkey = "Alt+Space"
+# Its own hotkey, free beside the Lamhix you use; the Windows runner presses it to bring
+# the test copy to the front.
+hotkey = "Ctrl+Alt+Shift+F11"
 search_engine = "google"
 clipboard_history = true
 

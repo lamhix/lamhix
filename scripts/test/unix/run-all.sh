@@ -15,7 +15,6 @@ cd "$root"
 report="$root/target/test-report.md"
 steps=()
 failed=0
-was_running=$(pgrep -x lamhix >/dev/null && echo yes)
 
 step() { # $1 = name, rest = command
     local name="$1"; shift
@@ -91,8 +90,4 @@ fi
 echo
 echo "Report: ${report#$root/}"
 grep -c "❌" "$report" >/dev/null && grep "❌" "$report" | head -20
-# The runners stop every Lamhix; bring back an installed one that was running before.
-if [ -n "$was_running" ] && command -v lamhix >/dev/null; then
-    nohup lamhix --hidden >/dev/null 2>&1 &
-fi
 exit $failed

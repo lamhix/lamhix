@@ -2,7 +2,7 @@
 # Usage (from the repository root, after cargo build --release -p lamhix):
 #   powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-visual.ps1
 # Output: target\test-shots\<id>.png, expectations.txt, results.tsv (the automatic checks)
-# and lamhix.log. Stops a running Lamhix. Exit code 1 if a check failed.
+# and lamhix.log. Runs its own copy beside yours. Exit code 1 if a check failed.
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -35,4 +35,5 @@ $results | Set-Content -Encoding utf8 "$Out\results.tsv"
 $checked = ($results | Select-Object -Skip 1 | Where-Object { $_ -notmatch "`tLOOK`t" }).Count
 Write-Output "Checks: $($checked - $failed) of $checked passed. Screenshots in $Out; compare each with expectations.txt."
 Select-String -Path $log -Pattern "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" | Select-Object -Last 12 | ForEach-Object { $_.Line }
+Get-TestLamhix | Stop-Process -Force
 if ($failed) { exit 1 }

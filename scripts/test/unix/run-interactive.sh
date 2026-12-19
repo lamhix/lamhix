@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that need key presses, on macOS and Linux: paste a snippet into a text editor,
-# the action panel, a timer, pin and unpin.
+# the action panel, a timer, pin and unpin, and adding a snippet in the settings screen.
 #
 # Before running: open an EMPTY text editor window (TextEdit on macOS, gedit/kate/mousepad
 # on Linux) and click into it. The script gives you 5 seconds to do that, then pastes there.
@@ -40,4 +40,13 @@ app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
 pins=$(grep -oE "launcher\] (pinned|unpinned)" "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
+# Settings screen: Ctrl+, (Cmd+,), Snippets is two sections right, Add, name, Tab, text.
+"$exe" search ""; sleep 0.7; press ctrl+comma Right Right Return
+type_text "tst"; press Tab; type_text "Hello from settings"; press Return; sleep 0.5
+capture "$out/interactive-settings.png" "$log"
+press Escape; "$exe" hide
+grep -q '^tst = "Hello from settings"' "$test_settings" \
+    && result OK "settings screen" "a snippet added there is in settings.toml" \
+    || result FAIL "settings screen" "no tst snippet in $test_settings"
+pkill -f -- "$exe --hidden" 2>/dev/null || true
 [ "$fails" -eq 0 ]

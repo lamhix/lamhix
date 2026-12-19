@@ -10,32 +10,58 @@ public static class LamhixTestWin {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 }
 '@
 }
 [LamhixTestWin]::SetProcessDPIAware() | Out-Null
 
 $Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
+# The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
+# settings, and only it is stopped and captured.
+$env:LAMHIX_INSTANCE = "test"
+function Get-TestLamhix { Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:TestExe } }
 function Start-Lamhix([string]$Exe, [string]$Log) {
-    Get-Process lamhix -ErrorAction SilentlyContinue | Stop-Process -Force
+    $script:TestExe = (Resolve-Path $Exe).Path
+    Get-TestLamhix | Stop-Process -Force
     # Let the old one release its single-instance pipe, or the new one just hands over.
     Start-Sleep 1
-    $env:LAMHIX_SETTINGS = "$Root\scripts\test\settings.toml"
+    # A fresh copy each run: the settings screen check writes to it.
+    $script:TestSettings = "$Root\target\test-settings.toml"
+    Copy-Item "$Root\scripts\test\settings.toml" $script:TestSettings -Force
+    $env:LAMHIX_SETTINGS = $script:TestSettings
     $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
     Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden
     Start-Sleep 6   # apps, icons, rates, bookmarks and the file index load
 }
 function Save-LamhixWindow([string]$Out) {
-    $h = (Get-Process lamhix | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle
+    $h = (Get-TestLamhix | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle
     $r = New-Object LamhixTestWin+R
     [LamhixTestWin]::GetWindowRect($h, [ref]$r) | Out-Null
     $bmp = New-Object System.Drawing.Bitmap(($r.Rt - $r.L)), (($r.B - $r.T))
     [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
     $bmp.Save($Out)
 }
+# Whether the test copy's window is the one in front (keys would go to it).
+function Test-LamhixInFront {
+    $front = 0
+    [LamhixTestWin]::GetWindowThreadProcessId([LamhixTestWin]::GetForegroundWindow(), [ref]$front) | Out-Null
+    [bool](Get-TestLamhix | Where-Object { $_.Id -eq $front })
+}
+# Press keys in the test copy, only while it is in front.
+function Send-LamhixKeys([string]$Keys) {
+    if (Test-LamhixInFront) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 300 }
+    else { Write-Warning "Lamhix is not in front; not pressing $Keys" }
+}
 # Show Lamhix with $Query typed, then press $Keys (SendKeys syntax) if given.
+# Windows lets an app come to the front only on a real hotkey, so the test copy is opened
+# with its own (Ctrl+Alt+Shift+F11, from the test settings) before the text is set.
 function Send-Lamhix([string]$Exe, [string]$Query, [string]$Keys) {
+    & $Exe hide
+    [System.Windows.Forms.SendKeys]::SendWait("^%+{F11}")
+    Start-Sleep -Milliseconds 400
     & $Exe search $Query
     Start-Sleep -Milliseconds 700
-    if ($Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 500 }
+    if (-not $Keys) { return }
+    Send-LamhixKeys $Keys; Start-Sleep -Milliseconds 200
 }

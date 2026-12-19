@@ -5,11 +5,17 @@ exe="${LAMHIX:-${CARGO_TARGET_DIR:-$root/target}/release/lamhix}"
 out="${OUT:-$root/target/test-shots}"
 mkdir -p "$out"
 
+# The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
+# settings, and only it is stopped.
+export LAMHIX_INSTANCE=test
 start_lamhix() { # $1 = log file
-    pkill -x lamhix 2>/dev/null || true
+    pkill -f -- "$exe --hidden" 2>/dev/null || true
     # Let the old one release its single-instance socket, or the new one just hands over.
     sleep 1
-    LAMHIX_SETTINGS="$root/scripts/test/settings.toml" RUST_LOG=lamhix=debug,lamhix_core=info \
+    # A fresh copy each run: the settings screen check writes to it.
+    test_settings="$root/target/test-settings.toml"
+    cp "$root/scripts/test/settings.toml" "$test_settings"
+    LAMHIX_SETTINGS="$test_settings" RUST_LOG=lamhix=debug,lamhix_core=info \
         "$exe" --hidden 2>"$1" &
     sleep 6 # apps, icons, rates, bookmarks and the file index load
 }
@@ -38,7 +44,8 @@ capture() {
     else echo "install maim or imagemagick for screenshots" >&2; fi
 }
 
-# Press keys in the front app. Names: Return, Down, Up, Escape, ctrl+k (cmd+k on macOS).
+# Press keys in the front app. Names: Return, Down, Up, Right, Tab, Escape, ctrl+k and
+# ctrl+comma (cmd on macOS).
 press() {
     if [ "$(uname)" = Darwin ]; then
         for key in "$@"; do
@@ -46,8 +53,11 @@ press() {
                 Return) osascript -e 'tell application "System Events" to key code 36' ;;
                 Down) osascript -e 'tell application "System Events" to key code 125' ;;
                 Up) osascript -e 'tell application "System Events" to key code 126' ;;
+                Right) osascript -e 'tell application "System Events" to key code 124' ;;
+                Tab) osascript -e 'tell application "System Events" to key code 48' ;;
                 Escape) osascript -e 'tell application "System Events" to key code 53' ;;
                 ctrl+k) osascript -e 'tell application "System Events" to keystroke "k" using command down' ;;
+                ctrl+comma) osascript -e 'tell application "System Events" to keystroke "," using command down' ;;
             esac
             sleep 0.2
         done
@@ -55,6 +65,7 @@ press() {
         for key in "$@"; do
             case "$key" in
                 ctrl+k) wtype -M ctrl k -m ctrl ;;
+                ctrl+comma) wtype -M ctrl , -m ctrl ;;
                 *) wtype -k "$key" ;;
             esac
             sleep 0.2
@@ -62,4 +73,16 @@ press() {
     else
         xdotool key --delay 150 "$@"
     fi
+}
+
+# Type text into the front app.
+type_text() {
+    if [ "$(uname)" = Darwin ]; then
+        osascript -e "tell application \"System Events\" to keystroke \"$1\""
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        wtype "$1"
+    else
+        xdotool type --delay 40 "$1"
+    fi
+    sleep 0.3
 }
