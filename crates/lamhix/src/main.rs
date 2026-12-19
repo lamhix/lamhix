@@ -7,11 +7,13 @@
 //! - `lamhix toggle | show | hide`: control the running one (bind these on Wayland).
 //! - `lamhix search <text>`: show it with `<text>` already typed.
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
+//! - `lamhix bench [file]`: measure opening, searching and memory, write them as JSON.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
 mod autostart;
+mod bench;
 mod bookmarks;
 mod catalog;
 mod clipboard_watch;
@@ -51,9 +53,12 @@ fn main() {
     if args.first().map(String::as_str) == Some("autostart") {
         std::process::exit(autostart_command(args.get(1).map(String::as_str)));
     }
+    let bench = (args.first().map(String::as_str) == Some("bench"))
+        .then(|| bench::out_path(args.get(1).map(String::as_str)));
     let start_hidden = args.iter().any(|arg| arg == "--hidden");
-    // Single instance: hand over to the copy that is already running.
-    if ipc::is_running() {
+    // Single instance: hand over to the copy that is already running. A bench runs beside
+    // it, without the hotkey, tray or socket.
+    if bench.is_none() && ipc::is_running() {
         if !start_hidden {
             ipc::send(ipc::Command::Show);
         }
@@ -76,12 +81,18 @@ fn main() {
                     .unwrap_or(clipboard_watch::DEFAULT_ENABLED),
                 cx,
             );
-            hotkey::init(&settings.hotkey, cx);
+            if bench.is_none() {
+                hotkey::init(&settings.hotkey, cx);
+            }
             rates::init(cx);
             file_index::init(cx);
             bookmarks::init(cx);
             projects::init(cx);
             script_runner::init(cx);
+            if let Some(out) = bench.clone() {
+                bench::run(started, out, cx);
+                return;
+            }
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {

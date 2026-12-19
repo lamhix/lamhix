@@ -250,6 +250,40 @@ pub fn hide(cx: &mut App) {
     }
 }
 
+/// For `lamhix bench`: how long the last show took to paint, cleared once read.
+pub fn take_last_open(cx: &mut App) -> Option<Duration> {
+    let handle = cx.default_global::<LauncherWindow>().handle?;
+    handle
+        .update(cx, |launcher, _, _| launcher.measured.take())
+        .ok()
+        .flatten()
+}
+
+/// For `lamhix bench`: how many apps were found, to wait for the scan.
+pub fn app_count(cx: &mut App) -> usize {
+    let Some(handle) = cx.default_global::<LauncherWindow>().handle else {
+        return 0;
+    };
+    handle
+        .update(cx, |launcher, _, cx| launcher.catalog.read(cx).apps.len())
+        .unwrap_or(0)
+}
+
+/// For `lamhix bench`: type `query` and time building its results.
+pub fn timed_search(query: &str, cx: &mut App) -> Option<Duration> {
+    let handle = cx.default_global::<LauncherWindow>().handle?;
+    handle
+        .update(cx, |launcher, _, cx| {
+            launcher
+                .input
+                .update(cx, |input, cx| input.set_text(query, cx));
+            let started = Instant::now();
+            launcher.refresh(cx);
+            started.elapsed()
+        })
+        .ok()
+}
+
 /// Create the window hidden, so even the first hotkey press only has to show it.
 /// Does nothing where windows can't be hidden.
 pub fn prewarm(cx: &mut App) {
@@ -336,6 +370,8 @@ pub struct Launcher {
     shown: u64,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
+    /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
+    measured: Option<Duration>,
     /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
     rise: Option<Task<()>>,
@@ -406,6 +442,7 @@ impl Launcher {
             was_active: false,
             shown: 0,
             last_open: None,
+            measured: None,
             home,
             rise: None,
             settings: None,
@@ -499,12 +536,12 @@ impl Launcher {
         window.on_next_frame(move |_, cx| {
             let elapsed = requested_at.elapsed();
             log::info!("request -> first frame: {elapsed:?}");
-            if !display {
-                return;
-            }
             this.update(cx, |this, cx| {
-                this.last_open = Some(elapsed);
-                cx.notify();
+                this.measured = Some(elapsed);
+                if display {
+                    this.last_open = Some(elapsed);
+                    cx.notify();
+                }
             })
             .ok();
         });

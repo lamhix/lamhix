@@ -54,6 +54,11 @@ pub fn snapshot() -> Snapshot {
     snapshot
 }
 
+/// This process's resident memory in bytes (the working set on Windows).
+pub fn own_memory() -> Option<u64> {
+    platform::own_memory()
+}
+
 /// Rows for a `kill …` or `port …` query; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
@@ -256,6 +261,10 @@ mod platform {
         out
     }
 
+    pub fn own_memory() -> Option<u64> {
+        Some(memory(std::process::id())).filter(|&m| m > 0)
+    }
+
     fn memory(pid: u32) -> u64 {
         let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
         else {
@@ -366,6 +375,27 @@ mod platform {
         out.status
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    pub fn own_memory() -> Option<u64> {
+        // Linux: VmRSS in /proc; macOS has no /proc, so ask ps.
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            let kb = status
+                .lines()
+                .find_map(|l| l.strip_prefix("VmRSS:"))?
+                .trim()
+                .trim_end_matches("kB")
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+            return Some(kb * 1024);
+        }
+        let pid = std::process::id().to_string();
+        let kb: u64 = output("ps", &["-o", "rss=", "-p", &pid])?
+            .trim()
+            .parse()
+            .ok()?;
+        Some(kb * 1024)
     }
 
     fn processes() -> Vec<Process> {
