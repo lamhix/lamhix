@@ -111,6 +111,33 @@ fn engines() -> Vec<(String, String)> {
     .to_vec()
 }
 
+fn themes() -> Vec<(String, String)> {
+    THEMES
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect()
+}
+
+fn accents() -> Vec<(String, String)> {
+    ACCENTS
+        .iter()
+        .map(|(v, l)| (v.to_string(), l.to_string()))
+        .collect()
+}
+
+/// Theme choices: (value, label).
+pub const THEMES: &[(&str, &str)] = &[("system", "System"), ("dark", "Dark"), ("light", "Light")];
+
+/// Accent colours: (value, label). The app has a palette for each.
+pub const ACCENTS: &[(&str, &str)] = &[
+    ("olive", "Olive"),
+    ("blue", "Blue"),
+    ("purple", "Purple"),
+    ("rose", "Rose"),
+    ("teal", "Teal"),
+    ("amber", "Amber"),
+];
+
 fn prayer_cities() -> Vec<(String, String)> {
     let mut options = vec![(String::new(), "Automatic".to_string())];
     options.extend(
@@ -165,6 +192,28 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Choice {
             options: engines,
             default: "google",
+        },
+        extension: None,
+    },
+    Field {
+        section: Section::General,
+        key: "theme",
+        label: "Theme",
+        help: "Light or dark. System follows the system's setting as it changes.",
+        kind: Kind::Choice {
+            options: themes,
+            default: "system",
+        },
+        extension: None,
+    },
+    Field {
+        section: Section::General,
+        key: "accent",
+        label: "Accent colour",
+        help: "The colour of the selected row, the cursor and the logo.",
+        kind: Kind::Choice {
+            options: accents,
+            default: "olive",
         },
         extension: None,
     },

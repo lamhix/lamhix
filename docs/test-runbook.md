@@ -211,6 +211,10 @@ Memory after a few minutes: about 100 MB.
 19. With a snippet `sig`, type `;sig` in Notepad, a browser field and a chat app: it turns
     into the snippet, and a new line in it doesn't send the chat message. In Lamhix's own
     search box `;sig` only lists it. Off in Settings > Snippets: `;sig` stays as typed.
+20. Settings > General > Theme: Light and Dark change the launcher and the settings screen
+    at once; with System, switching the system between light and dark (or typing `dark
+    mode` in Lamhix) changes them too, while the launcher is open. Every accent colour
+    tints the selected row, the cursor, matched letters and the logo.
 
 ## 7. Lessons from the Windows run
 

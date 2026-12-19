@@ -96,7 +96,7 @@ Type more than app names:
 
 **Settings** open inside the launcher: the gear at the right of the search field, Ctrl+,
 (Cmd+, on macOS), or **Settings…** in the tray menu. General (hotkey, start at login, web
-search), Clipboard, Snippets, Aliases and Extensions; every change applies at once.
+search, light or dark theme or the system's, accent colour), Clipboard, Snippets, Aliases and Extensions; every change applies at once.
 
 **Script commands:** any script (PowerShell, Python, shell, Node…) in the `scripts` folder
 beside your settings becomes a command. See [Script commands](#script-commands) below.

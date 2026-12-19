@@ -25,6 +25,7 @@ use crate::catalog::{self, Catalog};
 use crate::native;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
+use crate::theme;
 
 actions!(
     launcher,
@@ -62,6 +63,7 @@ const RISE_STEPS: u32 = 8;
 /// sharp at any size and screen scale. `side` is the width of its 64-unit square.
 pub(crate) fn mark(side: f32) -> impl IntoElement {
     let unit = side / 64.;
+    let mark = crate::theme::get().mark;
     let circle = |cx: f32, r: f32, color: u32| {
         div()
             .absolute()
@@ -75,35 +77,11 @@ pub(crate) fn mark(side: f32) -> impl IntoElement {
         .relative()
         .flex_none()
         .size(px(side))
-        .child(circle(9., 6., 0x9aa86f))
-        .child(circle(21., 10., 0xc3cd9e))
-        .child(circle(42., 18., 0xeef1de))
+        .child(circle(9., 6., mark[0]))
+        .child(circle(21., 10., mark[1]))
+        .child(circle(42., 18., mark[2]))
 }
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
-
-pub(crate) mod colors {
-    //! One hue, olive, in several tones (it matches the icon), on a warm near-black.
-    /// Translucent so the blurred desktop shows through (acrylic on Windows 11).
-    pub const PANEL: u32 = 0x121410eb;
-    pub const PANEL_SOLID: u32 = 0x1a1d15;
-    pub const BORDER: u32 = 0xffffff17;
-    pub const DIVIDER: u32 = 0xffffff0d;
-    pub const FOOTER: u32 = 0xffffff05;
-    pub const TEXT: u32 = 0xeef0e4;
-    pub const MUTED: u32 = 0x8e937c;
-    pub const FAINT: u32 = 0x5f6352;
-    pub const ACCENT: u32 = 0xc3cd9e;
-    pub const SELECTED: u32 = 0xaab7831f;
-    pub const SELECTED_BORDER: u32 = 0xaab7832b;
-    pub const HOVER: u32 = 0xffffff08;
-    pub const SELECTION: u32 = 0xaab78355;
-    pub const TILE: u32 = 0x23271b;
-    pub const KEYCAP: u32 = 0xffffff0d;
-    pub const FAST: u32 = 0xaab783;
-    pub const WARN: u32 = 0xe0a96a;
-    pub const WARN_SOFT: u32 = 0xe0a96a1c;
-    pub const WARN_BORDER: u32 = 0xe0a96a33;
-}
 
 #[cfg(target_os = "macos")]
 const QUICK_PREFIX: &str = "⌥";
@@ -395,9 +373,14 @@ impl Launcher {
         let input = cx.new(|cx| {
             TextInput::new(
                 "Search apps, files, commands…",
-                rgb(colors::MUTED).into(),
-                rgb(colors::ACCENT).into(),
-                rgba(colors::SELECTION).into(),
+                || {
+                    let t = theme::get();
+                    [
+                        rgb(t.muted).into(),
+                        rgb(t.accent).into(),
+                        rgba(t.selection).into(),
+                    ]
+                },
                 cx,
             )
         });
@@ -408,6 +391,12 @@ impl Launcher {
                 this.output = None;
                 this.script = None;
                 this.refresh(cx)
+            }),
+            // The system went light or dark.
+            cx.observe_window_appearance(window, |_, _, cx| {
+                if theme::apply(cx) {
+                    cx.refresh_windows();
+                }
             }),
             cx.observe(&catalog, |this, _, cx| {
                 if this.output.is_none() {
@@ -988,7 +977,7 @@ impl Launcher {
         let armed = self.armed == Some(ix);
         let title: SharedString = item.title.clone().into();
         let highlight = HighlightStyle {
-            color: Some(rgb(colors::ACCENT).into()),
+            color: Some(rgb(theme::get().accent).into()),
             font_weight: Some(FontWeight::SEMIBOLD),
             ..Default::default()
         };
@@ -1017,7 +1006,7 @@ impl Launcher {
                 .flex_none()
                 .rounded_md()
                 .border_1()
-                .border_color(rgba(colors::BORDER))
+                .border_color(rgba(theme::get().border))
                 .bg(rgb(*color))
                 .into_any_element(),
         };
@@ -1026,7 +1015,7 @@ impl Launcher {
                 div()
                     .flex_none()
                     .text_xs()
-                    .text_color(rgb(colors::WARN))
+                    .text_color(rgb(theme::get().warn))
                     .child("Press Enter again")
                     .into_any_element(),
             )
@@ -1037,7 +1026,7 @@ impl Launcher {
                 div()
                     .flex_none()
                     .text_xs()
-                    .text_color(rgb(colors::FAINT))
+                    .text_color(rgb(theme::get().faint))
                     .child(format!("{QUICK_PREFIX}{}", ix + 1))
                     .into_any_element(),
             )
@@ -1062,7 +1051,7 @@ impl Launcher {
                 div()
                     .truncate()
                     .text_xs()
-                    .text_color(rgb(colors::MUTED))
+                    .text_color(rgb(theme::get().muted))
                     .child(subtitle)
             }));
         let kind = if item.pinned {
@@ -1083,14 +1072,14 @@ impl Launcher {
             .border_1()
             .border_color(transparent_black())
             .cursor_pointer()
-            .hover(|row| row.bg(rgba(colors::HOVER)))
+            .hover(|row| row.bg(rgba(theme::get().hover)))
             .when(selected, |row| {
-                row.bg(rgba(colors::SELECTED))
-                    .border_color(rgba(colors::SELECTED_BORDER))
+                row.bg(rgba(theme::get().selected))
+                    .border_color(rgba(theme::get().selected_border))
             })
             .when(armed, |row| {
-                row.bg(rgba(colors::WARN_SOFT))
-                    .border_color(rgba(colors::WARN_BORDER))
+                row.bg(rgba(theme::get().warn_soft))
+                    .border_color(rgba(theme::get().warn_border))
             })
             .on_click(cx.listener(move |this, _, window, cx| this.launch(ix, window, cx)))
             .on_mouse_down(
@@ -1105,7 +1094,7 @@ impl Launcher {
                 div()
                     .flex_none()
                     .text_xs()
-                    .text_color(rgb(colors::MUTED))
+                    .text_color(rgb(theme::get().muted))
                     .child(kind),
             )
             .children(accessory)
@@ -1126,8 +1115,10 @@ impl Launcher {
                 .justify_between()
                 .rounded(px(8.))
                 .cursor_pointer()
-                .hover(|row| row.bg(rgba(colors::HOVER)))
-                .when(ix == panel.selected, |row| row.bg(rgba(colors::SELECTED)))
+                .hover(|row| row.bg(rgba(theme::get().hover)))
+                .when(ix == panel.selected, |row| {
+                    row.bg(rgba(theme::get().selected))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(panel) = &mut this.panel {
                         panel.selected = ix;
@@ -1145,8 +1136,8 @@ impl Launcher {
             .flex_col()
             .rounded(px(12.))
             .border_1()
-            .border_color(rgba(colors::BORDER))
-            .bg(rgb(colors::PANEL_SOLID))
+            .border_color(rgba(theme::get().border))
+            .bg(rgb(theme::get().panel_solid))
             .shadow_lg()
             .child(
                 div()
@@ -1154,7 +1145,7 @@ impl Launcher {
                     .py_1p5()
                     .truncate()
                     .text_xs()
-                    .text_color(rgb(colors::MUTED))
+                    .text_color(rgb(theme::get().muted))
                     .child(panel.item.title.clone()),
             )
             .children(rows)
@@ -1217,8 +1208,8 @@ fn letter_tile(name: &str) -> impl IntoElement + use<> {
         .items_center()
         .justify_center()
         .rounded(px(8.))
-        .bg(rgb(colors::TILE))
-        .text_color(rgb(colors::ACCENT))
+        .bg(rgb(theme::get().tile))
+        .text_color(rgb(theme::get().accent))
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .child(initial)
@@ -1232,8 +1223,8 @@ fn glyph_tile(text: String) -> impl IntoElement {
         .items_center()
         .justify_center()
         .rounded(px(8.))
-        .bg(rgb(colors::TILE))
-        .text_color(rgb(colors::ACCENT))
+        .bg(rgb(theme::get().tile))
+        .text_color(rgb(theme::get().accent))
         .text_size(px(17.))
         .child(text)
 }
@@ -1249,10 +1240,10 @@ pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
         .justify_center()
         .rounded(px(5.))
         .border_1()
-        .border_color(rgba(colors::BORDER))
-        .bg(rgba(colors::KEYCAP))
+        .border_color(rgba(theme::get().border))
+        .bg(rgba(theme::get().keycap))
         .text_xs()
-        .text_color(rgb(colors::MUTED))
+        .text_color(rgb(theme::get().muted))
         .child(label.into())
 }
 
@@ -1299,46 +1290,45 @@ impl Render for Launcher {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
-        let list = if count == 0 {
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(div().opacity(0.5).child(mark(48.)))
-                .child(
-                    div()
-                        .text_color(rgb(colors::MUTED))
-                        .child(if self.apps.is_empty() {
+        let list =
+            if count == 0 {
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(div().opacity(0.5).child(mark(48.)))
+                    .child(div().text_color(rgb(theme::get().muted)).child(
+                        if self.apps.is_empty() {
                             "Looking for apps…"
                         } else {
                             "No results"
-                        }),
+                        },
+                    ))
+                    .into_any_element()
+            } else {
+                uniform_list(
+                    "results",
+                    count,
+                    cx.processor(|this, range: Range<usize>, _window, cx| {
+                        let query = this.input.read(cx).text().to_owned();
+                        range
+                            .map(|ix| this.render_row(ix, &query, cx))
+                            .collect::<Vec<_>>()
+                    }),
                 )
+                .track_scroll(&self.scroll)
+                .flex_1()
+                .px_2()
+                .py_1p5()
                 .into_any_element()
-        } else {
-            uniform_list(
-                "results",
-                count,
-                cx.processor(|this, range: Range<usize>, _window, cx| {
-                    let query = this.input.read(cx).text().to_owned();
-                    range
-                        .map(|ix| this.render_row(ix, &query, cx))
-                        .collect::<Vec<_>>()
-                }),
-            )
-            .track_scroll(&self.scroll)
-            .flex_1()
-            .px_2()
-            .py_1p5()
-            .into_any_element()
-        };
+            };
 
         let speed = self.last_open.map(|elapsed| {
             div()
-                .text_color(rgb(colors::FAST))
+                .text_color(rgb(theme::get().fast))
                 .child(format!("{} ms", elapsed.as_millis()))
         });
         let primary = self
@@ -1355,11 +1345,11 @@ impl Render for Launcher {
                     .px_2()
                     .py_0p5()
                     .rounded(px(6.))
-                    .bg(rgba(colors::SELECTED))
+                    .bg(rgba(theme::get().selected))
                     .border_1()
-                    .border_color(rgba(colors::SELECTED_BORDER))
+                    .border_color(rgba(theme::get().selected_border))
                     .text_xs()
-                    .text_color(rgb(colors::ACCENT))
+                    .text_color(rgb(theme::get().accent))
                     .child(label)
             });
 
@@ -1375,7 +1365,7 @@ impl Render for Launcher {
                     .path(crate::assets::SEARCH_ICON)
                     .size(px(20.))
                     .flex_none()
-                    .text_color(rgb(colors::MUTED)),
+                    .text_color(rgb(theme::get().muted)),
             )
             .child(
                 div()
@@ -1395,7 +1385,7 @@ impl Render for Launcher {
                     .justify_center()
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .hover(|button| button.bg(rgba(colors::HOVER)))
+                    .hover(|button| button.bg(rgba(theme::get().hover)))
                     .on_click(
                         cx.listener(|this, _, window, cx| this.open_settings(None, window, cx)),
                     )
@@ -1403,7 +1393,7 @@ impl Render for Launcher {
                         svg()
                             .path(crate::assets::SETTINGS_ICON)
                             .size(px(18.))
-                            .text_color(rgb(colors::FAINT)),
+                            .text_color(rgb(theme::get().faint)),
                     ),
             );
 
@@ -1414,17 +1404,17 @@ impl Render for Launcher {
             .items_center()
             .justify_between()
             .border_t_1()
-            .border_color(rgba(colors::DIVIDER))
-            .bg(rgba(colors::FOOTER))
+            .border_color(rgba(theme::get().divider))
+            .bg(rgba(theme::get().footer))
             .text_xs()
-            .text_color(rgb(colors::MUTED))
+            .text_color(rgb(theme::get().muted))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .child(mark(26.))
-                    .child(div().text_color(rgb(colors::TEXT)).child("Lamhix"))
+                    .child(div().text_color(rgb(theme::get().text)).child("Lamhix"))
                     .children(speed),
             )
             .child(
@@ -1437,10 +1427,10 @@ impl Render for Launcher {
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .child(div().text_color(rgb(colors::TEXT)).child(label))
+                            .child(div().text_color(rgb(theme::get().text)).child(label))
                             .child(keycap("enter"))
                     }))
-                    .child(div().w(px(1.)).h(px(14.)).bg(rgba(colors::BORDER)))
+                    .child(div().w(px(1.)).h(px(14.)).bg(rgba(theme::get().border)))
                     .child(
                         div()
                             .flex()
@@ -1480,15 +1470,15 @@ impl Render for Launcher {
             .overflow_hidden()
             .rounded(px(14.))
             .border_1()
-            .border_color(rgba(colors::BORDER))
-            .bg(rgba(colors::PANEL))
-            .text_color(rgb(colors::TEXT))
+            .border_color(rgba(theme::get().border))
+            .bg(rgba(theme::get().panel))
+            .text_color(rgb(theme::get().text))
             .text_sm();
         let root = match &self.settings {
             Some((settings, _)) => root.child(settings.clone()),
             None => root
                 .child(header)
-                .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
+                .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
                 .child(
                     div()
                         .relative()

@@ -29,6 +29,7 @@ mod rates;
 mod script_runner;
 mod settings_view;
 mod text_input;
+mod theme;
 mod timers;
 mod tray;
 
@@ -74,6 +75,7 @@ fn main() {
             launcher::bind_keys(cx);
             settings_view::bind_keys(cx);
             config::init(cx);
+            theme::apply(cx);
             catalog::init(cx);
             let settings = config::get(cx).clone();
             clipboard_watch::init(

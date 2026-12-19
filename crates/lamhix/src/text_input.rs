@@ -68,13 +68,15 @@ pub fn bind_keys(cx: &mut App) {
 /// Emitted whenever the text content changes.
 pub struct InputEdited;
 
+/// Placeholder, cursor and selection colours.
+pub type Colors = fn() -> [Hsla; 3];
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
-    placeholder_color: Hsla,
-    cursor_color: Hsla,
-    selection_color: Hsla,
+    /// Placeholder, cursor and selection colours, read when drawing so a theme change shows.
+    colors: Colors,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -88,18 +90,14 @@ impl EventEmitter<InputEdited> for TextInput {}
 impl TextInput {
     pub fn new(
         placeholder: impl Into<SharedString>,
-        placeholder_color: Hsla,
-        cursor_color: Hsla,
-        selection_color: Hsla,
+        colors: Colors,
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             content: SharedString::default(),
             placeholder: placeholder.into(),
-            placeholder_color,
-            cursor_color,
-            selection_color,
+            colors,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -564,9 +562,10 @@ impl Element for TextElement {
         let selected_range = input.selected_range.clone();
         let cursor = input.cursor_offset();
         let style = window.text_style();
+        let [placeholder_color, cursor_color, selection_color] = (input.colors)();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), input.placeholder_color)
+            (input.placeholder.clone(), placeholder_color)
         } else {
             (content, style.color)
         };
@@ -620,7 +619,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_pos, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    input.cursor_color,
+                    cursor_color,
                 )),
             )
         } else {
@@ -636,7 +635,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    input.selection_color,
+                    selection_color,
                 )),
                 None,
             )

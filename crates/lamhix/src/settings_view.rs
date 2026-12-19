@@ -14,8 +14,9 @@ use gpui::{
 use lamhix_core::extensions::{self, Extension};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 
-use crate::launcher::{colors, keycap};
+use crate::launcher::keycap;
 use crate::text_input::TextInput;
+use crate::theme;
 
 actions!(
     settings,
@@ -482,9 +483,14 @@ impl SettingsView {
             cx.new(|cx| {
                 let mut input = TextInput::new(
                     placeholder,
-                    rgb(colors::FAINT).into(),
-                    rgb(colors::ACCENT).into(),
-                    rgba(colors::SELECTION).into(),
+                    || {
+                        let t = theme::get();
+                        [
+                            rgb(t.faint).into(),
+                            rgb(t.accent).into(),
+                            rgba(t.selection).into(),
+                        ]
+                    },
                     cx,
                 );
                 input.set_text(&value, cx);
@@ -603,16 +609,16 @@ fn switch(on: bool) -> impl IntoElement {
         .flex()
         .items_center()
         .rounded_full()
-        .when(on, |s| s.justify_end().bg(rgb(colors::FAST)))
+        .when(on, |s| s.justify_end().bg(rgb(theme::get().fast)))
         .when(!on, |s| {
-            s.bg(rgba(colors::KEYCAP))
+            s.bg(rgba(theme::get().keycap))
                 .border_1()
-                .border_color(rgba(colors::BORDER))
+                .border_color(rgba(theme::get().border))
         })
         .child(div().size(px(16.)).rounded_full().bg(rgb(if on {
-            colors::PANEL_SOLID
+            theme::get().panel_solid
         } else {
-            colors::MUTED
+            theme::get().muted
         })))
 }
 
@@ -627,10 +633,10 @@ fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
         .gap_2()
         .rounded(px(7.))
         .border_1()
-        .border_color(rgba(colors::BORDER))
-        .bg(rgba(colors::KEYCAP))
+        .border_color(rgba(theme::get().border))
+        .bg(rgba(theme::get().keycap))
         .child(div().truncate().child(label.into()))
-        .child(div().text_color(rgb(colors::MUTED)).child("⌄"))
+        .child(div().text_color(rgb(theme::get().muted)).child("⌄"))
 }
 
 fn hotkey_caps(spec: &str) -> impl IntoElement {
@@ -651,7 +657,7 @@ fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) ->
         .child(
             div()
                 .text_xs()
-                .text_color(rgb(colors::MUTED))
+                .text_color(rgb(theme::get().muted))
                 .child(help.into()),
         )
 }
@@ -673,10 +679,10 @@ impl SettingsView {
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
-            .hover(|row| row.bg(rgba(colors::HOVER)))
+            .hover(|row| row.bg(rgba(theme::get().hover)))
             .when(selected, |row| {
-                row.bg(rgba(colors::SELECTED))
-                    .border_color(rgba(colors::SELECTED_BORDER))
+                row.bg(rgba(theme::get().selected))
+                    .border_color(rgba(theme::get().selected_border))
             })
             .on_click(cx.listener({
                 let row = row.clone();
@@ -704,8 +710,8 @@ impl SettingsView {
                         .items_center()
                         .rounded(px(7.))
                         .border_1()
-                        .border_color(rgb(colors::ACCENT))
-                        .text_color(rgb(colors::ACCENT))
+                        .border_color(rgb(theme::get().accent))
+                        .text_color(rgb(theme::get().accent))
                         .child("Press the keys…")
                         .into_any_element(),
                     (Kind::Hotkey { .. }, Some(doc)) => {
@@ -733,7 +739,7 @@ impl SettingsView {
                         .items_center()
                         .justify_center()
                         .rounded(px(8.))
-                        .bg(rgb(colors::TILE))
+                        .bg(rgb(theme::get().tile))
                         .text_size(px(17.))
                         .child(ext.glyph),
                 )
@@ -747,7 +753,7 @@ impl SettingsView {
                 } else {
                     "Add an alias"
                 };
-                base.text_color(rgb(colors::ACCENT))
+                base.text_color(rgb(theme::get().accent))
                     .child(
                         div()
                             .size(px(22.))
@@ -755,7 +761,7 @@ impl SettingsView {
                             .items_center()
                             .justify_center()
                             .rounded_full()
-                            .bg(rgba(colors::SELECTED))
+                            .bg(rgba(theme::get().selected))
                             .child("+"),
                     )
                     .child(div().flex_1().child(what))
@@ -766,8 +772,8 @@ impl SettingsView {
                 let preview = text.replace('\n', " ⏎ ");
                 let name_for_delete = name.clone();
                 base.when(armed, |row| {
-                    row.bg(rgba(colors::WARN_SOFT))
-                        .border_color(rgba(colors::WARN_BORDER))
+                    row.bg(rgba(theme::get().warn_soft))
+                        .border_color(rgba(theme::get().warn_border))
                 })
                 .child(
                     div()
@@ -775,7 +781,7 @@ impl SettingsView {
                         .flex_none()
                         .truncate()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(colors::ACCENT))
+                        .text_color(rgb(theme::get().accent))
                         .child(name.clone()),
                 )
                 .child(
@@ -783,7 +789,7 @@ impl SettingsView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(rgb(colors::MUTED))
+                        .text_color(rgb(theme::get().muted))
                         .child(preview),
                 )
                 .when(armed, |row| {
@@ -791,7 +797,7 @@ impl SettingsView {
                         div()
                             .flex_none()
                             .text_xs()
-                            .text_color(rgb(colors::WARN))
+                            .text_color(rgb(theme::get().warn))
                             .child("Press Delete again"),
                     )
                 })
@@ -804,8 +810,11 @@ impl SettingsView {
                             .py_0p5()
                             .rounded(px(6.))
                             .text_xs()
-                            .text_color(rgb(colors::FAINT))
-                            .hover(|b| b.bg(rgba(colors::WARN_SOFT)).text_color(rgb(colors::WARN)))
+                            .text_color(rgb(theme::get().faint))
+                            .hover(|b| {
+                                b.bg(rgba(theme::get().warn_soft))
+                                    .text_color(rgb(theme::get().warn))
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.remove_entry(&name_for_delete, cx);
@@ -820,7 +829,7 @@ impl SettingsView {
                     "Edit settings.toml",
                     "The same settings as a text file, for editing by hand.",
                 ))
-                .child(div().text_color(rgb(colors::MUTED)).child("Open ↗"))
+                .child(div().text_color(rgb(theme::get().muted)).child("Open ↗"))
                 .into_any_element(),
             Row::Scripts => {
                 let count = crate::script_runner::list(cx).len();
@@ -840,8 +849,8 @@ impl SettingsView {
                         .items_center()
                         .justify_center()
                         .rounded(px(8.))
-                        .bg(rgb(colors::TILE))
-                        .text_color(rgb(colors::ACCENT))
+                        .bg(rgb(theme::get().tile))
+                        .text_color(rgb(theme::get().accent))
                         .child("›_"),
                 )
                 .child(label_block(
@@ -850,7 +859,7 @@ impl SettingsView {
                         "{found}. A script in {dir} with a \"@lamhix.title\" line becomes a command, in any language."
                     ),
                 ))
-                .child(div().text_color(rgb(colors::MUTED)).child("Open folder ↗"))
+                .child(div().text_color(rgb(theme::get().muted)).child("Open folder ↗"))
                 .into_any_element()
             }
             Row::ClearClipboard => base
@@ -858,7 +867,7 @@ impl SettingsView {
                     "Clear clipboard history",
                     "Forget every text Lamhix has kept.",
                 ))
-                .child(div().text_color(rgb(colors::MUTED)).child("Clear"))
+                .child(div().text_color(rgb(theme::get().muted)).child("Clear"))
                 .into_any_element(),
         }
     }
@@ -871,7 +880,12 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_xs().text_color(rgb(colors::MUTED)).child(label))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::get().muted))
+                        .child(label),
+                )
                 .child(
                     div()
                         .h(px(34.))
@@ -880,8 +894,8 @@ impl SettingsView {
                         .items_center()
                         .rounded(px(8.))
                         .border_1()
-                        .border_color(rgba(colors::BORDER))
-                        .bg(rgba(colors::KEYCAP))
+                        .border_color(rgba(theme::get().border))
+                        .bg(rgba(theme::get().keycap))
                         .child(div().flex_1().child(input.clone())),
                 )
         };
@@ -906,18 +920,23 @@ impl SettingsView {
                 .gap_2p5()
                 .rounded(px(12.))
                 .border_1()
-                .border_color(rgba(colors::SELECTED_BORDER))
-                .bg(rgba(colors::FOOTER))
+                .border_color(rgba(theme::get().selected_border))
+                .bg(rgba(theme::get().footer))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(field("Name", &editor.name))
                 .child(field(if snippets { "Text" } else { "Opens" }, &editor.text))
-                .child(div().text_xs().text_color(rgb(colors::MUTED)).child(hint))
-                .children(
-                    editor
-                        .error
-                        .clone()
-                        .map(|error| div().text_xs().text_color(rgb(colors::WARN)).child(error)),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::get().muted))
+                        .child(hint),
                 )
+                .children(editor.error.clone().map(|error| {
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::get().warn))
+                        .child(error)
+                }))
                 .child(
                     div()
                         .flex()
@@ -933,8 +952,8 @@ impl SettingsView {
                                 .gap_1p5()
                                 .rounded(px(7.))
                                 .cursor_pointer()
-                                .text_color(rgb(colors::MUTED))
-                                .hover(|b| b.bg(rgba(colors::HOVER)))
+                                .text_color(rgb(theme::get().muted))
+                                .hover(|b| b.bg(rgba(theme::get().hover)))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.back(&Back, window, cx)),
                                 )
@@ -951,10 +970,10 @@ impl SettingsView {
                                 .gap_1p5()
                                 .rounded(px(7.))
                                 .cursor_pointer()
-                                .bg(rgba(colors::SELECTED))
+                                .bg(rgba(theme::get().selected))
                                 .border_1()
-                                .border_color(rgba(colors::SELECTED_BORDER))
-                                .text_color(rgb(colors::ACCENT))
+                                .border_color(rgba(theme::get().selected_border))
+                                .text_color(rgb(theme::get().accent))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.save_editor(window, cx)),
                                 )
@@ -994,8 +1013,10 @@ impl SettingsView {
                     .justify_between()
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .hover(|row| row.bg(rgba(colors::HOVER)))
-                    .when(ix == picker.selected, |row| row.bg(rgba(colors::SELECTED)))
+                    .hover(|row| row.bg(rgba(theme::get().hover)))
+                    .when(ix == picker.selected, |row| {
+                        row.bg(rgba(theme::get().selected))
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(picker) = &mut this.picker {
                             picker.selected = ix;
@@ -1004,7 +1025,7 @@ impl SettingsView {
                     }))
                     .child(div().truncate().child(label.clone()))
                     .when(chosen, |row| {
-                        row.child(div().text_color(rgb(colors::ACCENT)).child("✓"))
+                        row.child(div().text_color(rgb(theme::get().accent)).child("✓"))
                     })
             });
         Some(
@@ -1014,7 +1035,7 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgba(0x0000_0055))
+                .bg(rgba(theme::get().scrim))
                 .child(
                     div()
                         .id("picker")
@@ -1025,15 +1046,15 @@ impl SettingsView {
                         .flex_col()
                         .rounded(px(12.))
                         .border_1()
-                        .border_color(rgba(colors::BORDER))
-                        .bg(rgb(colors::PANEL_SOLID))
+                        .border_color(rgba(theme::get().border))
+                        .bg(rgb(theme::get().panel_solid))
                         .shadow_lg()
                         .child(
                             div()
                                 .px_3()
                                 .py_1p5()
                                 .text_xs()
-                                .text_color(rgb(colors::MUTED))
+                                .text_color(rgb(theme::get().muted))
                                 .child(picker.label),
                         )
                         .child(
@@ -1072,13 +1093,13 @@ impl Render for SettingsView {
                     .justify_center()
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .hover(|b| b.bg(rgba(colors::HOVER)))
+                    .hover(|b| b.bg(rgba(theme::get().hover)))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Close)))
                     .child(
                         svg()
                             .path(crate::assets::BACK_ICON)
                             .size(px(20.))
-                            .text_color(rgb(colors::MUTED)),
+                            .text_color(rgb(theme::get().muted)),
                     ),
             )
             .child(
@@ -1091,7 +1112,7 @@ impl Render for SettingsView {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(colors::FAINT))
+                    .text_color(rgb(theme::get().faint))
                     .child("Changes save on their own"),
             );
 
@@ -1110,7 +1131,7 @@ impl Render for SettingsView {
             .flex_col()
             .gap_0p5()
             .border_r_1()
-            .border_color(rgba(colors::DIVIDER))
+            .border_color(rgba(theme::get().divider))
             .children(Section::ALL.iter().enumerate().map(|(ix, section)| {
                 let section = *section;
                 let current = section == self.section;
@@ -1123,9 +1144,13 @@ impl Render for SettingsView {
                     .justify_between()
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_color(rgb(if current { colors::TEXT } else { colors::MUTED }))
-                    .hover(|row| row.bg(rgba(colors::HOVER)))
-                    .when(current, |row| row.bg(rgba(colors::SELECTED)))
+                    .text_color(rgb(if current {
+                        theme::get().text
+                    } else {
+                        theme::get().muted
+                    }))
+                    .hover(|row| row.bg(rgba(theme::get().hover)))
+                    .when(current, |row| row.bg(rgba(theme::get().selected)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_section(section, cx);
                         window.focus(&this.focus, cx);
@@ -1134,7 +1159,7 @@ impl Render for SettingsView {
                     .children(counts(section).filter(|n| *n > 0).map(|n| {
                         div()
                             .text_xs()
-                            .text_color(rgb(colors::FAINT))
+                            .text_color(rgb(theme::get().faint))
                             .child(n.to_string())
                     }))
             }));
@@ -1146,10 +1171,10 @@ impl Render for SettingsView {
                 .p_3()
                 .rounded(px(10.))
                 .border_1()
-                .border_color(rgba(colors::WARN_BORDER))
-                .bg(rgba(colors::WARN_SOFT))
+                .border_color(rgba(theme::get().warn_border))
+                .bg(rgba(theme::get().warn_soft))
                 .text_xs()
-                .text_color(rgb(colors::WARN))
+                .text_color(rgb(theme::get().warn))
                 .child(format!(
                     "settings.toml has a mistake, so it can only be changed by hand for now: {err}"
                 ))
@@ -1159,7 +1184,7 @@ impl Render for SettingsView {
                 .mx_3()
                 .mb_1()
                 .text_xs()
-                .text_color(rgb(colors::WARN))
+                .text_color(rgb(theme::get().warn))
                 .child(notice)
         });
         let content = div()
@@ -1184,7 +1209,7 @@ impl Render for SettingsView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(colors::MUTED))
+                            .text_color(rgb(theme::get().muted))
                             .child(self.section.help()),
                     ),
             )
@@ -1222,16 +1247,16 @@ impl Render for SettingsView {
             .items_center()
             .justify_between()
             .border_t_1()
-            .border_color(rgba(colors::DIVIDER))
-            .bg(rgba(colors::FOOTER))
+            .border_color(rgba(theme::get().divider))
+            .bg(rgba(theme::get().footer))
             .text_xs()
-            .text_color(rgb(colors::MUTED))
+            .text_color(rgb(theme::get().muted))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_color(rgb(colors::TEXT)).child("Lamhix"))
+                    .child(div().text_color(rgb(theme::get().text)).child("Lamhix"))
                     .child(env!("CARGO_PKG_VERSION")),
             )
             .child(
@@ -1259,7 +1284,7 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .child(header)
-            .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
+            .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
             .child(
                 div()
                     .relative()

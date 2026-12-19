@@ -18,6 +18,10 @@ pub struct Settings {
     pub hotkey: String,
     /// Engine for the "Search the web" row: google, ddg, bing, brave, kagi.
     pub search_engine: String,
+    /// system (follow light or dark mode), dark or light.
+    pub theme: String,
+    /// The accent colour: olive, blue, purple, rose, teal, amber.
+    pub accent: String,
     /// Keep clipboard history. Unset: on where private copies can be detected (Windows).
     pub clipboard_history: Option<bool>,
     /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
@@ -37,6 +41,8 @@ impl Default for Settings {
         Self {
             hotkey: "Alt+Space".into(),
             search_engine: "google".into(),
+            theme: "system".into(),
+            accent: "olive".into(),
             clipboard_history: None,
             aliases: BTreeMap::new(),
             snippets: BTreeMap::new(),
@@ -56,6 +62,11 @@ hotkey = "Alt+Space"
 
 # Engine for the "Search … for" row: google, ddg, bing, brave, kagi.
 search_engine = "google"
+
+# Colours: "system" follows the system's light or dark mode; or "dark", "light".
+theme = "system"
+# The accent colour: olive, blue, purple, rose, teal, amber.
+accent = "olive"
 
 # Keep a history of copied text (type "clip " to search it).
 # Unset means on for Windows, which skips copies password managers mark private.

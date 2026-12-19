@@ -67,6 +67,9 @@ pub fn reload(cx: &mut App) {
     if old.hotkey != settings.hotkey {
         crate::hotkey::rebind(&settings.hotkey, cx);
     }
+    if (old.theme != settings.theme || old.accent != settings.accent) && crate::theme::apply(cx) {
+        cx.refresh_windows();
+    }
     if old.snippets != settings.snippets || old.snippet_expansion != settings.snippet_expansion {
         crate::expander::apply(cx);
     }
