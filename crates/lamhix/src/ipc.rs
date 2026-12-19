@@ -55,7 +55,13 @@ fn socket_name() -> std::io::Result<Name<'static>> {
     let user = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_default();
-    format!("lamhix-{user}.sock").to_ns_name::<GenericNamespaced>()
+    // LAMHIX_INSTANCE gives a separate Lamhix (the test runs) its own socket, so it runs
+    // beside the one you use instead of handing over to it.
+    match std::env::var("LAMHIX_INSTANCE") {
+        Ok(instance) if !instance.is_empty() => format!("lamhix-{user}-{instance}.sock"),
+        _ => format!("lamhix-{user}.sock"),
+    }
+    .to_ns_name::<GenericNamespaced>()
 }
 
 /// Whether another Lamhix is already listening.
