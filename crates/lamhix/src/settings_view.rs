@@ -206,7 +206,10 @@ impl SettingsView {
                 .collect(),
             Section::Snippets | Section::Aliases => {
                 let table = self.section.table().expect("a list section");
-                std::iter::once(Row::Add)
+                // The section's options (expanding snippets in any app), then the list.
+                prefs::fields(self.section)
+                    .map(Row::Field)
+                    .chain([Row::Add])
                     .chain(
                         prefs::entries(doc, table)
                             .into_iter()
