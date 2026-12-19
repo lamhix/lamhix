@@ -25,6 +25,7 @@ Scripts live in `scripts/test/`:
 |---|---|
 | `cases.tsv` | Every visual case: id, what to type, what the window should show, and what the first result must contain (checked automatically from the log) |
 | `settings.toml` | Settings for test runs (two snippets, clipboard history and the prayer extension on); each run copies it to `target/test-settings.toml` and points `LAMHIX_SETTINGS` there, so your own settings and this file stay untouched |
+| `scripts/` | A test script command (`greet.ps1` on Windows, `greet.sh` elsewhere), copied to `target/scripts` beside the settings copy |
 | `windows/run-all.ps1`, `unix/run-all.sh` | Everything in one go, with a report |
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
 | `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
@@ -133,6 +134,7 @@ OK   close from panel       Ctrl+K, Close window
 OK   timer                  a notification should have appeared
 OK   pin, unpin             interactive-pinned.png shows Calculator first with a star
 OK   settings screen        a snippet added there is in settings.toml; interactive-settings.png shows it
+OK   script command         output: Hello, Sam!; interactive-script.png shows it and مرحبا
 ```
 
 The 7 px around the rectangles are Windows' invisible resize borders: the visible frame is
@@ -190,6 +192,11 @@ Memory after a few minutes: about 100 MB.
     - Snippets and Aliases: add, change (Enter on one), remove (Delete twice, or Remove).
     - `settings.toml` keeps its comments after all that.
 11. The tray menu's **Settings…** opens the launcher on the settings screen.
+12. Right-click a result: its actions open next to the pointer and the row is selected;
+    a click outside closes them without opening anything.
+13. **Open Script Commands Folder**: the folder opens with two examples. `hello Sam`
+    shows "Hello, Sam!" as a row; **Copy My IP Address** copies it with a notification.
+    Add your own script; it appears the next time Lamhix opens.
 
 ## 7. Lessons from the Windows run
 

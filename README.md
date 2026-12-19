@@ -73,6 +73,14 @@ Type more than app names:
 (Cmd+, on macOS), or **Settings…** in the tray menu. General (hotkey, start at login, web
 search), Clipboard, Snippets, Aliases and Extensions; every change applies at once.
 
+**Script commands:** any script (PowerShell, Python, shell, Node…) in the `scripts` folder
+beside your settings becomes a command, with a title, icon and optional argument set in its
+first comment lines; its output can be shown, copied or pasted. See
+[docs/script-commands.md](docs/script-commands.md).
+
+Right-click a result (or Ctrl+K / Cmd+K) for its other actions: show in folder, copy,
+pin to top…
+
 **Extensions** are features you turn on only if you want them. The first is Prayer Times
 (times, Qibla, Hijri date, with your city and calculation method).
 
