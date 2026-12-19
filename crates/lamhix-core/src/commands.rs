@@ -22,6 +22,8 @@ pub enum Command {
     ToggleAutostart,
     /// Open the scripts folder (made with examples the first time).
     OpenScriptsFolder,
+    /// Open the extensions folder (made with an example the first time).
+    OpenExtensionsFolder,
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
@@ -427,6 +429,21 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["scripts", "script commands", "create command", "سكريبتات"],
         glyph: "›_",
         target: Target::Run(Command::OpenScriptsFolder),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:extensions",
+        title: "Open Extensions Folder",
+        subtitle: "Each folder in it is an extension you installed",
+        keywords: &[
+            "extensions",
+            "plugins",
+            "install extension",
+            "إضافات",
+            "اضافات",
+        ],
+        glyph: "◆",
+        target: Target::Run(Command::OpenExtensionsFolder),
         confirm: false,
     },
     Spec {

@@ -39,6 +39,8 @@ pub struct Sources<'a> {
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
     /// Script commands from the scripts folder.
     pub scripts: &'a [crate::script_commands::ScriptCommand],
+    /// Installed extensions, offered by name.
+    pub plugins: &'a [crate::plugins::Plugin],
 }
 
 static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
@@ -63,6 +65,7 @@ impl<'a> Sources<'a> {
             files: None,
             bookmarks: &[],
             scripts: &[],
+            plugins: &[],
         }
     }
 }
@@ -131,6 +134,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         .into_iter()
         .chain(web::translate(query))
         .chain(crate::settings::alias_items(query, sources.aliases))
+        .chain(crate::plugins::entries(query, sources.plugins))
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))
         .chain(crate::script_commands::with_argument(
             query,

@@ -19,10 +19,12 @@ use gpui::{
     transparent_black, uniform_list,
 };
 use lamhix_core::commands::Command;
+use lamhix_core::plugins::{self, Plugin};
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
 use crate::native;
+use crate::plugin_host;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
 use crate::theme;
@@ -360,6 +362,9 @@ pub struct Launcher {
     /// The title of the script whose output the rows show, while they do.
     output: Option<SharedString>,
     script: Option<Task<()>>,
+    /// The extension whose keyword starts the search, while it does, and the task that
+    /// reads its replies.
+    plugin: Option<(crate::plugin_host::Session, Task<()>)>,
     /// The settings screen, when it is showing in place of the search.
     settings: Option<(Entity<SettingsView>, Subscription)>,
     _subscriptions: Vec<Subscription>,
@@ -442,6 +447,7 @@ impl Launcher {
             settings: None,
             output: None,
             script: None,
+            plugin: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -468,6 +474,7 @@ impl Launcher {
         self.trim = None;
         crate::config::reload_if_changed(cx);
         crate::script_runner::reload_if_changed(cx);
+        crate::plugin_host::reload_if_changed(cx);
         self.settings = None;
         self.output = None;
         self.input.update(cx, |input, cx| input.clear(cx));
@@ -523,6 +530,8 @@ impl Launcher {
         }
         self.visible = false;
         self.was_active = false;
+        // An extension runs only while it is being used.
+        self.plugin = None;
         // Not at once: people often open it again within seconds.
         self.schedule_trim(cx);
         if native::CAN_HIDE {
@@ -558,6 +567,13 @@ impl Launcher {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).text().to_owned();
+        let plugins = crate::plugin_host::list(cx);
+        if let Some((plugin, rest)) = lamhix_core::plugins::mode(&query, plugins) {
+            let (plugin, rest) = (plugin.clone(), rest.to_string());
+            self.ask_plugin(plugin, &rest, cx);
+            return;
+        }
+        self.plugin = None;
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {
@@ -594,6 +610,7 @@ impl Launcher {
             bookmarks: crate::bookmarks::get(cx),
             projects: crate::projects::get(cx),
             scripts: crate::script_runner::list(cx),
+            plugins: crate::plugin_host::list(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
@@ -612,6 +629,116 @@ impl Launcher {
         self.armed = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
+    }
+
+    /// Pass the search to the extension `plugin` (starting it if it isn't running); its
+    /// rows replace these when it answers.
+    fn ask_plugin(&mut self, plugin: Plugin, query: &str, cx: &mut Context<Self>) {
+        let running = self
+            .plugin
+            .as_ref()
+            .is_some_and(|(session, _)| session.plugin == plugin);
+        if !running {
+            self.plugin = None;
+            match crate::plugin_host::Session::start(&plugin) {
+                Ok((session, events)) => {
+                    let task = cx.spawn(async move |this, cx| {
+                        while let Ok(event) = events.recv().await {
+                            let more = this
+                                .update(cx, |this, cx| this.on_plugin_event(event, cx))
+                                .unwrap_or(false);
+                            if !more {
+                                break;
+                            }
+                        }
+                    });
+                    self.plugin = Some((session, task));
+                    self.items = vec![
+                        Item::new("plugin:starting", format!("Starting {}…", plugin.name), {
+                            Action::Copy(String::new())
+                        })
+                        .kind("Extension")
+                        .glyph(Glyph::Text(plugin.icon.clone().unwrap_or("◆".into()))),
+                    ];
+                }
+                Err(err) => {
+                    log::error!("extension {}: {err:#}", plugin.id);
+                    self.items = vec![plugins::problem(&plugin, &format!("{err:#}"))];
+                }
+            }
+        }
+        if let Some((session, _)) = &mut self.plugin
+            && let Err(err) = session.search(query)
+        {
+            self.items = vec![plugins::problem(&plugin, &format!("{err:#}"))];
+        }
+        self.panel = None;
+        self.selected = 0;
+        self.armed = None;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    /// Handle what the running extension sent; false once it has stopped.
+    fn on_plugin_event(&mut self, event: plugin_host::Event, cx: &mut Context<Self>) -> bool {
+        use lamhix_core::plugins::Reply;
+        let Some((session, _)) = &self.plugin else {
+            return false;
+        };
+        let plugin = session.plugin.clone();
+        match event {
+            // An answer to a search that has since changed.
+            plugin_host::Event::Reply(reply) if reply.id() != session.latest => return true,
+            plugin_host::Event::Reply(Reply::Items { items, .. }) => {
+                self.items = items
+                    .into_iter()
+                    .take(500)
+                    .enumerate()
+                    .map(|(i, item)| plugins::to_item(&plugin, i, item))
+                    .collect();
+                // Read by the test runners, like the line in `refresh`.
+                if log::log_enabled!(log::Level::Debug) {
+                    let query = self.input.read(cx).text().to_owned();
+                    let top: Vec<&str> = self
+                        .items
+                        .iter()
+                        .take(3)
+                        .map(|i| i.title.as_str())
+                        .collect();
+                    log::debug!("results for {query:?}: {}", top.join(" | "));
+                }
+            }
+            plugin_host::Event::Reply(Reply::Error { message, .. }) => {
+                self.items = vec![plugins::problem(&plugin, &message)];
+            }
+            plugin_host::Event::Reply(Reply::Close { .. }) => {
+                cx.defer(hide);
+                return true;
+            }
+            plugin_host::Event::Ended(message) => {
+                let message = if message.is_empty() {
+                    "It stopped without saying why".to_string()
+                } else {
+                    message
+                };
+                log::error!("extension {} stopped: {message}", plugin.id);
+                self.items = vec![plugins::problem(&plugin, &message)];
+                // Dropped after this update: the task ends with it.
+                if let Some((session, task)) = self.plugin.take() {
+                    drop(session);
+                    task.detach();
+                }
+                self.selected = 0;
+                cx.notify();
+                return false;
+            }
+        }
+        self.panel = None;
+        self.selected = 0;
+        self.armed = None;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+        true
     }
 
     fn row_count(&self) -> usize {
@@ -796,6 +923,18 @@ impl Launcher {
                 self.input.update(cx, |input, cx| input.clear(cx));
                 return;
             }
+            Action::Plugin { action: id, .. } => {
+                let query = self.input.read(cx).text().to_owned();
+                if let Some((session, _)) = &mut self.plugin {
+                    let rest = plugins::mode(&query, std::slice::from_ref(&session.plugin))
+                        .map_or(String::new(), |(_, rest)| rest.to_string());
+                    if let Err(err) = session.act(id, &rest) {
+                        self.items = vec![plugins::problem(&session.plugin, &format!("{err:#}"))];
+                        cx.notify();
+                    }
+                }
+                return;
+            }
             Action::Script(run) => {
                 self.run_script(run.clone(), window, cx);
                 self.catalog
@@ -977,6 +1116,12 @@ impl Launcher {
             Command::OpenScriptsFolder => {
                 if let Err(err) = crate::script_runner::open_dir(cx) {
                     log::error!("could not open the scripts folder: {err:#}");
+                }
+                self.hide(window, cx);
+            }
+            Command::OpenExtensionsFolder => {
+                if let Err(err) = crate::plugin_host::open_dir(cx) {
+                    log::error!("could not open the extensions folder: {err:#}");
                 }
                 self.hide(window, cx);
             }

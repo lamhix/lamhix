@@ -33,6 +33,11 @@ pub enum Action {
     Script(crate::script_commands::Run),
     /// End these processes (all of one program, or what listens on a port).
     Kill(Vec<u32>),
+    /// Ask a running extension to do one of its actions.
+    Plugin {
+        plugin: String,
+        action: String,
+    },
 }
 
 impl Action {
@@ -42,7 +47,7 @@ impl Action {
             Self::Launch(_) | Self::Open(_) => "open",
             Self::Copy(_) => "copy",
             Self::SetQuery(_) => "go",
-            Self::Run(_) | Self::Script(_) => "run",
+            Self::Run(_) | Self::Script(_) | Self::Plugin { .. } => "run",
             Self::Focus(_) => "switch",
             Self::Paste(_) => "paste",
             Self::StartTimer(..) => "start",

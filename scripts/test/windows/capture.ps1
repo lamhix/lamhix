@@ -34,6 +34,11 @@ function Start-Lamhix([string]$Exe, [string]$Log) {
     Remove-Item -Recurse -Force $scripts -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $scripts | Out-Null
     Copy-Item "$Root\scripts\test\scripts\*.ps1" $scripts
+    # And extensions: the example one.
+    $extensions = "$Root\target\extensions"
+    Remove-Item -Recurse -Force $extensions -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory "$extensions\hello" | Out-Null
+    Copy-Item "$Root\crates\lamhix-core\src\plugins\hello\*" "$extensions\hello"
     $env:LAMHIX_SETTINGS = $script:TestSettings
     $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
     Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden

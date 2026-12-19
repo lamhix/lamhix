@@ -56,6 +56,8 @@ enum Row {
     ClearClipboard,
     /// The scripts folder: how many commands it has, and a way to open it.
     Scripts,
+    /// The extensions folder: what is installed, and a way to open it.
+    Installed,
 }
 
 /// A choice being picked.
@@ -231,6 +233,7 @@ impl SettingsView {
                         );
                     }
                 }
+                rows.push(Row::Installed);
                 rows.push(Row::Scripts);
                 rows
             }
@@ -431,6 +434,14 @@ impl SettingsView {
                 if let Err(err) = crate::script_runner::open_dir(cx) {
                     log::error!("could not open the scripts folder: {err:#}");
                     self.notice = Some(format!("Could not open the scripts folder: {err}").into());
+                }
+                cx.notify();
+            }
+            Row::Installed => {
+                if let Err(err) = crate::plugin_host::open_dir(cx) {
+                    log::error!("could not open the extensions folder: {err:#}");
+                    self.notice =
+                        Some(format!("Could not open the extensions folder: {err}").into());
                 }
                 cx.notify();
             }
@@ -860,6 +871,41 @@ impl SettingsView {
                     ),
                 ))
                 .child(div().text_color(rgb(theme::get().muted)).child("Open folder ↗"))
+                .into_any_element()
+            }
+            Row::Installed => {
+                let installed = crate::plugin_host::list(cx);
+                let names: Vec<String> = installed
+                    .iter()
+                    .map(|p| format!("{} ({} ␣)", p.name, p.keyword))
+                    .collect();
+                let mut text = match names.len() {
+                    0 => "None yet. Each folder with an extension.toml is one: open the folder \
+                          for an example."
+                        .to_string(),
+                    _ => format!("{}.", names.join(", ")),
+                };
+                if let Some(problem) = crate::plugin_host::problems(cx).first() {
+                    text.push_str(&format!(" Not loaded: {problem}"));
+                }
+                base.child(
+                    div()
+                        .size(px(32.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(theme::get().tile))
+                        .text_color(rgb(theme::get().accent))
+                        .child("◆"),
+                )
+                .child(label_block("Installed extensions", text))
+                .child(
+                    div()
+                        .text_color(rgb(theme::get().muted))
+                        .child("Open folder ↗"),
+                )
                 .into_any_element()
             }
             Row::ClearClipboard => base

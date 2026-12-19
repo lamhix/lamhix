@@ -24,6 +24,7 @@ mod hotkey;
 mod ipc;
 mod launcher;
 mod native;
+mod plugin_host;
 mod projects;
 mod rates;
 mod script_runner;
@@ -93,6 +94,7 @@ fn main() {
             bookmarks::init(cx);
             projects::init(cx);
             script_runner::init(cx);
+            plugin_host::init(cx);
             if let Some(out) = bench.clone() {
                 bench::run(started, out, cx);
                 return;

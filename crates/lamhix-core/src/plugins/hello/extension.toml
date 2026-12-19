@@ -1,0 +1,8 @@
+# An example extension: type "hi " and a name.
+# See docs/extensions.md in the Lamhix repository for how extensions work.
+name = "Hello"
+description = "An example extension that greets you"
+keyword = "hi"
+icon = "👋"
+run = ["python3", "main.py"]
+run_windows = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "main.ps1"]

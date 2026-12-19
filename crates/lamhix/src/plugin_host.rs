@@ -1,0 +1,225 @@
+//! Installed extensions (see `lamhix_core::plugins`): the list from the extensions folder,
+//! read again when it changes, and the one running while its keyword is typed.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Stdio};
+use std::time::SystemTime;
+
+use gpui::{App, Global};
+use lamhix_core::plugins::{self, Plugin, Reply, Request};
+
+struct Plugins {
+    dir: Option<PathBuf>,
+    signature: Vec<(PathBuf, Option<SystemTime>)>,
+    list: Vec<Plugin>,
+    problems: Vec<String>,
+}
+impl Global for Plugins {}
+
+pub fn init(cx: &mut App) {
+    let dir = crate::config::path(cx).and_then(|path| plugins::dir_for(&path));
+    cx.set_global(Plugins {
+        dir,
+        signature: Vec::new(),
+        list: Vec::new(),
+        problems: Vec::new(),
+    });
+    reload_if_changed(cx);
+}
+
+/// Each extension's manifest and when it changed.
+fn signature(dir: &std::path::Path) -> Vec<(PathBuf, Option<SystemTime>)> {
+    let mut found: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("extension.toml"))
+        .map(|path| {
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            (path, modified)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Read the folder again if an extension was added, removed or changed (checked on show).
+pub fn reload_if_changed(cx: &mut App) {
+    let state = cx.global::<Plugins>();
+    let Some(dir) = state.dir.clone() else {
+        return;
+    };
+    let signature = signature(&dir);
+    if signature == state.signature {
+        return;
+    }
+    let (list, problems) = plugins::discover(&dir);
+    if !list.is_empty() || !state.list.is_empty() {
+        log::info!("{} extensions in {}", list.len(), dir.display());
+    }
+    for problem in &problems {
+        log::warn!("extension {problem}");
+    }
+    let state = cx.global_mut::<Plugins>();
+    state.signature = signature;
+    state.list = list;
+    state.problems = problems;
+}
+
+pub fn list(cx: &App) -> &[Plugin] {
+    cx.try_global::<Plugins>()
+        .map_or(&[], |state| state.list.as_slice())
+}
+
+/// Folders that couldn't be loaded, and why.
+pub fn problems(cx: &App) -> &[String] {
+    cx.try_global::<Plugins>()
+        .map_or(&[], |state| state.problems.as_slice())
+}
+
+pub fn dir(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Plugins>()
+        .and_then(|state| state.dir.clone())
+}
+
+/// Make the folder (with an example, the first time) and open it.
+pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
+    let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
+    plugins::ensure_dir(&dir)?;
+    reload_if_changed(cx);
+    lamhix_core::open_target(&dir.to_string_lossy())?;
+    log::info!("opened {}", dir.display());
+    Ok(())
+}
+
+/// What a running extension sent.
+pub enum Event {
+    Reply(Reply),
+    /// It exited; the last thing it wrote to stderr, if anything.
+    Ended(String),
+}
+
+/// A running extension. Dropping it ends the program.
+pub struct Session {
+    pub plugin: Plugin,
+    child: Child,
+    stdin: ChildStdin,
+    next: u64,
+    /// The id of the latest request: older replies are out of date.
+    pub latest: u64,
+}
+
+impl Session {
+    /// Start `plugin`'s program in its folder; its replies come on the channel.
+    pub fn start(plugin: &Plugin) -> anyhow::Result<(Self, async_channel::Receiver<Event>)> {
+        let mut command = std::process::Command::new(&plugin.run[0]);
+        command
+            .args(&plugin.run[1..])
+            .current_dir(&plugin.dir)
+            .env("LAMHIX_EXTENSION", &plugin.id)
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUNBUFFERED", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|err| anyhow::anyhow!("could not start {}: {err}", plugin.run[0]))?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let (sender, receiver) = async_channel::unbounded();
+        let last_error = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let id = plugin.id.clone();
+        let errors = last_error.clone();
+        std::thread::Builder::new()
+            .name(format!("extension {id} stderr"))
+            .spawn(move || {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    let line = line.trim().to_string();
+                    if !line.is_empty() {
+                        log::warn!("extension {id}: {line}");
+                        *errors.lock().unwrap() = line;
+                    }
+                }
+            })?;
+        let id = plugin.id.clone();
+        std::thread::Builder::new()
+            .name(format!("extension {id}"))
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    match plugins::parse_reply(&line) {
+                        Some(reply) => {
+                            if sender.send_blocking(Event::Reply(reply)).is_err() {
+                                return;
+                            }
+                        }
+                        None if line.trim().is_empty() => {}
+                        None => log::warn!("extension {id} printed: {line}"),
+                    }
+                }
+                // Give the stderr reader a moment to catch the last line.
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let message = last_error.lock().unwrap().clone();
+                sender.send_blocking(Event::Ended(message)).ok();
+            })?;
+        log::info!("started extension {}", plugin.id);
+        Ok((
+            Self {
+                plugin: plugin.clone(),
+                child,
+                stdin,
+                next: 0,
+                latest: 0,
+            },
+            receiver,
+        ))
+    }
+
+    /// Ask what to show for `query`.
+    pub fn search(&mut self, query: &str) -> anyhow::Result<()> {
+        let id = self.take_id();
+        self.send(&Request::Search {
+            id,
+            query: query.to_string(),
+        })
+    }
+
+    /// Ask it to do one of its actions.
+    pub fn act(&mut self, action: &str, query: &str) -> anyhow::Result<()> {
+        let id = self.take_id();
+        self.send(&Request::Action {
+            id,
+            action: action.to_string(),
+            query: query.to_string(),
+        })
+    }
+
+    fn take_id(&mut self) -> u64 {
+        self.next += 1;
+        self.latest = self.next;
+        self.next
+    }
+
+    fn send(&mut self, request: &Request) -> anyhow::Result<()> {
+        self.stdin.write_all(plugins::encode(request).as_bytes())?;
+        self.stdin.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Closing stdin lets a well-behaved one finish; then make sure.
+        self.child.kill().ok();
+        self.child.wait().ok();
+        log::info!("stopped extension {}", self.plugin.id);
+    }
+}

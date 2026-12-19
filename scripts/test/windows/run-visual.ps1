@@ -20,9 +20,15 @@ foreach ($line in Get-Content -Encoding utf8 "$Root\scripts\test\cases.tsv") {
     Save-LamhixWindow "$Out\$id.png"
     # The first titles, from the debug line Lamhix logs for this exact query.
     $marker = "results for `"$query`": "
-    $got = (Get-Content -Encoding utf8 $log | Where-Object { $_.Contains($marker) } | Select-Object -Last 1)
-    $got = if ($got) { $got.Substring($got.IndexOf($marker) + $marker.Length) } else { "" }
-    $first = ($got -split " \| ")[0]
+    # Extensions answer a moment later (their program starts first): wait up to 3 s.
+    for ($try = 0; $try -lt 10; $try++) {
+        $got = (Get-Content -Encoding utf8 $log | Where-Object { $_.Contains($marker) } | Select-Object -Last 1)
+        $got = if ($got) { $got.Substring($got.IndexOf($marker) + $marker.Length) } else { "" }
+        $first = ($got -split " \| ")[0]
+        if (-not $check -or $first.ToLower().Contains($check.ToLower())) { break }
+        Start-Sleep -Milliseconds 300
+    }
+    if ($try -gt 0) { Save-LamhixWindow "$Out\$id.png" }
     $status = if (-not $check) { "LOOK" } elseif ($first.ToLower().Contains($check.ToLower())) { "OK" } else { $failed++; "FAIL" }
     $results += "$id`t$status`t$check`t$got"
     if ($status -eq "FAIL") { Write-Output ("FAIL {0,-18} wanted '{1}', first result '{2}'" -f $id, $check, $first) }

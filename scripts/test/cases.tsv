@@ -64,3 +64,5 @@ case	case hello world	Title, camel, Pascal, snake, kebab and constant forms	Hell
 projects	p 	Projects chip; folders from VS Code or Zed (or "No recent projects found")	
 kill	kill lamhix	Processes chip; lamhix.exe with its memory (Enter twice would end it)	
 port	port 1	Ports chip; programs listening on ports starting with 1	
+extension	hi Sam	The example extension (from target/extensions/hello) greets: "Hello, Sam!", then "Say it louder"	Hello, Sam!
+extension-entry	hel	The Hello extension among the results (Enter types hi and a space)	
