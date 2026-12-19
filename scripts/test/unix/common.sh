@@ -15,6 +15,9 @@ start_lamhix() { # $1 = log file
     # A fresh copy each run: the settings screen check writes to it.
     test_settings="$root/target/test-settings.toml"
     cp "$root/scripts/test/settings.toml" "$test_settings"
+    # Script commands live beside the settings file.
+    rm -rf "$root/target/scripts"; mkdir -p "$root/target/scripts"
+    cp "$root/scripts/test/scripts/"*.sh "$root/target/scripts/"
     LAMHIX_SETTINGS="$test_settings" RUST_LOG=lamhix=debug,lamhix_core=info \
         "$exe" --hidden 2>"$1" &
     sleep 6 # apps, icons, rates, bookmarks and the file index load

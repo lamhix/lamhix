@@ -29,6 +29,11 @@ function Start-Lamhix([string]$Exe, [string]$Log) {
     # A fresh copy each run: the settings screen check writes to it.
     $script:TestSettings = "$Root\target\test-settings.toml"
     Copy-Item "$Root\scripts\test\settings.toml" $script:TestSettings -Force
+    # Script commands live beside the settings file.
+    $scripts = "$Root\target\scripts"
+    Remove-Item -Recurse -Force $scripts -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $scripts | Out-Null
+    Copy-Item "$Root\scripts\test\scripts\*.ps1" $scripts
     $env:LAMHIX_SETTINGS = $script:TestSettings
     $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
     Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden

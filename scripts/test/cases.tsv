@@ -53,3 +53,5 @@ files	f downloads	Files chip; your Downloads folder first	Downloads
 bookmarks	b github	Bookmarks chip; GitHub bookmarks from Chrome, Brave or Edge (if you have any)	
 bookmark-mixed	github	Bookmarks mixed into normal results (only when every word matches)	
 search-files-cmd	search files	The Search Files command	Search Files
+script	greet	The "Test Greeting" script command (🧪), from target/scripts	Test Greeting
+script-argument	greet Sam	"Test Greeting: Sam" first: Enter would run it with Sam	Test Greeting: Sam

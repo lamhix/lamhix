@@ -48,5 +48,12 @@ press Escape; "$exe" hide
 grep -q '^tst = "Hello from settings"' "$test_settings" \
     && result OK "settings screen" "a snippet added there is in settings.toml" \
     || result FAIL "settings screen" "no tst snippet in $test_settings"
+# A script command that shows its output: Enter on "greet Sam" runs the test script.
+"$exe" search "greet Sam"; sleep 0.7; press Return; sleep 3
+capture "$out/interactive-script.png" "$log"
+press Escape; "$exe" hide
+grep -q "script output: Hello, Sam!" "$log" \
+    && result OK "script command" "interactive-script.png shows Hello, Sam! and مرحبا" \
+    || result FAIL "script command" "no 'script output: Hello, Sam!' in the log"
 pkill -f -- "$exe --hidden" 2>/dev/null || true
 [ "$fails" -eq 0 ]

@@ -58,5 +58,11 @@ Save-LamhixWindow "$Out\interactive-settings.png"
 Send-LamhixKeys "{ESC}"; & $Exe hide
 $saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
 Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+# A script command that shows its output: Enter on "greet Sam" runs the test script.
+Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
+Save-LamhixWindow "$Out\interactive-script.png"
+Send-LamhixKeys "{ESC}"; & $Exe hide
+$out = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
+Result "script command" ($out -and $out.Matches[0].Groups[1].Value -eq "Hello, Sam!") "output: $($out.Matches[0].Groups[1].Value); interactive-script.png shows it and مرحبا"
 Get-TestLamhix | Stop-Process -Force
 if ($script:fails) { exit 1 }
