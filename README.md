@@ -74,9 +74,7 @@ Type more than app names:
 search), Clipboard, Snippets, Aliases and Extensions; every change applies at once.
 
 **Script commands:** any script (PowerShell, Python, shell, Node…) in the `scripts` folder
-beside your settings becomes a command, with a title, icon and optional argument set in its
-first comment lines; its output can be shown, copied or pasted. See
-[docs/script-commands.md](docs/script-commands.md).
+beside your settings becomes a command. See [Script commands](#script-commands) below.
 
 Right-click a result (or Ctrl+K / Cmd+K) for its other actions: show in folder, copy,
 pin to top…
@@ -103,6 +101,84 @@ Apps you open often rise to the top (frecency, stored in your data folder under 
 
 On Windows a tray icon (in the ^ overflow at first) toggles the launcher and has a
 **Start with Windows** option, off by default.
+
+## Script commands
+
+A script is a small file of commands the computer runs in order. Put one in Lamhix's
+`scripts` folder and it becomes a command: type its name, press Enter, and it runs. Use it
+for anything you repeat: open the same apps every morning, copy today's date in your format,
+look up your IP address.
+
+### Adding one
+
+1. In Lamhix, type `scripts` and pick **Open Script Commands Folder** (or Settings ›
+   Extensions › Script commands). The folder is `scripts` beside `settings.toml`:
+   `%APPDATA%\lamhix\scripts`, `~/Library/Application Support/lamhix/scripts` or
+   `~/.config/lamhix/scripts`. The first time it is made with two examples.
+2. Make a file there, for example `date.ps1` on Windows (in Notepad, set *Save as type* to
+   *All files* so it isn't saved as `date.ps1.txt`) or `date.sh` on macOS and Linux:
+
+   ```powershell
+   # @lamhix.title Copy Today's Date
+   # @lamhix.icon 📅
+   # @lamhix.output copy
+   Get-Date -Format "yyyy-MM-dd"
+   ```
+
+   ```sh
+   #!/usr/bin/env bash
+   # @lamhix.title Copy Today's Date
+   # @lamhix.icon 📅
+   # @lamhix.output copy
+   date +%F
+   ```
+
+3. Open Lamhix and type `date`: Enter copies today's date. New and changed scripts show up
+   the next time Lamhix opens, with no restart.
+
+### The header lines
+
+The comment lines at the top tell Lamhix how to show the script. Only `title` is required;
+a file without it is ignored, so helper files can share the folder. Any comment style works
+(`#`, `//`, `--`, `::`, `REM`, `'`), and only the first 40 lines are read.
+
+| Line | What it does | Example |
+|---|---|---|
+| `@lamhix.title` | **Required.** The command's name in the results. | `Copy Today's Date` |
+| `@lamhix.description` | A line under the title. | `Copies the date as 2026-12-19` |
+| `@lamhix.icon` | An emoji shown at the start of the row. Without it the row shows `›_`. | `📅` |
+| `@lamhix.keywords` | More names to find it by, separated by commas. The first one is also the name you type before an argument. | `today, date` |
+| `@lamhix.argument` | The script takes text: type its name, a space and the text (`hello Sam`). The text is the script's first argument and is also in the `LAMHIX_ARGUMENT` environment variable. Picking it without text fills in its name, ready for the text. The value is a name for that text. | `Name` |
+| `@lamhix.output` | What happens to what the script prints. `silent` (the default) just runs it and closes Lamhix. `show` shows each printed line as a row, and Enter copies one. `copy` puts it on the clipboard with a notification. `paste` pastes it where you were typing. | `copy` |
+
+An example that takes text and shows its output: type `hello Sam` and Lamhix shows
+"Hello, Sam!".
+
+```powershell
+# @lamhix.title Say Hello
+# @lamhix.icon 👋
+# @lamhix.argument Name
+# @lamhix.output show
+# @lamhix.keywords hello
+param([string]$Name = "there")
+"Hello, $Name!"
+```
+
+### Languages
+
+| File | Runs with |
+|---|---|
+| `.ps1` | Windows PowerShell (output in UTF-8, so Arabic and emoji come through); `pwsh` on macOS and Linux |
+| `.bat`, `.cmd` | `cmd` (Windows) |
+| `.py` | `python` (Windows), `python3` |
+| `.js`, `.mjs` | `node` |
+| `.rb` | `ruby` |
+| `.sh`, `.bash`, `.zsh` | `bash` / `zsh` (macOS, Linux) |
+| `.exe`, or a file with no extension marked executable | run directly |
+
+Scripts run in the background in their own folder, with no console window. If one fails,
+its first error line is shown as a row (`show`) or in a notification. More ideas are in
+[docs/script-commands.md](docs/script-commands.md).
 
 ## Layout
 
