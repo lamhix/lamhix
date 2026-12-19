@@ -15,7 +15,8 @@ pub enum Command {
     Quit,
     Rescan,
     ToggleAutostart,
-    OpenSettings,
+    /// Open the settings screen, at this extension when given.
+    OpenSettings(Option<&'static str>),
     ClearClipboard,
     /// Move the window that was in front before Lamhix opened.
     Place(crate::placement::Placement),
@@ -318,17 +319,19 @@ pub const COMMANDS: &[Spec] = &[
     Spec {
         id: "cmd:settings",
         title: "Lamhix Settings",
-        subtitle: "Hotkey, search engine, clipboard and aliases (settings.toml)",
+        subtitle: "Hotkey, search engine, clipboard, snippets, aliases and extensions",
         keywords: &[
             "settings",
             "preferences",
             "config",
             "aliases",
             "hotkey",
+            "extensions",
+            "snippets",
             "اعدادات لمحه",
         ],
         glyph: "⚙",
-        target: Target::Run(Command::OpenSettings),
+        target: Target::Run(Command::OpenSettings(None)),
         confirm: false,
     },
     Spec {

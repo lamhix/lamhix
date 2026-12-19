@@ -26,6 +26,8 @@ pub struct Settings {
     pub snippets: BTreeMap<String, String>,
     /// Location and method for prayer times and the Qibla.
     pub prayer: crate::prayer::PrayerSettings,
+    /// Which extensions are on, e.g. `prayer = true`. All are off until turned on.
+    pub extensions: BTreeMap<String, bool>,
 }
 
 impl Default for Settings {
@@ -37,6 +39,7 @@ impl Default for Settings {
             aliases: BTreeMap::new(),
             snippets: BTreeMap::new(),
             prayer: Default::default(),
+            extensions: BTreeMap::new(),
         }
     }
 }
@@ -69,8 +72,13 @@ search_engine = "google"
 # addr = "Your address"
 # stamp = "Checked on {datetime}"
 
+# Extensions add features you may not want in every search. Turn them on here or in
+# Lamhix's settings screen.
+[extensions]
+# prayer = true   # prayer times, Qibla and the Hijri date
+
 # Prayer times and Qibla ("prayer", "مواعيد الصلاة", "qibla"). Without a location, the
-# capital of your time zone is used.
+# city of your time zone is used.
 [prayer]
 # latitude = 31.9539
 # longitude = 35.9106
@@ -80,6 +88,9 @@ search_engine = "google"
 "#;
 
 impl Settings {
+    pub fn extension_on(&self, id: &str) -> bool {
+        self.extensions.get(id).copied().unwrap_or(false)
+    }
     /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
     /// `LAMHIX_SETTINGS` if set (tests use their own file), else
     /// `<config dir>/lamhix/settings.toml`.

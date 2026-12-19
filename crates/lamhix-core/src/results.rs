@@ -24,7 +24,8 @@ pub struct Sources<'a> {
     pub windows: &'a [crate::open_windows::OpenWindow],
     /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
-    pub prayer: &'a crate::prayer::PrayerSettings,
+    /// Prayer settings while the prayer extension is on.
+    pub prayer: Option<&'a crate::prayer::PrayerSettings>,
     pub snippets: &'a std::collections::BTreeMap<String, String>,
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
@@ -34,13 +35,6 @@ pub struct Sources<'a> {
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
 }
 
-static NO_PRAYER: crate::prayer::PrayerSettings = crate::prayer::PrayerSettings {
-    latitude: None,
-    longitude: None,
-    city: None,
-    method: None,
-    asr: None,
-};
 static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
 
 impl<'a> Sources<'a> {
@@ -54,7 +48,7 @@ impl<'a> Sources<'a> {
             clips: &[],
             windows: &[],
             aliases: &NO_ALIASES,
-            prayer: &NO_PRAYER,
+            prayer: None,
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
@@ -116,7 +110,12 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))
         .collect();
     items.extend(answers(query));
-    items.extend(crate::prayer::answers(query, sources.prayer));
+    match sources.prayer {
+        Some(prayer) => items.extend(crate::prayer::answers(query, prayer)),
+        None => items.extend(crate::extensions::hint(query, |id| {
+            id != crate::extensions::PRAYER
+        })),
+    }
     items.extend(crate::currency::answer(query, sources.rates));
     items.extend(crate::timers::answers(query, sources.timers, sources.now));
 

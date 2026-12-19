@@ -6,3 +6,6 @@ clipboard_history = true
 [snippets]
 sig = "Best regards,\nSam"
 stamp = "Checked on {datetime}"
+
+[extensions]
+prayer = true

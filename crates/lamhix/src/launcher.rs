@@ -483,7 +483,9 @@ impl Launcher {
             clips: crate::clipboard_watch::clips(cx),
             windows: &self.windows,
             aliases: &settings.aliases,
-            prayer: &settings.prayer,
+            prayer: settings
+                .extension_on(lamhix_core::extensions::PRAYER)
+                .then_some(&settings.prayer),
             snippets: &settings.snippets,
             rates: crate::rates::get(cx),
             timers: crate::timers::running(cx),
@@ -697,7 +699,7 @@ impl Launcher {
                 crate::tray::sync(cx);
                 self.hide(window, cx);
             }
-            Command::OpenSettings => {
+            Command::OpenSettings(_) => {
                 if let Err(err) = crate::config::open_in_editor(cx) {
                     log::error!("could not open settings: {err:#}");
                 }

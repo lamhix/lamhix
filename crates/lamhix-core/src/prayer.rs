@@ -320,7 +320,9 @@ fn prayer_items(settings: &PrayerSettings) -> Vec<Item> {
             Item::new(
                 "prayer:setup",
                 "Set your location for prayer times",
-                Action::Run(crate::commands::Command::OpenSettings),
+                Action::Run(crate::commands::Command::OpenSettings(Some(
+                    crate::extensions::PRAYER,
+                ))),
             )
             .subtitle("Add latitude and longitude under [prayer] in settings")
             .kind("Prayer")
