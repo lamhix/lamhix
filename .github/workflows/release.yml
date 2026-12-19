@@ -1,0 +1,123 @@
+name: Release
+
+# A tag like v0.1.0 builds the Windows installer, the macOS app and the Linux archive, and
+# drafts a GitHub release with them. Run it by hand to build the files without a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Read the version
+        shell: bash
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - run: cargo build --release -p lamhix --locked
+      - name: Installer and zip
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppVersion=$env:VERSION" packaging\windows\lamhix.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive -Path target\release\lamhix.exe, LICENSE -DestinationPath "dist\lamhix-$env:VERSION-windows-x64.zip"
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Read the version
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - name: Build for Apple silicon and Intel
+        run: |
+          cargo build --release -p lamhix --locked --target aarch64-apple-darwin
+          cargo build --release -p lamhix --locked --target x86_64-apple-darwin
+      - name: App bundle and disk image
+        run: |
+          app=stage/Lamhix.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
+          lipo -create -output "$app/Contents/MacOS/lamhix" \
+            target/aarch64-apple-darwin/release/lamhix target/x86_64-apple-darwin/release/lamhix
+          sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          cp assets/lamhix.icns "$app/Contents/Resources/lamhix.icns"
+          # Not notarized yet: an ad-hoc signature, so the first open is right-click > Open.
+          codesign --force --deep --sign - "$app"
+          ln -s /Applications stage/Applications
+          hdiutil create -volname Lamhix -srcfolder stage -ov -format UDZO \
+            "dist/lamhix-$VERSION-macos-universal.dmg"
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*
+
+  linux:
+    # The oldest supported runner, so the binary runs on older glibc too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
+            libxcb1-dev libfontconfig-dev libvulkan-dev libgtk-3-dev libxdo-dev
+      - name: Read the version
+        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
+      - run: cargo build --release -p lamhix --locked
+      - name: Archive
+        run: |
+          name="lamhix-$VERSION-linux-x86_64"
+          mkdir -p "$name" dist
+          cp target/release/lamhix packaging/linux/lamhix.desktop packaging/linux/install.sh LICENSE "$name/"
+          cp assets/lamhix-256.png "$name/lamhix.png"
+          tar czf "dist/$name.tar.gz" "$name"
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          (cd artifacts && sha256sum * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" artifacts/* --draft \
+            --title "Lamhix $version" --generate-notes

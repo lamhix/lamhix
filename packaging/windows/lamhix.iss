@@ -1,0 +1,55 @@
+; Lamhix installer for Windows (Inno Setup 6). Built by .github/workflows/release.yml:
+;   iscc /DAppVersion=0.1.0 /DSource=target\release packaging\windows\lamhix.iss
+; Installs for the current user only, so it never asks for administrator rights.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef Source
+  #define Source "..\..\target\release"
+#endif
+
+[Setup]
+AppId={{6C1F0B8E-3D52-4A7B-9E61-2B8F4C7D9A15}
+AppName=Lamhix
+AppVersion={#AppVersion}
+AppVerName=Lamhix {#AppVersion}
+AppPublisher=Lamhix
+AppPublisherURL=https://github.com/lamhix/lamhix
+AppSupportURL=https://github.com/lamhix/lamhix/issues
+DefaultDirName={localappdata}\Programs\Lamhix
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\..\dist
+OutputBaseFilename=lamhix-{#AppVersion}-windows-x64-setup
+SetupIconFile=..\..\crates\lamhix\resources\lamhix.ico
+UninstallDisplayIcon={app}\lamhix.exe
+UninstallDisplayName=Lamhix
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+; Close a running Lamhix before replacing it, and start it again afterwards.
+CloseApplications=force
+RestartApplications=no
+
+[Tasks]
+Name: "autostart"; Description: "Start Lamhix when I sign in (recommended: Alt+Space works right away)"
+
+[Files]
+Source: "{#Source}\lamhix.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{userprograms}\Lamhix"; Filename: "{app}\lamhix.exe"
+
+[Registry]
+; The same value Lamhix's own "Start at login" switch writes, so the two agree.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lamhix"; ValueData: """{app}\lamhix.exe"" --hidden"; Flags: uninsdeletevalue; Tasks: autostart
+
+[Run]
+Filename: "{app}\lamhix.exe"; Description: "Open Lamhix now (then press Alt+Space any time)"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM lamhix.exe /F"; Flags: runhidden; RunOnceId: "StopLamhix"

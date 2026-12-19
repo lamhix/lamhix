@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Lamhix</string>
+    <key>CFBundleDisplayName</key>
+    <string>Lamhix</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.lamhix.launcher</string>
+    <key>CFBundleExecutable</key>
+    <string>lamhix</string>
+    <key>CFBundleIconFile</key>
+    <string>lamhix</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>VERSION</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <!-- A launcher lives in the background: no Dock icon, no menu bar of its own. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>

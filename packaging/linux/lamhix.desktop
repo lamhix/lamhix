@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lamhix
+GenericName=Launcher
+Comment=Find and open anything from the keyboard
+Exec=lamhix
+Icon=lamhix
+Terminal=false
+Categories=Utility;
+Keywords=launcher;search;run;
+StartupNotify=false
