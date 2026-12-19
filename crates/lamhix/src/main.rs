@@ -18,6 +18,7 @@ mod bookmarks;
 mod catalog;
 mod clipboard_watch;
 mod config;
+mod expander;
 mod file_index;
 mod hotkey;
 mod ipc;
@@ -83,6 +84,7 @@ fn main() {
             );
             if bench.is_none() {
                 hotkey::init(&settings.hotkey, cx);
+                expander::init(cx);
             }
             rates::init(cx);
             file_index::init(cx);

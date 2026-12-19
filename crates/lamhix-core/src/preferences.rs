@@ -47,7 +47,8 @@ impl Section {
                 "History of the text you copy. Type clip and a space to search it."
             }
             Section::Snippets => {
-                "Text you paste often. Type its name, or ; to list them, and Enter pastes it. \
+                "Text you paste often. Type its name, or ; to list them, and Enter pastes it; in \
+                 other apps type ; and its name. \
                  Placeholders: {date} {time} {datetime} {clipboard} {uuid}."
             }
             Section::Aliases => {
@@ -173,6 +174,17 @@ pub const FIELDS: &[Field] = &[
         label: "Clipboard history",
         help: "Keep the last 200 texts you copy. Copies password managers mark private are \
                skipped on Windows. Takes effect after Lamhix restarts.",
+        kind: Kind::Toggle {
+            default: cfg!(windows),
+        },
+        extension: None,
+    },
+    Field {
+        section: Section::Snippets,
+        key: "snippet_expansion",
+        label: "Expand in any app",
+        help: "Type ; and a snippet's name anywhere (;sig) and it turns into the text. \
+               Windows for now.",
         kind: Kind::Toggle {
             default: cfg!(windows),
         },

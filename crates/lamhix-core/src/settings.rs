@@ -24,6 +24,8 @@ pub struct Settings {
     pub aliases: BTreeMap<String, String>,
     /// Saved text to paste: name to text, with {date}, {time}, {clipboard}… placeholders.
     pub snippets: BTreeMap<String, String>,
+    /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
+    pub snippet_expansion: Option<bool>,
     /// Location and method for prayer times and the Qibla.
     pub prayer: crate::prayer::PrayerSettings,
     /// Which extensions are on, e.g. `prayer = true`. All are off until turned on.
@@ -38,6 +40,7 @@ impl Default for Settings {
             clipboard_history: None,
             aliases: BTreeMap::new(),
             snippets: BTreeMap::new(),
+            snippet_expansion: None,
             prayer: Default::default(),
             extensions: BTreeMap::new(),
         }
@@ -58,6 +61,10 @@ search_engine = "google"
 # Unset means on for Windows, which skips copies password managers mark private.
 # clipboard_history = true
 
+# Typing ; and a snippet's name in any app (;sig) turns it into the snippet.
+# Unset means on for Windows, the only system it works on so far.
+# snippet_expansion = true
+
 # Type the name on the left, press Enter, and the right side opens:
 # a web address, a file or a folder. Put {query} in it for a quicklink:
 # "jira 123" opens the address with 123 in place of {query}.
@@ -69,6 +76,7 @@ search_engine = "google"
 
 # Text you paste often. Type the name (or ; to list them all), Enter pastes it where you
 # were typing. Placeholders: {date} {time} {datetime} {clipboard} {uuid}.
+# In any other app, typing ; and the name (;sig) turns it into the text.
 [snippets]
 # sig = "Best regards,\nYour Name"
 # addr = "Your address"

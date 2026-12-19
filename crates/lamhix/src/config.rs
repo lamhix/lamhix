@@ -67,6 +67,9 @@ pub fn reload(cx: &mut App) {
     if old.hotkey != settings.hotkey {
         crate::hotkey::rebind(&settings.hotkey, cx);
     }
+    if old.snippets != settings.snippets || old.snippet_expansion != settings.snippet_expansion {
+        crate::expander::apply(cx);
+    }
     if old.clipboard_history != settings.clipboard_history {
         crate::clipboard_watch::set_enabled(
             settings

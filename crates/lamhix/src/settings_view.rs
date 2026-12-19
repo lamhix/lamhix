@@ -889,7 +889,7 @@ impl SettingsView {
             (Some(_), false) => "Change alias",
         };
         let hint = if snippets {
-            "Type its name in Lamhix and Enter pastes it. \\n is a new line; {date}, {time} and {clipboard} are filled in."
+            "Type its name in Lamhix and Enter pastes it, or type ; and the name in any app. \\n is a new line; {date}, {time} and {clipboard} are filled in."
         } else {
             "Type its name in Lamhix and Enter opens a web address, a file or a folder."
         };
