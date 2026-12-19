@@ -197,6 +197,16 @@ Memory after a few minutes: about 100 MB.
 13. **Open Script Commands Folder**: the folder opens with two examples. `hello Sam`
     shows "Hello, Sam!" as a row; **Copy My IP Address** copies it with a notification.
     Add your own script; it appears the next time Lamhix opens.
+14. `volume up` / `volume down` / `mute`: the system's volume changes (Windows shows its
+    own overlay). `dark mode` twice: the system goes dark, then back.
+15. `kill notepad` with Notepad open: Enter once arms the row, a second Enter ends it and
+    the row leaves the list. `port 3000` with `python -m http.server 3000` running shows
+    python; ending it stops the server.
+16. `p ` lists folders you opened in VS Code or Zed; Enter opens the folder in that editor.
+17. `json` alone after copying `{"a":1}`: the formatted text, "of the copied text".
+18. A release build (Actions > Release > Run workflow): the Windows setup installs without
+    asking for administrator rights, starts Lamhix, and the uninstaller removes it; the
+    macOS disk image opens with right-click > Open; `./install.sh` on Linux adds a menu entry.
 
 ## 7. Lessons from the Windows run
 
