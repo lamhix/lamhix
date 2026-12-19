@@ -428,7 +428,10 @@ mod tests {
     fn finds_pages_by_name_keyword_and_arabic() {
         let apps = [app("Steam")];
         assert_eq!(titles("wifi", &apps)[0], "Wi-Fi");
-        assert_eq!(titles("dark mode", &apps)[0], "Appearance & Dark Mode");
+        // The toggle first, the settings page right after it.
+        let dark = titles("dark mode", &apps);
+        assert_eq!(dark[0], "Toggle Dark Mode");
+        assert!(dark.iter().any(|t| t == "Appearance & Dark Mode"));
         assert_eq!(titles("بلوتوث", &apps)[0], "Bluetooth");
         assert_eq!(titles("الصوت", &apps)[0], "Sound");
     }

@@ -11,6 +11,11 @@ pub enum Command {
     ShutDown,
     SignOut,
     EmptyTrash,
+    VolumeUp,
+    VolumeDown,
+    ToggleMute,
+    /// Switch the system between light and dark appearance.
+    ToggleDarkMode,
     /// Handled by the app, not [`run_system`].
     Quit,
     Rescan,
@@ -35,6 +40,10 @@ impl Command {
                 | Self::ShutDown
                 | Self::SignOut
                 | Self::EmptyTrash
+                | Self::VolumeUp
+                | Self::VolumeDown
+                | Self::ToggleMute
+                | Self::ToggleDarkMode
         )
     }
 }
@@ -275,6 +284,56 @@ pub const COMMANDS: &[Spec] = &[
         confirm: true,
     },
     Spec {
+        id: "cmd:volumeup",
+        title: "Volume Up",
+        subtitle: "Turn the sound up a step",
+        keywords: &["volume up", "louder", "sound up", "رفع الصوت", "علي الصوت"],
+        glyph: "🔊",
+        target: Target::Run(Command::VolumeUp),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:volumedown",
+        title: "Volume Down",
+        subtitle: "Turn the sound down a step",
+        keywords: &[
+            "volume down",
+            "quieter",
+            "sound down",
+            "خفض الصوت",
+            "وطي الصوت",
+        ],
+        glyph: "🔉",
+        target: Target::Run(Command::VolumeDown),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:mute",
+        title: "Toggle Mute",
+        subtitle: "Mute or unmute the sound",
+        keywords: &["mute", "unmute", "silence", "كتم الصوت", "كتم", "اسكت"],
+        glyph: "🔇",
+        target: Target::Run(Command::ToggleMute),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:darkmode",
+        title: "Toggle Dark Mode",
+        subtitle: "Switch the system between light and dark",
+        keywords: &[
+            "dark mode",
+            "light mode",
+            "appearance",
+            "theme",
+            "الوضع الليلي",
+            "الوضع الداكن",
+            "الوضع الفاتح",
+        ],
+        glyph: "◐",
+        target: Target::Run(Command::ToggleDarkMode),
+        confirm: false,
+    },
+    Spec {
         id: "mode:emoji",
         title: "Search Emoji",
         subtitle: "Or type : and a word",
@@ -441,12 +500,23 @@ mod platform {
     use std::process::Command as Process;
 
     use anyhow::Context as _;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::System::Power::SetSuspendState;
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+    };
     use windows::Win32::System::Shutdown::LockWorkStation;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
+        VIRTUAL_KEY, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    };
     use windows::Win32::UI::Shell::{
         SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
     };
-    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+    };
+    use windows::core::{PCWSTR, w};
 
     use super::Command;
 
@@ -488,8 +558,85 @@ mod platform {
                 }
                 Ok(())
             }
+            // The media keys: Windows shows its own volume overlay. Each press is 2%.
+            Command::VolumeUp => press(VK_VOLUME_UP, 5),
+            Command::VolumeDown => press(VK_VOLUME_DOWN, 5),
+            Command::ToggleMute => press(VK_VOLUME_MUTE, 1),
+            Command::ToggleDarkMode => toggle_dark_mode(),
             _ => unreachable!("checked by run_system"),
         }
+    }
+
+    fn press(key: VIRTUAL_KEY, times: usize) -> anyhow::Result<()> {
+        let event = |flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        };
+        let inputs: Vec<INPUT> = (0..times)
+            .flat_map(|_| [event(KEYBD_EVENT_FLAGS(0)), event(KEYEVENTF_KEYUP)])
+            .collect();
+        let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+        anyhow::ensure!(
+            sent as usize == inputs.len(),
+            "the volume keys were blocked"
+        );
+        Ok(())
+    }
+
+    const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+
+    /// Flip apps and the system (taskbar, Start) together, following the apps setting.
+    fn toggle_dark_mode() -> anyhow::Result<()> {
+        let mut light: u32 = 1;
+        let mut size = size_of::<u32>() as u32;
+        let read = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                PERSONALIZE,
+                w!("AppsUseLightTheme"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut light).cast()),
+                Some(&mut size),
+            )
+        };
+        if read.is_err() {
+            light = 1;
+        }
+        let next: u32 = if light == 0 { 1 } else { 0 };
+        for name in [w!("AppsUseLightTheme"), w!("SystemUsesLightTheme")] {
+            unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    PERSONALIZE,
+                    name,
+                    REG_DWORD.0,
+                    Some((&raw const next).cast()),
+                    size_of::<u32>() as u32,
+                )
+            }
+            .ok()
+            .context("changing the theme setting")?;
+        }
+        // Tell open windows (Explorer, the taskbar) to repaint.
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                WPARAM(0),
+                LPARAM(w!("ImmersiveColorSet").as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                200,
+                None,
+            );
+        }
+        Ok(())
     }
 }
 
@@ -522,6 +669,18 @@ mod platform {
             Command::ShutDown => osascript(r#"tell application "System Events" to shut down"#),
             Command::SignOut => osascript(r#"tell application "System Events" to log out"#),
             Command::EmptyTrash => osascript(r#"tell application "Finder" to empty trash"#),
+            Command::VolumeUp => osascript(
+                "set volume output volume ((output volume of (get volume settings)) + 10)",
+            ),
+            Command::VolumeDown => osascript(
+                "set volume output volume ((output volume of (get volume settings)) - 10)",
+            ),
+            Command::ToggleMute => {
+                osascript("set volume output muted (not (output muted of (get volume settings)))")
+            }
+            Command::ToggleDarkMode => osascript(
+                r#"tell application "System Events" to tell appearance preferences to set dark mode to not dark mode"#,
+            ),
             _ => unreachable!("checked by run_system"),
         }
     }
@@ -541,6 +700,10 @@ mod platform {
         Ok(())
     }
 
+    fn shell(script: &str) -> anyhow::Result<()> {
+        spawn("sh", &["-c", script])
+    }
+
     pub fn run(command: Command) -> anyhow::Result<()> {
         match command {
             Command::Lock => spawn("loginctl", &["lock-session"]),
@@ -552,6 +715,21 @@ mod platform {
                 spawn("loginctl", &["terminate-session", &session])
             }
             Command::EmptyTrash => spawn("gio", &["trash", "--empty"]),
+            // PipeWire's wpctl, else PulseAudio's pactl.
+            Command::VolumeUp => shell(
+                "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 10%+ || pactl set-sink-volume @DEFAULT_SINK@ +10%",
+            ),
+            Command::VolumeDown => shell(
+                "wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%- || pactl set-sink-volume @DEFAULT_SINK@ -10%",
+            ),
+            Command::ToggleMute => shell(
+                "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle",
+            ),
+            // GNOME and the desktops that follow its color-scheme key.
+            Command::ToggleDarkMode => shell(
+                "k=org.gnome.desktop.interface; if [ \"$(gsettings get $k color-scheme)\" = \"'prefer-dark'\" ]; \
+                 then gsettings set $k color-scheme default; else gsettings set $k color-scheme prefer-dark; fi",
+            ),
             _ => unreachable!("checked by run_system"),
         }
     }
@@ -570,6 +748,9 @@ mod tests {
         assert_eq!(titles("قفل", &apps)[0], "Lock Screen");
         // Typed on the wrong layout: "lock" on Arabic keys.
         assert_eq!(titles("مخؤن", &apps)[0], "Lock Screen");
+        assert_eq!(titles("mute", &apps)[0], "Toggle Mute");
+        assert_eq!(titles("الوضع الليلي", &apps)[0], "Toggle Dark Mode");
+        assert_eq!(titles("volume up", &apps)[0], "Volume Up");
     }
 
     #[test]
