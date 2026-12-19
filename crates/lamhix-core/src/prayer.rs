@@ -133,6 +133,22 @@ const ZONES: &[(&str, &str, f64, f64)] = &[
 
 const KAABA: (f64, f64) = (21.4225, 39.8262);
 
+/// Cities the settings screen offers, without repeats, in table order.
+pub fn cities() -> Vec<&'static str> {
+    let mut seen = Vec::new();
+    for (_, city, ..) in ZONES {
+        if !seen.contains(city) {
+            seen.push(*city);
+        }
+    }
+    seen
+}
+
+/// Calculation methods: (key for settings.toml, name).
+pub fn methods() -> Vec<(&'static str, &'static str)> {
+    METHODS.iter().map(|(key, m)| (*key, m.name)).collect()
+}
+
 struct Place {
     latitude: f64,
     longitude: f64,
@@ -147,8 +163,18 @@ fn place(settings: &PrayerSettings) -> Option<Place> {
         .map(str::to_string)
         .unwrap_or_default();
     let guess = ZONES.iter().find(|(name, ..)| *name == zone);
+    // A city from the list brings its own location (the settings screen picks one).
+    let listed = settings.city.as_deref().and_then(|name| {
+        ZONES
+            .iter()
+            .find(|(_, city, ..)| city.eq_ignore_ascii_case(name))
+    });
     let (latitude, longitude, city) = match (settings.latitude, settings.longitude) {
         (Some(lat), Some(lng)) => (lat, lng, settings.city.clone().unwrap_or_default()),
+        _ if listed.is_some() => {
+            let (_, city, lat, lng) = listed.expect("checked");
+            (*lat, *lng, city.to_string())
+        }
         _ => {
             let (_, city, lat, lng) = guess?;
             (

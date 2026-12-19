@@ -18,6 +18,7 @@ pub mod layouts;
 pub mod open_windows;
 pub mod placement;
 pub mod prayer;
+pub mod preferences;
 pub mod results;
 pub mod search;
 pub mod settings;
