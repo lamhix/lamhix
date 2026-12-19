@@ -492,6 +492,16 @@ impl Launcher {
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
+        // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
+        if log::log_enabled!(log::Level::Debug) {
+            let top: Vec<&str> = self
+                .items
+                .iter()
+                .take(3)
+                .map(|i| i.title.as_str())
+                .collect();
+            log::debug!("results for {query:?}: {}", top.join(" | "));
+        }
         self.panel = None;
         self.selected = 0;
         self.armed = None;
