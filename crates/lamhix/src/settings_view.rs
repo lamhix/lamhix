@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, KeyBinding, KeyDownEvent, Keystroke, ScrollHandle, SharedString, Window, actions,
-    div, prelude::*, px, rgb, rgba, svg,
+    FontWeight, KeyBinding, KeyDownEvent, Keystroke, MouseButton, ScrollHandle, SharedString,
+    Window, actions, div, prelude::*, px, rgb, rgba, svg,
 };
 use lamhix_core::extensions::{self, Extension};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
@@ -1076,15 +1076,27 @@ impl SettingsView {
             });
         Some(
             div()
+                .id("picker-scrim")
                 .absolute()
                 .inset_0()
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(rgba(theme::get().scrim))
+                // Rows under the list neither light up nor take the click, and a click
+                // beside the list closes it, as Esc does.
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.picker = None;
+                        cx.notify();
+                    }),
+                )
                 .child(
                     div()
                         .id("picker")
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .w(px(320.))
                         .max_h(px(300.))
                         .p_1()
