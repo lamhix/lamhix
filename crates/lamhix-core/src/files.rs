@@ -30,35 +30,81 @@ const SKIP: &[&str] = &[
     "snap",
 ];
 
-pub struct FileEntry {
-    /// Full path; the name is its last `name_len` bytes.
-    path: Box<str>,
+/// One file or folder. Only its name is kept; the path is rebuilt from the parents, so
+/// the home folder's path is not stored 45,000 times.
+#[derive(Clone, Copy)]
+struct Entry {
+    /// Byte range of the name in [`FileIndex::names`].
+    name_start: u32,
     name_len: u16,
-    pub dir: bool,
+    /// Folders below the root, 0 for the root's own children.
+    depth: u8,
+    dir: bool,
+    /// The folder it is in: an entry, or [`ROOT`] minus the root's number.
+    parent: u32,
 }
 
-impl FileEntry {
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    pub fn name(&self) -> &str {
-        &self.path[self.path.len() - self.name_len as usize..]
-    }
-}
+const ROOT: u32 = u32::MAX;
 
 #[derive(Default)]
 pub struct FileIndex {
-    pub entries: Vec<FileEntry>,
+    roots: Vec<String>,
+    names: String,
+    entries: Vec<Entry>,
 }
 
 impl FileIndex {
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn name(&self, i: usize) -> &str {
+        let e = &self.entries[i];
+        &self.names[e.name_start as usize..e.name_start as usize + e.name_len as usize]
+    }
+
+    pub fn is_dir(&self, i: usize) -> bool {
+        self.entries[i].dir
+    }
+
+    /// Every name, in index order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        (0..self.len()).map(|i| self.name(i))
+    }
+
+    /// The full path of entry `i`.
+    pub fn path(&self, i: usize) -> String {
+        let mut parts = vec![self.name(i)];
+        let mut parent = self.entries[i].parent;
+        while parent < ROOT - self.roots.len() as u32 {
+            parts.push(self.name(parent as usize));
+            parent = self.entries[parent as usize].parent;
+        }
+        let mut path = PathBuf::from(&self.roots[(ROOT - parent) as usize]);
+        path.extend(parts.iter().rev());
+        path.to_string_lossy().into_owned()
+    }
+
     /// Walk `roots` (depth-first, no hidden files, no links, skipping [`SKIP`]).
     pub fn build(roots: &[PathBuf]) -> Self {
         let started = Instant::now();
-        let mut entries = Vec::new();
-        let mut stack: Vec<(PathBuf, usize)> = roots.iter().map(|r| (r.clone(), 0)).collect();
-        while let Some((dir, depth)) = stack.pop() {
+        let mut index = Self {
+            roots: roots
+                .iter()
+                .map(|r| r.to_string_lossy().into_owned())
+                .collect(),
+            ..Self::default()
+        };
+        let mut stack: Vec<(PathBuf, u8, u32)> = roots
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.clone(), 0, ROOT - i as u32))
+            .collect();
+        'walk: while let Some((dir, depth, parent)) = stack.pop() {
             let Ok(read) = std::fs::read_dir(&dir) else {
                 continue;
             };
@@ -74,31 +120,37 @@ impl FileIndex {
                 if name.starts_with('.') || name.starts_with('$') || SKIP.contains(&name) {
                     continue;
                 }
-                let path = entry.path();
-                let Some(text) = path.to_str() else { continue };
-                if name.len() > u16::MAX as usize {
+                if name.len() > u16::MAX as usize
+                    || index.names.len() + name.len() > u32::MAX as usize
+                {
                     continue;
                 }
-                entries.push(FileEntry {
-                    path: text.into(),
+                let id = index.entries.len() as u32;
+                index.entries.push(Entry {
+                    name_start: index.names.len() as u32,
                     name_len: name.len() as u16,
+                    depth,
                     dir: kind.is_dir(),
+                    parent,
                 });
-                if entries.len() >= MAX_ENTRIES {
+                index.names.push_str(name);
+                if index.entries.len() >= MAX_ENTRIES {
                     log::warn!("file index full at {MAX_ENTRIES} entries");
-                    return Self { entries };
+                    break 'walk;
                 }
-                if kind.is_dir() && depth < MAX_DEPTH {
-                    stack.push((path, depth + 1));
+                if kind.is_dir() && (depth as usize) < MAX_DEPTH {
+                    stack.push((entry.path(), depth + 1, id));
                 }
             }
         }
+        index.names.shrink_to_fit();
+        index.entries.shrink_to_fit();
         log::info!(
             "indexed {} files and folders in {:?}",
-            entries.len(),
+            index.len(),
             started.elapsed()
         );
-        Self { entries }
+        index
     }
 
     /// The home folder.
@@ -129,36 +181,36 @@ pub fn search(
         return Some(vec![
             Item::new(
                 "files:hint",
-                format!("Type part of a file name ({} indexed)", index.entries.len()),
+                format!("Type part of a file name ({} indexed)", index.len()),
                 Action::SetQuery(query.into()),
             )
             .kind("Files")
             .glyph(Glyph::Text("🔍".into())),
         ]);
     }
-    let mut scored = searcher.score_batch(
-        rest,
-        index.entries.iter().enumerate().map(|(i, e)| (i, e.name())),
-    );
+    let mut scored = searcher.score_batch(rest, index.names().enumerate());
     // Best match first; then shorter names, then shallower paths.
     scored.sort_by(|(ia, a), (ib, b)| {
         let (ea, eb) = (&index.entries[*ia], &index.entries[*ib]);
         b.cmp(a)
-            .then(ea.name().len().cmp(&eb.name().len()))
-            .then(ea.path().len().cmp(&eb.path().len()))
+            .then(ea.name_len.cmp(&eb.name_len))
+            .then(ea.depth.cmp(&eb.depth))
     });
     let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned());
     Some(
         scored
             .into_iter()
             .take(SHOWN)
-            .map(|(i, _)| item(&index.entries[i], home.as_deref()))
+            .map(|(i, _)| item(index, i, home.as_deref()))
             .collect(),
     )
 }
 
-fn item(entry: &FileEntry, home: Option<&str>) -> Item {
-    let parent = Path::new(entry.path())
+fn item(index: &FileIndex, i: usize, home: Option<&str>) -> Item {
+    let path = index.path(i);
+    let dir = index.is_dir(i);
+    let name = index.name(i);
+    let parent = Path::new(&path)
         .parent()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -166,23 +218,18 @@ fn item(entry: &FileEntry, home: Option<&str>) -> Item {
         Some(home) if parent.starts_with(home) => format!("~{}", &parent[home.len()..]),
         _ => parent,
     };
-    Item::new(
-        format!("file:{}", entry.path()),
-        entry.name(),
-        Action::Open(entry.path().to_string()),
-    )
-    .subtitle(parent)
-    .kind(if entry.dir { "Folder" } else { "File" })
-    .glyph(Glyph::Text(icon(entry).into()))
-    .highlighted()
+    Item::new(format!("file:{path}"), name, Action::Open(path.clone()))
+        .subtitle(parent)
+        .kind(if dir { "Folder" } else { "File" })
+        .glyph(Glyph::Text(icon(name, dir).into()))
+        .highlighted()
 }
 
-fn icon(entry: &FileEntry) -> &'static str {
-    if entry.dir {
+fn icon(name: &str, dir: bool) -> &'static str {
+    if dir {
         return "📁";
     }
-    let extension = entry
-        .name()
+    let extension = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_lowercase())
         .unwrap_or_default();
@@ -219,7 +266,7 @@ mod tests {
         std::fs::write(root.join("Invoice March.pdf"), "").unwrap();
 
         let index = FileIndex::build(&[root.to_path_buf()]);
-        let names: Vec<&str> = index.entries.iter().map(|e| e.name()).collect();
+        let names: Vec<&str> = index.names().collect();
         assert!(names.contains(&"launcher.rs"));
         assert!(!names.contains(&"index.js"), "node_modules skipped");
         assert_eq!(
@@ -233,6 +280,17 @@ mod tests {
         assert_eq!(found[0].kind, "File");
         let found = search(&mut Searcher::default(), "f lamhix", Some(&index)).unwrap();
         assert_eq!(found[0].kind, "Folder");
+        // The path is rebuilt from the parents.
+        let found = search(&mut Searcher::default(), "f launcher.rs", Some(&index)).unwrap();
+        let expected = root
+            .join("projects")
+            .join("lamhix")
+            .join("src")
+            .join("launcher.rs");
+        assert_eq!(
+            found[0].action,
+            Action::Open(expected.to_string_lossy().into_owned())
+        );
         assert!(search(&mut Searcher::default(), "invoice", Some(&index)).is_none());
         assert_eq!(
             search(&mut Searcher::default(), "f x", None).unwrap()[0].id,
