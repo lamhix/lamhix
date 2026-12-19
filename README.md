@@ -14,7 +14,8 @@ snippets, text tools, maths, currency, prayer times, timers, processes and windo
 | Hotkey to first frame (window already running) | **8-10 ms** |
 | First open after starting | about 400 ms |
 | Building the results for a search | 0.1-0.2 ms |
-| Memory (working set, private) | about 86 MB, 82 MB (an empty GPUI window alone: 58 MB) |
+| Memory while open (working set, committed) | about 86 MB, 82 MB (an empty GPUI window alone: 58 MB); Task Manager shows about 10 MB |
+| Memory while waiting in the background | under 2 MB: 30 s after hiding, Lamhix hands its pages back to Windows, and the next open is still about 10 ms |
 | Apps found (Start menu, Store, Steam, system tools) | 205 in 350 ms, then cached |
 
 CI runs the same bench on Windows, macOS and Linux on every push and shows it in the run's

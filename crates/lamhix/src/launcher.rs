@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
     ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource,
-    KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, ScrollStrategy, SharedString,
-    StyledText, Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, anchored, deferred, div,
-    ease_out_quint, img, point, prelude::*, px, rgb, rgba, size, svg, transparent_black,
-    uniform_list,
+    KeyBinding, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, ScrollStrategy,
+    SharedString, StyledText, Subscription, Task, UniformListScrollHandle, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
+    anchored, deferred, div, ease_out_quint, img, point, prelude::*, px, rgb, rgba, size, svg,
+    transparent_black, uniform_list,
 };
 use lamhix_core::commands::Command;
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
@@ -81,6 +81,8 @@ pub(crate) fn mark(side: f32) -> impl IntoElement {
         .child(circle(21., 10., mark[1]))
         .child(circle(42., 18., mark[2]))
 }
+/// How long the launcher stays hidden before its memory is handed back.
+const TRIM_AFTER: Duration = Duration::from_secs(30);
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
 #[cfg(target_os = "macos")]
@@ -350,6 +352,8 @@ pub struct Launcher {
     last_open: Option<Duration>,
     /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
     measured: Option<Duration>,
+    /// Trims memory a while after hiding; showing again drops it (and the trim).
+    trim: Option<Task<()>>,
     /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
     rise: Option<Task<()>>,
@@ -432,6 +436,7 @@ impl Launcher {
             shown: 0,
             last_open: None,
             measured: None,
+            trim: None,
             home,
             rise: None,
             settings: None,
@@ -443,11 +448,24 @@ impl Launcher {
         if show {
             // Cold start: logged, but not shown in the badge (it includes process startup).
             this.measure_open(requested_at, false, window, cx);
+        } else {
+            // Started in the background (at login): startup's memory can go too.
+            this.schedule_trim(cx);
         }
         this
     }
 
+    /// Hand memory back after [`TRIM_AFTER`], unless the launcher shows before then.
+    fn schedule_trim(&mut self, cx: &mut Context<Self>) {
+        self.trim = Some(cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(TRIM_AFTER).await;
+            native::trim_memory();
+            log::debug!("memory trimmed");
+        }));
+    }
+
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        self.trim = None;
         crate::config::reload_if_changed(cx);
         crate::script_runner::reload_if_changed(cx);
         self.settings = None;
@@ -505,6 +523,8 @@ impl Launcher {
         }
         self.visible = false;
         self.was_active = false;
+        // Not at once: people often open it again within seconds.
+        self.schedule_trim(cx);
         if native::CAN_HIDE {
             native::set_visible(window, false, cx);
         } else {
@@ -918,6 +938,21 @@ impl Launcher {
             })
             .ok();
         }));
+    }
+
+    /// Fill the rows with `lines` under `title` until the user types (like script output).
+    fn show_lines(&mut self, title: &str, lines: Vec<String>, cx: &mut Context<Self>) {
+        self.output = Some(title.to_string().into());
+        self.panel = None;
+        self.items = lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, line)| {
+                Item::new(format!("output:{i}"), &line, Action::Copy(line.clone())).kind("Import")
+            })
+            .collect();
+        self.selected = 0;
+        cx.notify();
     }
 
     /// Commands that act on Lamhix itself.

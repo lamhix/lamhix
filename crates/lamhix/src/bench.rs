@@ -1,6 +1,7 @@
 //! `lamhix bench [file]`: opens the launcher the way a user does and measures what they
 //! feel: the first open after starting, opening again (the hotkey case), building
-//! results for typical searches, and memory once it settles. Writes JSON to `file`
+//! results for typical searches, and memory once it settles (and after trimming, as when it
+//! waits hidden). Writes JSON to `file`
 //! (default `lamhix-bench.json`) and quits. CI runs it on every push.
 
 use std::path::PathBuf;
@@ -99,10 +100,14 @@ async fn measure(cx: &mut AsyncApp) -> String {
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let memory = lamhix_core::processes::own_memory().map(mb);
     let private = lamhix_core::processes::own_private_memory().map(mb);
+    // What is left while it waits hidden (the launcher trims after a while; here at once).
+    crate::native::trim_memory();
+    sleep(cx, 1000).await;
+    let idle = lamhix_core::processes::own_memory().map(mb);
 
     let number = |v: Option<f64>| v.map_or("null".to_string(), |v| format!("{v:.2}"));
     format!(
-        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {},\n  \"private_memory_mb\": {}\n}}",
+        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {},\n  \"private_memory_mb\": {},\n  \"idle_memory_mb\": {}\n}}",
         std::env::consts::OS,
         number(cold.map(ms)),
         number(median(warm.clone())),
@@ -110,5 +115,6 @@ async fn measure(cx: &mut AsyncApp) -> String {
         searches.join(",\n"),
         number(memory),
         number(private),
+        number(idle),
     )
 }

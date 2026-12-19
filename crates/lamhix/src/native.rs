@@ -102,6 +102,19 @@ pub fn paste_keystroke() {
     }
 }
 
+/// Hand the memory Lamhix isn't touching back to the system while it waits in the
+/// background. The pages stay on the system's standby list, so the next show reads them
+/// back in a few microseconds each; Task Manager's figure drops to a few MB. Windows only.
+pub fn trim_memory() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        if let Err(err) = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) {
+            log::warn!("could not trim memory: {err}");
+        }
+    }
+}
+
 /// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
 /// `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
