@@ -224,7 +224,8 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
     }
 }
 
-/// Show the launcher on its settings screen.
+/// Show the launcher on its settings screen (from the tray menu, which is Windows-only).
+#[cfg(target_os = "windows")]
 pub fn show_settings(cx: &mut App) {
     show(Instant::now(), cx);
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
