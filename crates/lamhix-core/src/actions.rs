@@ -40,7 +40,7 @@ pub fn for_item(item: &Item, frecency: &Frecency) -> Vec<(String, Action)> {
     // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
         item.action,
-        Action::Launch(_) | Action::Open(_) | Action::Run(_)
+        Action::Launch(_) | Action::Open(_) | Action::Run(_) | Action::Script(_)
     ) {
         let pin = if frecency.is_pinned(&item.id) {
             "Unpin"

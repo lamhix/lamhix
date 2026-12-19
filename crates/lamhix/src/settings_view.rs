@@ -53,6 +53,8 @@ enum Row {
     Entry(String, String),
     OpenFile,
     ClearClipboard,
+    /// The scripts folder: how many commands it has, and a way to open it.
+    Scripts,
 }
 
 /// A choice being picked.
@@ -225,6 +227,7 @@ impl SettingsView {
                         );
                     }
                 }
+                rows.push(Row::Scripts);
                 rows
             }
         }
@@ -419,6 +422,13 @@ impl SettingsView {
                 if let Err(err) = crate::config::open_in_editor(cx) {
                     log::error!("could not open settings: {err:#}");
                 }
+            }
+            Row::Scripts => {
+                if let Err(err) = crate::script_runner::open_dir(cx) {
+                    log::error!("could not open the scripts folder: {err:#}");
+                    self.notice = Some(format!("Could not open the scripts folder: {err}").into());
+                }
+                cx.notify();
             }
             Row::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
@@ -809,6 +819,37 @@ impl SettingsView {
                 ))
                 .child(div().text_color(rgb(colors::MUTED)).child("Open ↗"))
                 .into_any_element(),
+            Row::Scripts => {
+                let count = crate::script_runner::list(cx).len();
+                let dir = crate::script_runner::dir(cx)
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_default();
+                let found = match count {
+                    0 => "None yet".to_string(),
+                    1 => "1 command".to_string(),
+                    n => format!("{n} commands"),
+                };
+                base.child(
+                    div()
+                        .size(px(32.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(colors::TILE))
+                        .text_color(rgb(colors::ACCENT))
+                        .child("›_"),
+                )
+                .child(label_block(
+                    "Script commands",
+                    format!(
+                        "{found}. A script in {dir} with a \"@lamhix.title\" line becomes a command, in any language."
+                    ),
+                ))
+                .child(div().text_color(rgb(colors::MUTED)).child("Open folder ↗"))
+                .into_any_element()
+            }
             Row::ClearClipboard => base
                 .child(label_block(
                     "Clear clipboard history",

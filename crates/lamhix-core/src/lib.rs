@@ -21,6 +21,7 @@ pub mod placement;
 pub mod prayer;
 pub mod preferences;
 pub mod results;
+pub mod script_commands;
 pub mod search;
 pub mod settings;
 pub mod snippets;

@@ -29,6 +29,8 @@ pub enum Action {
     CloseWindow(u64),
     /// Remove this text from clipboard history.
     DeleteClip(String),
+    /// Run a script command.
+    Script(crate::script_commands::Run),
 }
 
 impl Action {
@@ -38,7 +40,7 @@ impl Action {
             Self::Launch(_) | Self::Open(_) => "open",
             Self::Copy(_) => "copy",
             Self::SetQuery(_) => "go",
-            Self::Run(_) => "run",
+            Self::Run(_) | Self::Script(_) => "run",
             Self::Focus(_) => "switch",
             Self::Paste(_) => "paste",
             Self::StartTimer(..) => "start",

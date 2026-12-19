@@ -15,6 +15,8 @@ pub enum Command {
     Quit,
     Rescan,
     ToggleAutostart,
+    /// Open the scripts folder (made with examples the first time).
+    OpenScriptsFolder,
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
@@ -314,6 +316,15 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["windows", "switch", "alt tab", "نوافذ", "النوافذ", "شبابيك"],
         glyph: "▣",
         target: Target::Mode(crate::open_windows::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:scripts",
+        title: "Open Script Commands Folder",
+        subtitle: "Put a script here and it becomes a Lamhix command",
+        keywords: &["scripts", "script commands", "create command", "سكريبتات"],
+        glyph: "›_",
+        target: Target::Run(Command::OpenScriptsFolder),
         confirm: false,
     },
     Spec {

@@ -33,6 +33,8 @@ pub struct Sources<'a> {
     /// The file index, once built.
     pub files: Option<&'a crate::files::FileIndex>,
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
+    /// Script commands from the scripts folder.
+    pub scripts: &'a [crate::script_commands::ScriptCommand],
 }
 
 static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
@@ -54,6 +56,7 @@ impl<'a> Sources<'a> {
             timers: &[],
             files: None,
             bookmarks: &[],
+            scripts: &[],
         }
     }
 }
@@ -108,6 +111,10 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         .chain(web::translate(query))
         .chain(crate::settings::alias_items(query, sources.aliases))
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))
+        .chain(crate::script_commands::with_argument(
+            query,
+            sources.scripts,
+        ))
         .collect();
     items.extend(answers(query));
     match sources.prayer {
@@ -153,6 +160,13 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
             searcher,
             query,
             sources.bookmarks,
+            sources.frecency,
+            sources.now,
+        ));
+        ranked.extend(crate::script_commands::matching(
+            searcher,
+            query,
+            sources.scripts,
             sources.frecency,
             sources.now,
         ));

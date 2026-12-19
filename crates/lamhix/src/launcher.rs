@@ -336,6 +336,9 @@ pub struct Launcher {
     /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
     rise: Option<Task<()>>,
+    /// The title of the script whose output the rows show, while they do.
+    output: Option<SharedString>,
+    script: Option<Task<()>>,
     /// The settings screen, when it is showing in place of the search.
     settings: Option<(Entity<SettingsView>, Subscription)>,
     _subscriptions: Vec<Subscription>,
@@ -361,8 +364,17 @@ impl Launcher {
         });
         let catalog = catalog::get(cx);
         let subscriptions = vec![
-            cx.subscribe(&input, |this, _, _: &InputEdited, cx| this.refresh(cx)),
-            cx.observe(&catalog, |this, _, cx| this.refresh(cx)),
+            cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
+                // Typing leaves a script's output for the search.
+                this.output = None;
+                this.script = None;
+                this.refresh(cx)
+            }),
+            cx.observe(&catalog, |this, _, cx| {
+                if this.output.is_none() {
+                    this.refresh(cx)
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.was_active = true;
@@ -393,6 +405,8 @@ impl Launcher {
             home,
             rise: None,
             settings: None,
+            output: None,
+            script: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -405,7 +419,9 @@ impl Launcher {
 
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
         crate::config::reload_if_changed(cx);
+        crate::script_runner::reload_if_changed(cx);
         self.settings = None;
+        self.output = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         self.visible = true;
@@ -517,6 +533,7 @@ impl Launcher {
             timers: crate::timers::running(cx),
             files: crate::file_index::get(cx),
             bookmarks: crate::bookmarks::get(cx),
+            scripts: crate::script_runner::list(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
         self.items = results::build(&mut self.searcher, &query, &sources);
@@ -709,6 +726,12 @@ impl Launcher {
                 self.input.update(cx, |input, cx| input.clear(cx));
                 return;
             }
+            Action::Script(run) => {
+                self.run_script(run.clone(), window, cx);
+                self.catalog
+                    .update(cx, |catalog, _| catalog.record_launch(&item.id));
+                return;
+            }
             Action::Paste(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 self.hide(window, cx);
@@ -744,6 +767,109 @@ impl Launcher {
         self.hide(window, cx);
     }
 
+    /// Run a script command; what happens to its output depends on the script.
+    fn run_script(
+        &mut self,
+        run: lamhix_core::script_commands::Run,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use lamhix_core::script_commands::Output;
+        log::info!("run script {}", run.path.display());
+        let task = crate::script_runner::run(&run, cx);
+        if run.output != Output::Show {
+            self.hide(window, cx);
+            cx.spawn(async move |_, cx| {
+                let finished = task.await;
+                if !finished.ok {
+                    log::error!("script {} failed: {}", run.title, finished.stderr.trim());
+                    crate::script_runner::notify(format!("{} failed", run.title), finished.error());
+                    return;
+                }
+                let text = finished.stdout.trim_end().to_string();
+                log::info!("script {} finished", run.title);
+                match run.output {
+                    Output::Copy if !text.is_empty() => {
+                        cx.update(|cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                        });
+                        let preview: String = text.chars().take(120).collect();
+                        crate::script_runner::notify(format!("Copied: {}", run.title), preview);
+                    }
+                    Output::Paste if !text.is_empty() => {
+                        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                        native::paste_keystroke();
+                    }
+                    _ => {}
+                }
+            })
+            .detach();
+            return;
+        }
+        // Show: the rows become its output once it finishes.
+        let title: SharedString = run.title.clone().into();
+        self.output = Some(title.clone());
+        self.panel = None;
+        self.items = vec![
+            Item::new(
+                "script:running",
+                format!("Running {title}…"),
+                Action::Copy(String::new()),
+            )
+            .kind("Script")
+            .glyph(Glyph::Text("›_".into())),
+        ];
+        self.selected = 0;
+        cx.notify();
+        self.script = Some(cx.spawn(async move |this, cx| {
+            let finished = task.await;
+            this.update(cx, |this, cx| {
+                let mut items: Vec<Item> = finished
+                    .lines()
+                    .into_iter()
+                    .take(500)
+                    .enumerate()
+                    .map(|(i, line)| {
+                        Item::new(format!("output:{i}"), &line, Action::Copy(line.clone()))
+                            .kind("Output")
+                    })
+                    .collect();
+                log::info!(
+                    "script output: {}",
+                    items.first().map_or("(none)", |item| item.title.as_str())
+                );
+                if !finished.ok {
+                    let error = finished.error();
+                    items.push(
+                        Item::new(
+                            "output:error",
+                            &error,
+                            Action::Copy(finished.stderr.clone()),
+                        )
+                        .subtitle(format!("{} stopped with an error", run.title))
+                        .kind("Error")
+                        .glyph(Glyph::Text("!".into())),
+                    );
+                } else if items.is_empty() {
+                    items.push(
+                        Item::new(
+                            "output:none",
+                            "Finished, with nothing to show",
+                            Action::Copy(String::new()),
+                        )
+                        .kind("Script")
+                        .glyph(Glyph::Text("✓".into())),
+                    );
+                }
+                this.items = items;
+                this.selected = 0;
+                this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Commands that act on Lamhix itself.
     fn run_own(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
@@ -762,6 +888,12 @@ impl Launcher {
                 self.hide(window, cx);
             }
             Command::OpenSettings(at) => self.open_settings(at, window, cx),
+            Command::OpenScriptsFolder => {
+                if let Err(err) = crate::script_runner::open_dir(cx) {
+                    log::error!("could not open the scripts folder: {err:#}");
+                }
+                self.hide(window, cx);
+            }
             Command::Place(placement) => {
                 self.hide(window, cx);
                 native::place_previous_window(placement);
@@ -1146,19 +1278,23 @@ impl Render for Launcher {
             .items
             .get(self.selected)
             .map(|item| title_case(item.action.verb()));
-        let mode = mode_label(&query).map(|label| {
-            div()
-                .flex_none()
-                .px_2()
-                .py_0p5()
-                .rounded(px(6.))
-                .bg(rgba(colors::SELECTED))
-                .border_1()
-                .border_color(rgba(colors::SELECTED_BORDER))
-                .text_xs()
-                .text_color(rgb(colors::ACCENT))
-                .child(label)
-        });
+        let mode = self
+            .output
+            .clone()
+            .or_else(|| mode_label(&query).map(Into::into))
+            .map(|label| {
+                div()
+                    .flex_none()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(6.))
+                    .bg(rgba(colors::SELECTED))
+                    .border_1()
+                    .border_color(rgba(colors::SELECTED_BORDER))
+                    .text_xs()
+                    .text_color(rgb(colors::ACCENT))
+                    .child(label)
+            });
 
         let header = div()
             .h(px(60.))

@@ -22,6 +22,7 @@ mod ipc;
 mod launcher;
 mod native;
 mod rates;
+mod script_runner;
 mod settings_view;
 mod text_input;
 mod timers;
@@ -78,6 +79,7 @@ fn main() {
             rates::init(cx);
             file_index::init(cx);
             bookmarks::init(cx);
+            script_runner::init(cx);
             ipc::serve(cx);
             tray::init(cx);
             if start_hidden {
