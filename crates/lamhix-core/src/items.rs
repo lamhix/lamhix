@@ -31,6 +31,8 @@ pub enum Action {
     DeleteClip(String),
     /// Run a script command.
     Script(crate::script_commands::Run),
+    /// End these processes (all of one program, or what listens on a port).
+    Kill(Vec<u32>),
 }
 
 impl Action {
@@ -50,6 +52,7 @@ impl Action {
             Self::Forget(_) => "reset",
             Self::CloseWindow(_) => "close",
             Self::DeleteClip(_) => "delete",
+            Self::Kill(_) => "end",
         }
     }
 }

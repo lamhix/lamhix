@@ -325,6 +325,8 @@ pub struct Launcher {
     panel: Option<ActionPanel>,
     /// Open windows, listed when the query asks for them.
     windows: Vec<lamhix_core::open_windows::OpenWindow>,
+    /// Running programs and ports, taken when the query asks for them.
+    processes: Option<lamhix_core::processes::Snapshot>,
     scroll: UniformListScrollHandle,
     visible: bool,
     /// Set once the window has been active since it was shown, so a deactivation that
@@ -398,6 +400,7 @@ impl Launcher {
             armed: None,
             panel: None,
             windows: Vec::new(),
+            processes: None,
             scroll: UniformListScrollHandle::new(),
             visible: show,
             was_active: false,
@@ -517,6 +520,14 @@ impl Launcher {
         } else {
             self.windows.clear();
         }
+        if lamhix_core::processes::is_mode(&query) {
+            // Also once per entry: the list is a moment's picture, not live.
+            if self.processes.is_none() {
+                self.processes = Some(lamhix_core::processes::snapshot());
+            }
+        } else {
+            self.processes = None;
+        }
         let settings = crate::config::get(cx);
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
@@ -525,6 +536,7 @@ impl Launcher {
             search_engine: &settings.search_engine,
             clips: crate::clipboard_watch::clips(cx),
             windows: &self.windows,
+            processes: self.processes.as_ref(),
             aliases: &settings.aliases,
             prayer: settings
                 .extension_on(lamhix_core::extensions::PRAYER)
@@ -691,6 +703,16 @@ impl Launcher {
             }
             Action::DeleteClip(text) => {
                 crate::clipboard_watch::remove(text, cx);
+                self.refresh(cx);
+                return;
+            }
+            Action::Kill(pids) => {
+                match lamhix_core::processes::kill(pids) {
+                    Ok(()) => log::info!("ended {} ({pids:?})", item.title),
+                    Err(err) => log::error!("could not end {}: {err:#}", item.title),
+                }
+                // Look again, so what was ended leaves the list.
+                self.processes = None;
                 self.refresh(cx);
                 return;
             }
@@ -1204,7 +1226,7 @@ impl Focusable for Launcher {
 
 /// The mode a prefix switched on, shown as a chip in the search field.
 fn mode_label(query: &str) -> Option<&'static str> {
-    use lamhix_core::{bookmarks, clipboard, emoji, files, open_windows, snippets};
+    use lamhix_core::{bookmarks, clipboard, emoji, files, open_windows, processes, snippets};
     let query = query.trim_start();
     [
         (clipboard::PREFIX, "Clipboard"),
@@ -1215,6 +1237,8 @@ fn mode_label(query: &str) -> Option<&'static str> {
         (bookmarks::PREFIX, "Bookmarks"),
         (emoji::PREFIX, "Emoji"),
         (snippets::PREFIX, "Snippets"),
+        (processes::KILL_PREFIX, "Processes"),
+        (processes::PORT_PREFIX, "Ports"),
     ]
     .into_iter()
     .find(|(prefix, _)| query.starts_with(prefix))

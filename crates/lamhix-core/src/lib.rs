@@ -20,6 +20,7 @@ pub mod open_windows;
 pub mod placement;
 pub mod prayer;
 pub mod preferences;
+pub mod processes;
 pub mod results;
 pub mod script_commands;
 pub mod search;

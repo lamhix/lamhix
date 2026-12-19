@@ -22,6 +22,8 @@ pub struct Sources<'a> {
     pub clips: &'a [crate::clipboard::Clip],
     /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
     pub windows: &'a [crate::open_windows::OpenWindow],
+    /// Running programs and ports; taken only when [`crate::processes::is_mode`].
+    pub processes: Option<&'a crate::processes::Snapshot>,
     /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
     /// Prayer settings while the prayer extension is on.
@@ -49,6 +51,7 @@ impl<'a> Sources<'a> {
             search_engine: "google",
             clips: &[],
             windows: &[],
+            processes: None,
             aliases: &NO_ALIASES,
             prayer: None,
             snippets: &NO_ALIASES,
@@ -71,6 +74,8 @@ pub fn highlight_query(query: &str) -> &str {
         crate::snippets::PREFIX,
         crate::files::PREFIX,
         crate::bookmarks::PREFIX,
+        crate::processes::KILL_PREFIX,
+        crate::processes::PORT_PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -86,6 +91,9 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         return items;
     }
     if let Some(items) = crate::open_windows::search(searcher, query, sources.windows) {
+        return items;
+    }
+    if let Some(items) = crate::processes::search(searcher, query, sources.processes) {
         return items;
     }
     if let Some(items) = crate::files::search(searcher, query, sources.files) {
