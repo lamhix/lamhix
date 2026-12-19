@@ -54,9 +54,16 @@ pub fn snapshot() -> Snapshot {
     snapshot
 }
 
-/// This process's resident memory in bytes (the working set on Windows).
+/// This process's resident memory in bytes (the working set on Windows), which counts
+/// shared libraries such as the graphics driver too.
 pub fn own_memory() -> Option<u64> {
     platform::own_memory()
+}
+
+/// Memory only this process uses, in bytes: private bytes on Windows (near Task
+/// Manager's figure), anonymous resident memory on Linux. `None` on macOS.
+pub fn own_private_memory() -> Option<u64> {
+    platform::own_private_memory()
 }
 
 /// Rows for a `kill …` or `port …` query; `None` for other queries.
@@ -265,6 +272,23 @@ mod platform {
         Some(memory(std::process::id())).filter(|&m| m > 0)
     }
 
+    pub fn own_private_memory() -> Option<u64> {
+        use windows::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe {
+            K32GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                (&raw mut counters).cast(),
+                size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            )
+        };
+        ok.as_bool().then_some(counters.PrivateUsage as u64)
+    }
+
     fn memory(pid: u32) -> u64 {
         let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
         else {
@@ -377,18 +401,28 @@ mod platform {
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// A `/proc/self/status` field in bytes (Linux).
+    fn status_field(name: &str) -> Option<u64> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let kb = status
+            .lines()
+            .find_map(|l| l.strip_prefix(name))?
+            .trim()
+            .trim_end_matches("kB")
+            .trim()
+            .parse::<u64>()
+            .ok()?;
+        Some(kb * 1024)
+    }
+
+    pub fn own_private_memory() -> Option<u64> {
+        status_field("RssAnon:")
+    }
+
     pub fn own_memory() -> Option<u64> {
         // Linux: VmRSS in /proc; macOS has no /proc, so ask ps.
-        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
-            let kb = status
-                .lines()
-                .find_map(|l| l.strip_prefix("VmRSS:"))?
-                .trim()
-                .trim_end_matches("kB")
-                .trim()
-                .parse::<u64>()
-                .ok()?;
-            return Some(kb * 1024);
+        if let Some(bytes) = status_field("VmRSS:") {
+            return Some(bytes);
         }
         let pid = std::process::id().to_string();
         let kb: u64 = output("ps", &["-o", "rss=", "-p", &pid])?

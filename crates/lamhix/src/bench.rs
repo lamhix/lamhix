@@ -96,16 +96,19 @@ async fn measure(cx: &mut AsyncApp) -> String {
 
     // Let background loading (file index, bookmarks) settle, then read memory.
     sleep(cx, 3000).await;
-    let memory = lamhix_core::processes::own_memory().map(|b| b as f64 / (1024.0 * 1024.0));
+    let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    let memory = lamhix_core::processes::own_memory().map(mb);
+    let private = lamhix_core::processes::own_private_memory().map(mb);
 
     let number = |v: Option<f64>| v.map_or("null".to_string(), |v| format!("{v:.2}"));
     format!(
-        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {}\n}}",
+        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {},\n  \"private_memory_mb\": {}\n}}",
         std::env::consts::OS,
         number(cold.map(ms)),
         number(median(warm.clone())),
         number(warm.iter().copied().reduce(f64::max)),
         searches.join(",\n"),
         number(memory),
+        number(private),
     )
 }
