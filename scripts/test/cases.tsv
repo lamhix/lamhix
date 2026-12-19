@@ -55,3 +55,12 @@ bookmark-mixed	github	Bookmarks mixed into normal results (only when every word 
 search-files-cmd	search files	The Search Files command	Search Files
 script	greet	The "Test Greeting" script command (🧪), from target/scripts	Test Greeting
 script-argument	greet Sam	"Test Greeting: Sam" first: Enter would run it with Sam	Test Greeting: Sam
+quicklink	docsrs gpui	The docsrs quicklink filled with gpui (from the test settings)	docsrs: gpui
+volume	volume up	The Volume Up command	Volume Up
+dark-mode	الوضع الليلي	Toggle Dark Mode first	Toggle Dark Mode
+json	json [1,2]	Formatted JSON, 4 lines; Enter copies it	[ 1, 2 ]
+hash	sha256 abc	The SHA-256 of abc	ba7816bf
+case	case hello world	Title, camel, Pascal, snake, kebab and constant forms	Hello World
+projects	p 	Projects chip; folders from VS Code or Zed (or "No recent projects found")	
+kill	kill lamhix	Processes chip; lamhix.exe with its memory (Enter twice would end it)	
+port	port 1	Ports chip; programs listening on ports starting with 1	

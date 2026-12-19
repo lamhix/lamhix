@@ -5,6 +5,9 @@ hotkey = "Ctrl+Alt+Shift+F11"
 search_engine = "google"
 clipboard_history = true
 
+[aliases]
+docsrs = "https://docs.rs/{query}"
+
 [snippets]
 sig = "Best regards,\nSam"
 stamp = "Checked on {datetime}"
