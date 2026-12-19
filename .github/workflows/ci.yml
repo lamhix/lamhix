@@ -55,10 +55,35 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build release
         run: cargo build --release -p lamhix
+      # Opens the launcher like a user would and measures it: first open, opening again,
+      # searching, memory. Linux has no GPU here, so Mesa's software Vulkan draws.
+      - name: Install a virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y xvfb mesa-vulkan-drivers
+      - name: Bench
+        shell: bash
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          LAMHIX_INSTANCE: bench
+        run: |
+          run=./target/release/lamhix
+          if [ "$RUNNER_OS" = "Linux" ]; then run="xvfb-run -a $run"; fi
+          $run bench bench.json || echo "::warning::the bench did not finish"
+          if [ -f bench.json ]; then
+            {
+              echo "### Bench on $RUNNER_OS"
+              echo '```json'
+              cat bench.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            cat bench.json
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: lamhix-${{ runner.os }}
           path: |
             target/release/lamhix
             target/release/lamhix.exe
+            bench.json
           if-no-files-found: ignore
