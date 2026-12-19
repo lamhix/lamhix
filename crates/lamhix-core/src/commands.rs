@@ -378,6 +378,23 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: "mode:projects",
+        title: "Recent Projects",
+        subtitle: "Folders opened in VS Code or Zed. Or type p and a space",
+        keywords: &[
+            "projects",
+            "recent projects",
+            "code",
+            "vscode",
+            "zed",
+            "مشاريع",
+            "المشاريع",
+        ],
+        glyph: "{ }",
+        target: Target::Mode(crate::projects::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "mode:kill",
         title: "Kill Process",
         subtitle: "End a program that hangs. Or type kill and a space",

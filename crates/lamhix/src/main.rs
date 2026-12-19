@@ -21,6 +21,7 @@ mod hotkey;
 mod ipc;
 mod launcher;
 mod native;
+mod projects;
 mod rates;
 mod script_runner;
 mod settings_view;
@@ -79,6 +80,7 @@ fn main() {
             rates::init(cx);
             file_index::init(cx);
             bookmarks::init(cx);
+            projects::init(cx);
             script_runner::init(cx);
             ipc::serve(cx);
             tray::init(cx);

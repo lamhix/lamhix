@@ -22,6 +22,8 @@ pub struct Sources<'a> {
     pub clips: &'a [crate::clipboard::Clip],
     /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
     pub windows: &'a [crate::open_windows::OpenWindow],
+    /// Folders recently opened in code editors.
+    pub projects: &'a [crate::projects::Project],
     /// Running programs and ports; taken only when [`crate::processes::is_mode`].
     pub processes: Option<&'a crate::processes::Snapshot>,
     /// The user's aliases from settings.
@@ -52,6 +54,7 @@ impl<'a> Sources<'a> {
             clips: &[],
             windows: &[],
             processes: None,
+            projects: &[],
             aliases: &NO_ALIASES,
             prayer: None,
             snippets: &NO_ALIASES,
@@ -74,6 +77,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::snippets::PREFIX,
         crate::files::PREFIX,
         crate::bookmarks::PREFIX,
+        crate::projects::PREFIX,
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
     ]
@@ -94,6 +98,15 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         return items;
     }
     if let Some(items) = crate::processes::search(searcher, query, sources.processes) {
+        return items;
+    }
+    if let Some(items) = crate::projects::search(
+        searcher,
+        query,
+        sources.projects,
+        sources.frecency,
+        sources.now,
+    ) {
         return items;
     }
     if let Some(items) = crate::files::search(searcher, query, sources.files) {
@@ -164,6 +177,13 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
             sources.frecency,
             sources.now,
             &specs,
+        ));
+        ranked.extend(crate::projects::matching(
+            searcher,
+            query,
+            sources.projects,
+            sources.frecency,
+            sources.now,
         ));
         ranked.extend(crate::bookmarks::matching(
             searcher,

@@ -546,6 +546,7 @@ impl Launcher {
             timers: crate::timers::running(cx),
             files: crate::file_index::get(cx),
             bookmarks: crate::bookmarks::get(cx),
+            projects: crate::projects::get(cx),
             scripts: crate::script_runner::list(cx),
             ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
         };
@@ -1226,7 +1227,9 @@ impl Focusable for Launcher {
 
 /// The mode a prefix switched on, shown as a chip in the search field.
 fn mode_label(query: &str) -> Option<&'static str> {
-    use lamhix_core::{bookmarks, clipboard, emoji, files, open_windows, processes, snippets};
+    use lamhix_core::{
+        bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets,
+    };
     let query = query.trim_start();
     [
         (clipboard::PREFIX, "Clipboard"),
@@ -1237,6 +1240,7 @@ fn mode_label(query: &str) -> Option<&'static str> {
         (bookmarks::PREFIX, "Bookmarks"),
         (emoji::PREFIX, "Emoji"),
         (snippets::PREFIX, "Snippets"),
+        (projects::PREFIX, "Projects"),
         (processes::KILL_PREFIX, "Processes"),
         (processes::PORT_PREFIX, "Ports"),
     ]
