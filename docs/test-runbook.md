@@ -30,6 +30,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
 | `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
+| `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 
 The runners start the release build as a separate copy (`LAMHIX_INSTANCE=test`: its own
@@ -207,6 +208,9 @@ Memory after a few minutes: about 100 MB.
 18. A release build (Actions > Release > Run workflow): the Windows setup installs without
     asking for administrator rights, starts Lamhix, and the uninstaller removes it; the
     macOS disk image opens with right-click > Open; `./install.sh` on Linux adds a menu entry.
+19. With a snippet `sig`, type `;sig` in Notepad, a browser field and a chat app: it turns
+    into the snippet, and a new line in it doesn't send the chat message. In Lamhix's own
+    search box `;sig` only lists it. Off in Settings > Snippets: `;sig` stays as typed.
 
 ## 7. Lessons from the Windows run
 

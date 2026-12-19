@@ -89,6 +89,7 @@ Type more than app names:
 | `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows for now) |
 | `bluetooth`, `display`, `wifi` | Open that page of the system settings |
 | Your snippets, `;` | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
+| `;sig` in any app (Windows) | Turns into the snippet called sig as you type, no launcher needed |
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
 | `jira 123` (an alias with `{query}`) | A quicklink: the address with what you typed in place of `{query}` |
