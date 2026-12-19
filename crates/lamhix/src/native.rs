@@ -115,6 +115,15 @@ pub fn trim_memory() {
     }
 }
 
+/// The main screen's scale (1.5 for 150 %), before any window exists. Elsewhere than
+/// Windows it isn't asked yet: 2, so icons stay sharp on Retina and HiDPI screens.
+pub fn screen_scale() -> f32 {
+    #[cfg(target_os = "windows")]
+    return unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.;
+    #[cfg(not(target_os = "windows"))]
+    2.
+}
+
 /// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
 /// `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {

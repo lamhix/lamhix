@@ -17,7 +17,13 @@ use gpui::{
 use lamhix_core::{AppEntry, Frecency, Icon, app_cache, icons};
 
 /// Icon edge in pixels: twice the drawn size, so they stay sharp on HiDPI screens.
-const ICON_PIXELS: u32 = 64;
+/// Icon edge in pixels for the screen's scale: rows draw them 30 points wide, so 32 at
+/// 100 %, 48 at 150 %, 64 at 200 %. Bigger ones would only cost memory (196 icons at 64
+/// are 3.2 MB, at 32 under 1 MB).
+fn icon_pixels() -> u32 {
+    let scale = crate::native::screen_scale();
+    ((30. * scale / 8.).ceil() as u32 * 8).clamp(32, 128)
+}
 
 pub struct Catalog {
     pub apps: Arc<Vec<AppEntry>>,
@@ -94,7 +100,7 @@ impl Catalog {
             let icons = cx
                 .background_spawn(async move {
                     let cache = icons::default_cache_dir();
-                    let loaded = lamhix_core::load_icons(&apps, ICON_PIXELS, cache.as_deref());
+                    let loaded = lamhix_core::load_icons(&apps, icon_pixels(), cache.as_deref());
                     apps.iter()
                         .zip(loaded)
                         .filter_map(|(app, icon)| Some((app.id.clone(), decode(icon?)?)))
