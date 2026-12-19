@@ -1,0 +1,1279 @@
+//! The settings screen, inside the launcher window: sections on the left, their options
+//! on the right. Every change is saved to settings.toml at once (comments and order kept)
+//! and applied without a restart.
+//!
+//! What it shows comes from `lamhix_core::preferences`: add a field there and it appears.
+
+use std::path::PathBuf;
+
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    FontWeight, KeyBinding, KeyDownEvent, Keystroke, ScrollHandle, SharedString, Window, actions,
+    div, prelude::*, px, rgb, rgba, svg,
+};
+use lamhix_core::extensions::{self, Extension};
+use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
+
+use crate::launcher::{colors, keycap};
+use crate::text_input::TextInput;
+
+actions!(
+    settings,
+    [Up, Down, Activate, Back, NextSection, PrevSection, Remove]
+);
+
+const CONTEXT: &str = "Settings";
+const SIDEBAR_WIDTH: f32 = 172.;
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("up", Up, Some(CONTEXT)),
+        KeyBinding::new("down", Down, Some(CONTEXT)),
+        KeyBinding::new("enter", Activate, Some(CONTEXT)),
+        KeyBinding::new("escape", Back, Some(CONTEXT)),
+        KeyBinding::new("right", NextSection, Some(CONTEXT)),
+        KeyBinding::new("tab", NextSection, Some(CONTEXT)),
+        KeyBinding::new("left", PrevSection, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PrevSection, Some(CONTEXT)),
+        KeyBinding::new("delete", Remove, Some(CONTEXT)),
+        KeyBinding::new("backspace", Remove, Some(CONTEXT)),
+    ]);
+}
+
+/// Asks the launcher to go back to searching.
+pub struct Close;
+
+#[derive(Clone)]
+enum Row {
+    Field(&'static Field),
+    Extension(&'static Extension),
+    /// "Add a snippet / alias" at the top of a list.
+    Add,
+    /// A snippet or alias: name and text.
+    Entry(String, String),
+    OpenFile,
+    ClearClipboard,
+}
+
+/// A choice being picked.
+struct Picker {
+    key: &'static str,
+    label: &'static str,
+    options: Vec<(String, String)>,
+    selected: usize,
+    scroll: ScrollHandle,
+}
+
+/// Adding or changing a snippet or alias.
+struct Editor {
+    table: &'static str,
+    /// The name being changed; `None` while adding.
+    old: Option<String>,
+    name: Entity<TextInput>,
+    text: Entity<TextInput>,
+    error: Option<String>,
+}
+
+pub struct SettingsView {
+    focus: FocusHandle,
+    section: Section,
+    selected: usize,
+    path: Option<PathBuf>,
+    /// The file, or why it can't be changed here.
+    doc: Result<Document, String>,
+    picker: Option<Picker>,
+    recording: bool,
+    editor: Option<Editor>,
+    /// Entry waiting for a second Delete.
+    armed: Option<String>,
+    notice: Option<SharedString>,
+    scroll: ScrollHandle,
+}
+
+impl EventEmitter<Close> for SettingsView {}
+
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+/// Snippets are typed on one line; `\n` stands for a line break.
+fn to_one_line(text: &str) -> String {
+    text.replace('\n', "\\n")
+}
+
+fn from_one_line(text: &str) -> String {
+    text.replace("\\n", "\n")
+}
+
+/// A key press as a hotkey for settings.toml ("Ctrl+Shift+K"); `None` for modifier keys
+/// alone and keys a global hotkey can't use.
+fn hotkey_spec(keystroke: &Keystroke) -> Option<String> {
+    let key = keystroke.key.as_str();
+    let main = match key {
+        "space" => "Space".to_string(),
+        "enter" => "Enter".to_string(),
+        "backspace" => "Backspace".to_string(),
+        "tab" => "Tab".to_string(),
+        "up" => "ArrowUp".to_string(),
+        "down" => "ArrowDown".to_string(),
+        "left" => "ArrowLeft".to_string(),
+        "right" => "ArrowRight".to_string(),
+        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => k.to_uppercase(),
+        k if k.starts_with('f') && k[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
+            k.to_uppercase()
+        }
+        _ => return None,
+    };
+    let m = &keystroke.modifiers;
+    let mut parts = Vec::new();
+    if m.control {
+        parts.push("Ctrl");
+    }
+    if m.alt {
+        parts.push("Alt");
+    }
+    if m.shift {
+        parts.push("Shift");
+    }
+    if m.platform {
+        parts.push(if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Super"
+        });
+    }
+    // A plain letter would fire while typing anywhere; function keys alone are fine.
+    if parts.is_empty() && !main.starts_with('F') {
+        return None;
+    }
+    if parts.is_empty() && main.len() == 1 {
+        return None;
+    }
+    parts.push(&main);
+    Some(parts.join("+"))
+}
+
+impl SettingsView {
+    /// `at`: an extension to show (from "Turn on Prayer Times").
+    pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let path = crate::config::path(cx);
+        let doc = match &path {
+            Some(path) => prefs::load(path),
+            None => Err("there is no settings folder on this system".to_string()),
+        };
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut this = Self {
+            focus,
+            section: Section::General,
+            selected: 0,
+            path,
+            doc,
+            picker: None,
+            recording: false,
+            editor: None,
+            armed: None,
+            notice: None,
+            scroll: ScrollHandle::new(),
+        };
+        if let Some(id) = at {
+            this.section = Section::Extensions;
+            this.selected = this
+                .rows(cx)
+                .iter()
+                .position(|row| matches!(row, Row::Extension(e) if e.id == id))
+                .unwrap_or(0);
+        }
+        this
+    }
+
+    fn rows(&self, _cx: &App) -> Vec<Row> {
+        let Ok(doc) = &self.doc else {
+            return vec![Row::OpenFile];
+        };
+        match self.section {
+            Section::General => prefs::fields(Section::General)
+                .map(Row::Field)
+                .chain([Row::OpenFile])
+                .collect(),
+            Section::Clipboard => prefs::fields(Section::Clipboard)
+                .map(Row::Field)
+                .chain([Row::ClearClipboard])
+                .collect(),
+            Section::Snippets | Section::Aliases => {
+                let table = self.section.table().expect("a list section");
+                std::iter::once(Row::Add)
+                    .chain(
+                        prefs::entries(doc, table)
+                            .into_iter()
+                            .map(|(name, text)| Row::Entry(name, text)),
+                    )
+                    .collect()
+            }
+            Section::Extensions => {
+                let mut rows = Vec::new();
+                for ext in extensions::ALL {
+                    rows.push(Row::Extension(ext));
+                    if self.extension_on(ext.id) {
+                        rows.extend(
+                            prefs::FIELDS
+                                .iter()
+                                .filter(|f| f.extension == Some(ext.id))
+                                .map(Row::Field),
+                        );
+                    }
+                }
+                rows
+            }
+        }
+    }
+
+    fn extension_on(&self, id: &str) -> bool {
+        self.doc
+            .as_ref()
+            .ok()
+            .and_then(|doc| prefs::get_bool(doc, &format!("extensions.{id}")))
+            .unwrap_or(false)
+    }
+
+    /// Change the document, save it and apply it.
+    fn write(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Document)) {
+        let (Ok(doc), Some(path)) = (&mut self.doc, &self.path) else {
+            return;
+        };
+        change(doc);
+        match prefs::save(path, doc) {
+            Ok(()) => {
+                self.notice = None;
+                crate::config::reload(cx);
+            }
+            Err(err) => {
+                log::error!("could not save settings: {err:#}");
+                self.notice = Some(format!("Could not save: {err}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    fn select(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.selected = ix;
+        self.armed = None;
+        self.scroll.scroll_to_item(ix);
+        cx.notify();
+    }
+
+    fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.section = section;
+        self.editor = None;
+        self.picker = None;
+        self.armed = None;
+        self.selected = 0;
+        self.scroll.scroll_to_item(0);
+        cx.notify();
+    }
+
+    fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = &mut self.picker {
+            let count = picker.options.len();
+            picker.selected = (picker.selected + count - 1) % count;
+            picker.scroll.scroll_to_item(picker.selected);
+            cx.notify();
+        } else if self.editor.is_none() {
+            let count = self.rows(cx).len().max(1);
+            self.select((self.selected + count - 1) % count, cx);
+        }
+    }
+
+    fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = &mut self.picker {
+            picker.selected = (picker.selected + 1) % picker.options.len();
+            picker.scroll.scroll_to_item(picker.selected);
+            cx.notify();
+        } else if self.editor.is_none() {
+            let count = self.rows(cx).len().max(1);
+            self.select((self.selected + 1) % count, cx);
+        }
+    }
+
+    fn next_section(&mut self, _: &NextSection, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            // Tab moves between the two fields.
+            let name_focused = editor.name.focus_handle(cx).is_focused(window);
+            let next = if name_focused {
+                &editor.text
+            } else {
+                &editor.name
+            };
+            window.focus(&next.focus_handle(cx), cx);
+            return;
+        }
+        if self.picker.is_some() {
+            return;
+        }
+        let ix = Section::ALL
+            .iter()
+            .position(|s| *s == self.section)
+            .unwrap_or(0);
+        self.set_section(Section::ALL[(ix + 1) % Section::ALL.len()], cx);
+    }
+
+    fn prev_section(&mut self, _: &PrevSection, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
+            self.next_section(&NextSection, window, cx);
+            return;
+        }
+        if self.picker.is_some() {
+            return;
+        }
+        let ix = Section::ALL
+            .iter()
+            .position(|s| *s == self.section)
+            .unwrap_or(0);
+        let count = Section::ALL.len();
+        self.set_section(Section::ALL[(ix + count - 1) % count], cx);
+    }
+
+    fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
+        if self.recording {
+            self.stop_recording(cx);
+        } else if self.picker.take().is_some() || self.armed.take().is_some() {
+        } else if self.editor.take().is_some() {
+            window.focus(&self.focus, cx);
+        } else {
+            cx.emit(Close);
+        }
+        cx.notify();
+    }
+
+    fn activate(&mut self, _: &Activate, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = self.picker.take() {
+            if let Some((value, _)) = picker.options.get(picker.selected) {
+                let (key, value) = (picker.key, value.clone());
+                self.write(cx, |doc| prefs::set_str(doc, key, &value));
+            }
+            return;
+        }
+        if self.editor.is_some() {
+            self.save_editor(window, cx);
+            return;
+        }
+        if let Some(row) = self.rows(cx).get(self.selected).cloned() {
+            self.activate_row(row, window, cx);
+        }
+    }
+
+    fn activate_row(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
+        self.armed = None;
+        match row {
+            Row::Field(field) => match field.kind {
+                Kind::Toggle { .. } if field.key == "@autostart" => {
+                    let enable = !crate::autostart::is_enabled();
+                    if let Err(err) = crate::autostart::set_enabled(enable) {
+                        log::error!("could not change start at login: {err:#}");
+                        self.notice = Some(format!("Could not change it: {err}").into());
+                    }
+                    crate::tray::sync(cx);
+                    cx.notify();
+                }
+                Kind::Toggle { .. } => {
+                    let Ok(doc) = &self.doc else { return };
+                    let on = prefs::current(doc, field) == "true";
+                    self.write(cx, |doc| prefs::set_bool(doc, field.key, !on));
+                }
+                Kind::Choice { options, .. } => {
+                    let Ok(doc) = &self.doc else { return };
+                    let options = options();
+                    let current = prefs::current(doc, field);
+                    let selected = options
+                        .iter()
+                        .position(|(v, _)| v.eq_ignore_ascii_case(&current))
+                        .unwrap_or(0);
+                    let scroll = ScrollHandle::new();
+                    scroll.scroll_to_item(selected);
+                    self.picker = Some(Picker {
+                        key: field.key,
+                        label: field.label,
+                        options,
+                        selected,
+                        scroll,
+                    });
+                    cx.notify();
+                }
+                Kind::Hotkey { .. } => {
+                    self.recording = true;
+                    crate::hotkey::suspend(cx);
+                    cx.notify();
+                }
+            },
+            Row::Extension(ext) => {
+                let on = self.extension_on(ext.id);
+                let key = format!("extensions.{}", ext.id);
+                self.write(cx, |doc| prefs::set_bool(doc, &key, !on));
+                log::info!("extension {}: {}", ext.id, !on);
+            }
+            Row::Add => self.open_editor(None, String::new(), window, cx),
+            Row::Entry(name, text) => self.open_editor(Some(name), text, window, cx),
+            Row::OpenFile => {
+                if let Err(err) = crate::config::open_in_editor(cx) {
+                    log::error!("could not open settings: {err:#}");
+                }
+            }
+            Row::ClearClipboard => {
+                crate::clipboard_watch::clear(cx);
+                self.notice = Some("Clipboard history cleared.".into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn remove(&mut self, _: &Remove, _: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() || self.picker.is_some() {
+            return;
+        }
+        let Some(Row::Entry(name, _)) = self.rows(cx).get(self.selected).cloned() else {
+            return;
+        };
+        if self.armed.as_deref() == Some(name.as_str()) {
+            self.remove_entry(&name, cx);
+        } else {
+            self.armed = Some(name);
+            cx.notify();
+        }
+    }
+
+    fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(table) = self.section.table() else {
+            return;
+        };
+        self.armed = None;
+        self.write(cx, |doc| prefs::remove_entry(doc, table, name));
+        let count = self.rows(cx).len();
+        self.selected = self.selected.min(count.saturating_sub(1));
+    }
+
+    fn open_editor(
+        &mut self,
+        old: Option<String>,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(table) = self.section.table() else {
+            return;
+        };
+        let input = |placeholder: &str, value: &str, cx: &mut Context<Self>| {
+            let placeholder = placeholder.to_string();
+            let value = value.to_string();
+            cx.new(|cx| {
+                let mut input = TextInput::new(
+                    placeholder,
+                    rgb(colors::FAINT).into(),
+                    rgb(colors::ACCENT).into(),
+                    rgba(colors::SELECTION).into(),
+                    cx,
+                );
+                input.set_text(&value, cx);
+                input
+            })
+        };
+        let (name_hint, text_hint) = if table == "snippets" {
+            ("sig", "Best regards,\\nSam")
+        } else {
+            ("gh", "https://github.com/notifications")
+        };
+        let name = input(name_hint, old.as_deref().unwrap_or_default(), cx);
+        let text = input(text_hint, &to_one_line(&text), cx);
+        window.focus(&name.focus_handle(cx), cx);
+        self.editor = Some(Editor {
+            table,
+            old,
+            name,
+            text,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    fn save_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        let name = editor.name.read(cx).text().trim().to_string();
+        let text = from_one_line(editor.text.read(cx).text().trim());
+        let taken = self.doc.as_ref().is_ok_and(|doc| {
+            prefs::entries(doc, editor.table)
+                .iter()
+                .any(|(n, _)| *n == name && Some(n) != editor.old.as_ref())
+        });
+        let error = if name.is_empty() {
+            Some("Give it a name.".to_string())
+        } else if text.is_empty() {
+            Some(if editor.table == "snippets" {
+                "Write the text to paste.".to_string()
+            } else {
+                "Write what it opens.".to_string()
+            })
+        } else if taken {
+            Some(format!("There is already one called \"{name}\"."))
+        } else {
+            None
+        };
+        if error.is_some() {
+            editor.error = error;
+            cx.notify();
+            return;
+        }
+        let editor = self.editor.take().expect("checked");
+        self.write(cx, |doc| {
+            prefs::set_entry(doc, editor.table, editor.old.as_deref(), &name, &text)
+        });
+        log::info!("saved {} {name}", editor.table);
+        self.selected = self
+            .rows(cx)
+            .iter()
+            .position(|row| matches!(row, Row::Entry(n, _) if *n == name))
+            .unwrap_or(0);
+        self.scroll.scroll_to_item(self.selected);
+        window.focus(&self.focus, cx);
+    }
+
+    /// Stop listening for a new hotkey and take the current one back.
+    pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        if self.recording {
+            self.recording = false;
+            let hotkey = crate::config::get(cx).hotkey.clone();
+            crate::hotkey::rebind(&hotkey, cx);
+            cx.notify();
+        }
+    }
+
+    fn record_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.recording {
+            return;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        let keystroke = &event.keystroke;
+        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
+            self.stop_recording(cx);
+            return;
+        }
+        let Some(spec) = hotkey_spec(keystroke) else {
+            return;
+        };
+        if !crate::hotkey::is_valid(&spec) {
+            self.notice = Some(format!("{spec} can't be used as a hotkey.").into());
+            cx.notify();
+            return;
+        }
+        self.recording = false;
+        log::info!("hotkey set to {spec}");
+        let unchanged = crate::config::get(cx).hotkey == spec;
+        self.write(cx, |doc| prefs::set_str(doc, "hotkey", &spec));
+        // The reload rebinds a changed hotkey; the same one again is taken back here.
+        if unchanged {
+            crate::hotkey::rebind(&spec, cx);
+        }
+    }
+}
+
+// ---- drawing -----------------------------------------------------------------------------
+
+fn switch(on: bool) -> impl IntoElement {
+    div()
+        .flex_none()
+        .w(px(36.))
+        .h(px(20.))
+        .p(px(2.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .when(on, |s| s.justify_end().bg(rgb(colors::FAST)))
+        .when(!on, |s| {
+            s.bg(rgba(colors::KEYCAP))
+                .border_1()
+                .border_color(rgba(colors::BORDER))
+        })
+        .child(div().size(px(16.)).rounded_full().bg(rgb(if on {
+            colors::PANEL_SOLID
+        } else {
+            colors::MUTED
+        })))
+}
+
+fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex_none()
+        .max_w(px(250.))
+        .h(px(28.))
+        .px_2p5()
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(rgba(colors::BORDER))
+        .bg(rgba(colors::KEYCAP))
+        .child(div().truncate().child(label.into()))
+        .child(div().text_color(rgb(colors::MUTED)).child("⌄"))
+}
+
+fn hotkey_caps(spec: &str) -> impl IntoElement {
+    div()
+        .flex()
+        .gap_1()
+        .children(spec.split('+').map(|part| keycap(part.to_string())))
+}
+
+fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .child(div().truncate().child(label.into()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(colors::MUTED))
+                .child(help.into()),
+        )
+}
+
+impl SettingsView {
+    fn render_row(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+        let selected = ix == self.selected && self.editor.is_none();
+        let doc = self.doc.as_ref().ok();
+        let base = div()
+            .id(("setting", ix))
+            .w_full()
+            .min_h(px(54.))
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .hover(|row| row.bg(rgba(colors::HOVER)))
+            .when(selected, |row| {
+                row.bg(rgba(colors::SELECTED))
+                    .border_color(rgba(colors::SELECTED_BORDER))
+            })
+            .on_click(cx.listener({
+                let row = row.clone();
+                move |this, _, window, cx| {
+                    this.select(ix, cx);
+                    this.activate_row(row.clone(), window, cx);
+                }
+            }));
+        match row {
+            Row::Field(field) => {
+                let control: AnyElement = match (&field.kind, doc) {
+                    (Kind::Toggle { .. }, _) if field.key == "@autostart" => {
+                        switch(crate::autostart::is_enabled()).into_any_element()
+                    }
+                    (Kind::Toggle { .. }, Some(doc)) => {
+                        switch(prefs::current(doc, field) == "true").into_any_element()
+                    }
+                    (Kind::Choice { .. }, Some(doc)) => {
+                        value_button(prefs::current_label(doc, field)).into_any_element()
+                    }
+                    (Kind::Hotkey { .. }, Some(_)) if self.recording => div()
+                        .px_2p5()
+                        .h(px(28.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(rgb(colors::ACCENT))
+                        .text_color(rgb(colors::ACCENT))
+                        .child("Press the keys…")
+                        .into_any_element(),
+                    (Kind::Hotkey { .. }, Some(doc)) => {
+                        hotkey_caps(&prefs::current(doc, field)).into_any_element()
+                    }
+                    _ => div().into_any_element(),
+                };
+                base.when(field.extension.is_some(), |row| row.pl(px(56.)))
+                    .child(label_block(field.label, field.help))
+                    .child(control)
+                    .into_any_element()
+            }
+            Row::Extension(ext) => {
+                let on = self.extension_on(ext.id);
+                let help = if on {
+                    format!("{} Try: {}", ext.description, ext.try_it)
+                } else {
+                    ext.description.to_string()
+                };
+                base.child(
+                    div()
+                        .size(px(32.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(colors::TILE))
+                        .text_size(px(17.))
+                        .child(ext.glyph),
+                )
+                .child(label_block(ext.title, help))
+                .child(switch(on))
+                .into_any_element()
+            }
+            Row::Add => {
+                let what = if self.section == Section::Snippets {
+                    "Add a snippet"
+                } else {
+                    "Add an alias"
+                };
+                base.text_color(rgb(colors::ACCENT))
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(rgba(colors::SELECTED))
+                            .child("+"),
+                    )
+                    .child(div().flex_1().child(what))
+                    .into_any_element()
+            }
+            Row::Entry(name, text) => {
+                let armed = self.armed.as_deref() == Some(name.as_str());
+                let preview = text.replace('\n', " ⏎ ");
+                let name_for_delete = name.clone();
+                base.when(armed, |row| {
+                    row.bg(rgba(colors::WARN_SOFT))
+                        .border_color(rgba(colors::WARN_BORDER))
+                })
+                .child(
+                    div()
+                        .w(px(120.))
+                        .flex_none()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(colors::ACCENT))
+                        .child(name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(rgb(colors::MUTED))
+                        .child(preview),
+                )
+                .when(armed, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(colors::WARN))
+                            .child("Press Delete again"),
+                    )
+                })
+                .when(!armed, |row| {
+                    row.child(
+                        div()
+                            .id(("remove", ix))
+                            .flex_none()
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(6.))
+                            .text_xs()
+                            .text_color(rgb(colors::FAINT))
+                            .hover(|b| b.bg(rgba(colors::WARN_SOFT)).text_color(rgb(colors::WARN)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.remove_entry(&name_for_delete, cx);
+                            }))
+                            .child("Remove"),
+                    )
+                })
+                .into_any_element()
+            }
+            Row::OpenFile => base
+                .child(label_block(
+                    "Edit settings.toml",
+                    "The same settings as a text file, for editing by hand.",
+                ))
+                .child(div().text_color(rgb(colors::MUTED)).child("Open ↗"))
+                .into_any_element(),
+            Row::ClearClipboard => base
+                .child(label_block(
+                    "Clear clipboard history",
+                    "Forget every text Lamhix has kept.",
+                ))
+                .child(div().text_color(rgb(colors::MUTED)).child("Clear"))
+                .into_any_element(),
+        }
+    }
+
+    fn render_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let editor = self.editor.as_ref()?;
+        let snippets = editor.table == "snippets";
+        let field = |label: &'static str, input: &Entity<TextInput>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_xs().text_color(rgb(colors::MUTED)).child(label))
+                .child(
+                    div()
+                        .h(px(34.))
+                        .px_2p5()
+                        .flex()
+                        .items_center()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(rgba(colors::BORDER))
+                        .bg(rgba(colors::KEYCAP))
+                        .child(div().flex_1().child(input.clone())),
+                )
+        };
+        let title = match (&editor.old, snippets) {
+            (None, true) => "New snippet",
+            (None, false) => "New alias",
+            (Some(_), true) => "Change snippet",
+            (Some(_), false) => "Change alias",
+        };
+        let hint = if snippets {
+            "Type its name in Lamhix and Enter pastes it. \\n is a new line; {date}, {time} and {clipboard} are filled in."
+        } else {
+            "Type its name in Lamhix and Enter opens a web address, a file or a folder."
+        };
+        Some(
+            div()
+                .mx_2()
+                .mb_2()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_2p5()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(rgba(colors::SELECTED_BORDER))
+                .bg(rgba(colors::FOOTER))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(field("Name", &editor.name))
+                .child(field(if snippets { "Text" } else { "Opens" }, &editor.text))
+                .child(div().text_xs().text_color(rgb(colors::MUTED)).child(hint))
+                .children(
+                    editor
+                        .error
+                        .clone()
+                        .map(|error| div().text_xs().text_color(rgb(colors::WARN)).child(error)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("editor-cancel")
+                                .px_3()
+                                .h(px(28.))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .text_color(rgb(colors::MUTED))
+                                .hover(|b| b.bg(rgba(colors::HOVER)))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.back(&Back, window, cx)),
+                                )
+                                .child("Cancel")
+                                .child(keycap("Esc")),
+                        )
+                        .child(
+                            div()
+                                .id("editor-save")
+                                .px_3()
+                                .h(px(28.))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .bg(rgba(colors::SELECTED))
+                                .border_1()
+                                .border_color(rgba(colors::SELECTED_BORDER))
+                                .text_color(rgb(colors::ACCENT))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save_editor(window, cx)),
+                                )
+                                .child("Save")
+                                .child(keycap("enter")),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let picker = self.picker.as_ref()?;
+        let current = self
+            .doc
+            .as_ref()
+            .ok()
+            .and_then(|doc| {
+                prefs::FIELDS
+                    .iter()
+                    .find(|f| f.key == picker.key)
+                    .map(|f| prefs::current(doc, f))
+            })
+            .unwrap_or_default();
+        let rows = picker
+            .options
+            .iter()
+            .enumerate()
+            .map(|(ix, (value, label))| {
+                let chosen = value.eq_ignore_ascii_case(&current);
+                div()
+                    .id(("option", ix))
+                    .h(px(32.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(rgba(colors::HOVER)))
+                    .when(ix == picker.selected, |row| row.bg(rgba(colors::SELECTED)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(picker) = &mut this.picker {
+                            picker.selected = ix;
+                        }
+                        this.activate(&Activate, window, cx);
+                    }))
+                    .child(div().truncate().child(label.clone()))
+                    .when(chosen, |row| {
+                        row.child(div().text_color(rgb(colors::ACCENT)).child("✓"))
+                    })
+            });
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x0000_0055))
+                .child(
+                    div()
+                        .id("picker")
+                        .w(px(320.))
+                        .max_h(px(300.))
+                        .p_1()
+                        .flex()
+                        .flex_col()
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(rgba(colors::BORDER))
+                        .bg(rgb(colors::PANEL_SOLID))
+                        .shadow_lg()
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1p5()
+                                .text_xs()
+                                .text_color(rgb(colors::MUTED))
+                                .child(picker.label),
+                        )
+                        .child(
+                            div()
+                                .id("picker-options")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&picker.scroll)
+                                .children(rows),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows = self.rows(cx);
+        if self.selected >= rows.len() {
+            self.selected = rows.len().saturating_sub(1);
+        }
+        let header = div()
+            .h(px(60.))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("settings-back")
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(|b| b.bg(rgba(colors::HOVER)))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close)))
+                    .child(
+                        svg()
+                            .path(crate::assets::BACK_ICON)
+                            .size(px(20.))
+                            .text_color(rgb(colors::MUTED)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Settings"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(colors::FAINT))
+                    .child("Changes save on their own"),
+            );
+
+        let counts = |section: Section| -> Option<usize> {
+            let table = section.table()?;
+            self.doc
+                .as_ref()
+                .ok()
+                .map(|doc| prefs::entries(doc, table).len())
+        };
+        let sidebar = div()
+            .w(px(SIDEBAR_WIDTH))
+            .flex_none()
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .border_r_1()
+            .border_color(rgba(colors::DIVIDER))
+            .children(Section::ALL.iter().enumerate().map(|(ix, section)| {
+                let section = *section;
+                let current = section == self.section;
+                div()
+                    .id(("section", ix))
+                    .h(px(34.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_color(rgb(if current { colors::TEXT } else { colors::MUTED }))
+                    .hover(|row| row.bg(rgba(colors::HOVER)))
+                    .when(current, |row| row.bg(rgba(colors::SELECTED)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_section(section, cx);
+                        window.focus(&this.focus, cx);
+                    }))
+                    .child(section.title())
+                    .children(counts(section).filter(|n| *n > 0).map(|n| {
+                        div()
+                            .text_xs()
+                            .text_color(rgb(colors::FAINT))
+                            .child(n.to_string())
+                    }))
+            }));
+
+        let problem = self.doc.as_ref().err().map(|err| {
+            div()
+                .mx_2()
+                .mb_2()
+                .p_3()
+                .rounded(px(10.))
+                .border_1()
+                .border_color(rgba(colors::WARN_BORDER))
+                .bg(rgba(colors::WARN_SOFT))
+                .text_xs()
+                .text_color(rgb(colors::WARN))
+                .child(format!(
+                    "settings.toml has a mistake, so it can only be changed by hand for now: {err}"
+                ))
+        });
+        let notice = self.notice.clone().map(|notice| {
+            div()
+                .mx_3()
+                .mb_1()
+                .text_xs()
+                .text_color(rgb(colors::WARN))
+                .child(notice)
+        });
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .pt_3()
+            .child(
+                div()
+                    .px_4()
+                    .pb_2()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.section.title()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(colors::MUTED))
+                            .child(self.section.help()),
+                    ),
+            )
+            .children(problem)
+            .children(notice)
+            .children(self.render_editor(cx))
+            .child(
+                div()
+                    .id("settings-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .pb_2()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(
+                        rows.iter()
+                            .enumerate()
+                            .map(|(ix, row)| self.render_row(ix, row, cx)),
+                    ),
+            );
+
+        let hint = |label: &'static str, key: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(label)
+                .child(keycap(key))
+        };
+        let footer = div()
+            .h(px(40.))
+            .px_3()
+            .flex()
+            .items_center()
+            .justify_between()
+            .border_t_1()
+            .border_color(rgba(colors::DIVIDER))
+            .bg(rgba(colors::FOOTER))
+            .text_xs()
+            .text_color(rgb(colors::MUTED))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_color(rgb(colors::TEXT)).child("Lamhix"))
+                    .child(env!("CARGO_PKG_VERSION")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(hint("Change", "enter"))
+                    .child(hint("Section", "Tab"))
+                    .child(hint("Back", "Esc")),
+            );
+
+        div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::up))
+            .on_action(cx.listener(Self::down))
+            .on_action(cx.listener(Self::activate))
+            .on_action(cx.listener(Self::back))
+            .on_action(cx.listener(Self::next_section))
+            .on_action(cx.listener(Self::prev_section))
+            .on_action(cx.listener(Self::remove))
+            .capture_key_down(cx.listener(Self::record_key))
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(sidebar)
+                    .child(content)
+                    .children(self.render_picker(cx)),
+            )
+            .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Modifiers;
+
+    fn key(key: &str, modifiers: Modifiers) -> Keystroke {
+        Keystroke {
+            modifiers,
+            key: key.into(),
+            key_char: None,
+        }
+    }
+
+    #[test]
+    fn key_presses_become_hotkeys() {
+        let alt = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let ctrl_shift = Modifiers {
+            control: true,
+            shift: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            hotkey_spec(&key("space", alt)).as_deref(),
+            Some("Alt+Space")
+        );
+        assert_eq!(
+            hotkey_spec(&key("k", ctrl_shift)).as_deref(),
+            Some("Ctrl+Shift+K")
+        );
+        assert_eq!(
+            hotkey_spec(&key("f9", Modifiers::default())).as_deref(),
+            Some("F9")
+        );
+        assert_eq!(hotkey_spec(&key("k", Modifiers::default())), None);
+        assert_eq!(hotkey_spec(&key("alt", alt)), None);
+    }
+
+    #[test]
+    fn line_breaks_round_trip() {
+        let text = "Best regards,\nSam";
+        assert_eq!(to_one_line(text), "Best regards,\\nSam");
+        assert_eq!(from_one_line(&to_one_line(text)), text);
+    }
+}

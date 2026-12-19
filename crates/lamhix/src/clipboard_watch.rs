@@ -26,21 +26,15 @@ impl Global for ClipboardHistory {}
 pub const DEFAULT_ENABLED: bool = cfg!(target_os = "windows");
 
 pub fn init(enabled: bool, cx: &mut App) {
-    let history = if enabled {
-        History::load(History::default_path())
-    } else {
-        History::default()
-    };
     cx.set_global(ClipboardHistory {
-        history,
-        enabled,
+        history: History::default(),
+        enabled: false,
         last_token: None,
         last_text: None,
     });
-    if !enabled {
-        log::info!("clipboard history is off");
-        return;
-    }
+    set_enabled(enabled, cx);
+    // Runs even while history is off (then it only checks the flag), so turning it on in
+    // settings takes effect at once.
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(POLL).await;
@@ -50,10 +44,36 @@ pub fn init(enabled: bool, cx: &mut App) {
     .detach();
 }
 
+/// Start or stop recording. Turning it on loads the saved history; turning it off keeps
+/// the file (clear it with the "Clear Clipboard History" command).
+pub fn set_enabled(enabled: bool, cx: &mut App) {
+    let state = cx.global_mut::<ClipboardHistory>();
+    if state.enabled == enabled {
+        if !enabled {
+            log::info!("clipboard history is off");
+        }
+        return;
+    }
+    state.enabled = enabled;
+    if enabled {
+        state.history = History::load(History::default_path());
+        // What is on the clipboard now was copied before; only later copies are recorded.
+        state.last_token = native::clipboard_token();
+        state.last_text = None;
+        log::info!("clipboard history is on");
+    } else {
+        state.history = History::default();
+        log::info!("clipboard history is off");
+    }
+}
+
 fn poll(cx: &mut App) {
+    if !cx.global::<ClipboardHistory>().enabled {
+        return;
+    }
     let token = native::clipboard_token();
     let state = cx.global::<ClipboardHistory>();
-    if !state.enabled || (token.is_some() && token == state.last_token) {
+    if token.is_some() && token == state.last_token {
         return;
     }
     let text = if native::clipboard_is_private() {

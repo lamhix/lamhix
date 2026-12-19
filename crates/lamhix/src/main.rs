@@ -22,6 +22,7 @@ mod ipc;
 mod launcher;
 mod native;
 mod rates;
+mod settings_view;
 mod text_input;
 mod timers;
 mod tray;
@@ -63,6 +64,7 @@ fn main() {
         .run(move |cx: &mut App| {
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
+            settings_view::bind_keys(cx);
             config::init(cx);
             catalog::init(cx);
             let settings = config::get(cx).clone();

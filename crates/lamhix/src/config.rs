@@ -39,16 +39,27 @@ pub fn get(cx: &App) -> &Settings {
     &cx.global::<Config>().settings
 }
 
+/// Where settings are kept (`None` without a config folder).
+pub fn path(cx: &App) -> Option<PathBuf> {
+    cx.global::<Config>().path.clone()
+}
+
 /// Reload if the file changed since it was read; apply what can change while running.
 pub fn reload_if_changed(cx: &mut App) {
     let config = cx.global::<Config>();
     let Some(path) = config.path.clone() else {
         return;
     };
-    let modified = settings::modified(&path);
-    if modified == config.modified {
-        return;
+    if settings::modified(&path) != config.modified {
+        reload(cx);
     }
+}
+
+/// Read the file again and apply what changed (after the settings screen saved it).
+pub fn reload(cx: &mut App) {
+    let Some(path) = cx.global::<Config>().path.clone() else {
+        return;
+    };
     let (settings, modified) = load(Some(&path));
     let old = std::mem::replace(&mut cx.global_mut::<Config>().settings, settings.clone());
     cx.global_mut::<Config>().modified = modified;
@@ -57,7 +68,12 @@ pub fn reload_if_changed(cx: &mut App) {
         crate::hotkey::rebind(&settings.hotkey, cx);
     }
     if old.clipboard_history != settings.clipboard_history {
-        log::warn!("restart Lamhix to turn clipboard history on or off");
+        crate::clipboard_watch::set_enabled(
+            settings
+                .clipboard_history
+                .unwrap_or(crate::clipboard_watch::DEFAULT_ENABLED),
+            cx,
+        );
     }
 }
 

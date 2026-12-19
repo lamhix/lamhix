@@ -22,6 +22,7 @@ use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
 use crate::native;
+use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
 
 actions!(
@@ -34,6 +35,7 @@ actions!(
         Quit,
         Rescan,
         ToggleActions,
+        OpenSettings,
         Quick1,
         Quick2,
         Quick3,
@@ -57,7 +59,7 @@ const RISE_STEPS: u32 = 8;
 
 /// The Lamhix mark (three circles, as in assets/mark.svg) drawn with GPUI shapes, so it is
 /// sharp at any size and screen scale. `side` is the width of its 64-unit square.
-fn mark(side: f32) -> impl IntoElement {
+pub(crate) fn mark(side: f32) -> impl IntoElement {
     let unit = side / 64.;
     let circle = |cx: f32, r: f32, color: u32| {
         div()
@@ -78,7 +80,7 @@ fn mark(side: f32) -> impl IntoElement {
 }
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
-mod colors {
+pub(crate) mod colors {
     //! One hue, olive, in several tones (it matches the icon), on a warm near-black.
     /// Translucent so the blurred desktop shows through (acrylic on Windows 11).
     pub const PANEL: u32 = 0x121410eb;
@@ -136,6 +138,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
         KeyBinding::new(primary!("r"), Rescan, Some(CONTEXT)),
         KeyBinding::new(primary!("k"), ToggleActions, Some(CONTEXT)),
+        KeyBinding::new(primary!(","), OpenSettings, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
     ]);
     cx.bind_keys(quick_bindings!(
@@ -214,6 +217,18 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
     } else {
         // Still being created: type it once the window exists.
         cx.default_global::<LauncherWindow>().pending_query = Some(text);
+    }
+}
+
+/// Show the launcher on its settings screen.
+pub fn show_settings(cx: &mut App) {
+    show(Instant::now(), cx);
+    if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        handle
+            .update(cx, |launcher, window, cx| {
+                launcher.open_settings(None, window, cx)
+            })
+            .ok();
     }
 }
 
@@ -317,6 +332,8 @@ pub struct Launcher {
     /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
     rise: Option<Task<()>>,
+    /// The settings screen, when it is showing in place of the search.
+    settings: Option<(Entity<SettingsView>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -371,6 +388,7 @@ impl Launcher {
             last_open: None,
             home,
             rise: None,
+            settings: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
@@ -383,6 +401,7 @@ impl Launcher {
 
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
         crate::config::reload_if_changed(cx);
+        self.settings = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         self.visible = true;
@@ -431,6 +450,9 @@ impl Launcher {
     }
 
     fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((settings, _)) = &self.settings {
+            settings.update(cx, |settings, cx| settings.stop_recording(cx));
+        }
         self.visible = false;
         self.was_active = false;
         if native::CAN_HIDE {
@@ -552,7 +574,30 @@ impl Launcher {
         self.launch(self.selected, window, cx);
     }
 
+    fn open_settings(
+        &mut self,
+        at: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.panel = None;
+        self.armed = None;
+        let view = cx.new(|cx| SettingsView::new(at, window, cx));
+        let closed = cx.subscribe_in(&view, window, |this, _, _: &SettingsClose, window, cx| {
+            this.settings = None;
+            // Settings may have changed what searches find (an extension, a snippet).
+            this.refresh(cx);
+            window.focus(&this.input.focus_handle(cx), cx);
+        });
+        self.settings = Some((view, closed));
+        log::info!("settings opened");
+        cx.notify();
+    }
+
     fn toggle_actions(&mut self, _: &ToggleActions, _: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.is_some() {
+            return;
+        }
         if self.panel.take().is_none()
             && let Some(item) = self.items.get(self.selected).cloned()
         {
@@ -567,6 +612,9 @@ impl Launcher {
     }
 
     fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.is_some() {
+            return;
+        }
         let Some(item) = self.items.get(ix).cloned() else {
             return;
         };
@@ -699,12 +747,7 @@ impl Launcher {
                 crate::tray::sync(cx);
                 self.hide(window, cx);
             }
-            Command::OpenSettings(_) => {
-                if let Err(err) = crate::config::open_in_editor(cx) {
-                    log::error!("could not open settings: {err:#}");
-                }
-                self.hide(window, cx);
-            }
+            Command::OpenSettings(at) => self.open_settings(at, window, cx),
             Command::Place(placement) => {
                 self.hide(window, cx);
                 native::place_previous_window(placement);
@@ -962,7 +1005,7 @@ fn glyph_tile(text: String) -> impl IntoElement {
         .child(text)
 }
 
-fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
+pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_none()
         .min_w(px(20.))
@@ -1099,7 +1142,28 @@ impl Render for Launcher {
                     .line_height(px(28.))
                     .child(self.input.clone()),
             )
-            .children(mode);
+            .children(mode)
+            .child(
+                div()
+                    .id("open-settings")
+                    .size(px(30.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(|button| button.bg(rgba(colors::HOVER)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_settings(None, window, cx)),
+                    )
+                    .child(
+                        svg()
+                            .path(crate::assets::SETTINGS_ICON)
+                            .size(px(18.))
+                            .text_color(rgb(colors::FAINT)),
+                    ),
+            );
 
         let footer = div()
             .h(px(40.))
@@ -1145,7 +1209,7 @@ impl Render for Launcher {
                     ),
             );
 
-        div()
+        let root = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
@@ -1154,6 +1218,11 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
             .on_action(cx.listener(Self::toggle_actions))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                if this.settings.is_none() {
+                    this.open_settings(None, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Quick1, w, cx| this.launch(0, w, cx)))
             .on_action(cx.listener(|this, _: &Quick2, w, cx| this.launch(1, w, cx)))
             .on_action(cx.listener(|this, _: &Quick3, w, cx| this.launch(2, w, cx)))
@@ -1172,25 +1241,29 @@ impl Render for Launcher {
             .border_color(rgba(colors::BORDER))
             .bg(rgba(colors::PANEL))
             .text_color(rgb(colors::TEXT))
-            .text_sm()
-            .child(header)
-            .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(list)
-                    .children(self.render_panel(cx)),
-            )
-            .child(footer)
-            .with_animation(
-                ElementId::NamedInteger("open".into(), self.shown),
-                Animation::new(OPEN_ANIMATION).with_easing(ease_out_quint()),
-                |panel, t| panel.opacity(0.35 + 0.65 * t),
-            )
+            .text_sm();
+        let root = match &self.settings {
+            Some((settings, _)) => root.child(settings.clone()),
+            None => root
+                .child(header)
+                .child(div().h(px(1.)).bg(rgba(colors::DIVIDER)))
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .child(list)
+                        .children(self.render_panel(cx)),
+                )
+                .child(footer),
+        };
+        root.with_animation(
+            ElementId::NamedInteger("open".into(), self.shown),
+            Animation::new(OPEN_ANIMATION).with_easing(ease_out_quint()),
+            |panel, t| panel.opacity(0.35 + 0.65 * t),
+        )
     }
 }
 

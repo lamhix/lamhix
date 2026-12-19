@@ -324,7 +324,7 @@ fn prayer_items(settings: &PrayerSettings) -> Vec<Item> {
                     crate::extensions::PRAYER,
                 ))),
             )
-            .subtitle("Add latitude and longitude under [prayer] in settings")
+            .subtitle("Choose your city in Settings, under Extensions")
             .kind("Prayer")
             .glyph(Glyph::Text("🕌".into())),
         ];

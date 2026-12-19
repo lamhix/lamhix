@@ -48,6 +48,23 @@ pub fn init(spec: &str, cx: &mut App) {
     .detach();
 }
 
+/// Let go of the hotkey while the settings screen records a new one, so pressing the old
+/// one there doesn't close the launcher. [`rebind`] takes it back.
+pub fn suspend(cx: &mut App) {
+    if !cx.has_global::<Registration>() {
+        return;
+    }
+    let registration = cx.global_mut::<Registration>();
+    if let Some(old) = registration.current.take() {
+        let _ = registration.manager.unregister(old);
+    }
+}
+
+/// Whether `spec` is a hotkey this platform can register.
+pub fn is_valid(spec: &str) -> bool {
+    spec.parse::<HotKey>().is_ok()
+}
+
 /// Register `spec` ("Ctrl+Shift+K") in place of the current hotkey. An invalid spec
 /// falls back to Alt+Space.
 pub fn rebind(spec: &str, cx: &mut App) {

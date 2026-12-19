@@ -8,6 +8,9 @@ use std::path::Path;
 
 use toml_edit::{DocumentMut, Item, Table};
 
+/// The settings file, parsed so it can be changed without losing comments.
+pub type Document = DocumentMut;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
     General,
@@ -72,8 +75,10 @@ pub enum Kind {
     Toggle {
         default: bool,
     },
+    /// One of a list; `default` is the value that applies while the key is unset.
     Choice {
         options: Options,
+        default: &'static str,
     },
     /// A key combination, recorded by pressing it.
     Hotkey {
@@ -106,7 +111,7 @@ fn engines() -> Vec<(String, String)> {
 }
 
 fn prayer_cities() -> Vec<(String, String)> {
-    let mut options = vec![(String::new(), "Automatic (from your time zone)".to_string())];
+    let mut options = vec![(String::new(), "Automatic".to_string())];
     options.extend(
         crate::prayer::cities()
             .into_iter()
@@ -116,7 +121,7 @@ fn prayer_cities() -> Vec<(String, String)> {
 }
 
 fn prayer_methods() -> Vec<(String, String)> {
-    let mut options = vec![(String::new(), "Automatic (by country)".to_string())];
+    let mut options = vec![(String::new(), "Automatic".to_string())];
     options.extend(
         crate::prayer::methods()
             .into_iter()
@@ -127,8 +132,8 @@ fn prayer_methods() -> Vec<(String, String)> {
 
 fn asr_options() -> Vec<(String, String)> {
     vec![
-        (String::new(), "Standard (Shafi'i, Maliki, Hanbali)".into()),
-        ("hanafi".into(), "Hanafi (later Asr)".into()),
+        (String::new(), "Standard".into()),
+        ("hanafi".into(), "Hanafi".into()),
     ]
 }
 
@@ -156,7 +161,10 @@ pub const FIELDS: &[Field] = &[
         key: "search_engine",
         label: "Web search",
         help: "Used by the last row of every search.",
-        kind: Kind::Choice { options: engines },
+        kind: Kind::Choice {
+            options: engines,
+            default: "google",
+        },
         extension: None,
     },
     Field {
@@ -174,9 +182,10 @@ pub const FIELDS: &[Field] = &[
         section: Section::Extensions,
         key: "prayer.city",
         label: "City",
-        help: "Where the times are for.",
+        help: "Where the times are for. Automatic uses the city of your time zone.",
         kind: Kind::Choice {
             options: prayer_cities,
+            default: "",
         },
         extension: Some("prayer"),
     },
@@ -184,9 +193,10 @@ pub const FIELDS: &[Field] = &[
         section: Section::Extensions,
         key: "prayer.method",
         label: "Calculation method",
-        help: "The angles used for Fajr and Isha.",
+        help: "How Fajr and Isha are worked out. Automatic picks your country's.",
         kind: Kind::Choice {
             options: prayer_methods,
+            default: "",
         },
         extension: Some("prayer"),
     },
@@ -194,9 +204,10 @@ pub const FIELDS: &[Field] = &[
         section: Section::Extensions,
         key: "prayer.asr",
         label: "Asr",
-        help: "Which school's Asr time to show.",
+        help: "Standard (Shafi'i, Maliki, Hanbali) or Hanafi, which is later.",
         kind: Kind::Choice {
             options: asr_options,
+            default: "",
         },
         extension: Some("prayer"),
     },
@@ -208,12 +219,39 @@ pub fn fields(section: Section) -> impl Iterator<Item = &'static Field> {
 
 // ---- reading and writing settings.toml -------------------------------------------------
 
-/// The settings file as an editable document; the template if it doesn't exist yet, and
-/// an empty one if it doesn't parse (the screen then starts from defaults).
-pub fn load(path: &Path) -> DocumentMut {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| crate::settings::TEMPLATE.into());
-    text.parse()
-        .unwrap_or_else(|_| crate::settings::TEMPLATE.parse().unwrap_or_default())
+/// The settings file as an editable document, the template if it doesn't exist yet. An
+/// error when it doesn't parse: the screen then leaves the file alone until it is fixed.
+pub fn load(path: &Path) -> Result<DocumentMut, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            crate::settings::TEMPLATE.to_string()
+        }
+        Err(err) => return Err(err.to_string()),
+    };
+    text.parse::<DocumentMut>()
+        .map_err(|err| err.to_string().trim().to_string())
+}
+
+/// What a field shows now: its value in the file, or its default.
+pub fn current(doc: &DocumentMut, field: &Field) -> String {
+    match field.kind {
+        Kind::Toggle { default } => get_bool(doc, field.key).unwrap_or(default).to_string(),
+        Kind::Choice { default, .. } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
+        Kind::Hotkey { default } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
+    }
+}
+
+/// The label of a choice's current value (the value itself if it isn't in the list).
+pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
+    let value = current(doc, field);
+    match field.kind {
+        Kind::Choice { options, .. } => options()
+            .into_iter()
+            .find(|(v, _)| v.eq_ignore_ascii_case(&value))
+            .map_or(value, |(_, label)| label),
+        _ => value,
+    }
 }
 
 pub fn save(path: &Path, doc: &DocumentMut) -> anyhow::Result<()> {
@@ -342,6 +380,15 @@ sig = "Best,\nSam"
     }
 
     #[test]
+    fn missing_file_is_the_template_and_a_broken_one_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        assert!(load(&path).unwrap().to_string().contains("[snippets]"));
+        std::fs::write(&path, "hotkey = ").unwrap();
+        assert!(load(&path).is_err());
+    }
+
+    #[test]
     fn empty_text_removes_and_entries_rename() {
         let mut doc: DocumentMut = FILE.parse().unwrap();
         set_str(&mut doc, "prayer.method", "egypt");
@@ -360,11 +407,16 @@ sig = "Best,\nSam"
     #[test]
     fn every_field_has_somewhere_to_go() {
         for field in FIELDS {
-            if let Kind::Choice { options } = field.kind {
+            if let Kind::Choice { options, .. } = field.kind {
                 assert!(!options().is_empty(), "{}", field.key);
             }
             assert!(!field.label.is_empty());
         }
         assert!(fields(Section::General).count() >= 3);
+        let doc: DocumentMut = FILE.parse().unwrap();
+        let engine = FIELDS.iter().find(|f| f.key == "search_engine").unwrap();
+        assert_eq!(current_label(&doc, engine), "Google");
+        let method = FIELDS.iter().find(|f| f.key == "prayer.method").unwrap();
+        assert_eq!(current_label(&doc, method), "Automatic");
     }
 }

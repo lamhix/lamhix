@@ -35,12 +35,14 @@ mod windows_tray {
     enum TrayAction {
         Toggle(Instant),
         Rescan,
+        Settings,
         ToggleAutostart,
         Quit,
     }
 
     pub fn init(cx: &mut App) {
         let open = MenuItem::with_id("open", "Open Lamhix\tAlt+Space", true, None);
+        let settings = MenuItem::with_id("settings", "Settings…", true, None);
         let rescan = MenuItem::with_id("rescan", "Rescan apps", true, None);
         let autostart_item = CheckMenuItem::with_id(
             "autostart",
@@ -53,6 +55,7 @@ mod windows_tray {
         let menu = Menu::new();
         let built = menu.append_items(&[
             &open,
+            &settings,
             &rescan,
             &PredefinedMenuItem::separator(),
             &autostart_item,
@@ -92,6 +95,7 @@ mod windows_tray {
             let action = match event.id.as_ref() {
                 "open" => TrayAction::Toggle(Instant::now()),
                 "rescan" => TrayAction::Rescan,
+                "settings" => TrayAction::Settings,
                 "autostart" => TrayAction::ToggleAutostart,
                 "quit" => TrayAction::Quit,
                 _ => return,
@@ -117,6 +121,7 @@ mod windows_tray {
             while let Ok(action) = rx.recv().await {
                 cx.update(|cx| match action {
                     TrayAction::Toggle(at) => launcher::toggle(at, cx),
+                    TrayAction::Settings => launcher::show_settings(cx),
                     TrayAction::Rescan => {
                         catalog::get(cx).update(cx, |_, cx| catalog::Catalog::rescan(cx))
                     }
