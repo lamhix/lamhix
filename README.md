@@ -90,6 +90,7 @@ Type more than app names:
 | `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows for now) |
 | `bluetooth`, `display`, `wifi` | Open that page of the system settings |
 | Your snippets, `;` | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
+| `extensions`, then `hi Sam` | Your own extensions: the folder, with an example that greets you |
 | `;sig` in any app (Windows) | Turns into the snippet called sig as you type, no launcher needed |
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
@@ -106,7 +107,10 @@ Right-click a result (or Ctrl+K / Cmd+K) for its other actions: show in folder, 
 pin to top…
 
 **Extensions** are features you turn on only if you want them. The first is Prayer Times
-(times, Qibla, Hijri date, with your city and calculation method).
+(times, Qibla, Hijri date, with your city and calculation method). You can also write
+your own in any language and drop it in the `extensions` folder: its keyword, a space,
+and the rows come from your program. It runs only while you use it. See
+[Writing an extension](docs/extensions.md).
 
 Everything is kept in `settings.toml` in your config folder (`%APPDATA%\lamhix`,
 `~/Library/Application Support/lamhix`, `~/.config/lamhix`), which you can also edit by hand;

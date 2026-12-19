@@ -215,6 +215,10 @@ Memory after a few minutes: about 100 MB.
     at once; with System, switching the system between light and dark (or typing `dark
     mode` in Lamhix) changes them too, while the launcher is open. Every accent colour
     tints the selected row, the cursor, matched letters and the logo.
+21. `extensions` and Enter opens the extensions folder with `hello` in it; `hi Sam`
+    lists "Hello, Sam!", "Say it louder" changes it to capitals, and the program
+    (python3, or powershell on Windows) is gone from the task manager once Lamhix
+    closes. Change its keyword in `extension.toml`: the new one works on the next open.
 
 ## 7. Lessons from the Windows run
 
