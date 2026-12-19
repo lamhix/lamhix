@@ -6,14 +6,33 @@ A fast, native launcher for Windows, macOS and Linux, built in Rust with [GPUI](
 
 ![Lamhix on Windows](docs/screenshot-windows.png)
 
-**Status:** early prototype: apps, commands, files, bookmarks, clipboard, snippets, maths, currency, prayer times, timers and window layouts.
+**Status:** early prototype: apps, commands, files, bookmarks, recent projects, clipboard,
+snippets, text tools, maths, currency, prayer times, timers, processes and window layouts.
 
-| Measured on Windows 11 (release build) | |
+| Measured with `lamhix bench` on Windows 11 (release build) | |
 |---|---|
 | Hotkey to first frame (window already running) | **8-10 ms** |
-| Memory | about 80 MB |
+| First open after starting | about 400 ms |
+| Building the results for a search | 0.1-0.2 ms |
+| Memory (working set, private) | about 86 MB, 82 MB (an empty GPUI window alone: 58 MB) |
 | Apps found (Start menu, Store, Steam, system tools) | 205 in 350 ms, then cached |
-| Icons | 2.3 s the first time, about 30 ms from cache |
+
+CI runs the same bench on Windows, macOS and Linux on every push and shows it in the run's
+summary (macOS: 2.4 ms to open again). Run it yourself with `lamhix bench out.json`.
+
+## Install
+
+Each release has a Windows installer (per user, no administrator rights), a macOS disk image
+and a Linux archive:
+
+- **Windows:** run `lamhix-…-windows-x64-setup.exe`. It starts Lamhix when you sign in unless
+  you untick that; press Alt+Space.
+- **macOS:** open the `.dmg` and drag Lamhix to Applications. It is not notarized yet, so open
+  it the first time with right-click > Open.
+- **Linux:** unpack the `.tar.gz` and run `./install.sh` (to `~/.local/bin`, with a menu entry;
+  `./install.sh --uninstall` removes it).
+
+A tag such as `v0.1.0` builds them all (`.github/workflows/release.yml`) and drafts the release.
 
 ## Try it
 
@@ -49,17 +68,21 @@ Type more than app names:
 | `إعدادات`, `حاسبة` | Settings, Calculator: Arabic words for apps |
 | `٣ × ٤`, `٥ km الى m` | Arabic digits and words work in maths too |
 | `lock`, `sleep`, `restart`, `قفل`, `إطفاء` | System commands (restart, shut down, sign out and emptying the bin ask for a second Enter) |
+| `volume up`, `mute`, `dark mode`, `الوضع الليلي` | Sound and light / dark appearance |
 | `yt lofi`, `gh gpui`, `wiki rust`, `maps cafe`, `g …`, `ddg …` | Search that site; any query ends with a web search row |
 | `github.com/lamhix`, `localhost:3000` | Open the address |
 | `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English |
 | `#ff8800`, `rgb(…)`, `hsl(…)` | The colour in every format, with a swatch |
 | `uuid`, `password 24`, `ip` | Generate or look up, Enter copies |
 | `b64 text`, `b64d …`, `urlencode …`, `urldecode …` | Encode and decode |
+| `json {…}`, `sha256 …`, `hash …`, `case my text`, `count …` | Format JSON, hash, change case (camel, snake, kebab…), count. Typed alone, they use the last copied text |
 | `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
 | `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
 | `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied, Enter pastes (Windows; opt-in elsewhere) |
 | `f invoice` | Files and folders in your home folder |
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
+| `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed; Enter opens it there |
+| `kill chrome`, `port 3000` | End a program (all its processes), or whatever listens on a port; Enter twice |
 | `100 usd to jod`, `50 دينار بالدولار` | Currency conversion with daily rates |
 | `prayer`, `مواعيد الصلاة`, `qibla`, `hijri` | Prayer times (next one marked), Qibla direction, Hijri date (an extension: turn it on in settings) |
 | `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels |
