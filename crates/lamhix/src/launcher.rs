@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context,
-    ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle, ImageSource,
-    KeyBinding, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, ScrollStrategy,
-    SharedString, StyledText, Subscription, Task, UniformListScrollHandle, Window,
+    DisplayId, ElementId, Entity, FocusHandle, Focusable, FontWeight, Global, HighlightStyle,
+    ImageSource, KeyBinding, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
+    ScrollStrategy, SharedString, StyledText, Subscription, Task, UniformListScrollHandle, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions,
     anchored, deferred, div, ease_out_quint, img, point, prelude::*, px, rgb, rgba, size, svg,
     transparent_black, uniform_list,
@@ -274,11 +274,16 @@ pub fn prewarm(cx: &mut App) {
     }
 }
 
-fn open(requested_at: Instant, show: bool, cx: &mut App) {
-    let mut bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
-    // The top edge on the screen's middle line: the results open downwards.
-    // It rises into place on show.
-    if let Some(display) = cx.primary_display() {
+/// Where the launcher rests on `display` (the primary one when `None` or gone), and the
+/// display it ended up on: centred across, its top edge on the screen's middle line,
+/// so the results open downwards. It rises into place on show.
+fn home_on(display: Option<DisplayId>, cx: &App) -> (Bounds<Pixels>, Option<DisplayId>) {
+    let display = display
+        .and_then(|id| cx.find_display(id))
+        .or_else(|| cx.primary_display());
+    let id = display.as_ref().map(|display| display.id());
+    let mut bounds = Bounds::centered(id, size(px(WIDTH), px(HEIGHT)), cx);
+    if let Some(display) = display {
         let screen = display.bounds();
         let visible = display.visible_bounds();
         bounds.origin.y = px(lamhix_core::placement::launcher_top(
@@ -290,6 +295,11 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
             8.,
         ));
     }
+    (bounds, id)
+}
+
+fn open(requested_at: Instant, show: bool, cx: &mut App) {
+    let (bounds, _) = home_on(None, cx);
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -370,6 +380,8 @@ pub struct Launcher {
     trim: Option<Task<()>>,
     /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
+    /// The display `home` is on: the one under the pointer when the launcher last showed.
+    display: Option<DisplayId>,
     rise: Option<Task<()>>,
     /// The title of the script whose output the rows show, while they do.
     output: Option<SharedString>,
@@ -455,6 +467,7 @@ impl Launcher {
             measured: None,
             trim: None,
             home,
+            display: None,
             rise: None,
             settings: None,
             output: None,
@@ -494,16 +507,9 @@ impl Launcher {
         self.visible = true;
         self.was_active = false;
         self.shown += 1;
+        // On the screen you are working on: the one under the pointer.
+        (self.home, self.display) = home_on(native::display_under_pointer(), cx);
         self.rise(window, cx);
-        // Logical pixels; the screenshot scripts in scripts/test read this line.
-        log::info!(
-            "window at {} {} {} {} scale {}",
-            f32::from(self.home.origin.x),
-            f32::from(self.home.origin.y),
-            f32::from(self.home.size.width),
-            f32::from(self.home.size.height),
-            window.scale_factor()
-        );
         native::set_visible(window, true, cx);
         window.activate_window();
         window.focus(&self.input.focus_handle(cx), cx);
@@ -513,12 +519,12 @@ impl Launcher {
 
     /// Start a few pixels low and glide up into place, easing out.
     fn rise(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let home = self.home;
+        let (home, display) = (self.home, self.display);
         let at = move |offset: f32| Bounds {
             origin: point(home.origin.x, home.origin.y + px(offset)),
             size: home.size,
         };
-        window.set_bounds(at(RISE), None);
+        window.set_bounds(at(RISE), display);
         self.rise = Some(cx.spawn_in(window, async move |this, cx| {
             for step in 1..=RISE_STEPS {
                 cx.background_executor()
@@ -527,12 +533,26 @@ impl Launcher {
                 let t = step as f32 / RISE_STEPS as f32;
                 let left = RISE * (1. - t).powi(3);
                 if this
-                    .update_in(cx, |_, window, _| window.set_bounds(at(left), None))
+                    .update_in(cx, |_, window, _| window.set_bounds(at(left), display))
                     .is_err()
                 {
-                    break;
+                    return;
                 }
             }
+            // Once in place, so the scale is the new display's. Logical pixels from the
+            // top left of the main display; the screenshot scripts in scripts/test read it.
+            let (x, y) = native::display_origin(display);
+            this.update_in(cx, |_, window, _| {
+                log::info!(
+                    "window at {} {} {} {} scale {}",
+                    x + f32::from(home.origin.x),
+                    y + f32::from(home.origin.y),
+                    f32::from(home.size.width),
+                    f32::from(home.size.height),
+                    window.scale_factor()
+                );
+            })
+            .ok();
         }));
     }
 

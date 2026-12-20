@@ -72,6 +72,95 @@ pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     log::warn!("window layouts are not available on this platform yet ({placement:?})");
 }
 
+/// The display under the mouse pointer, where Lamhix opens: the screen
+/// you are working on rather than always the main one. `None` where the pointer can't be
+/// read (Wayland hides it), which means the primary display.
+pub fn display_under_pointer() -> Option<gpui::DisplayId> {
+    #[cfg(target_os = "windows")]
+    return windows_impl::display_under_pointer();
+    #[cfg(target_os = "macos")]
+    return mac_display::under_pointer();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return None;
+}
+
+/// Where `display` starts in global coordinates, for the "window at" log line: GPUI gives
+/// macOS window bounds relative to their display, the test scripts capture the screen in
+/// global points. Windows bounds are global already.
+pub fn display_origin(display: Option<gpui::DisplayId>) -> (f32, f32) {
+    #[cfg(target_os = "macos")]
+    if let Some(display) = display {
+        return mac_display::origin(display);
+    }
+    let _ = display;
+    (0., 0.)
+}
+
+#[cfg(target_os = "macos")]
+mod mac_display {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGSize {
+        width: f64,
+        height: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGRect {
+        origin: CGPoint,
+        size: CGSize,
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreate(source: *const c_void) -> *mut c_void;
+        fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+        fn CGGetDisplaysWithPoint(
+            point: CGPoint,
+            max_displays: u32,
+            displays: *mut u32,
+            matching: *mut u32,
+        ) -> i32;
+        fn CGDisplayBounds(display: u32) -> CGRect;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const c_void);
+    }
+
+    /// GPUI's display ids on macOS are CoreGraphics display ids.
+    pub fn under_pointer() -> Option<gpui::DisplayId> {
+        // SAFETY: a null source makes a fresh event whose location is the pointer, in
+        // global display coordinates (top left of the main display is 0, 0); it is
+        // released once read. The display list has room for the one display asked for.
+        unsafe {
+            let event = CGEventCreate(std::ptr::null());
+            if event.is_null() {
+                return None;
+            }
+            let point = CGEventGetLocation(event);
+            CFRelease(event);
+            let (mut display, mut count) = (0u32, 0u32);
+            (CGGetDisplaysWithPoint(point, 1, &mut display, &mut count) == 0 && count == 1)
+                .then(|| gpui::DisplayId::new(display as u64))
+        }
+    }
+
+    pub fn origin(display: gpui::DisplayId) -> (f32, f32) {
+        // SAFETY: plain lookup by id; an unknown id gives an empty rectangle.
+        let bounds = unsafe { CGDisplayBounds(u64::from(display) as u32) };
+        (bounds.origin.x as f32, bounds.origin.y as f32)
+    }
+}
+
 /// A system notification, on its own thread so it never holds up the UI.
 pub fn notify(title: String, body: String) {
     std::thread::spawn(move || {
@@ -194,6 +283,20 @@ mod windows_impl {
     use windows::Win32::UI::WindowsAndMessaging::{
         SW_HIDE, SW_SHOW, SetForegroundWindow, ShowWindow,
     };
+
+    /// GPUI's display ids on Windows are monitor handles.
+    pub fn display_under_pointer() -> Option<gpui::DisplayId> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut point = POINT::default();
+        // SAFETY: plain Win32 calls with a valid out pointer.
+        unsafe {
+            GetCursorPos(&mut point).ok()?;
+            let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            (!monitor.is_invalid()).then(|| gpui::DisplayId::new(monitor.0 as u64))
+        }
+    }
 
     fn hwnd(window: &Window) -> Option<HWND> {
         match HasWindowHandle::window_handle(window).ok()?.as_raw() {
