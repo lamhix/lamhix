@@ -62,7 +62,7 @@ json	json [1,2]	Formatted JSON, 4 lines; Enter copies it	[ 1, 2 ]
 hash	sha256 abc	The SHA-256 of abc	ba7816bf
 case	case hello world	Title, camel, Pascal, snake, kebab and constant forms	Hello World
 projects	p 	Projects chip; folders from VS Code or Zed (or "No recent projects found")	
-kill	kill lamhix	Processes chip; lamhix.exe with its memory (Enter twice would end it)	
+kill	kill lamhix	Processes chip; the Lamhix you use with its memory (Enter twice would end it). The test copy hides its own process, so with no other Lamhix running it is empty	
 port	port 1	Ports chip; programs listening on ports starting with 1	
 extension	hi Sam	The example extension (from target/extensions/hello) greets: "Hello, Sam!", then "Say it louder"	Hello, Sam!
 extension-entry	hel	The Hello extension among the results (Enter types hi and a space)	

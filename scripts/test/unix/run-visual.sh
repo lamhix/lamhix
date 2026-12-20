@@ -13,8 +13,14 @@ start_lamhix "$log"
 printf 'id\tstatus\twant\tgot\n' >"$out/results.tsv"
 failed=0
 checked=0
-while IFS=$'\t' read -r id query want check; do
-    [[ -z "$id" || "$id" == \#* ]] && continue
+while IFS= read -r line; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    # Split on tabs by hand: `read` with IFS=$'\t' merges two tabs in a row, which
+    # shifts every field of a case with an empty query ("empty").
+    id="${line%%$'\t'*}"; line="${line#*$'\t'}"
+    query="${line%%$'\t'*}"; line="${line#*$'\t'}"
+    want="${line%%$'\t'*}"; check=""
+    [[ "$line" == *$'\t'* ]] && check="${line#*$'\t'}"
     "$exe" search "$query"
     sleep 0.7
     capture "$out/$id.png" "$log"
@@ -32,7 +38,8 @@ while IFS=$'\t' read -r id query want check; do
             printf 'FAIL %-18s wanted %s, first result %s\n' "$id" "'$check'" "'$first'"
         fi
     fi
-    printf '%s\t%s\t%s\t%s\n' "$id" "$status" "$check" "$got" >>"$out/results.tsv"
+    # "-" for no check: the report reads this with IFS=$'\t', which merges empty fields.
+    printf '%s\t%s\t%s\t%s\n' "$id" "$status" "${check:--}" "$got" >>"$out/results.tsv"
     "$exe" hide
     sleep 0.2
     printf '%-18s %s\n' "$id" "$want" >>"$out/expectations.txt"

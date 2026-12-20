@@ -28,11 +28,19 @@ step() { # $1 = name, rest = command
     fi
 }
 
+features=()
+# GPUI compiles its Metal shaders with Xcode's `metal` tool. Without Xcode (or with its
+# licence not yet accepted) build them at run time instead; the window looks the same.
+if [ "$(uname)" = Darwin ] && ! xcrun -f metal >/dev/null 2>&1; then
+    echo "No Metal compiler (Xcode): building with gpui_platform/runtime_shaders"
+    features=(--features gpui_platform/runtime_shaders)
+fi
+
 step "format" cargo fmt --all --check
-step "clippy" cargo clippy --workspace --all-targets -- -D warnings
+step "clippy" cargo clippy --workspace --all-targets ${features[@]+"${features[@]}"} -- -D warnings
 step "core tests" cargo test -p lamhix-core
-step "app tests" cargo test -p lamhix
-step "release build" cargo build --release -p lamhix
+step "app tests" cargo test -p lamhix ${features[@]+"${features[@]}"}
+step "release build" cargo build --release -p lamhix ${features[@]+"${features[@]}"}
 step "visual cases" bash "$here/run-visual.sh"
 if [[ " $* " == *" --interactive "* ]]; then
     step "key-press checks" bash "$here/run-interactive.sh"

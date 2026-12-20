@@ -34,16 +34,18 @@ Scripts live in `scripts/test/`:
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 
 The runners start the release build as a separate copy (`LAMHIX_INSTANCE=test`: its own
-single-instance socket) with the test settings, so the Lamhix you use keeps running. The
-copy can't take your hotkey; the scripts drive it with `lamhix search …` instead.
+single-instance socket and its own data folder, `lamhix-test`, for pins, usage and clipboard
+history) with the test settings, so the Lamhix you use keeps running and its data stays
+untouched. The copy can't take your hotkey; the scripts drive it with `lamhix search …`
+instead.
 
 ## 1. Static checks
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p lamhix-core        # 77 tests
-cargo test -p lamhix             # 3 tests
+cargo test -p lamhix-core        # 110 tests
+cargo test -p lamhix             # 9 tests
 ```
 
 The core also lints clean for the other two platforms from any machine:
@@ -62,6 +64,18 @@ the last run was green everywhere, macOS included.
 ```sh
 cargo build --release -p lamhix
 ```
+
+On macOS GPUI compiles its Metal shaders with Xcode's `metal` tool, so the plain build needs
+Xcode selected (`sudo xcode-select -s /Applications/Xcode.app`) with its licence accepted
+(`sudo xcodebuild -license`); the Command Line Tools alone have no `metal`. Without that,
+build the shaders at run time instead; the window looks the same:
+
+```sh
+cargo build --release -p lamhix --features gpui_platform/runtime_shaders
+```
+
+`run-all.sh` switches to this by itself when `xcrun -f metal` fails. GPUI also needs a recent
+stable Rust (1.97 was too old for it in December 2026; `rustup update stable`).
 
 Rebuild before every run: the runners use `target/release/lamhix` (or
 `$CARGO_TARGET_DIR/release/lamhix`), and an old binary gives confusing results.
@@ -116,6 +130,25 @@ What the Windows run showed, for comparison (all 49 cases as expected):
 - The footer shows the selected result's Enter action (Open, Copy, Paste, Run, Start, Go,
   Switch) and the open time: 3 to 15 ms.
 
+What the macOS run showed (macOS 27.2, Apple Silicon, December 2026; all 43 automatic checks
+passed, 63 cases):
+
+- Apps: 111 found (`/Applications`, `~/Applications`, `/System/Applications`), icons in
+  about 50 ms. Empty query lists apps alphabetically until some have been used. `vsc` →
+  Visual Studio Code after Recent Projects; `إعدادات` → System Settings.
+- Maths, units, currency, tools, prayer (Jerusalem guessed from the time zone), timers,
+  emoji, snippets, scripts, quicklinks, the extension (`hi Sam` → Hello, Sam!) and the
+  text tools: same results as Windows.
+- `w ` (Windows mode) shows "No results": not built for macOS yet, as expected.
+- `kill lamhix` is empty when no other Lamhix runs: the test copy hides its own process.
+- `port 1` lists node and Docker listeners through `lsof`.
+- Bookmarks: 0. Only Chromium browsers are read (Chrome, Brave, Edge, Vivaldi, Chromium);
+  Arc and Safari are not, and a Chrome that was never opened has no Bookmarks file.
+- Files: the index stops at its 250,000 limit in about 0.7 s (a home folder full of
+  repositories).
+- Open time: 2 to 30 ms; 90 ms for `kill` and `port`, which run `ps` and `lsof`.
+- Window: 720 × 468 points at 396, 206 on a 1920 × 1080 screen, scale 2.
+
 ## 4. Key-press run
 
 Windows does it all by itself:
@@ -148,11 +181,30 @@ bash scripts/test/unix/run-interactive.sh
 ```
 
 Open an empty text editor first (TextEdit, gedit, kate…) and click into it when the script
-asks; keys go to whatever is in front. macOS needs **Accessibility** for the terminal, Linux
-`xdotool` (X11) or `wtype` (Wayland). It checks the snippet paste, the action panel
-(`interactive-panel.png`), a 3-second timer, pin/unpin (`PIN_APP=…` to choose the app;
-Calculator on macOS, Files on Linux) and adding a snippet in the settings screen. Window layouts and the window switcher are Windows
-only for now, so they are not in this run.
+asks. macOS needs **Accessibility** for the app that runs the script, Linux `xdotool` (X11)
+or `wtype` (Wayland). It checks the snippet paste, the action panel
+(`interactive-panel.png`), pin/unpin (`PIN_APP=…` to choose the app; Calculator on macOS,
+Files on Linux), adding a snippet in the settings screen, a script command and, last, a
+3-second timer. Window layouts and the window switcher are Windows only for now, so they are
+not in this run.
+
+On macOS every key waits for Lamhix to be the front app (up to 3 s) and the run stops
+instead of pressing keys anywhere else; it also stops at once if Accessibility is missing.
+When the script runs inside another app through a helper process, the permission belongs
+to that helper, not to the app: add the helper in Accessibility (again after an update
+moves it).
+
+Reference output on macOS 27.2 (December 2026), with TextEdit reading "Best regards, / Sam"
+afterwards:
+
+```
+OK    snippet paste      Lamhix pasted (log)
+LOOK  action panel       interactive-panel.png: Open, Show in folder, Copy path, Pin to top
+OK    pin, unpin         interactive-pinned.png shows Calculator first with a star
+OK    settings screen    a snippet added there is in settings.toml
+OK    script command     interactive-script.png shows Hello, Sam! and مرحبا
+OK    timer              a notification should have appeared
+```
 
 ## 5. The log
 
@@ -175,7 +227,8 @@ Memory after a few minutes: about 100 MB.
 1. The hotkey (Alt+Space; Option+Space on macOS) opens and closes it, ten times quickly.
 2. It opens just above the middle of the screen and rises a little into place.
 3. You can type at once; clicking elsewhere hides it; focus goes back to your app.
-4. The icon: in the tray / menu bar, on `lamhix.exe` in Explorer, and in the notification.
+4. The icon: in the tray / menu bar, on `lamhix.exe` in Explorer, and in the notification
+   (on macOS the notification shows Script Editor's icon for now, see section 8).
 5. A timer's notification looks right and makes the usual sound.
 6. Ctrl+K (Cmd+K) panel: ↑ ↓ Enter work, Esc closes the panel first, then the window.
 7. `restart`: one Enter shows "Press Enter again" in orange; Esc cancels.
@@ -239,3 +292,36 @@ Memory after a few minutes: about 100 MB.
   those as key presses (they still type text), so a shortcut with a letter, such as recording
   Ctrl+Shift+L as the hotkey, must be sent with real key codes (`keybd_event`). A real
   keyboard is fine.
+
+## 8. Lessons from the macOS run
+
+- A Unix socket file stays behind when Lamhix is killed (the runners stop it with `pkill`),
+  and the next start could not listen on it: `lamhix search`, `lamhix toggle` and a second
+  start all said "not running". Lamhix now takes over a socket nobody answers on.
+- `read` with `IFS=$'\t'` merges two tabs in a row, so a case with an empty query (`empty`)
+  shifted every field. The Unix runner splits the tabs by hand.
+- The Unix runner did not copy the example extension, so `hi Sam` failed; it does now, like
+  the Windows one.
+- macOS lists apps whose names start with a dot (Karabiner's hidden helper) unless skipped;
+  Lamhix skips them, as Finder does.
+- Screen Recording is asked for by the app that runs the script (Terminal, Ghostty…),
+  not by Lamhix. Contact sheets need ffmpeg; without it,
+  `uv run --with pillow` and a few lines of Python do the same.
+- Key presses sent with one `osascript` each arrived late, out of step with the script:
+  the settings check ended in the wrong section and the pin check pinned on its second try.
+  `press` now sends all its keys in one `osascript`, with a short delay between them.
+- A guard that sends an empty keystroke passes even without Accessibility; a lone Shift
+  (key code 56) does not, and changes nothing in the front app.
+- The test copy used to share `frecency.json` (pins, usage) and `clipboard.json` with the
+  Lamhix you use, on Windows too: a run pinned Calculator for real and filled the clipboard
+  history. With `LAMHIX_INSTANCE` set they now live in `lamhix-<instance>`.
+- The Snippets section starts with "Expand in any app" now; the Windows runner already
+  pressed Down to reach "Add a snippet", the Unix one now does too.
+- **Fixed (macOS):** the first time Lamhix was shown after it had posted a notification (a
+  timer, a script command) it did not come to the front: the window appeared but keys still
+  went to the app you were in (3 times out of 3). `notify-rust`'s `mac-notification-sys`
+  passes the process off as Finder, since a bare binary has no bundle identifier. macOS now
+  posts notifications with `osascript -e 'display notification …'` from its own process
+  (`native::notify`): 9 shows out of 9 came to the front afterwards. The notification shows
+  Script Editor's icon (it showed Finder's before); a Lamhix icon needs the `.app` bundle
+  and the UserNotifications framework.

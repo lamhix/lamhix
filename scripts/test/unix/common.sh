@@ -18,6 +18,9 @@ start_lamhix() { # $1 = log file
     # Script commands live beside the settings file.
     rm -rf "$root/target/scripts"; mkdir -p "$root/target/scripts"
     cp "$root/scripts/test/scripts/"*.sh "$root/target/scripts/"
+    # And extensions: the example one, as the Windows runner does.
+    rm -rf "$root/target/extensions"; mkdir -p "$root/target/extensions/hello"
+    cp "$root/crates/lamhix-core/src/plugins/hello/"* "$root/target/extensions/hello/"
     LAMHIX_SETTINGS="$test_settings" RUST_LOG=lamhix=debug,lamhix_core=info \
         "$exe" --hidden 2>"$1" &
     sleep 6 # apps, icons, rates, bookmarks and the file index load
@@ -47,23 +50,44 @@ capture() {
     else echo "install maim or imagemagick for screenshots" >&2; fi
 }
 
-# Press keys in the front app. Names: Return, Down, Up, Right, Tab, Escape, ctrl+k and
-# ctrl+comma (cmd on macOS).
+# On macOS keys go to whatever is in front, and Lamhix shown by `lamhix search` is not always
+# in front at once. Every key in these runs is meant for Lamhix, so wait for it to be in
+# front (up to 3 s) and stop the run rather than press keys in another app.
+lamhix_in_front() {
+    [ "$(uname)" = Darwin ] || return 0
+    local front
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        front=$(osascript -e 'tell application "System Events" to get name of first process whose frontmost is true')
+        [ "$front" = lamhix ] && return 0
+        sleep 0.2
+    done
+    echo "STOP: $front is in front, not Lamhix; no keys were pressed" >&2
+    pkill -f -- "$exe --hidden" 2>/dev/null
+    exit 1
+}
+
+# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, ctrl+k and ctrl+comma
+# (cmd on macOS).
 press() {
     if [ "$(uname)" = Darwin ]; then
+        lamhix_in_front
+        # One osascript for all the keys: each start takes a moment, and keys sent one by
+        # one arrived late and out of step with the script.
+        local script='tell application "System Events"'
         for key in "$@"; do
             case "$key" in
-                Return) osascript -e 'tell application "System Events" to key code 36' ;;
-                Down) osascript -e 'tell application "System Events" to key code 125' ;;
-                Up) osascript -e 'tell application "System Events" to key code 126' ;;
-                Right) osascript -e 'tell application "System Events" to key code 124' ;;
-                Tab) osascript -e 'tell application "System Events" to key code 48' ;;
-                Escape) osascript -e 'tell application "System Events" to key code 53' ;;
-                ctrl+k) osascript -e 'tell application "System Events" to keystroke "k" using command down' ;;
-                ctrl+comma) osascript -e 'tell application "System Events" to keystroke "," using command down' ;;
+                Return) script+=$'\n key code 36' ;;
+                Down) script+=$'\n key code 125' ;;
+                Up) script+=$'\n key code 126' ;;
+                Right) script+=$'\n key code 124' ;;
+                Tab) script+=$'\n key code 48' ;;
+                Escape) script+=$'\n key code 53' ;;
+                ctrl+k) script+=$'\n keystroke "k" using command down' ;;
+                ctrl+comma) script+=$'\n keystroke "," using command down' ;;
             esac
-            sleep 0.2
+            script+=$'\n delay 0.3'
         done
+        osascript -e "$script"$'\nend tell'
     elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
         for key in "$@"; do
             case "$key" in
@@ -78,9 +102,10 @@ press() {
     fi
 }
 
-# Type text into the front app.
+# Type text into Lamhix.
 type_text() {
     if [ "$(uname)" = Darwin ]; then
+        lamhix_in_front
         osascript -e "tell application \"System Events\" to keystroke \"$1\""
     elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
         wtype "$1"

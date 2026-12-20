@@ -9,6 +9,14 @@
 # Linux: xdotool (X11) or wtype (Wayland).
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
+# Without Accessibility every key press fails and each check reports a confusing FAIL.
+# Shift on its own changes nothing in the front app, so it is a safe probe. (An empty
+# keystroke is not: it succeeds even without the permission.)
+if [ "$(uname)" = Darwin ] && ! osascript -e 'tell application "System Events" to key code 56' >/dev/null 2>&1; then
+    echo "Allow Accessibility for the app running this script (System Settings > Privacy &"
+    echo "Security > Accessibility: Terminal, Ghostty…), then run it again."
+    exit 1
+fi
 log="$out/lamhix-interactive.log"
 start_lamhix "$log"
 fails=0
@@ -29,9 +37,6 @@ capture "$out/interactive-panel.png" "$log"
 press Escape Escape
 result "LOOK" "action panel" "interactive-panel.png: Open, Show in folder, Copy path, Pin to top"
 
-"$exe" search "timer 3s"; sleep 0.7; press Return; sleep 5
-grep -qE "timer [0-9]+ done" "$log" && result OK "timer" "a notification should have appeared" \
-    || result FAIL "timer" "no 'timer done' in the log"
 
 app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
 "$exe" search "$app"; sleep 0.7; press ctrl+k Up Return; "$exe" hide; sleep 0.4
@@ -40,8 +45,9 @@ app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
 pins=$(grep -oE "launcher\] (pinned|unpinned)" "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
-# Settings screen: Ctrl+, (Cmd+,), Snippets is two sections right, Add, name, Tab, text.
-"$exe" search ""; sleep 0.7; press ctrl+comma Right Right Return
+# Settings screen: Ctrl+, (Cmd+,), Snippets is two sections right, Down past "Expand in
+# any app" to "Add a snippet", Enter, name, Tab, text.
+"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Down Return; sleep 0.5
 type_text "tst"; press Tab; type_text "Hello from settings"; press Return; sleep 0.5
 capture "$out/interactive-settings.png" "$log"
 press Escape; "$exe" hide
@@ -55,5 +61,9 @@ press Escape; "$exe" hide
 grep -q "script output: Hello, Sam!" "$log" \
     && result OK "script command" "interactive-script.png shows Hello, Sam! and مرحبا" \
     || result FAIL "script command" "no 'script output: Hello, Sam!' in the log"
+# The timer last, so its notification is never on screen during the other checks.
+"$exe" search "timer 3s"; sleep 0.7; press Return; sleep 5
+grep -qE "timer [0-9]+ done" "$log" && result OK "timer" "a notification should have appeared" \
+    || result FAIL "timer" "no 'timer done' in the log"
 pkill -f -- "$exe --hidden" 2>/dev/null || true
 [ "$fails" -eq 0 ]
