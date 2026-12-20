@@ -81,7 +81,7 @@ accent = "olive"
 # auto_update = true
 
 # Typing ; and a snippet's name in any app (;sig) turns it into the snippet.
-# Unset means on for Windows, the only system it works on so far.
+# Unset means on for Windows and macOS (Accessibility allowed), where it works so far.
 # snippet_expansion = true
 
 # Type the name on the left, press Enter, and the right side opens:

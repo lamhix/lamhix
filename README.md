@@ -108,7 +108,7 @@ Type more than app names:
 | `bluetooth`, `display`, `wifi` | Open that page of the system settings |
 | Your snippets, `;` | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `extensions`, then `hi Sam` | Your own extensions: the folder, with an example that greets you |
-| `;sig` in any app (Windows) | Turns into the snippet called sig as you type, no launcher needed |
+| `;sig` in any app (Windows, macOS) | Turns into the snippet called sig as you type, no launcher needed |
 | `w ` | Switch to an open window (Windows for now) |
 | Your aliases | Whatever you mapped them to in settings |
 | `jira 123` (an alias with `{query}`) | A quicklink: the address with what you typed in place of `{query}` |

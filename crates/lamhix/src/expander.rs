@@ -6,20 +6,27 @@
 //! is swallowed and the keyword's erasing and the snippet are sent in its place with
 //! `SendInput`: nothing the user types next can slip in between, and the clipboard is left
 //! alone. A mouse hook forgets the typing on every click (the caret moved). Both
-//! hooks exist only while the option is on and there are snippets. Other systems: not yet.
+//! hooks exist only while the option is on and there are snippets.
+//!
+//! macOS: the same with a Core Graphics event tap (Accessibility permission): the key that
+//! ends the keyword is dropped and the erasing and the snippet are posted in its place.
+//! Linux: not yet.
 
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
 
 /// On by default only where it works.
-pub const DEFAULT_ENABLED: bool = cfg!(target_os = "windows");
+pub const DEFAULT_ENABLED: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 #[derive(Default)]
 struct Expander {
     /// The hooks' thread, while it runs.
     #[cfg(target_os = "windows")]
     thread: Option<u32>,
+    /// The event tap's thread, while it runs.
+    #[cfg(target_os = "macos")]
+    running: bool,
 }
 impl Global for Expander {}
 
@@ -51,7 +58,21 @@ pub fn apply(cx: &mut App) {
             _ => {}
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_impl::set_snippets(snippets);
+        let state = cx.global_mut::<Expander>();
+        match (enabled, state.running) {
+            (true, false) => state.running = mac_impl::start(),
+            (false, true) => {
+                mac_impl::stop();
+                state.running = false;
+                log::info!("snippet keywords are off");
+            }
+            _ => {}
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     if enabled {
         let _ = snippets;
         log::info!("snippet keywords in other apps are not available on this system yet");
@@ -376,6 +397,333 @@ mod windows_impl {
         }
         unsafe {
             SendInput(&inputs, size_of::<INPUT>() as i32);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac_impl {
+    use std::collections::BTreeMap;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use lamhix_core::snippets::{self, Expansion, Typed};
+
+    type Ref = *mut c_void;
+    type TapCallback = extern "C" fn(proxy: Ref, kind: u32, event: Ref, user: Ref) -> Ref;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventTapCreate(
+            tap: u32,
+            place: u32,
+            options: u32,
+            events: u64,
+            callback: TapCallback,
+            user: Ref,
+        ) -> Ref;
+        fn CGEventTapEnable(tap: Ref, enable: bool);
+        fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
+        fn CGEventSetIntegerValueField(event: Ref, field: u32, value: i64);
+        fn CGEventGetFlags(event: Ref) -> u64;
+        fn CGEventSetFlags(event: Ref, flags: u64);
+        fn CGEventKeyboardGetUnicodeString(event: Ref, max: usize, len: *mut usize, s: *mut u16);
+        fn CGEventKeyboardSetUnicodeString(event: Ref, len: usize, s: *const u16);
+        fn CGEventSourceCreate(state: i32) -> Ref;
+        fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
+        fn CGEventPost(tap: u32, event: Ref);
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFRunLoopCommonModes: *const c_void;
+        fn CFMachPortCreateRunLoopSource(alloc: *const c_void, port: Ref, order: isize) -> Ref;
+        fn CFRunLoopGetCurrent() -> Ref;
+        fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: *const c_void);
+        fn CFRunLoopRun();
+        fn CFRunLoopStop(run_loop: Ref);
+        fn CFRelease(cf: *const c_void);
+    }
+
+    const SESSION_TAP: u32 = 1;
+    const HEAD_INSERT: u32 = 0;
+    const TAP_DEFAULT: u32 = 0;
+    const KEY_DOWN: u32 = 10;
+    const LEFT_DOWN: u32 = 1;
+    const RIGHT_DOWN: u32 = 3;
+    const OTHER_DOWN: u32 = 25;
+    const DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
+    const DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
+    const FIELD_KEYCODE: u32 = 9;
+    const FIELD_TARGET_PID: u32 = 40;
+    const FIELD_USER_DATA: u32 = 42;
+    const FLAG_SHIFT: u64 = 1 << 17;
+    const FLAG_CONTROL: u64 = 1 << 18;
+    const FLAG_COMMAND: u64 = 1 << 20;
+    const KEY_RETURN: u16 = 36;
+    const KEY_TAB: u16 = 48;
+    const KEY_DELETE: u16 = 51;
+    /// kCGEventSourceStatePrivate: our keys don't pick up the modifiers being held.
+    const PRIVATE_STATE: i32 = -1;
+    /// Tags the keys we post, to tell them from the user's.
+    const MARK: i64 = 0x4C4D_4858; // "LMHX"
+
+    /// The snippets and their keywords (lowercased names), set by [`super::apply`].
+    static SNIPPETS: Mutex<(BTreeMap<String, String>, Vec<String>)> =
+        Mutex::new((BTreeMap::new(), Vec::new()));
+    static TYPED: Mutex<Typed> = Mutex::new(Typed::new());
+    /// The process typed in; another one starts over.
+    static TARGET: AtomicI64 = AtomicI64::new(0);
+    /// The tap and its thread's run loop, while running.
+    static TAP: AtomicUsize = AtomicUsize::new(0);
+    static RUN_LOOP: AtomicUsize = AtomicUsize::new(0);
+    static STOP: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_snippets(snippets: BTreeMap<String, String>) {
+        let keywords = snippets::keywords(&snippets);
+        *SNIPPETS.lock().unwrap() = (snippets, keywords);
+    }
+
+    fn forget() {
+        if let Ok(mut typed) = TYPED.lock() {
+            typed.reset();
+        }
+    }
+
+    /// Watch typing on a thread of its own. Without Accessibility the tap can't be made:
+    /// say so once and try again every few seconds, so allowing it takes effect.
+    pub fn start() -> bool {
+        STOP.store(false, Ordering::Relaxed);
+        let spawned = std::thread::Builder::new()
+            .name("snippet keywords".into())
+            .spawn(|| {
+                let mask =
+                    (1u64 << KEY_DOWN) | (1 << LEFT_DOWN) | (1 << RIGHT_DOWN) | (1 << OTHER_DOWN);
+                let mut told = false;
+                let tap = loop {
+                    if STOP.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let tap = unsafe {
+                        CGEventTapCreate(
+                            SESSION_TAP,
+                            HEAD_INSERT,
+                            TAP_DEFAULT,
+                            mask,
+                            on_event,
+                            std::ptr::null_mut(),
+                        )
+                    };
+                    if !tap.is_null() {
+                        break tap;
+                    }
+                    if !told {
+                        told = true;
+                        log::warn!("snippet keywords need Accessibility for Lamhix");
+                        crate::native::notify(
+                            "Lamhix can't expand snippets yet".into(),
+                            "Allow Lamhix in System Settings > Privacy & Security > \
+                             Accessibility; ;name then turns into the snippet in any app."
+                                .into(),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_secs(5));
+                };
+                unsafe {
+                    let source = CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
+                    let run_loop = CFRunLoopGetCurrent();
+                    CFRunLoopAddSource(run_loop, source, kCFRunLoopCommonModes);
+                    TAP.store(tap as usize, Ordering::Relaxed);
+                    RUN_LOOP.store(run_loop as usize, Ordering::Relaxed);
+                    CGEventTapEnable(tap, true);
+                    log::info!("snippet keywords are on");
+                    // Stopped from `stop` (a stop asked before this point is seen here).
+                    if !STOP.load(Ordering::Relaxed) {
+                        CFRunLoopRun();
+                    }
+                    CGEventTapEnable(tap, false);
+                    TAP.store(0, Ordering::Relaxed);
+                    RUN_LOOP.store(0, Ordering::Relaxed);
+                    CFRelease(source);
+                    CFRelease(tap);
+                }
+            });
+        match spawned {
+            Ok(_) => true,
+            Err(err) => {
+                log::error!("could not start watching for snippet keywords: {err}");
+                false
+            }
+        }
+    }
+
+    pub fn stop() {
+        STOP.store(true, Ordering::Relaxed);
+        let run_loop = RUN_LOOP.load(Ordering::Relaxed);
+        if run_loop != 0 {
+            unsafe { CFRunLoopStop(run_loop as Ref) };
+        }
+        forget();
+    }
+
+    extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
+        match kind {
+            // macOS turns a slow or interrupted tap off; turn it back on.
+            DISABLED_BY_TIMEOUT | DISABLED_BY_USER_INPUT => {
+                let tap = TAP.load(Ordering::Relaxed);
+                if tap != 0 {
+                    unsafe { CGEventTapEnable(tap as Ref, true) };
+                }
+                event
+            }
+            // A click moves the caret.
+            LEFT_DOWN | RIGHT_DOWN | OTHER_DOWN => {
+                forget();
+                event
+            }
+            KEY_DOWN => {
+                if on_key(event) {
+                    std::ptr::null_mut()
+                } else {
+                    event
+                }
+            }
+            _ => event,
+        }
+    }
+
+    /// Follow one key press; true to drop it (the key that ends a keyword).
+    fn on_key(event: Ref) -> bool {
+        // Our own typing comes back through here.
+        if unsafe { CGEventGetIntegerValueField(event, FIELD_USER_DATA) } == MARK {
+            return false;
+        }
+        let Ok(mut typed) = TYPED.lock() else {
+            return false;
+        };
+        let target = unsafe { CGEventGetIntegerValueField(event, FIELD_TARGET_PID) };
+        if TARGET.swap(target, Ordering::Relaxed) != target {
+            typed.reset();
+        }
+        // Lamhix's own search box lists snippets already.
+        if crate::native::launcher_visible() || target == i64::from(std::process::id()) {
+            typed.reset();
+            return false;
+        }
+        let key = unsafe { CGEventGetIntegerValueField(event, FIELD_KEYCODE) } as u16;
+        if key == KEY_DELETE {
+            typed.backspace();
+            return false;
+        }
+        // Shortcuts, not typing. (Option types characters on a Mac.)
+        let flags = unsafe { CGEventGetFlags(event) };
+        if flags & (FLAG_COMMAND | FLAG_CONTROL) != 0 {
+            typed.reset();
+            return false;
+        }
+        let Some(c) = character(event) else {
+            typed.reset();
+            return false;
+        };
+        let Ok(snippets) = SNIPPETS.lock() else {
+            return false;
+        };
+        let Some(expansion) = typed.push(c, &snippets.1) else {
+            return false;
+        };
+        let Some(text) = snippets::by_keyword(&snippets.0, &expansion.keyword) else {
+            return false;
+        };
+        let clipboard = text.contains("{clipboard}").then(read_clipboard).flatten();
+        let text = snippets::expand(text, clipboard.as_deref());
+        type_out(&expansion, &text);
+        log::info!("expanded ;{}", expansion.keyword);
+        // Dropped either way: the space that ended it, or the keyword's last character.
+        true
+    }
+
+    /// The character the key types, with the keyboard layout in use.
+    fn character(event: Ref) -> Option<char> {
+        let mut buf = [0u16; 4];
+        let mut len = 0usize;
+        unsafe { CGEventKeyboardGetUnicodeString(event, buf.len(), &mut len, buf.as_mut_ptr()) };
+        let mut chars = char::decode_utf16(buf[..len.min(buf.len())].iter().copied());
+        let c = chars.next()?.ok()?;
+        (chars.next().is_none() && !c.is_control()).then_some(c)
+    }
+
+    fn read_clipboard() -> Option<String> {
+        let out = std::process::Command::new("pbpaste").output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn post_key(source: Ref, key: u16, flags: u64, text: Option<&[u16]>) {
+        for down in [true, false] {
+            unsafe {
+                let event = CGEventCreateKeyboardEvent(source, key, down);
+                if event.is_null() {
+                    return;
+                }
+                CGEventSetFlags(event, flags);
+                if let Some(text) = text {
+                    CGEventKeyboardSetUnicodeString(event, text.len(), text.as_ptr());
+                }
+                CGEventSetIntegerValueField(event, FIELD_USER_DATA, MARK);
+                CGEventPost(SESSION_TAP, event);
+                CFRelease(event);
+            }
+        }
+    }
+
+    /// Erase the keyword and type `text` in place of the key being pressed (dropped, so
+    /// the keyword's last character never arrives). New lines are Shift+Return: a new
+    /// line in chat apps too, rather than "send".
+    fn type_out(expansion: &Expansion, text: &str) {
+        let erase = if expansion.then_space {
+            expansion.erase
+        } else {
+            expansion.erase - 1
+        };
+        let source = unsafe { CGEventSourceCreate(PRIVATE_STATE) };
+        for _ in 0..erase {
+            post_key(source, KEY_DELETE, 0, None);
+        }
+        let space = if expansion.then_space { " " } else { "" };
+        let mut run: Vec<u16> = Vec::new();
+        let flush = |run: &mut Vec<u16>| {
+            // Apps take a limited number of characters per key event.
+            for chunk in run.chunks(16) {
+                post_key(source, 0, 0, Some(chunk));
+            }
+            run.clear();
+        };
+        for c in text.chars().chain(space.chars()) {
+            match c {
+                '\r' => {}
+                '\n' => {
+                    flush(&mut run);
+                    post_key(source, KEY_RETURN, FLAG_SHIFT, None);
+                }
+                '\t' => {
+                    flush(&mut run);
+                    post_key(source, KEY_TAB, 0, None);
+                }
+                c => {
+                    let mut units = [0u16; 2];
+                    // Never split a pair of UTF-16 halves across events.
+                    if run.len() + c.len_utf16() > 16 {
+                        flush(&mut run);
+                    }
+                    run.extend_from_slice(c.encode_utf16(&mut units));
+                }
+            }
+        }
+        flush(&mut run);
+        if !source.is_null() {
+            unsafe { CFRelease(source) };
         }
     }
 }

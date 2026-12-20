@@ -272,6 +272,8 @@ Memory after a few minutes: about 100 MB.
 19. With a snippet `sig`, type `;sig` in Notepad, a browser field and a chat app: it turns
     into the snippet, and a new line in it doesn't send the chat message. In Lamhix's own
     search box `;sig` only lists it. Off in Settings > Snippets: `;sig` stays as typed.
+    On macOS it needs Accessibility for Lamhix; without it a notification says so, and
+    allowing it takes effect within a few seconds.
 20. Settings > General > Theme: Light and Dark change the launcher and the settings screen
     at once; with System, switching the system between light and dark (or typing `dark
     mode` in Lamhix) changes them too, while the launcher is open. Every accent colour
@@ -366,3 +368,8 @@ Memory after a few minutes: about 100 MB.
   installed app is "Lamhix") is on screen before pressing keys.
 - ChatGPT's desktop app holds Option+Space. A combination another app holds never
   reaches Lamhix, not even while recording a hotkey in Settings, which says so now.
+- Snippet keywords now work on macOS too, through a Core Graphics event tap (needs
+  Accessibility). Typing `hi ;sig ok` into TextEdit with real key events gave
+  "Hi Best regards," / "Sam ok". Pasting now posts Cmd+V the same way instead of asking
+  System Events through osascript, which also needed Automation permission: with
+  Accessibility allowed, pasting from the installed app still did nothing.

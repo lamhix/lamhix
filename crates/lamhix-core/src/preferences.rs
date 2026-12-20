@@ -242,9 +242,9 @@ pub const FIELDS: &[Field] = &[
         key: "snippet_expansion",
         label: "Expand in any app",
         help: "Type ; and a snippet's name anywhere (;sig) and it turns into the text. \
-               Windows for now.",
+               Windows and macOS.",
         kind: Kind::Toggle {
-            default: cfg!(windows),
+            default: cfg!(any(windows, target_os = "macos")),
         },
         extension: None,
     },

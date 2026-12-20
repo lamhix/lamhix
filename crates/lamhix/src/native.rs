@@ -11,7 +11,15 @@ use gpui::{App, Window};
 pub const CAN_HIDE: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 /// Hide or show `window` without destroying it. Showing also brings it to the front.
+/// Whether the launcher is on screen (the snippet watcher leaves its search box alone).
+static LAUNCHER_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn launcher_visible() -> bool {
+    LAUNCHER_VISIBLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
+    LAUNCHER_VISIBLE.store(visible, std::sync::atomic::Ordering::Relaxed);
     #[cfg(target_os = "windows")]
     {
         let _ = &cx;
@@ -95,6 +103,68 @@ pub fn display_origin(display: Option<gpui::DisplayId>) -> (f32, f32) {
     }
     let _ = display;
     (0., 0.)
+}
+
+#[cfg(target_os = "macos")]
+mod mac_keys {
+    //! Cmd+V sent to the system as a key press, as the keyboard would. Only Accessibility is
+    //! needed; going through System Events (osascript) also needed Automation, which macOS
+    //! rarely asks a background app for, so pasting failed with Accessibility allowed.
+
+    use std::ffi::c_void;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceCreate(state: i32) -> *mut c_void;
+        fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> *mut c_void;
+        fn CGEventSetFlags(event: *mut c_void, flags: u64);
+        fn CGEventPost(tap: u32, event: *mut c_void);
+    }
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(cf: *const c_void);
+    }
+
+    /// kVK_ANSI_V: the V key's position; with Command held, macOS reads it as Cmd+V in
+    /// non-Latin layouts too.
+    const KEY_V: u16 = 9;
+    const FLAG_COMMAND: u64 = 1 << 20;
+    const HID_EVENT_TAP: u32 = 0;
+    const HID_SYSTEM_STATE: i32 = 1;
+
+    pub fn paste() {
+        // Without the permission the key press would vanish without a word.
+        if !unsafe { AXIsProcessTrusted() } {
+            log::warn!("could not paste: Accessibility is not allowed for Lamhix");
+            super::notify(
+                "Lamhix can't paste yet".into(),
+                "Allow Lamhix in System Settings > Privacy & Security > Accessibility. \
+                 The text is on the clipboard: press Cmd+V."
+                    .into(),
+            );
+            return;
+        }
+        unsafe {
+            let source = CGEventSourceCreate(HID_SYSTEM_STATE);
+            for down in [true, false] {
+                let event = CGEventCreateKeyboardEvent(source, KEY_V, down);
+                if event.is_null() {
+                    log::warn!("could not paste: no key event");
+                    break;
+                }
+                CGEventSetFlags(event, FLAG_COMMAND);
+                CGEventPost(HID_EVENT_TAP, event);
+                CFRelease(event);
+            }
+            if !source.is_null() {
+                CFRelease(source);
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -211,15 +281,7 @@ pub fn paste_keystroke() {
     #[cfg(target_os = "windows")]
     windows_impl::paste_keystroke();
     #[cfg(target_os = "macos")]
-    {
-        let script = r#"tell application "System Events" to keystroke "v" using command down"#;
-        if let Err(err) = std::process::Command::new("osascript")
-            .args(["-e", script])
-            .spawn()
-        {
-            log::warn!("could not paste: {err}");
-        }
-    }
+    mac_keys::paste();
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
