@@ -14,6 +14,7 @@ pub const CAN_HIDE: bool = cfg!(any(target_os = "windows", target_os = "macos"))
 /// Whether the launcher is on screen (the snippet watcher leaves its search box alone).
 static LAUNCHER_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(target_os = "macos")]
 pub fn launcher_visible() -> bool {
     LAUNCHER_VISIBLE.load(std::sync::atomic::Ordering::Relaxed)
 }
