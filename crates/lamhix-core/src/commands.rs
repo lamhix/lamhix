@@ -27,6 +27,8 @@ pub enum Command {
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
+    /// Look for a newer release and install it.
+    CheckForUpdates,
     /// Move the window that was in front before Lamhix opened.
     Place(crate::placement::Placement),
 }
@@ -488,6 +490,15 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["quit", "exit", "close lamhix", "اغلاق لمحه", "خروج"],
         glyph: "✕",
         target: Target::Run(Command::Quit),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:update",
+        title: "Check for Updates",
+        subtitle: "Install the latest version of Lamhix",
+        keywords: &["update", "upgrade", "new version", "تحديث لمحه", "تحديثات"],
+        glyph: "⬆",
+        target: Target::Run(Command::CheckForUpdates),
         confirm: false,
     },
     Spec {

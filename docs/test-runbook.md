@@ -44,7 +44,7 @@ instead.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p lamhix-core        # 114 tests
+cargo test -p lamhix-core        # 120 tests
 cargo test -p lamhix             # 9 tests
 ```
 
@@ -278,6 +278,24 @@ Memory after a few minutes: about 100 MB.
     lists "Hello, Sam!", "Say it louder" changes it to capitals, and the program
     (python3, or powershell on Windows) is gone from the task manager once Lamhix
     closes. Change its keyword in `extension.toml`: the new one works on the next open.
+
+22. Updates, with a published release newer than the installed one (bump `version` in
+    `Cargo.toml`, tag, publish the draft):
+    - **Check for Updates** on a copy installed from the previous release: "Updating
+      Lamhix to …", then it closes and comes back hidden with "Lamhix is up to date /
+      Updated to …". The hotkey still works; on macOS, check paste still does (see the
+      Accessibility note in the README).
+    - Windows: the installer runs silently and starts Lamhix again by itself.
+    - Linux: `~/.local/bin/lamhix` is the new one; start at login is as it was.
+    - A copy from `cargo run` says the new version is out and opens the release page.
+    - With the launcher open or a timer running, the update waits until both are done.
+
+    The macOS path was tried end to end against a stand-in server (`LAMHIX_UPDATE_API`
+    pointing at a local server that serves `releases/latest`, the disk image and
+    `SHA256SUMS`): the app in a test folder was swapped for the new one, the disk image
+    was detached, and the new copy started with `--hidden --updated` and the test
+    copy's variables. A wrong checksum left the app as it was, and the next automatic
+    check did not install the same version again.
 
 ## 7. Lessons from the Windows run
 

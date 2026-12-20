@@ -220,6 +220,14 @@ pub fn show_settings(cx: &mut App) {
 }
 
 /// Hide the launcher if it is showing.
+/// Whether the launcher window is on screen.
+pub fn is_visible(cx: &App) -> bool {
+    cx.try_global::<LauncherWindow>()
+        .and_then(|state| state.handle)
+        .and_then(|handle| handle.read(cx).ok())
+        .is_some_and(|launcher| launcher.visible)
+}
+
 pub fn hide(cx: &mut App) {
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
         handle
@@ -1164,6 +1172,10 @@ impl Launcher {
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.input.update(cx, |input, cx| input.clear(cx));
+            }
+            Command::CheckForUpdates => {
+                crate::updater::check_now(cx);
+                self.hide(window, cx);
             }
             other => log::warn!("{other:?} is not available yet"),
         }

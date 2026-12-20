@@ -6,6 +6,7 @@
 //! - `lamhix --hidden`: start without showing the window (for autostart).
 //! - `lamhix toggle | show | hide`: control the running one (bind these on Wayland).
 //! - `lamhix search <text>`: show it with `<text>` already typed.
+//! - `lamhix update`: install the latest release (through the running copy if there is one).
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
 //! - `lamhix bench [file]`: measure opening, searching and memory, write them as JSON.
 
@@ -33,6 +34,7 @@ mod text_input;
 mod theme;
 mod timers;
 mod tray;
+mod updater;
 
 use std::time::Instant;
 
@@ -47,8 +49,15 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if let Some(command) = ipc::Command::parse(&args.join(" ")) {
+        let update = command == ipc::Command::Update;
         if ipc::send(command) {
+            if update {
+                println!("Lamhix is checking for updates; it shows what it finds.");
+            }
             return;
+        }
+        if update {
+            std::process::exit(updater::command_line());
         }
         eprintln!("Lamhix is not running. Start it with `lamhix --hidden`.");
         std::process::exit(1);
@@ -59,6 +68,8 @@ fn main() {
     let bench = (args.first().map(String::as_str) == Some("bench"))
         .then(|| bench::out_path(args.get(1).map(String::as_str)));
     let start_hidden = args.iter().any(|arg| arg == "--hidden");
+    // Started again by an update.
+    let updated = args.iter().any(|arg| arg == "--updated");
     // Single instance: hand over to the copy that is already running. A bench runs beside
     // it, without the hotkey, tray or socket.
     if bench.is_none() && ipc::is_running() {
@@ -101,6 +112,10 @@ fn main() {
             }
             ipc::serve(cx);
             tray::init(cx);
+            updater::init(cx);
+            if updated {
+                updater::announce_updated();
+            }
             if start_hidden {
                 launcher::prewarm(cx);
             } else {

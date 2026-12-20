@@ -34,6 +34,8 @@ pub struct Settings {
     pub prayer: crate::prayer::PrayerSettings,
     /// Which extensions are on, e.g. `prayer = true`. All are off until turned on.
     pub extensions: BTreeMap<String, bool>,
+    /// Look for new releases and install them while Lamhix is hidden. Unset: on.
+    pub auto_update: Option<bool>,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             snippet_expansion: None,
             prayer: Default::default(),
             extensions: BTreeMap::new(),
+            auto_update: None,
         }
     }
 }
@@ -71,6 +74,10 @@ accent = "olive"
 # Keep a history of copied text (type "clip " to search it).
 # Unset means on for Windows, which skips copies password managers mark private.
 # clipboard_history = true
+
+# Look for new versions of Lamhix and install them while it is hidden (on unless set to
+# false). "Check for Updates" in Lamhix and `lamhix update` work either way.
+# auto_update = true
 
 # Typing ; and a snippet's name in any app (;sig) turns it into the snippet.
 # Unset means on for Windows, the only system it works on so far.

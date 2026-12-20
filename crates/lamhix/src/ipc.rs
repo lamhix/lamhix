@@ -22,6 +22,8 @@ pub enum Command {
     Hide,
     /// Show the launcher with this text already typed.
     Search(String),
+    /// Check for a new release now and install it (`lamhix update`).
+    Update,
 }
 
 impl Command {
@@ -35,6 +37,7 @@ impl Command {
             "show" => Some(Self::Show),
             "hide" => Some(Self::Hide),
             "search" => Some(Self::Search(rest.trim_start().to_string())),
+            "update" => Some(Self::Update),
             _ => None,
         }
     }
@@ -46,6 +49,7 @@ impl Command {
             Self::Hide => "hide".into(),
             // One command per line: keep the text on it.
             Self::Search(text) => format!("search {}", text.replace(['\n', '\r'], " ")),
+            Self::Update => "update".into(),
         }
     }
 }
@@ -123,6 +127,7 @@ pub fn serve(cx: &mut App) {
                 Command::Show => launcher::show(at, cx),
                 Command::Hide => launcher::hide(cx),
                 Command::Search(text) => launcher::search(text, at, cx),
+                Command::Update => crate::updater::check_now(cx),
             });
         }
     })

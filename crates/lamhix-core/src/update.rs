@@ -1,0 +1,312 @@
+//! Updates from GitHub releases: which release is newer, which of its files fits this
+//! system, its checksum, and whether this copy of Lamhix can replace itself. No network or
+//! files here; the app fetches, downloads and installs.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// The repository whose releases Lamhix updates from.
+pub const REPO: &str = "lamhix/lamhix";
+
+/// `https://api.github.com`, or `LAMHIX_UPDATE_API` (a test server standing in for it).
+pub fn api_base() -> String {
+    std::env::var("LAMHIX_UPDATE_API")
+        .ok()
+        .filter(|base| !base.is_empty())
+        .unwrap_or_else(|| "https://api.github.com".into())
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// The latest published release (drafts and pre-releases are skipped by GitHub).
+pub fn latest_url() -> String {
+    format!("{}/repos/{REPO}/releases/latest", api_base())
+}
+
+/// The release, as GitHub's API describes it (only what Lamhix uses).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Release {
+    pub tag_name: String,
+    /// The release's page, for a copy that can't update itself.
+    pub html_url: String,
+    #[serde(default)]
+    pub assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Asset {
+    pub name: String,
+    /// The API address: with `Accept: application/octet-stream` it serves the file, from
+    /// private repositories too when a token is sent.
+    pub url: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+impl Release {
+    pub fn parse(json: &str) -> anyhow::Result<Self> {
+        Ok(serde_json::from_str(json)?)
+    }
+
+    /// The version without the leading "v".
+    pub fn version(&self) -> &str {
+        self.tag_name.trim_start_matches('v')
+    }
+
+    pub fn asset(&self, name: &str) -> Option<&Asset> {
+        self.assets.iter().find(|asset| asset.name == name)
+    }
+}
+
+/// "1.2.3" or "v1.2.3" as numbers; a pre-release ("1.2.3-beta") is not a version to move to.
+pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.trim().trim_start_matches('v').split('.');
+    let version = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    parts.next().is_none().then_some(version)
+}
+
+/// Whether `latest` is a newer version than `current`.
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    match (parse_version(latest), parse_version(current)) {
+        (Some(latest), Some(current)) => latest > current,
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl Os {
+    pub fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// The release file for `os`, as `.github/workflows/release.yml` names it.
+pub fn asset_name(os: Os, version: &str) -> String {
+    match os {
+        Os::Windows => format!("lamhix-{version}-windows-x64-setup.exe"),
+        Os::MacOs => format!("lamhix-{version}-macos-universal.dmg"),
+        Os::Linux => format!("lamhix-{version}-linux-x86_64.tar.gz"),
+    }
+}
+
+/// The SHA-256 of `name` in a `SHA256SUMS` file (`sha256sum` output: hash, two spaces or
+/// " *", name), lower case.
+pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hash, file) = line.split_once(char::is_whitespace)?;
+        let file = file.trim_start().trim_start_matches('*');
+        (file == name && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
+    })
+}
+
+/// The SHA-256 of a file, lower case hex, read in chunks (release files are megabytes).
+pub fn sha256_file(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+/// How this copy of Lamhix was installed, which decides whether it can update itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Install {
+    /// macOS: the `Lamhix.app` bundle (from the disk image), replaced as a whole.
+    MacBundle(PathBuf),
+    /// Windows: the per-user installer's folder; a newer installer runs over it.
+    WindowsInstaller(PathBuf),
+    /// Linux: `install.sh`'s copy in `~/.local/bin`; the new binary replaces it.
+    LinuxLocal(PathBuf),
+    /// Built from source (`cargo install`, `target/release`) or unpacked by hand: it tells
+    /// you about new versions but never replaces itself.
+    Other,
+}
+
+impl Install {
+    pub fn can_update(&self) -> bool {
+        !matches!(self, Self::Other)
+    }
+}
+
+/// Work out [`Install`] from the running program's path. `has_uninstaller` says whether
+/// the Inno Setup uninstaller (`unins000.exe`) sits beside it, and `local_bin` is
+/// `install.sh`'s target folder (`$XDG_BIN_HOME` or `~/.local/bin`).
+pub fn install_kind(
+    os: Os,
+    exe: &Path,
+    has_uninstaller: bool,
+    local_bin: Option<&Path>,
+) -> Install {
+    match os {
+        Os::MacOs => {
+            // .../Lamhix.app/Contents/MacOS/lamhix
+            let macos = exe.parent();
+            let contents = macos.and_then(Path::parent);
+            let bundle = contents.and_then(Path::parent);
+            match (macos, contents, bundle) {
+                (Some(m), Some(c), Some(b))
+                    if m.file_name().is_some_and(|n| n == "MacOS")
+                        && c.file_name().is_some_and(|n| n == "Contents")
+                        && b.extension().is_some_and(|e| e == "app") =>
+                {
+                    Install::MacBundle(b.to_path_buf())
+                }
+                _ => Install::Other,
+            }
+        }
+        Os::Windows => match exe.parent() {
+            Some(dir) if has_uninstaller => Install::WindowsInstaller(dir.to_path_buf()),
+            _ => Install::Other,
+        },
+        Os::Linux => match local_bin {
+            Some(bin) if exe.parent() == Some(bin) => Install::LinuxLocal(exe.to_path_buf()),
+            _ => Install::Other,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(is_newer("v0.1.0", "0.0.9"));
+        assert!(is_newer("0.10.0", "0.9.0"));
+        assert!(is_newer("1.0.0", "0.99.99"));
+        assert!(!is_newer("v0.1.0", "0.1.0"));
+        assert!(!is_newer("0.1.0", "0.2.0"));
+        // Not a plain version: never offered.
+        assert!(!is_newer("v0.2.0-beta", "0.1.0"));
+        assert!(!is_newer("nightly", "0.1.0"));
+        assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
+        assert_eq!(parse_version("1.2"), None);
+        assert_eq!(parse_version("1.2.3.4"), None);
+    }
+
+    #[test]
+    fn reads_a_release_from_the_api() {
+        let json = r#"{
+            "tag_name": "v0.2.0",
+            "html_url": "https://github.com/lamhix/lamhix/releases/tag/v0.2.0",
+            "draft": false,
+            "assets": [
+                {"name": "SHA256SUMS", "url": "https://api.github.com/a/1", "size": 300},
+                {"name": "lamhix-0.2.0-macos-universal.dmg", "url": "https://api.github.com/a/2", "size": 9000000}
+            ]
+        }"#;
+        let release = Release::parse(json).unwrap();
+        assert_eq!(release.version(), "0.2.0");
+        let dmg = release
+            .asset(&asset_name(Os::MacOs, release.version()))
+            .unwrap();
+        assert_eq!(dmg.url, "https://api.github.com/a/2");
+        assert!(release.asset(&asset_name(Os::Windows, "0.2.0")).is_none());
+    }
+
+    #[test]
+    fn asset_names_match_the_release_workflow() {
+        assert_eq!(
+            asset_name(Os::Windows, "0.2.0"),
+            "lamhix-0.2.0-windows-x64-setup.exe"
+        );
+        assert_eq!(
+            asset_name(Os::MacOs, "0.2.0"),
+            "lamhix-0.2.0-macos-universal.dmg"
+        );
+        assert_eq!(
+            asset_name(Os::Linux, "0.2.0"),
+            "lamhix-0.2.0-linux-x86_64.tar.gz"
+        );
+    }
+
+    #[test]
+    fn finds_a_checksum() {
+        let hash = "a".repeat(64);
+        let sums = format!(
+            "{} lamhix-0.2.0-windows-x64.zip\n{hash}  lamhix-0.2.0-macos-universal.dmg\n",
+            "b".repeat(64)
+        );
+        assert_eq!(
+            checksum_for(&sums, "lamhix-0.2.0-macos-universal.dmg"),
+            Some(hash.clone())
+        );
+        assert_eq!(
+            checksum_for(&format!("{hash} *x.dmg"), "x.dmg"),
+            Some(hash.clone())
+        );
+        assert_eq!(
+            checksum_for(&sums, "lamhix-0.2.0-linux-x86_64.tar.gz"),
+            None
+        );
+        assert_eq!(checksum_for("short  x.dmg", "x.dmg"), None);
+    }
+
+    #[test]
+    fn hashes_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("abc");
+        std::fs::write(&path, "abc").unwrap();
+        assert_eq!(
+            sha256_file(&path).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn knows_how_it_was_installed() {
+        let exe = Path::new("/Applications/Lamhix.app/Contents/MacOS/lamhix");
+        assert_eq!(
+            install_kind(Os::MacOs, exe, false, None),
+            Install::MacBundle("/Applications/Lamhix.app".into())
+        );
+        let cargo = Path::new("/Users/me/.cargo/bin/lamhix");
+        assert_eq!(install_kind(Os::MacOs, cargo, false, None), Install::Other);
+
+        let exe = Path::new(r"C:\Users\me\AppData\Local\Programs\Lamhix\lamhix.exe");
+        assert!(install_kind(Os::Windows, exe, true, None).can_update());
+        assert_eq!(install_kind(Os::Windows, exe, false, None), Install::Other);
+
+        let bin = Path::new("/home/me/.local/bin");
+        let exe = Path::new("/home/me/.local/bin/lamhix");
+        assert_eq!(
+            install_kind(Os::Linux, exe, false, Some(bin)),
+            Install::LinuxLocal(exe.into())
+        );
+        let built = Path::new("/home/me/lamhix/target/release/lamhix");
+        assert_eq!(
+            install_kind(Os::Linux, built, false, Some(bin)),
+            Install::Other
+        );
+    }
+}

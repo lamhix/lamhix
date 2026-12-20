@@ -18,7 +18,8 @@ mkdir -p "$bin" "$data/applications" "$data/icons/hicolor/256x256/apps"
 install -m 755 "$here/lamhix" "$bin/lamhix"
 install -m 644 "$here/lamhix.desktop" "$data/applications/lamhix.desktop"
 install -m 644 "$here/lamhix.png" "$data/icons/hicolor/256x256/apps/lamhix.png"
-"$bin/lamhix" autostart on >/dev/null 2>&1 || true
+# An update (LAMHIX_UPDATING) leaves start-at-login as you set it.
+[ -n "$LAMHIX_UPDATING" ] || "$bin/lamhix" autostart on >/dev/null 2>&1 || true
 echo "Lamhix installed in $bin. It starts when you sign in; run 'lamhix' to start it now."
 case ":$PATH:" in
     *":$bin:"*) ;;

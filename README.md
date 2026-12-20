@@ -33,7 +33,23 @@ and a Linux archive:
 - **Linux:** unpack the `.tar.gz` and run `./install.sh` (to `~/.local/bin`, with a menu entry;
   `./install.sh --uninstall` removes it).
 
-A tag such as `v0.1.0` builds them all (`.github/workflows/release.yml`) and drafts the release.
+A tag such as `v0.1.0` builds them all (`.github/workflows/release.yml`) and drafts the release;
+publishing the draft is what makes it an update.
+
+### Updates
+
+A copy installed from a release keeps itself up to date: a minute after it starts and every
+six hours it asks GitHub for the latest published release, downloads this system's file,
+checks it against the release's `SHA256SUMS`, and once the launcher is hidden and no timer
+is running, puts it in place and starts again ("Lamhix is up to date" says it worked).
+**Check for Updates** in Lamhix, or `lamhix update` in a terminal, does it now.
+`auto_update = false` in settings (Settings > General > Update automatically) leaves it to
+those two. A copy built from source only tells you a new version is out.
+
+While the repository is private, Lamhix needs a token to see its releases: `GITHUB_TOKEN`
+or `GH_TOKEN`, or the GitHub CLI's login (`gh auth login`), which it finds on its own.
+On macOS the app is signed ad hoc for now, so after an update macOS may ask again for
+Accessibility (needed for pasting snippets): remove Lamhix there and add it back.
 
 ## Try it
 
@@ -43,6 +59,7 @@ cargo run --release -p lamhix -- --hidden   # start in the background (what auto
 lamhix toggle                               # show/hide the running copy (also: show, hide)
 lamhix search "5 km to mi"                  # show it with text already typed
 lamhix autostart on                         # start at login (off, or no argument to check)
+lamhix update                               # install the latest release now
 ```
 
 Starting Lamhix again shows the copy that is already running. On Wayland, bind `lamhix toggle`

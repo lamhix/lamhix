@@ -50,6 +50,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\lamhix.exe"; Description: "Open Lamhix now (then press Alt+Space any time)"; Flags: nowait postinstall skipifsilent
+; Lamhix updating itself runs this installer silently: start the new version again.
+Filename: "{app}\lamhix.exe"; Parameters: "--hidden --updated"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM lamhix.exe /F"; Flags: runhidden; RunOnceId: "StopLamhix"

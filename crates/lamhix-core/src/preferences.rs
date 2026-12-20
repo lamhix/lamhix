@@ -218,6 +218,15 @@ pub const FIELDS: &[Field] = &[
         extension: None,
     },
     Field {
+        section: Section::General,
+        key: "auto_update",
+        label: "Update automatically",
+        help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
+               either way.",
+        kind: Kind::Toggle { default: true },
+        extension: None,
+    },
+    Field {
         section: Section::Clipboard,
         key: "clipboard_history",
         label: "Clipboard history",
