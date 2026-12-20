@@ -51,6 +51,18 @@ or `GH_TOKEN`, or the GitHub CLI's login (`gh auth login`), which it finds on it
 On macOS the app is signed ad hoc for now, so after an update macOS may ask again for
 Accessibility (needed for pasting snippets): remove Lamhix there and add it back.
 
+### The first open
+
+A new install opens on a short welcome tour: the hotkey, Accessibility on macOS (with its
+live state), searching, snippets and the rest, each with examples to try (a click types one
+in; "Back to the tour" in the footer returns). **Welcome Tour** in Lamhix shows it again.
+Someone who used Lamhix before it had a tour doesn't get it; after an update Lamhix shows
+only the "What's new" part of that release's notes, and nothing for a release that only
+fixes things. What was seen is kept in `welcome.json` in Lamhix's data folder.
+
+Release notes for that: a `## What's new` heading, then one line per change, each starting
+with its gist in bold (`- **Faster file search.** …`).
+
 ## Try it
 
 ```sh

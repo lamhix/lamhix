@@ -301,6 +301,21 @@ Memory after a few minutes: about 100 MB.
     copy's variables. A wrong checksum left the app as it was, and the next automatic
     check did not install the same version again.
 
+23. Welcome tour and "What's new". Test copies skip both unless `LAMHIX_WELCOME=1`; give
+    the copy a new `LAMHIX_INSTANCE` so its data folder doesn't exist yet:
+    - A new install opens on the tour even when started with `--hidden`. Enter and the
+      arrow keys move through it, Esc skips it; a click on an example types it into the
+      search and the footer offers "Back to the tour · n of m" (× ends it). Hiding the
+      launcher half way brings the tour back at the same step on the next open.
+    - Started again after it: no tour. A data folder without `welcome.json` (someone who
+      used Lamhix before): no tour either.
+    - With `welcome.json` saying an older version, start with `--hidden --updated` and
+      `LAMHIX_UPDATE_API` at a server serving `repos/lamhix/lamhix/releases/tags/v<this
+      version>`: the next open shows its "What's new" lines; Got it, and it doesn't come
+      back. A release without a `## What's new` heading shows nothing.
+    - **Welcome Tour** in the search opens it again. On macOS, the Accessibility step
+      turns to "Allowed" within a second of switching Lamhix on in System Settings.
+
 ## 7. Lessons from the Windows run
 
 - Never send keys to "whatever is in front" without checking what that is. A first try
