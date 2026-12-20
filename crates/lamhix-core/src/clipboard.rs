@@ -12,8 +12,6 @@ use crate::search::Searcher;
 
 /// Typing this first shows clipboard history.
 pub const PREFIX: &str = "clip ";
-/// The same in Arabic, as typed with either spelling of the last letter.
-const PREFIXES_AR: [&str; 2] = ["حافظة ", "حافظه "];
 pub const MAX_CLIPS: usize = 200;
 /// Longer copies (a whole file, a log) are skipped.
 const MAX_CHARS: usize = 100_000;
@@ -99,11 +97,9 @@ pub fn save_to(path: &Path, clips: &[Clip]) -> anyhow::Result<()> {
 
 /// Clipboard rows for a query that starts with [`PREFIX`]; `None` for other queries.
 pub fn search(searcher: &mut Searcher, query: &str, clips: &[Clip], now: u64) -> Option<Vec<Item>> {
-    let start = query.trim_start();
-    let rest = std::iter::once(PREFIX)
-        .chain(PREFIXES_AR)
-        .find_map(|prefix| start.strip_prefix(prefix))?
-        .trim();
+    // "clip ", or a language's word for it ("حافظة ").
+    let words = &crate::lang::get().words.clipboard;
+    let rest = crate::lang::after_word(query, &[PREFIX.trim()], words)?.trim();
     let frecency = crate::frecency::Frecency::default();
     let mut scored: Vec<(&Clip, f32)> = clips
         .iter()

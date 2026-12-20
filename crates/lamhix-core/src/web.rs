@@ -127,13 +127,11 @@ pub fn prefixed(query: &str) -> Option<Item> {
     Some(search_item(site, rest))
 }
 
-/// Translate: `tr hello` into Arabic, `tr مرحبا` into English.
+/// Translate: `tr hello` into Arabic, `tr مرحبا` (or a language's word: `ترجم مرحبا`)
+/// into English.
 pub fn translate(query: &str) -> Option<Item> {
-    let rest = query
-        .trim_start()
-        .strip_prefix("tr ")
-        .or_else(|| query.trim_start().strip_prefix("ترجم "))?
-        .trim();
+    let words = &crate::lang::get().words.translate;
+    let rest = crate::lang::after_word(query, &["tr"], words)?.trim();
     if rest.is_empty() {
         return None;
     }

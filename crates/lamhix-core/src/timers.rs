@@ -12,7 +12,8 @@ pub struct Timer {
     pub seconds: u64,
 }
 
-const WORDS: &[&str] = &["timer", "timers", "مؤقت", "موقت", "المؤقت", "عداد"];
+/// The word that starts a timer, in English (other languages: `lang.rs`).
+const WORDS: &[&str] = &["timer", "timers"];
 
 /// "25m", "1h30m", "90s", "25 min", "1.5h", "10 دقائق" → seconds, plus whatever text
 /// follows (the label). A number without a unit is minutes.
@@ -75,15 +76,25 @@ fn number_parts(word: &str) -> Option<Option<Vec<Part>>> {
 }
 
 fn unit_seconds(unit: &str) -> Option<f64> {
-    let unit = crate::layouts::normalize_arabic(unit);
-    Some(match unit.as_str() {
-        "s" | "sec" | "secs" | "second" | "seconds" | "ث" | "ثانيه" | "ثواني" => 1.,
-        "m" | "min" | "mins" | "minute" | "minutes" | "د" | "دقيقه" | "دقائق" | "دقايق" => {
-            60.
-        }
-        "h" | "hr" | "hrs" | "hour" | "hours" | "س" | "ساعه" | "ساعات" => 3600.,
-        _ => return None,
-    })
+    use crate::lang::is_word;
+    let words = &crate::lang::get().words;
+    if is_word(
+        unit,
+        &["s", "sec", "secs", "second", "seconds"],
+        &words.seconds,
+    ) {
+        Some(1.)
+    } else if is_word(
+        unit,
+        &["m", "min", "mins", "minute", "minutes"],
+        &words.minutes,
+    ) {
+        Some(60.)
+    } else if is_word(unit, &["h", "hr", "hrs", "hour", "hours"], &words.hours) {
+        Some(3600.)
+    } else {
+        None
+    }
 }
 
 pub fn format_seconds(total: u64) -> String {
@@ -104,9 +115,7 @@ pub fn answers(query: &str, running: &[Timer], now: u64) -> Vec<Item> {
     else {
         return Vec::new();
     };
-    if !WORDS.contains(&crate::layouts::normalize_arabic(&word.to_lowercase()).as_str())
-        && !WORDS.contains(&word.to_lowercase().as_str())
-    {
+    if !crate::lang::is_word(word, WORDS, &crate::lang::get().words.timer) {
         return Vec::new();
     }
     let clock = Glyph::Text("⏱".into());
@@ -179,6 +188,11 @@ mod tests {
         assert_eq!(parse_duration("10"), Some((600, String::new())));
         assert_eq!(parse_duration("1.5h"), Some((5400, String::new())));
         assert_eq!(parse_duration("١٠ دقائق"), Some((600, String::new())));
+        // A word for "to" in the label stays as written.
+        assert_eq!(
+            parse_duration("٥ دقيقة في المطبخ"),
+            Some((300, "في المطبخ".into()))
+        );
         assert_eq!(parse_duration("tea"), None);
         assert_eq!(parse_duration("5x"), None);
     }

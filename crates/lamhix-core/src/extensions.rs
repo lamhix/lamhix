@@ -11,7 +11,7 @@ pub struct Extension {
     pub glyph: &'static str,
     /// What to type once it is on.
     pub try_it: &'static str,
-    /// Words that show a "turn it on" row while it is off.
+    /// Words that show a "turn it on" row while it is off. Other languages: `lang.rs`.
     pub hints: &'static [&'static str],
 }
 
@@ -35,14 +35,6 @@ pub const ALL: &[Extension] = &[Extension {
         "athan",
         "qibla",
         "hijri",
-        "صلاه",
-        "الصلاه",
-        "مواعيد الصلاه",
-        "اوقات الصلاه",
-        "اذان",
-        "قبله",
-        "القبله",
-        "هجري",
     ],
 }];
 
@@ -53,9 +45,10 @@ pub fn get(id: &str) -> Option<&'static Extension> {
 /// While an extension is off, its words show one row that opens settings to turn it on.
 pub fn hint(query: &str, is_on: impl Fn(&str) -> bool) -> Option<Item> {
     let q = crate::layouts::normalize_arabic(&query.trim().to_lowercase());
-    let ext = ALL
-        .iter()
-        .find(|e| !is_on(e.id) && e.hints.contains(&q.as_str()))?;
+    let ext = ALL.iter().find(|e| {
+        !is_on(e.id)
+            && (e.hints.contains(&q.as_str()) || crate::lang::get().extension(e.id).contains(&q))
+    })?;
     Some(
         Item::new(
             format!("ext:{}", ext.id),

@@ -149,7 +149,13 @@ fn generate(query: &str) -> Vec<Item> {
             "Random UUID (v4)",
             text("#"),
         )],
-        (Some("password" | "pass" | "pwd" | "كلمه" | "باسورد"), length, None) => {
+        (Some(word), length, None)
+            if crate::lang::is_word(
+                word,
+                &["password", "pass", "pwd"],
+                &crate::lang::get().words.password,
+            ) =>
+        {
             let length = match length {
                 None => 20,
                 Some(n) => match n.parse::<usize>() {
@@ -369,29 +375,6 @@ const CITIES: &[(&str, &str)] = &[
     ("seoul", "Asia/Seoul"),
     ("sydney", "Australia/Sydney"),
     ("utc", "UTC"),
-    ("طوكيو", "Asia/Tokyo"),
-    ("لندن", "Europe/London"),
-    ("نيويورك", "America/New_York"),
-    ("باريس", "Europe/Paris"),
-    ("برلين", "Europe/Berlin"),
-    ("اسطنبول", "Europe/Istanbul"),
-    ("موسكو", "Europe/Moscow"),
-    ("دبي", "Asia/Dubai"),
-    ("الرياض", "Asia/Riyadh"),
-    ("جده", "Asia/Riyadh"),
-    ("الدوحه", "Asia/Qatar"),
-    ("الكويت", "Asia/Kuwait"),
-    ("عمان", "Asia/Amman"),
-    ("بيروت", "Asia/Beirut"),
-    ("دمشق", "Asia/Damascus"),
-    ("بغداد", "Asia/Baghdad"),
-    ("القاهره", "Africa/Cairo"),
-    ("القدس", "Asia/Hebron"),
-    ("غزه", "Asia/Gaza"),
-    ("رام الله", "Asia/Hebron"),
-    ("الدار البيضاء", "Africa/Casablanca"),
-    ("تونس", "Africa/Tunis"),
-    ("الجزائر", "Africa/Algiers"),
 ];
 
 fn time(query: &str) -> Vec<Item> {
@@ -399,10 +382,8 @@ fn time(query: &str) -> Vec<Item> {
     let lower = lower.trim();
     let clock = text("◷");
 
-    if matches!(
-        lower,
-        "now" | "time" | "date" | "الوقت" | "الساعه" | "التاريخ"
-    ) {
+    let words = &crate::lang::get().words;
+    if crate::lang::is_word(lower, &["now", "time", "date"], &words.now) {
         let now = Zoned::now();
         return vec![
             copy_row(
@@ -448,13 +429,22 @@ fn time(query: &str) -> Vec<Item> {
         }
     }
 
-    // "time in tokyo", "tokyo time", "الوقت في دبي"
-    let city = ["time in ", "الوقت في ", "الساعه في ", "الساعه ب"]
-        .iter()
-        .find_map(|prefix| lower.strip_prefix(prefix))
-        .or_else(|| lower.strip_suffix(" time"));
+    // "time in tokyo", "tokyo time", "الوقت في دبي": the first reading that is a city.
+    let zone_of = |city: &str| {
+        let city = city.trim();
+        CITIES
+            .iter()
+            .find(|(name, _)| *name == city)
+            .map(|(_, zone)| *zone)
+            .or_else(|| crate::lang::get().city(city))
+    };
+    let city = std::iter::once("time in")
+        .chain(words.time_in.iter().map(String::as_str))
+        .filter_map(|prefix| lower.strip_prefix(prefix))
+        .chain(lower.strip_suffix(" time"))
+        .find(|city| zone_of(city).is_some());
     if let Some(city) = city
-        && let Some((_, zone)) = CITIES.iter().find(|(name, _)| *name == city.trim())
+        && let Some(zone) = zone_of(city)
         && let Ok(tz) = TimeZone::get(zone)
     {
         let there = Timestamp::now().to_zoned(tz);
@@ -545,6 +535,8 @@ mod tests {
         assert_eq!(titles("now").len(), 3);
         assert_eq!(titles("time in tokyo").len(), 1);
         assert_eq!(titles("الوقت في دبي").len(), 1);
+        assert_eq!(titles("الساعة بدبي").len(), 1);
+        assert_eq!(titles("الوقت في إسطنبول").len(), 1);
         assert_eq!(titles("london time").len(), 1);
         assert!(titles("time in atlantis").is_empty());
         assert!(titles("days until 2099-01-01")[0].ends_with(" days"));

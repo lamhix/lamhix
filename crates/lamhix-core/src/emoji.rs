@@ -8,54 +8,6 @@ use crate::search::Searcher;
 pub const PREFIX: &str = ":";
 const LIMIT: usize = 80;
 
-/// Arabic words for common emoji, to the English words in their names.
-/// Keys normalized (see `layouts::normalize_arabic`).
-const ARABIC: &[(&str, &str)] = &[
-    ("قلب", "heart"),
-    ("حب", "heart"),
-    ("ضحك", "joy"),
-    ("ضحكه", "laughing"),
-    ("ابتسامه", "smile"),
-    ("بكاء", "crying"),
-    ("حزن", "sad"),
-    ("نار", "fire"),
-    ("تمام", "thumbs up"),
-    ("لايك", "thumbs up"),
-    ("صح", "check mark"),
-    ("غلط", "cross mark"),
-    ("نجمه", "star"),
-    ("شمس", "sun"),
-    ("قمر", "moon"),
-    ("مطر", "rain"),
-    ("ورده", "rose"),
-    ("قهوه", "coffee"),
-    ("شاي", "tea"),
-    ("اكل", "food"),
-    ("قطه", "cat"),
-    ("كلب", "dog"),
-    ("سياره", "car"),
-    ("طياره", "airplane"),
-    ("بيت", "house"),
-    ("هديه", "gift"),
-    ("احتفال", "party"),
-    ("صلاه", "folded hands"),
-    ("دعاء", "folded hands"),
-    ("تفكير", "thinking"),
-    ("غضب", "angry"),
-    ("خوف", "fearful"),
-    ("تصفيق", "clapping"),
-    ("عضلات", "flexed biceps"),
-    ("كتاب", "book"),
-    ("فلوس", "money"),
-    ("مال", "money"),
-    ("ساعه", "clock"),
-    ("هاتف", "phone"),
-    ("جوال", "phone"),
-    ("كمبيوتر", "computer"),
-    ("علم فلسطين", "flag palestinian"),
-    ("فلسطين", "palestinian"),
-];
-
 /// Emoji rows for a query that starts with [`PREFIX`]; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
@@ -64,11 +16,8 @@ pub fn search(
     now: u64,
 ) -> Option<Vec<Item>> {
     let words = query.trim_start().strip_prefix(PREFIX)?.trim();
-    let normalized = crate::layouts::normalize_arabic(words);
-    let words = ARABIC
-        .iter()
-        .find(|(arabic, _)| *arabic == normalized)
-        .map_or(words, |(_, english)| *english);
+    // ":قلب": a word in another language, as the English words of emoji names.
+    let words = crate::lang::get().emoji(words).unwrap_or(words);
 
     let mut scored: Vec<(&'static emojis::Emoji, f32)> = emojis::iter()
         .filter_map(|emoji| {

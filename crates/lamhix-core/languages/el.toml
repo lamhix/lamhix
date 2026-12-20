@@ -1,0 +1,32 @@
+# Greek. Only the keyboard so far: words for apps, commands and the rest are welcome,
+# in the sections ar.toml has. How to add them: docs/languages.md.
+name = "Greek"
+
+# What each key of the Greek keyboard types, as the US QWERTY key in the same place,
+# so a search typed with the Greek layout still on finds what the keys spelled.
+[keyboard]
+"ς" = "w"
+"ε" = "e"
+"ρ" = "r"
+"τ" = "t"
+"υ" = "y"
+"θ" = "u"
+"ι" = "i"
+"ο" = "o"
+"π" = "p"
+"α" = "a"
+"σ" = "s"
+"δ" = "d"
+"φ" = "f"
+"γ" = "g"
+"η" = "h"
+"ξ" = "j"
+"κ" = "k"
+"λ" = "l"
+"ζ" = "z"
+"χ" = "x"
+"ψ" = "c"
+"ω" = "v"
+"β" = "b"
+"ν" = "n"
+"μ" = "m"

@@ -1587,10 +1587,13 @@ fn mode_label(query: &str) -> Option<&'static str> {
         bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets,
     };
     let query = query.trim_start();
+    // "حافظة ": a language's word for "clip".
+    let words = &lamhix_core::lang::get().words.clipboard;
+    if lamhix_core::lang::after_word(query, &[], words).is_some() {
+        return Some("Clipboard");
+    }
     [
         (clipboard::PREFIX, "Clipboard"),
-        ("حافظة ", "Clipboard"),
-        ("حافظه ", "Clipboard"),
         (open_windows::PREFIX, "Windows"),
         (files::PREFIX, "Files"),
         (bookmarks::PREFIX, "Bookmarks"),

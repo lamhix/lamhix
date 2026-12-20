@@ -1,5 +1,6 @@
 //! Inline calculator and unit conversion: type `2^10 * 3`, `sqrt(2)`, `5 km to mi`,
-//! `72 f in c`, `1.5 gb to mb`. Arabic digits and `الى` / `إلى` / `في` work too.
+//! `72 f in c`, `1.5 gb to mb`. Arabic digits work too, and the languages' words for "to"
+//! (`إلى`, `في`).
 //!
 //! Only answers queries that are clearly maths, so typing an app name never shows a result.
 
@@ -13,7 +14,7 @@ pub struct Answer {
 
 /// Evaluate `query`, or `None` if it isn't a calculation.
 pub fn evaluate(query: &str) -> Option<Answer> {
-    let query = normalize(query);
+    let query = normalize_to(query);
     let query = query.trim();
     if query.is_empty() || !query.chars().any(|c| c.is_ascii_digit()) {
         return None;
@@ -39,9 +40,9 @@ pub fn evaluate(query: &str) -> Option<Answer> {
     })
 }
 
-/// Arabic-Indic digits, Arabic separators and operators to ASCII.
+/// Arabic-Indic digits, Arabic separators and operators to ASCII, in lowercase.
 pub(crate) fn normalize(query: &str) -> String {
-    let mut out: String = query
+    let out: String = query
         .chars()
         .map(|c| match c {
             '\u{0660}'..='\u{0669}' => char::from(b'0' + (c as u32 - 0x0660) as u8),
@@ -54,10 +55,27 @@ pub(crate) fn normalize(query: &str) -> String {
             _ => c,
         })
         .collect();
-    for word in ["إلى", "الى", "إلي", "في"] {
-        out = out.replace(word, " to ");
-    }
     out.to_lowercase()
+}
+
+/// [`normalize`], with a language's word for "to" (a whole word, in any spelling) as
+/// "to": "٥ km إلى m" → "5 km to m".
+pub(crate) fn normalize_to(query: &str) -> String {
+    let out = normalize(query);
+    let to = &crate::lang::get().words.to;
+    if to.is_empty() {
+        return out;
+    }
+    out.split(' ')
+        .map(|word| {
+            if to.contains(&crate::lang::fold(word)) {
+                "to"
+            } else {
+                word
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `<number> <unit> (to|in) <unit>`

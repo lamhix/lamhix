@@ -1,4 +1,5 @@
 //! Pages of the system's settings app: "wifi", "dark mode", "الصوت" open the right page.
+//! Words in other languages come from the language files (see `lang.rs`).
 
 use crate::apps::{AppEntry, Launch};
 use crate::frecency::Frecency;
@@ -8,7 +9,7 @@ use crate::search::Searcher;
 /// One settings page and how to open it on each system. Empty: not available there.
 pub struct Page {
     pub title: &'static str,
-    /// Other words that find it. Arabic normalized (see `layouts::normalize_arabic`).
+    /// Other words that find it, in English (other languages: `lang.rs`).
     pub keywords: &'static [&'static str],
     /// `ms-settings:` page.
     pub windows: &'static str,
@@ -41,7 +42,7 @@ const fn page(
 pub const PAGES: &[Page] = &[
     page(
         "Wi-Fi",
-        &["wifi", "wireless", "واي فاي", "الواي فاي", "شبكه لاسلكيه"],
+        &["wifi", "wireless"],
         "network-wifi",
         "com.apple.wifi-settings-extension",
         "wifi",
@@ -49,15 +50,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Network",
-        &[
-            "network",
-            "ethernet",
-            "internet",
-            "vpn",
-            "proxy",
-            "الشبكه",
-            "الانترنت",
-        ],
+        &["network", "ethernet", "internet", "vpn", "proxy"],
         "network",
         "com.apple.Network-Settings.extension",
         "network",
@@ -65,7 +58,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Bluetooth",
-        &["bluetooth", "بلوتوث", "البلوتوث"],
+        &["bluetooth"],
         "bluetooth",
         "com.apple.BluetoothSettings",
         "bluetooth",
@@ -73,16 +66,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Display",
-        &[
-            "display",
-            "screen",
-            "resolution",
-            "monitor",
-            "scale",
-            "الشاشه",
-            "العرض",
-            "الدقه",
-        ],
+        &["display", "screen", "resolution", "monitor", "scale"],
         "display",
         "com.apple.Displays-Settings.extension",
         "display",
@@ -90,7 +74,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Night Light",
-        &["night light", "night shift", "blue light", "الاضاءه الليليه"],
+        &["night light", "night shift", "blue light"],
         "nightlight",
         "com.apple.Displays-Settings.extension",
         "display",
@@ -98,15 +82,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Sound",
-        &[
-            "sound",
-            "audio",
-            "volume",
-            "speakers",
-            "microphone",
-            "الصوت",
-            "مايكروفون",
-        ],
+        &["sound", "audio", "volume", "speakers", "microphone"],
         "sound",
         "com.apple.Sound-Settings.extension",
         "sound",
@@ -114,16 +90,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Appearance & Dark Mode",
-        &[
-            "dark mode",
-            "light mode",
-            "theme",
-            "colors",
-            "accent",
-            "الوضع الداكن",
-            "المظهر",
-            "الالوان",
-        ],
+        &["dark mode", "light mode", "theme", "colors", "accent"],
         "colors",
         "com.apple.Appearance-Settings.extension",
         "background",
@@ -131,13 +98,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Wallpaper",
-        &[
-            "wallpaper",
-            "background",
-            "desktop background",
-            "خلفيه",
-            "الخلفيه",
-        ],
+        &["wallpaper", "background", "desktop background"],
         "personalization-background",
         "com.apple.Wallpaper-Settings.extension",
         "background",
@@ -145,13 +106,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Notifications",
-        &[
-            "notifications",
-            "do not disturb",
-            "focus",
-            "الاشعارات",
-            "التنبيهات",
-        ],
+        &["notifications", "do not disturb", "focus"],
         "notifications",
         "com.apple.Notifications-Settings.extension",
         "notifications",
@@ -159,14 +114,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Battery & Power",
-        &[
-            "battery",
-            "power",
-            "sleep settings",
-            "energy",
-            "البطاريه",
-            "الطاقه",
-        ],
+        &["battery", "power", "sleep settings", "energy"],
         "batterysaver",
         "com.apple.Battery-Settings.extension",
         "power",
@@ -174,7 +122,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Storage",
-        &["storage", "disk space", "التخزين", "المساحه"],
+        &["storage", "disk space"],
         "storagesense",
         "com.apple.settings.Storage",
         "",
@@ -182,7 +130,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Keyboard",
-        &["keyboard", "input", "layouts", "لوحه المفاتيح", "الكيبورد"],
+        &["keyboard", "input", "layouts"],
         "keyboard",
         "com.apple.Keyboard-Settings.extension",
         "keyboard",
@@ -190,14 +138,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Mouse & Trackpad",
-        &[
-            "mouse",
-            "trackpad",
-            "touchpad",
-            "الماوس",
-            "الفاره",
-            "لوحه اللمس",
-        ],
+        &["mouse", "trackpad", "touchpad"],
         "mousetouchpad",
         "com.apple.Trackpad-Settings.extension",
         "mouse",
@@ -205,7 +146,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Language & Region",
-        &["language", "region", "locale", "اللغه", "المنطقه"],
+        &["language", "region", "locale"],
         "regionlanguage",
         "com.apple.Localization-Settings.extension",
         "region",
@@ -213,13 +154,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Date & Time",
-        &[
-            "date",
-            "time zone",
-            "clock settings",
-            "التاريخ والوقت",
-            "المنطقه الزمنيه",
-        ],
+        &["date", "time zone", "clock settings"],
         "dateandtime",
         "com.apple.Date-Time-Settings.extension",
         "datetime",
@@ -227,15 +162,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Apps & Uninstall",
-        &[
-            "apps",
-            "uninstall",
-            "programs",
-            "remove app",
-            "التطبيقات",
-            "الغاء التثبيت",
-            "حذف برنامج",
-        ],
+        &["apps", "uninstall", "programs", "remove app"],
         "appsfeatures",
         "com.apple.settings.Storage",
         "applications",
@@ -243,7 +170,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Default Apps",
-        &["default apps", "default browser", "التطبيقات الافتراضيه"],
+        &["default apps", "default browser"],
         "defaultapps",
         "com.apple.Desktop-Settings.extension",
         "default-apps",
@@ -251,7 +178,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Startup Apps",
-        &["startup", "login items", "autostart apps", "بدء التشغيل"],
+        &["startup", "login items", "autostart apps"],
         "startupapps",
         "com.apple.LoginItems-Settings.extension",
         "",
@@ -259,13 +186,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Updates",
-        &[
-            "update",
-            "windows update",
-            "software update",
-            "التحديثات",
-            "تحديث النظام",
-        ],
+        &["update", "windows update", "software update"],
         "windowsupdate",
         "com.apple.Software-Update-Settings.extension",
         "",
@@ -279,8 +200,6 @@ pub const PAGES: &[Page] = &[
             "permissions",
             "location",
             "camera access",
-            "الخصوصيه",
-            "الامان",
         ],
         "privacy",
         "com.apple.settings.PrivacySecurity.extension",
@@ -289,14 +208,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Users & Accounts",
-        &[
-            "users",
-            "accounts",
-            "password",
-            "sign-in options",
-            "المستخدمين",
-            "الحسابات",
-        ],
+        &["users", "accounts", "password", "sign-in options"],
         "accounts",
         "com.apple.Users-Groups-Settings.extension",
         "user-accounts",
@@ -304,7 +216,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Printers",
-        &["printer", "printers", "scanner", "الطابعه", "الطابعات"],
+        &["printer", "printers", "scanner"],
         "printers",
         "com.apple.Print-Scan-Settings.extension",
         "printers",
@@ -312,14 +224,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "About This Computer",
-        &[
-            "about",
-            "system info",
-            "specs",
-            "computer name",
-            "عن الجهاز",
-            "معلومات النظام",
-        ],
+        &["about", "system info", "specs", "computer name"],
         "about",
         "com.apple.SystemProfiler.AboutExtension",
         "about",
@@ -327,7 +232,7 @@ pub const PAGES: &[Page] = &[
     ),
     page(
         "Taskbar & Dock",
-        &["taskbar", "dock", "menu bar", "شريط المهام"],
+        &["taskbar", "dock", "menu bar"],
         "taskbar",
         "com.apple.Desktop-Settings.extension",
         "",
@@ -341,7 +246,6 @@ pub const PAGES: &[Page] = &[
             "virtual desktops",
             "spaces",
             "mission control",
-            "سطح المكتب الافتراضي",
         ],
         "multitasking",
         "com.apple.Desktop-Settings.extension",
@@ -356,7 +260,6 @@ pub const PAGES: &[Page] = &[
             "narrator",
             "voiceover",
             "zoom",
-            "تسهيل الاستخدام",
         ],
         "easeofaccess",
         "com.apple.Accessibility-Settings.extension",
@@ -408,7 +311,10 @@ pub fn matching(
         .filter_map(|page| {
             let action = action(page)?;
             let id = format!("settings:{}", page.title);
-            let texts = std::iter::once(page.title).chain(page.keywords.iter().copied());
+            let more = crate::lang::get().settings_page(page.title);
+            let texts = std::iter::once(page.title)
+                .chain(page.keywords.iter().copied())
+                .chain(more.iter().map(String::as_str));
             let score = searcher.score(query, texts, &id, frecency, now)?;
             let item = Item::new(id, page.title, action)
                 .subtitle("System settings")

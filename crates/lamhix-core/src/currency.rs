@@ -70,18 +70,17 @@ impl Rates {
 fn code(word: &str, rates: &Rates) -> Option<String> {
     let word = crate::layouts::normalize_arabic(&word.trim().to_lowercase());
     let named = match word.as_str() {
-        "$" | "dollar" | "dollars" | "دولار" | "دولارات" => "USD",
-        "€" | "euro" | "euros" | "يورو" => "EUR",
-        "£" | "pound" | "pounds" | "sterling" | "استرليني" => "GBP",
+        "$" | "dollar" | "dollars" => "USD",
+        "€" | "euro" | "euros" => "EUR",
+        "£" | "pound" | "pounds" | "sterling" => "GBP",
         "¥" | "yen" => "JPY",
         "₹" | "rupee" | "rupees" => "INR",
-        "dinar" | "dinars" | "دينار" | "دنانير" => "JOD",
-        "riyal" | "riyals" | "ريال" | "ريالات" => "SAR",
-        "dirham" | "dirhams" | "درهم" | "دراهم" => "AED",
-        "جنيه" => "EGP",
-        "lira" | "ليره" => "TRY",
-        "shekel" | "shekels" | "₪" | "شيكل" => "ILS",
-        _ => "",
+        "dinar" | "dinars" => "JOD",
+        "riyal" | "riyals" => "SAR",
+        "dirham" | "dirhams" => "AED",
+        "lira" => "TRY",
+        "shekel" | "shekels" | "₪" => "ILS",
+        _ => crate::lang::get().currency(&word).unwrap_or_default(),
     };
     let code = if named.is_empty() {
         word.to_uppercase()
@@ -91,20 +90,36 @@ fn code(word: &str, rates: &Rates) -> Option<String> {
     rates.rates.contains_key(&code).then_some(code)
 }
 
+/// The currency in a word that starts with a language's glued "to": "بالدولار" → "دولار".
+fn glued_to(word: &str) -> Option<String> {
+    let word = crate::lang::fold(word);
+    crate::lang::get()
+        .words
+        .to_prefix
+        .iter()
+        .find_map(|prefix| {
+            let rest = word.strip_prefix(prefix.as_str())?;
+            (rest.chars().count() >= 2).then(|| rest.to_string())
+        })
+}
+
 /// `<amount> <currency> (to|in) <currency>`, with the amount and first currency possibly
 /// glued (`100usd`, `$100`).
 pub fn answer(query: &str, rates: Option<&Rates>) -> Option<Item> {
     let rates = rates?;
-    let text = crate::calc::normalize(query);
+    let text = crate::calc::normalize_to(query);
     let words: Vec<&str> = text.split_whitespace().collect();
     let (amount_from, to) = match words.as_slice() {
-        [a, b, "to" | "in" | "=", to] => (format!("{a} {b}"), *to),
-        [a, "to" | "in" | "=", to] => ((*a).to_string(), *to),
+        [a, b, "to" | "in" | "=", to] => (format!("{a} {b}"), (*to).to_string()),
+        [a, "to" | "in" | "=", to] => ((*a).to_string(), (*to).to_string()),
+        // "٥٠ دينار بالدولار": "to" glued to the currency.
+        [a, b, glued] => (format!("{a} {b}"), glued_to(glued)?),
+        [a, glued] => ((*a).to_string(), glued_to(glued)?),
         _ => return None,
     };
     let (amount, from) = split_amount(&amount_from)?;
     let from = code(&from, rates)?;
-    let to = code(to, rates)?;
+    let to = code(&to, rates)?;
     if from == to {
         return None;
     }
@@ -184,6 +199,9 @@ mod tests {
         assert_eq!(title("$100 to eur").as_deref(), Some("90 EUR"));
         assert_eq!(title("75 sar to usd").as_deref(), Some("20 USD"));
         assert_eq!(title("١٠٠ دولار الى دينار").as_deref(), Some("70.9 JOD"));
+        // "to" glued to the currency, and hamza on the alef.
+        assert_eq!(title("١٠٠ دولار بالدينار").as_deref(), Some("70.9 JOD"));
+        assert_eq!(title("100 دولار إلى دينار").as_deref(), Some("70.9 JOD"));
         assert_eq!(title("1 jod to usd").as_deref(), Some("1.41 USD"));
     }
 

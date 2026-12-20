@@ -1,0 +1,250 @@
+# Arabic.
+#
+# Every language file is on at once: Arabic words work next to English ones, and nobody
+# types another language's words by accident. Write words as people spell them; Lamhix
+# compares them without case, hamza on alef, taa marbuta, alef maqsura or short vowels,
+# so "إعادة تشغيل" also finds "اعاده تشغيل". How to add a language: docs/languages.md.
+name = "Arabic"
+
+# Words for apps, under the English word their names contain: "حاسبة" finds Calculator.
+[apps]
+settings = ["إعدادات", "الإعدادات"]
+calculator = ["حاسبة", "الحاسبة", "آلة حاسبة"]
+notepad = ["مفكرة"]
+notes = ["ملاحظات"]
+paint = ["رسام"]
+camera = ["كاميرا", "الكاميرا"]
+photos = ["صور", "الصور"]
+clock = ["ساعة", "الساعة"]
+calendar = ["تقويم", "التقويم"]
+mail = ["بريد", "البريد"]
+store = ["متجر", "المتجر"]
+terminal = ["طرفية", "تيرمنال"]
+"command prompt" = ["موجه الأوامر"]
+explorer = ["مستكشف"]
+"file explorer" = ["مستكشف الملفات"]
+files = ["الملفات"]
+"control panel" = ["لوحة التحكم"]
+maps = ["خرائط", "الخرائط"]
+weather = ["طقس", "الطقس"]
+"sound recorder" = ["مسجل الصوت"]
+snipping = ["قصاصة"]
+"snipping tool" = ["أداة القصاصة"]
+browser = ["متصفح"]
+music = ["موسيقى"]
+video = ["فيديو"]
+translate = ["ترجمة"]
+help = ["مساعدة"]
+"task manager" = ["مدير المهام"]
+games = ["الألعاب"]
+messages = ["رسائل", "الرسائل"]
+
+# Lamhix's commands, by id (see crates/lamhix-core/src/commands.rs).
+[commands]
+"layout:left" = ["نص يسار", "النصف الأيسر", "يسار"]
+"layout:right" = ["نص يمين", "النصف الأيمن", "يمين"]
+"layout:top" = ["النصف العلوي", "فوق"]
+"layout:bottom" = ["النصف السفلي", "تحت"]
+"layout:left3" = ["الثلث الأيسر"]
+"layout:center3" = ["الثلث الأوسط"]
+"layout:right3" = ["الثلث الأيمن"]
+"layout:left23" = ["ثلثين يسار"]
+"layout:right23" = ["ثلثين يمين"]
+"layout:max" = ["تكبير", "تكبير النافذة", "ملء الشاشة"]
+"layout:almost" = ["تكبير تقريبا"]
+"layout:center" = ["توسيط", "الوسط", "بالنص"]
+"layout:next" = ["الشاشة التالية", "الشاشة الثانية"]
+"cmd:lock" = ["قفل", "إقفال الشاشة", "قفل الشاشة"]
+"cmd:sleep" = ["سكون", "نوم", "وضع السكون"]
+"cmd:restart" = ["إعادة تشغيل", "إعادة التشغيل", "ريستارت"]
+"cmd:shutdown" = ["إطفاء", "إيقاف التشغيل"]
+"cmd:signout" = ["تسجيل الخروج", "تسجيل خروج"]
+"cmd:trash" = ["تفريغ سلة المحذوفات", "سلة المحذوفات"]
+"cmd:volumeup" = ["رفع الصوت", "علي الصوت"]
+"cmd:volumedown" = ["خفض الصوت", "وطي الصوت"]
+"cmd:mute" = ["كتم الصوت", "كتم", "اسكت"]
+"cmd:darkmode" = ["الوضع الليلي", "الوضع الداكن", "الوضع الفاتح"]
+"mode:emoji" = ["إيموجي", "رموز تعبيرية", "وجوه"]
+"mode:clipboard" = ["حافظة", "الحافظة", "نسخ", "المنسوخ"]
+"cmd:clearclipboard" = ["مسح الحافظة"]
+"cmd:welcome" = ["جولة", "مساعدة"]
+"mode:windows" = ["نوافذ", "النوافذ", "شبابيك"]
+"mode:projects" = ["مشاريع", "المشاريع"]
+"mode:kill" = ["إنهاء مهمة", "إنهاء البرنامج", "إغلاق إجباري"]
+"mode:port" = ["بورت", "منفذ"]
+"cmd:scripts" = ["سكريبتات"]
+"cmd:extensions" = ["إضافات"]
+"cmd:settings" = ["إعدادات لمحة"]
+"mode:files" = ["ملفات", "الملفات", "بحث ملف"]
+"cmd:quit" = ["إغلاق لمحة", "خروج"]
+"cmd:update" = ["تحديث لمحة", "تحديثات"]
+"cmd:rescan" = ["تحديث التطبيقات"]
+"cmd:autostart" = ["تشغيل تلقائي", "بدء التشغيل"]
+
+# Pages of the system's settings, by their title in Lamhix.
+[settings]
+"Wi-Fi" = ["واي فاي", "الواي فاي", "شبكة لاسلكية"]
+"Network" = ["الشبكة", "الإنترنت"]
+"Bluetooth" = ["بلوتوث", "البلوتوث"]
+"Display" = ["الشاشة", "العرض", "الدقة"]
+"Night Light" = ["الإضاءة الليلية"]
+"Sound" = ["الصوت", "مايكروفون"]
+"Appearance & Dark Mode" = ["الوضع الداكن", "المظهر", "الألوان"]
+"Wallpaper" = ["خلفية", "الخلفية"]
+"Notifications" = ["الإشعارات", "التنبيهات"]
+"Battery & Power" = ["البطارية", "الطاقة"]
+"Storage" = ["التخزين", "المساحة"]
+"Keyboard" = ["لوحة المفاتيح", "الكيبورد"]
+"Mouse & Trackpad" = ["الماوس", "الفأرة", "لوحة اللمس"]
+"Language & Region" = ["اللغة", "المنطقة"]
+"Date & Time" = ["التاريخ والوقت", "المنطقة الزمنية"]
+"Apps & Uninstall" = ["التطبيقات", "إلغاء التثبيت", "حذف برنامج"]
+"Default Apps" = ["التطبيقات الافتراضية"]
+"Startup Apps" = ["بدء التشغيل"]
+"Updates" = ["التحديثات", "تحديث النظام"]
+"Privacy & Security" = ["الخصوصية", "الأمان"]
+"Users & Accounts" = ["المستخدمين", "الحسابات"]
+"Printers" = ["الطابعة", "الطابعات"]
+"About This Computer" = ["عن الجهاز", "معلومات النظام"]
+"Taskbar & Dock" = ["شريط المهام"]
+"Multitasking & Snap" = ["سطح المكتب الافتراضي"]
+"Accessibility" = ["تسهيل الاستخدام"]
+
+# Emoji, under the English words of their names: ":قلب" finds the hearts.
+[emoji]
+heart = ["قلب", "حب"]
+joy = ["ضحك"]
+laughing = ["ضحكة"]
+smile = ["ابتسامة"]
+crying = ["بكاء"]
+sad = ["حزن"]
+fire = ["نار"]
+"thumbs up" = ["تمام", "لايك"]
+"check mark" = ["صح"]
+"cross mark" = ["غلط"]
+star = ["نجمة"]
+sun = ["شمس"]
+moon = ["قمر"]
+rain = ["مطر"]
+rose = ["وردة"]
+coffee = ["قهوة"]
+tea = ["شاي"]
+food = ["أكل"]
+cat = ["قطة"]
+dog = ["كلب"]
+car = ["سيارة"]
+airplane = ["طيارة"]
+house = ["بيت"]
+gift = ["هدية"]
+party = ["احتفال"]
+"folded hands" = ["دعاء", "صلاة"]
+thinking = ["تفكير"]
+angry = ["غضب"]
+fearful = ["خوف"]
+clapping = ["تصفيق"]
+"flexed biceps" = ["عضلات"]
+book = ["كتاب"]
+money = ["فلوس", "مال"]
+clock = ["ساعة"]
+phone = ["هاتف", "جوال"]
+computer = ["كمبيوتر"]
+"flag palestinian" = ["علم فلسطين"]
+palestinian = ["فلسطين"]
+
+# Words that show "turn it on" for a built-in extension while it is off, by its id.
+[extensions]
+prayer = ["صلاة", "الصلاة", "مواعيد الصلاة", "أوقات الصلاة", "أذان", "قبلة", "القبلة", "هجري"]
+
+# Currency names, by ISO code: "١٠٠ دولار إلى دينار".
+[currencies]
+USD = ["دولار", "دولارات"]
+EUR = ["يورو"]
+GBP = ["إسترليني"]
+JOD = ["دينار", "دنانير"]
+SAR = ["ريال", "ريالات"]
+AED = ["درهم", "دراهم"]
+EGP = ["جنيه"]
+TRY = ["ليرة"]
+ILS = ["شيكل"]
+
+# City names, by time zone: "الوقت في دبي".
+[cities]
+"Asia/Tokyo" = ["طوكيو"]
+"Europe/London" = ["لندن"]
+"America/New_York" = ["نيويورك"]
+"Europe/Paris" = ["باريس"]
+"Europe/Berlin" = ["برلين"]
+"Europe/Istanbul" = ["إسطنبول"]
+"Europe/Moscow" = ["موسكو"]
+"Asia/Dubai" = ["دبي"]
+"Asia/Riyadh" = ["الرياض", "جدة"]
+"Asia/Qatar" = ["الدوحة"]
+"Asia/Kuwait" = ["الكويت"]
+"Asia/Amman" = ["عمان"]
+"Asia/Beirut" = ["بيروت"]
+"Asia/Damascus" = ["دمشق"]
+"Asia/Baghdad" = ["بغداد"]
+"Africa/Cairo" = ["القاهرة"]
+"Asia/Hebron" = ["القدس", "رام الله"]
+"Asia/Gaza" = ["غزة"]
+"Africa/Casablanca" = ["الدار البيضاء"]
+"Africa/Tunis" = ["تونس"]
+"Africa/Algiers" = ["الجزائر"]
+
+# Words of what you type, next to the English ones.
+[words]
+to = ["إلى", "في"]                             # "٥ km إلى m"
+to_prefix = ["بال"]                            # glued to a currency: "٥٠ دينار بالدولار"
+now = ["الوقت", "الساعة", "التاريخ"]
+time_in = ["الوقت في", "الساعة في", "الساعة ب"]  # "الوقت في دبي"
+timer = ["مؤقت", "موقت", "المؤقت", "عداد"]     # "مؤقت ١٠ دقائق"
+seconds = ["ث", "ثانية", "ثواني"]
+minutes = ["د", "دقيقة", "دقائق", "دقايق"]
+hours = ["س", "ساعة", "ساعات"]
+clipboard = ["حافظة"]                          # "حافظة " shows clipboard history
+translate = ["ترجم"]                           # "ترجم مرحبا"
+password = ["كلمة", "باسورد"]
+
+# What each key of the Arabic keyboard types, as the US QWERTY key in the same place,
+# so "ؤاقخةث" (typed with the Arabic layout still on) finds Chrome.
+[keyboard]
+"لا" = "b"
+"لأ" = "g"
+"لإ" = "t"
+"لآ" = "b"
+"ض" = "q"
+"ص" = "w"
+"ث" = "e"
+"ق" = "r"
+"ف" = "t"
+"غ" = "y"
+"ع" = "u"
+"ه" = "i"
+"خ" = "o"
+"ح" = "p"
+"ج" = "["
+"د" = "]"
+"ش" = "a"
+"س" = "s"
+"ي" = "d"
+"ب" = "f"
+"ل" = "g"
+"ا" = "h"
+"أ" = "h"
+"ت" = "j"
+"ن" = "k"
+"م" = "l"
+"ك" = ";"
+"ط" = "'"
+"ئ" = "z"
+"ء" = "x"
+"ؤ" = "c"
+"ر" = "v"
+"ى" = "n"
+"آ" = "n"
+"ة" = "m"
+"و" = ","
+"ز" = "."
+"ظ" = "/"
+"ذ" = "`"
+"إ" = "y"

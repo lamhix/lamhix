@@ -14,6 +14,7 @@ pub mod files;
 pub mod frecency;
 pub mod icons;
 pub mod items;
+pub mod lang;
 pub mod launch;
 pub mod layouts;
 pub mod open_windows;
