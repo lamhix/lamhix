@@ -88,6 +88,10 @@ pub fn serve(cx: &mut App) {
         ListenerOptions::new()
             .name(name)
             .reclaim_name(true)
+            // A Unix socket file outlives a Lamhix that was killed or crashed, and binding
+            // then fails with "address in use". main() has already checked that nothing
+            // answers on it, so it is a leftover: take its place.
+            .try_overwrite(true)
             .create_sync()
     }) {
         Ok(listener) => listener,
