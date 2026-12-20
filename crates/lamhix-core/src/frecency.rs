@@ -27,7 +27,7 @@ pub struct Frecency {
 impl Frecency {
     /// `<data dir>/lamhix/frecency.json`, e.g. `%APPDATA%\lamhix\frecency.json` on Windows.
     pub fn default_path() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("lamhix").join("frecency.json"))
+        crate::data_dir().map(|d| d.join("frecency.json"))
     }
 
     /// Load from `path`. A missing or corrupt file gives an empty store rather than an error,

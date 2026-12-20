@@ -37,6 +37,17 @@ pub mod web;
 mod win;
 
 pub use apps::{AppEntry, Launch, discover};
+
+/// Where Lamhix keeps what it learns about you (pins, usage, clipboard history):
+/// `<data dir>/lamhix`. A separate copy started with `LAMHIX_INSTANCE` (the test runs) gets
+/// `lamhix-<instance>` instead, so it never touches the data of the Lamhix you use.
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    let name = match std::env::var("LAMHIX_INSTANCE") {
+        Ok(instance) if !instance.is_empty() => format!("lamhix-{instance}"),
+        _ => "lamhix".to_string(),
+    };
+    dirs::data_dir().map(|d| d.join(name))
+}
 pub mod app_cache {
     //! Saving the app list between runs.
     pub use crate::apps::{default_cache_path, load_cache, save_cache};

@@ -33,7 +33,7 @@ pub struct History {
 
 impl History {
     pub fn default_path() -> Option<PathBuf> {
-        dirs::data_dir().map(|d| d.join("lamhix").join("clipboard.json"))
+        crate::data_dir().map(|d| d.join("clipboard.json"))
     }
 
     /// Load from `path`; a missing or unreadable file starts empty.
