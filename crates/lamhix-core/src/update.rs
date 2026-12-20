@@ -24,12 +24,32 @@ pub fn latest_url() -> String {
     format!("{}/repos/{REPO}/releases/latest", api_base())
 }
 
+/// One release by its version, for its notes ("What's new" after an update).
+pub fn release_url(version: &str) -> String {
+    format!(
+        "{}/repos/{REPO}/releases/tags/v{}",
+        api_base(),
+        version.trim_start_matches('v')
+    )
+}
+
+/// The release's page on GitHub.
+pub fn page_url(version: &str) -> String {
+    format!(
+        "https://github.com/{REPO}/releases/tag/v{}",
+        version.trim_start_matches('v')
+    )
+}
+
 /// The release, as GitHub's API describes it (only what Lamhix uses).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Release {
     pub tag_name: String,
     /// The release's page, for a copy that can't update itself.
     pub html_url: String,
+    /// The release notes (Markdown).
+    #[serde(default)]
+    pub body: Option<String>,
     #[serde(default)]
     pub assets: Vec<Asset>,
 }

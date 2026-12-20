@@ -34,6 +34,7 @@ pub mod timers;
 pub mod tools;
 pub mod update;
 pub mod web;
+pub mod welcome;
 #[cfg(target_os = "windows")]
 mod win;
 
