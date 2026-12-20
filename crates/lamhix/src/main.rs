@@ -35,6 +35,7 @@ mod theme;
 mod timers;
 mod tray;
 mod updater;
+mod welcome_view;
 
 use std::time::Instant;
 
@@ -79,6 +80,13 @@ fn main() {
         return;
     }
 
+    // Before anything writes to the data folder: whether it exists tells a new install.
+    let intro = if bench.is_none() {
+        welcome_view::startup(updated)
+    } else {
+        lamhix_core::welcome::Intro::Nothing
+    };
+
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
@@ -90,6 +98,7 @@ fn main() {
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
             settings_view::bind_keys(cx);
+            welcome_view::bind_keys(cx);
             config::init(cx);
             theme::apply(cx);
             catalog::init(cx);
@@ -120,7 +129,9 @@ fn main() {
             if updated {
                 updater::announce_updated();
             }
-            if start_hidden {
+            welcome_view::init(intro, cx);
+            // A new install opens on the tour, even when started in the background.
+            if start_hidden && intro != lamhix_core::welcome::Intro::Tour {
                 launcher::prewarm(cx);
             } else {
                 launcher::toggle(started, cx);

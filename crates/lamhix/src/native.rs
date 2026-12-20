@@ -137,6 +137,11 @@ mod mac_keys {
     const HID_EVENT_TAP: u32 = 0;
     const HID_SYSTEM_STATE: i32 = 1;
 
+    /// Whether Lamhix is allowed in Privacy & Security > Accessibility.
+    pub fn trusted() -> bool {
+        unsafe { AXIsProcessTrusted() }
+    }
+
     pub fn paste() {
         // Without the permission the key press would vanish without a word.
         if !unsafe { AXIsProcessTrusted() } {
@@ -294,6 +299,26 @@ pub fn paste_keystroke() {
         if let Err(err) = std::process::Command::new(program).args(args).spawn() {
             log::warn!("could not paste ({program} missing?): {err}");
         }
+    }
+}
+
+/// Whether Lamhix may send key presses to other apps: macOS asks for Accessibility (for
+/// pasting and snippet keywords); other systems need no permission.
+pub fn accessibility_allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    return mac_keys::trusted();
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Open System Settings at Privacy & Security > Accessibility (macOS only).
+pub fn open_accessibility_settings() {
+    #[cfg(target_os = "macos")]
+    if let Err(err) = std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn()
+    {
+        log::warn!("could not open Accessibility settings: {err}");
     }
 }
 

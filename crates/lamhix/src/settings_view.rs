@@ -166,7 +166,8 @@ fn hotkey_spec(keystroke: &Keystroke) -> Option<String> {
 }
 
 impl SettingsView {
-    /// `at`: an extension to show (from "Turn on Prayer Times").
+    /// `at`: an extension to show (from "Turn on Prayer Times"), or "snippets" for the
+    /// snippets (from the welcome tour).
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let path = crate::config::path(cx);
         let doc = match &path {
@@ -188,7 +189,9 @@ impl SettingsView {
             notice: None,
             scroll: ScrollHandle::new(),
         };
-        if let Some(id) = at {
+        if at == Some("snippets") {
+            this.section = Section::Snippets;
+        } else if let Some(id) = at {
             this.section = Section::Extensions;
             this.selected = this
                 .rows(cx)
@@ -656,7 +659,7 @@ fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
         .child(div().text_color(rgb(theme::get().muted)).child("⌄"))
 }
 
-fn hotkey_caps(spec: &str) -> impl IntoElement {
+pub(crate) fn hotkey_caps(spec: &str) -> impl IntoElement {
     div()
         .flex()
         .gap_1()

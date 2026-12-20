@@ -29,6 +29,8 @@ pub enum Command {
     ClearClipboard,
     /// Look for a newer release and install it.
     CheckForUpdates,
+    /// The welcome tour, again.
+    WelcomeTour,
     /// Move the window that was in front before Lamhix opened.
     Place(crate::placement::Placement),
 }
@@ -371,6 +373,22 @@ pub const COMMANDS: &[Spec] = &[
         glyph: "🧹",
         target: Target::Run(Command::ClearClipboard),
         confirm: true,
+    },
+    Spec {
+        id: "cmd:welcome",
+        title: "Welcome Tour",
+        subtitle: "What Lamhix does, in a few steps",
+        keywords: &[
+            "welcome",
+            "tour",
+            "help",
+            "getting started",
+            "جولة",
+            "مساعدة",
+        ],
+        glyph: "👋",
+        target: Target::Run(Command::WelcomeTour),
+        confirm: false,
     },
     Spec {
         id: "mode:windows",

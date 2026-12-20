@@ -1,0 +1,675 @@
+//! The welcome tour on a new install, and "What's new" after an update: screens shown in
+//! the launcher window in place of the search, like settings. What to show, and what was
+//! already seen, is worked out in `lamhix_core::welcome`.
+
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Div, ElementId, EventEmitter, FocusHandle,
+    Focusable, FontWeight, Global, KeyBinding, Stateful, Task, Window, actions, div, prelude::*,
+    px, rgb, rgba,
+};
+use lamhix_core::welcome::{self, Intro, Note, Seen};
+
+use crate::launcher::{keycap, mark};
+use crate::settings_view::hotkey_caps;
+use crate::theme;
+
+actions!(welcome, [Next, Back, Skip]);
+
+const CONTEXT: &str = "Welcome";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("enter", Next, Some(CONTEXT)),
+        KeyBinding::new("right", Next, Some(CONTEXT)),
+        KeyBinding::new("left", Back, Some(CONTEXT)),
+        KeyBinding::new("escape", Skip, Some(CONTEXT)),
+    ]);
+}
+
+/// A screen to show.
+#[derive(Clone)]
+pub enum Page {
+    /// The tour, at this step.
+    Tour(usize),
+    News {
+        version: String,
+        notes: Vec<Note>,
+    },
+}
+
+/// The screen waiting for the launcher to open.
+#[derive(Default)]
+struct Pending(Option<Page>);
+impl Global for Pending {}
+
+/// What to show this time, worked out before anything else writes to the data folder
+/// (whether it was there already is part of the answer). Test copies (`LAMHIX_INSTANCE`)
+/// show nothing unless `LAMHIX_WELCOME` is set.
+pub fn startup(updated: bool) -> Intro {
+    let test_copy = std::env::var_os("LAMHIX_INSTANCE").is_some_and(|i| !i.is_empty());
+    if test_copy && std::env::var_os("LAMHIX_WELCOME").is_none() {
+        return Intro::Nothing;
+    }
+    let Some(path) = welcome::path() else {
+        return Intro::Nothing;
+    };
+    let existed = path.parent().is_some_and(|dir| dir.exists());
+    let seen = welcome::load(&path);
+    let (intro, record) = welcome::decide(seen.as_ref(), existed, VERSION, updated);
+    if seen.as_ref() != Some(&record)
+        && let Err(err) = welcome::save(&path, &record)
+    {
+        log::warn!("could not save {}: {err}", path.display());
+    }
+    log::info!("welcome: {intro:?}");
+    intro
+}
+
+/// Have `intro` ready for the next time the launcher opens. "What's new" waits for the
+/// release's notes from GitHub; a release with nothing new to tell (only fixes) shows
+/// nothing, and without a connection the next start tries again.
+pub fn init(intro: Intro, cx: &mut App) {
+    cx.set_global(Pending::default());
+    match intro {
+        Intro::Tour => cx.global_mut::<Pending>().0 = Some(Page::Tour(0)),
+        Intro::WhatsNew => {
+            cx.spawn(async move |cx| {
+                let fetched = cx
+                    .background_spawn(async { crate::updater::release_notes(VERSION) })
+                    .await;
+                match fetched {
+                    Ok(body) => {
+                        let notes = body.as_deref().map(welcome::notes).unwrap_or_default();
+                        log::info!("what's new in {VERSION}: {} notes", notes.len());
+                        if notes.is_empty() {
+                            record(|seen| seen.version = Some(VERSION.into()));
+                        } else {
+                            cx.update(|cx| {
+                                cx.global_mut::<Pending>().0 = Some(Page::News {
+                                    version: VERSION.into(),
+                                    notes,
+                                })
+                            });
+                        }
+                    }
+                    Err(err) => log::warn!("what's new: {err:#}"),
+                }
+            })
+            .detach();
+        }
+        Intro::Nothing => {}
+    }
+}
+
+/// The screen to show now that the launcher opens, if one is waiting.
+pub fn take(cx: &mut App) -> Option<Page> {
+    cx.default_global::<Pending>().0.take()
+}
+
+/// Keep `page` for the next open (the launcher hid while it showed).
+pub fn put_back(page: Page, cx: &mut App) {
+    cx.default_global::<Pending>().0 = Some(page);
+}
+
+/// The tour is over without going back to it (× on "Back to the tour").
+pub fn end_tour() {
+    log::info!("welcome tour ended from the footer");
+    record(|seen| seen.tour = true);
+}
+
+/// Change the saved record.
+fn record(change: impl FnOnce(&mut Seen)) {
+    let Some(path) = welcome::path() else { return };
+    let mut seen = welcome::load(&path).unwrap_or_default();
+    change(&mut seen);
+    if let Err(err) = welcome::save(&path, &seen) {
+        log::warn!("could not save {}: {err}", path.display());
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Hotkey,
+    /// macOS only: the permission to send keys.
+    Access,
+    Search,
+    Snippets,
+    More,
+    Ready,
+}
+
+fn steps() -> Vec<Step> {
+    let mut steps = vec![Step::Hotkey];
+    if cfg!(target_os = "macos") {
+        steps.push(Step::Access);
+    }
+    steps.extend([Step::Search, Step::Snippets, Step::More, Step::Ready]);
+    steps
+}
+
+pub fn tour_len() -> usize {
+    steps().len()
+}
+
+const HOTKEY_NOTE: &str = if cfg!(target_os = "macos") {
+    "If it opens Spotlight instead, turn off Spotlight's shortcut in System Settings > \
+     Keyboard > Keyboard Shortcuts > Spotlight, or pick another one."
+} else if cfg!(target_os = "windows") {
+    "If another app (PowerToys Run, for one) already uses it, pick another one."
+} else {
+    "On Wayland, bind `lamhix toggle` to a key in your desktop's settings instead."
+};
+
+const SNIPPETS_TEXT: &str = if cfg!(any(target_os = "macos", target_os = "windows")) {
+    "Text you type often. Type ; and a snippet's name in any app (;sig) and it turns into \
+     the text. Or type ; here and pick one."
+} else {
+    "Text you type often. Type ; here and pick one: Lamhix pastes it where you were typing."
+};
+
+/// What the launcher does when the user acts on the screen.
+pub enum Event {
+    /// Finished, skipped or read: back to searching.
+    Done,
+    /// Type `query` into the search to try it, with the tour paused at `step`.
+    Try { query: String, step: usize },
+    /// Open settings (at a section), with the tour paused at `step`.
+    Settings {
+        at: Option<&'static str>,
+        step: usize,
+    },
+}
+
+pub struct WelcomeView {
+    focus: FocusHandle,
+    page: Page,
+    /// Accessibility, which macOS can grant while the tour waits.
+    allowed: bool,
+    _watch: Option<Task<()>>,
+}
+
+impl EventEmitter<Event> for WelcomeView {}
+
+impl Focusable for WelcomeView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl WelcomeView {
+    pub fn new(page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        // Show the permission as granted as soon as it is.
+        let watch = cfg!(target_os = "macos").then(|| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let allowed = crate::native::accessibility_allowed();
+                    let alive = this.update(cx, |this, cx| {
+                        if this.allowed != allowed {
+                            this.allowed = allowed;
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+        Self {
+            focus,
+            page,
+            allowed: crate::native::accessibility_allowed(),
+            _watch: watch,
+        }
+    }
+
+    pub fn page(&self) -> Page {
+        self.page.clone()
+    }
+
+    fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Self>) {
+        match &mut self.page {
+            Page::Tour(step) if *step + 1 < tour_len() => {
+                *step += 1;
+                cx.notify();
+            }
+            _ => self.finish(cx),
+        }
+    }
+
+    fn back(&mut self, _: &Back, _: &mut Window, cx: &mut Context<Self>) {
+        if let Page::Tour(step) = &mut self.page
+            && *step > 0
+        {
+            *step -= 1;
+            cx.notify();
+        }
+    }
+
+    fn skip(&mut self, _: &Skip, _: &mut Window, cx: &mut Context<Self>) {
+        self.finish(cx);
+    }
+
+    /// Done with it, for good: it does not come back on its own.
+    fn finish(&mut self, cx: &mut Context<Self>) {
+        match &self.page {
+            Page::Tour(step) => {
+                log::info!("welcome tour done at step {}", step + 1);
+                record(|seen| seen.tour = true);
+            }
+            Page::News { version, .. } => {
+                log::info!("what's new in {version} read");
+                let version = version.clone();
+                record(move |seen| seen.version = Some(version));
+            }
+        }
+        cx.emit(Event::Done);
+    }
+
+    fn render_step(&self, step: usize, cx: &mut Context<Self>) -> Div {
+        let hotkey = crate::config::get(cx).hotkey.clone();
+        match steps()[step] {
+            Step::Hotkey => page(
+                "Welcome to Lamhix",
+                "One box for your apps, files, settings, sums and more. Open it from \
+                 anywhere with:",
+            )
+            .child(div().flex().child(hotkey_caps(&hotkey)))
+            .child(hint(HOTKEY_NOTE))
+            .child(div().flex().child(
+                button("change-hotkey", "Change the shortcut", false).on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(Event::Settings { at: None, step })),
+                ),
+            )),
+            Step::Access => {
+                let t = theme::get();
+                let status = if self.allowed {
+                    div()
+                        .text_color(rgb(t.fast))
+                        .child("✓  Allowed: Lamhix can paste and expand snippets.")
+                } else {
+                    div()
+                        .text_color(rgb(t.warn))
+                        .child("○  Not allowed yet. Turn Lamhix on in the list.")
+                };
+                page(
+                    "Let Lamhix type for you",
+                    "To paste snippets and turn ;keywords into text in other apps, macOS \
+                     asks you to allow Lamhix in Privacy & Security > Accessibility.",
+                )
+                .child(status)
+                .when(!self.allowed, |page| {
+                    page.child(
+                        div().flex().child(
+                            button("open-access", "Open Accessibility settings", false)
+                                .on_click(|_, _, _| crate::native::open_accessibility_settings()),
+                        ),
+                    )
+                })
+            }
+            Step::Search => page(
+                "Search everything",
+                "Start typing: apps, files, system settings, sums, currencies. Try one:",
+            )
+            .child(self.chips(
+                step,
+                &[
+                    ("128 * 7", "maths"),
+                    ("100 usd to eur", "currency"),
+                    ("f ", "files"),
+                    ("bluetooth", "system settings"),
+                ],
+                cx,
+            )),
+            Step::Snippets => {
+                page("Snippets", SNIPPETS_TEXT)
+                    .child(self.chips(step, &[(";", "your snippets")], cx))
+                    .child(div().flex().child(
+                        button("add-snippet", "Add a snippet", false).on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                cx.emit(Event::Settings {
+                                    at: Some("snippets"),
+                                    step,
+                                })
+                            },
+                        )),
+                    ))
+            }
+            Step::More => page(
+                "Clipboard, windows and more",
+                "A word and a space reach the rest:",
+            )
+            .child(self.chips(
+                step,
+                &[
+                    ("clip ", "clipboard history"),
+                    ("w ", "switch windows"),
+                    ("left half", "window layouts"),
+                    ("timer 25m", "timers"),
+                    ("kill ", "stop an app"),
+                ],
+                cx,
+            )),
+            Step::Ready => page(
+                "You're all set",
+                "Type \u{201c}extensions\u{201d} to add commands of your own, in any \
+                 language, or \u{201c}welcome tour\u{201d} to see this again. Open Lamhix any \
+                 time with:",
+            )
+            .child(div().flex().child(hotkey_caps(&hotkey))),
+        }
+    }
+
+    /// Examples to try: a click types one into the search.
+    fn chips(&self, step: usize, chips: &[(&str, &str)], cx: &mut Context<Self>) -> Div {
+        let t = theme::get();
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .children(chips.iter().enumerate().map(|(ix, (query, label))| {
+                let shown = query_text(query);
+                let query = query.to_string();
+                div()
+                    .id(("try", ix))
+                    .px_3()
+                    .py_1p5()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(rgba(t.border))
+                    .bg(rgba(t.keycap))
+                    .cursor_pointer()
+                    .hover(|chip| chip.bg(rgba(t.hover)))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(Event::Try {
+                            query: query.clone(),
+                            step,
+                        })
+                    }))
+                    .child(div().text_color(rgb(t.text)).child(shown))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child(label.to_string()),
+                    )
+            }))
+    }
+
+    fn render_news(&self, version: &str, notes: &[Note]) -> Div {
+        let t = theme::get();
+        page(&format!("What's new in Lamhix {version}"), "").child(
+            div()
+                .id("notes")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(notes.iter().map(|note| {
+                    div()
+                        .w_full()
+                        .flex()
+                        .gap_3()
+                        .child(div().text_color(rgb(t.accent)).child("•"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .line_height(px(21.))
+                                .text_color(rgb(t.muted))
+                                .children(note.lead.clone().map(|lead| {
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(t.text))
+                                        .child(lead)
+                                }))
+                                .child(note.text.clone()),
+                        )
+                })),
+        )
+    }
+}
+
+/// How an example reads on its chip: a trailing space would be invisible.
+fn query_text(query: &str) -> String {
+    match query.strip_suffix(' ') {
+        Some(word) => format!("{word} ␣"),
+        None => query.to_string(),
+    }
+}
+
+/// A step: its title and what it says.
+fn page(title: &str, text: &str) -> Div {
+    let t = theme::get();
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(
+            div()
+                .text_size(px(22.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(t.text))
+                .child(title.to_string()),
+        )
+        .when(!text.is_empty(), |page| {
+            page.child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(21.))
+                    .text_color(rgb(t.muted))
+                    .child(text.to_string()),
+            )
+        })
+}
+
+fn hint(text: &str) -> Div {
+    div()
+        .text_xs()
+        .line_height(px(18.))
+        .text_color(rgb(theme::get().faint))
+        .child(text.to_string())
+}
+
+fn button(id: &'static str, label: &str, primary: bool) -> Stateful<Div> {
+    let t = theme::get();
+    div()
+        .id(ElementId::Name(id.into()))
+        .h(px(30.))
+        .px_3()
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded(px(8.))
+        .border_1()
+        .cursor_pointer()
+        .when(primary, |button| {
+            button
+                .bg(rgba(t.selected))
+                .border_color(rgba(t.selected_border))
+                .text_color(rgb(t.accent))
+        })
+        .when(!primary, |button| {
+            button
+                .border_color(rgba(t.border))
+                .text_color(rgb(t.text))
+                .hover(|button| button.bg(rgba(t.hover)))
+        })
+        .child(label.to_string())
+}
+
+impl Render for WelcomeView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::get();
+        let (eyebrow, body, footer): (String, AnyElement, AnyElement) = match self.page.clone() {
+            Page::Tour(step) => {
+                let last = step + 1 == tour_len();
+                let dots = div().flex().gap_1p5().children((0..tour_len()).map(|ix| {
+                    div()
+                        .size(px(6.))
+                        .rounded_full()
+                        .when(ix == step, |dot| dot.bg(rgb(t.accent)))
+                        .when(ix != step, |dot| dot.bg(rgba(t.border)))
+                }));
+                let footer = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(dots)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(step > 0, |row| {
+                                row.child(button("tour-back", "Back", false).on_click(
+                                    cx.listener(|this, _, window, cx| this.back(&Back, window, cx)),
+                                ))
+                            })
+                            .child(
+                                button(
+                                    "tour-next",
+                                    if last { "Start using Lamhix" } else { "Next" },
+                                    true,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.next(&Next, window, cx)),
+                                )
+                                .child(keycap("enter")),
+                            ),
+                    );
+                (
+                    format!("Welcome tour · {} of {}", step + 1, tour_len()),
+                    self.render_step(step, cx).into_any_element(),
+                    footer.into_any_element(),
+                )
+            }
+            Page::News { version, notes } => {
+                let page_url = lamhix_core::update::page_url(&version);
+                let footer = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        button("full-notes", "Full release notes ↗", false).on_click(
+                            move |_, _, _| {
+                                if let Err(err) = lamhix_core::open_target(&page_url) {
+                                    log::warn!("could not open the release notes: {err:#}");
+                                }
+                            },
+                        ),
+                    )
+                    .child(
+                        button("news-done", "Got it", true)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.next(&Next, window, cx)),
+                            )
+                            .child(keycap("enter")),
+                    );
+                (
+                    "Lamhix was updated".to_string(),
+                    self.render_news(&version, &notes).into_any_element(),
+                    footer.into_any_element(),
+                )
+            }
+        };
+        let skip_label = match self.page {
+            Page::Tour(_) => "Skip tour",
+            Page::News { .. } => "Close",
+        };
+        div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::next))
+            .on_action(cx.listener(Self::back))
+            .on_action(cx.listener(Self::skip))
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(60.))
+                    .px_4()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(mark(26.))
+                    .child(div().flex_1().text_color(rgb(t.muted)).child(eyebrow))
+                    .child(
+                        div()
+                            .id("skip")
+                            .px_2()
+                            .py_1()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .hover(|skip| skip.bg(rgba(t.hover)))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.skip(&Skip, window, cx)),
+                            )
+                            .child(skip_label)
+                            .child(keycap("esc")),
+                    ),
+            )
+            .child(div().h(px(1.)).bg(rgba(t.divider)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(36.))
+                    .pt(px(26.))
+                    .pb_4()
+                    .flex()
+                    .flex_col()
+                    .child(body),
+            )
+            .child(
+                div()
+                    .h(px(52.))
+                    .px_4()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .border_t_1()
+                    .border_color(rgba(t.divider))
+                    .bg(rgba(t.footer))
+                    .child(footer),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tour_ends_ready_and_asks_for_the_permission_only_on_a_mac() {
+        let steps = steps();
+        assert_eq!(steps.first(), Some(&Step::Hotkey));
+        assert_eq!(steps.last(), Some(&Step::Ready));
+        assert_eq!(steps.contains(&Step::Access), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn a_trailing_space_shows_on_the_chip() {
+        assert_eq!(query_text("clip "), "clip ␣");
+        assert_eq!(query_text("128 * 7"), "128 * 7");
+    }
+}

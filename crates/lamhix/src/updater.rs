@@ -235,6 +235,18 @@ pub fn latest() -> anyhow::Result<Option<Release>> {
     }
 }
 
+/// The notes of the release of `version` (Markdown), or `None` when GitHub has no such
+/// release this machine can see.
+pub fn release_notes(version: &str) -> anyhow::Result<Option<String>> {
+    match get(&update::release_url(version), "application/vnd.github+json") {
+        Ok(mut response) => Ok(Release::parse(&response.body_mut().read_to_string()?)?.body),
+        Err(err) => match err.downcast_ref::<ureq::Error>() {
+            Some(ureq::Error::StatusCode(404)) => Ok(None),
+            _ => Err(err.context("could not reach GitHub")),
+        },
+    }
+}
+
 /// Where downloads and the record of the last install go.
 fn update_dir() -> anyhow::Result<PathBuf> {
     let dir = lamhix_core::data_dir()

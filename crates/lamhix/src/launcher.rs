@@ -28,6 +28,7 @@ use crate::plugin_host;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
 use crate::theme;
+use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
 
 actions!(
     launcher,
@@ -399,6 +400,10 @@ pub struct Launcher {
     plugin: Option<(crate::plugin_host::Session, Task<()>)>,
     /// The settings screen, when it is showing in place of the search.
     settings: Option<(Entity<SettingsView>, Subscription)>,
+    /// The welcome tour or "What's new", when showing in place of the search.
+    intro: Option<(Entity<WelcomeView>, Subscription)>,
+    /// The tour step the user left to try something; the footer offers to go back to it.
+    tour_paused: Option<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -478,12 +483,17 @@ impl Launcher {
             display: None,
             rise: None,
             settings: None,
+            intro: None,
+            tour_paused: None,
             output: None,
             script: None,
             plugin: None,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
+        if show {
+            this.open_waiting_intro(window, cx);
+        }
         if show {
             // Cold start: logged, but not shown in the badge (it includes process startup).
             this.measure_open(requested_at, false, window, cx);
@@ -512,6 +522,9 @@ impl Launcher {
         self.output = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
+        if self.intro.is_none() {
+            self.open_waiting_intro(window, cx);
+        }
         self.visible = true;
         self.was_active = false;
         self.shown += 1;
@@ -520,7 +533,10 @@ impl Launcher {
         self.rise(window, cx);
         native::set_visible(window, true, cx);
         window.activate_window();
-        window.focus(&self.input.focus_handle(cx), cx);
+        match &self.intro {
+            Some((intro, _)) => window.focus(&intro.focus_handle(cx), cx),
+            None => window.focus(&self.input.focus_handle(cx), cx),
+        }
         self.measure_open(requested_at, true, window, cx);
         cx.notify();
     }
@@ -567,6 +583,10 @@ impl Launcher {
     fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((settings, _)) = &self.settings {
             settings.update(cx, |settings, cx| settings.stop_recording(cx));
+        }
+        // A tour or "What's new" the user clicked away from waits for the next open.
+        if let Some((intro, _)) = self.intro.take() {
+            welcome_view::put_back(intro.read(cx).page(), cx);
         }
         self.visible = false;
         self.was_active = false;
@@ -839,6 +859,46 @@ impl Launcher {
         });
         self.settings = Some((view, closed));
         log::info!("settings opened");
+        cx.notify();
+    }
+
+    /// The tour or "What's new", if one waits to be shown.
+    fn open_waiting_intro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(page) = welcome_view::take(cx) {
+            self.open_intro(page, window, cx);
+        }
+    }
+
+    fn open_intro(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel = None;
+        self.armed = None;
+        self.settings = None;
+        self.tour_paused = None;
+        let view = cx.new(|cx| WelcomeView::new(page, window, cx));
+        let events = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, event: &WelcomeEvent, window, cx| {
+                this.intro = None;
+                match event {
+                    WelcomeEvent::Done => {}
+                    WelcomeEvent::Try { query, step } => {
+                        this.tour_paused = Some(*step);
+                        this.input.update(cx, |input, cx| input.set_text(query, cx));
+                    }
+                    WelcomeEvent::Settings { at, step } => {
+                        this.tour_paused = Some(*step);
+                        this.open_settings(*at, window, cx);
+                        cx.notify();
+                        return;
+                    }
+                }
+                window.focus(&this.input.focus_handle(cx), cx);
+                cx.notify();
+            },
+        );
+        self.intro = Some((view, events));
+        log::info!("welcome screen opened");
         cx.notify();
     }
 
@@ -1173,6 +1233,7 @@ impl Launcher {
                 crate::clipboard_watch::clear(cx);
                 self.input.update(cx, |input, cx| input.clear(cx));
             }
+            Command::WelcomeTour => self.open_intro(Page::Tour(0), window, cx),
             Command::CheckForUpdates => {
                 crate::updater::check_now(cx);
                 self.hide(window, cx);
@@ -1327,6 +1388,49 @@ impl Launcher {
 }
 
 impl Launcher {
+    /// "Back to the tour", after leaving it to try something; × ends the tour.
+    fn render_tour_chip(&self, step: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::get();
+        div()
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgba(t.selected_border))
+            .bg(rgba(t.selected))
+            .text_color(rgb(t.accent))
+            .child(
+                div()
+                    .id("tour-continue")
+                    .px_2()
+                    .py_0p5()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.input.update(cx, |input, cx| input.clear(cx));
+                        this.open_intro(Page::Tour(step), window, cx);
+                    }))
+                    .child(format!(
+                        "Back to the tour · {} of {}",
+                        step + 1,
+                        welcome_view::tour_len()
+                    )),
+            )
+            .child(
+                div()
+                    .id("tour-end")
+                    .px_1p5()
+                    .py_0p5()
+                    .cursor_pointer()
+                    .text_color(rgb(t.muted))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        welcome_view::end_tour();
+                        this.tour_paused = None;
+                        cx.notify();
+                    }))
+                    .child("×"),
+            )
+    }
+
     fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let panel = self.panel.as_ref()?;
         let rows = panel.actions.iter().enumerate().map(|(ix, (label, _))| {
@@ -1639,7 +1743,8 @@ impl Render for Launcher {
                     .gap_2()
                     .child(mark(26.))
                     .child(div().text_color(rgb(theme::get().text)).child("Lamhix"))
-                    .children(speed),
+                    .children(speed)
+                    .children(self.tour_paused.map(|step| self.render_tour_chip(step, cx))),
             )
             .child(
                 div()
@@ -1698,9 +1803,10 @@ impl Render for Launcher {
             .bg(rgba(theme::get().panel))
             .text_color(rgb(theme::get().text))
             .text_sm();
-        let root = match &self.settings {
-            Some((settings, _)) => root.child(settings.clone()),
-            None => root
+        let root = match (&self.intro, &self.settings) {
+            (Some((intro, _)), _) => root.child(intro.clone()),
+            (None, Some((settings, _))) => root.child(settings.clone()),
+            (None, None) => root
                 .child(header)
                 .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
                 .child(
