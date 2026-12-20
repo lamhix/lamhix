@@ -123,6 +123,14 @@ fn platform_discover() -> Vec<AppEntry> {
     let mut apps = Vec::new();
     for root in roots {
         walk(&root, 2, &mut |path| {
+            // Finder hides names that start with a dot, such as Karabiner's
+            // ".Karabiner-VirtualHIDDevice-Manager.app" helper: so does Lamhix.
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            {
+                return true;
+            }
             if has_extension(path, "app") {
                 if let Some(name) = file_stem(path) {
                     apps.push(AppEntry {
