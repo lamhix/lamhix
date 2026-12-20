@@ -137,7 +137,12 @@ fn hotkey_spec(keystroke: &Keystroke) -> Option<String> {
         parts.push("Ctrl");
     }
     if m.alt {
-        parts.push("Alt");
+        // The key's own name on each keyboard; the hotkey parser takes both.
+        parts.push(if cfg!(target_os = "macos") {
+            "Option"
+        } else {
+            "Alt"
+        });
     }
     if m.shift {
         parts.push("Shift");
@@ -590,6 +595,7 @@ impl SettingsView {
             self.stop_recording(cx);
             return;
         }
+        log::debug!("hotkey key: {keystroke:?}");
         let Some(spec) = hotkey_spec(keystroke) else {
             return;
         };
@@ -654,7 +660,22 @@ fn hotkey_caps(spec: &str) -> impl IntoElement {
     div()
         .flex()
         .gap_1()
-        .children(spec.split('+').map(|part| keycap(part.to_string())))
+        .children(spec.split('+').map(|part| keycap(key_name(part.trim()))))
+}
+
+/// A key of a hotkey as this keyboard labels it: on a Mac "Alt" is ⌥ Option and the
+/// Command key ⌘ Cmd, whichever way settings.toml spells them.
+fn key_name(part: &str) -> String {
+    if !cfg!(target_os = "macos") {
+        return part.to_string();
+    }
+    match part.to_ascii_lowercase().as_str() {
+        "alt" | "option" => "⌥ Option".into(),
+        "cmd" | "command" | "super" => "⌘ Cmd".into(),
+        "ctrl" | "control" => "⌃ Control".into(),
+        "shift" => "⇧ Shift".into(),
+        _ => part.to_string(),
+    }
 }
 
 fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) -> impl IntoElement {
@@ -730,8 +751,15 @@ impl SettingsView {
                     }
                     _ => div().into_any_element(),
                 };
+                // While a hotkey is being recorded: why a press might not arrive.
+                let help = if self.recording && matches!(field.kind, Kind::Hotkey { .. }) {
+                    "Press the new combination. If nothing happens, another app already \
+                     uses it; try another one. Esc cancels."
+                } else {
+                    field.help
+                };
                 base.when(field.extension.is_some(), |row| row.pl(px(56.)))
-                    .child(label_block(field.label, field.help))
+                    .child(label_block(field.label, help))
                     .child(control)
                     .into_any_element()
             }
@@ -1383,7 +1411,11 @@ mod tests {
         };
         assert_eq!(
             hotkey_spec(&key("space", alt)).as_deref(),
-            Some("Alt+Space")
+            Some(if cfg!(target_os = "macos") {
+                "Option+Space"
+            } else {
+                "Alt+Space"
+            })
         );
         assert_eq!(
             hotkey_spec(&key("k", ctrl_shift)).as_deref(),

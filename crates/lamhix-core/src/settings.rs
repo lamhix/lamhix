@@ -60,6 +60,7 @@ impl Default for Settings {
 pub const TEMPLATE: &str = r#"# Lamhix settings. Saved changes apply the next time the launcher opens.
 
 # Shows and hides the launcher. Examples: "Alt+Space", "Ctrl+Shift+K", "Super+Space".
+# On a Mac, Alt is the Option key and Super (or Cmd) the Command key: "Cmd+Space".
 # (On Wayland bind `lamhix toggle` in your compositor instead.)
 hotkey = "Alt+Space"
 
