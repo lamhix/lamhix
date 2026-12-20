@@ -1,0 +1,98 @@
+# Working on Lamhix
+
+## Build and run
+
+You need Rust (stable) and, per system:
+
+- **Windows:** the MSVC build tools and the Windows SDK. A deep checkout path can exceed
+  MAX_PATH during the build: set `CARGO_TARGET_DIR` to a short path.
+- **macOS:** Xcode's command line tools.
+- **Linux:** the X11/Wayland and Vulkan development packages (see `.github/workflows/ci.yml`
+  for the list CI installs).
+
+```sh
+cargo run --release -p lamhix               # start and show the launcher
+cargo run --release -p lamhix -- --hidden   # start in the background (what autostart uses)
+lamhix toggle                               # show/hide the running copy (also: show, hide)
+lamhix search "5 km to mi"                  # show it with text already typed
+lamhix autostart on                         # start at login (off, or no argument to check)
+lamhix update                               # install the latest release now
+lamhix bench out.json                       # time opens and searches, measure memory
+```
+
+Starting Lamhix again shows the copy that is already running.
+
+## Layout
+
+- `crates/lamhix-core`: no UI. App discovery (`shell:AppsFolder` on Windows, `.app` on macOS,
+  XDG `.desktop` on Linux), icons with a disk cache, fuzzy ranking (nucleo) and frecency,
+  keyboard-layout and Arabic query variants (`layouts.rs`), and every other source of results:
+  calculator, commands, web, tools, emoji, clipboard, windows, settings, extensions.
+  `results.rs` puts them together into `Item`s.
+  `cargo run -p lamhix-core --example list_apps -- --all` shows what it finds.
+- `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
+  socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI
+  doesn't expose yet (`native.rs`).
+
+## Checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p lamhix-core
+cargo test -p lamhix
+```
+
+CI runs them on Windows, macOS and Linux, so code for one system only must be behind
+`#[cfg(...)]`. Trying a build by hand: [testing.md](testing.md); the full scripted and
+by-hand runs: [test-runbook.md](test-runbook.md).
+
+## Speed and memory
+
+Measured with `lamhix bench` on Windows 11 (release build):
+
+| | |
+|---|---|
+| Hotkey to first frame (window already running) | 8-10 ms |
+| First open after starting | about 400 ms |
+| Building the results for a search | 0.1-0.2 ms |
+| Memory while open (working set, committed) | about 86 MB, 82 MB (an empty GPUI window alone: 58 MB); Task Manager shows about 10 MB |
+| Memory while waiting in the background | under 2 MB: 30 s after hiding, Lamhix hands its pages back to Windows, and the next open is still about 10 ms |
+| Apps found (Start menu, Store, Steam, system tools) | about 200 in 350 ms, then cached |
+
+CI runs the same bench on every system on each push and shows it in the run's summary
+(macOS: 2.4 ms to open again).
+
+## Releases
+
+1. Bump `version` in the root `Cargo.toml` (`cargo check` updates `Cargo.lock`) and commit.
+2. Push, then tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds the
+   Windows installer and zip, the macOS disk image and the Linux archive, checks that the
+   tag matches the version, and drafts the release with `SHA256SUMS`.
+3. Write the notes, then publish the draft: that is what makes it an update.
+
+After an update, Lamhix shows the "What's new" part of the notes, so write them like this,
+one line per change with its gist in bold:
+
+```markdown
+## What's new
+
+- **Faster file search.** Results show while the index is still being built.
+- **Snippets in any app on Linux.** Type ;sig and it turns into your signature.
+```
+
+A release without a `## What's new` heading (only fixes) shows nothing.
+
+While the repository is private, Lamhix needs a token to see its releases: `GITHUB_TOKEN`
+or `GH_TOKEN`, or the GitHub CLI's login, which it finds on its own. `LAMHIX_UPDATE_API`
+points it at a stand-in server for tests.
+
+## Platform notes
+
+- The window is kept alive and hidden on Windows and macOS. Linux still recreates it on
+  each show.
+- Only Windows has a tray icon so far. Icons: shell on Windows, the bundle's `.icns` on
+  macOS, the icon theme on Linux.
+- Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
+- The macOS build is signed ad hoc, not notarized: each update is a new identity to macOS,
+  which may then ask for Accessibility again: remove Lamhix there and add it back.

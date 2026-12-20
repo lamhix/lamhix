@@ -288,7 +288,7 @@ Memory after a few minutes: about 100 MB.
     - **Check for Updates** on a copy installed from the previous release: "Updating
       Lamhix to …", then it closes and comes back hidden with "Lamhix is up to date /
       Updated to …". The hotkey still works; on macOS, check paste still does (see the
-      Accessibility note in the README).
+      platform notes in docs/development.md).
     - Windows: the installer runs silently and starts Lamhix again by itself.
     - Linux: `~/.local/bin/lamhix` is the new one; start at login is as it was.
     - A copy from `cargo run` says the new version is out and opens the release page.

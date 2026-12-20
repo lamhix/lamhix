@@ -8,6 +8,30 @@ opens, it is there.
 Type **Open Script Commands Folder** in Lamhix (or Settings › Extensions › Script commands)
 to open the folder; the first time it is made with two examples to copy.
 
+## Your first one
+
+1. In Lamhix, type `scripts` and pick **Open Script Commands Folder**.
+2. Make a file there, for example `date.ps1` on Windows (in Notepad, set *Save as type* to
+   *All files* so it isn't saved as `date.ps1.txt`) or `date.sh` on macOS and Linux:
+
+   ```powershell
+   # @lamhix.title Copy Today's Date
+   # @lamhix.icon 📅
+   # @lamhix.output copy
+   Get-Date -Format "yyyy-MM-dd"
+   ```
+
+   ```sh
+   #!/usr/bin/env bash
+   # @lamhix.title Copy Today's Date
+   # @lamhix.icon 📅
+   # @lamhix.output copy
+   date +%F
+   ```
+
+3. Open Lamhix and type `date`: Enter copies today's date. New and changed scripts show up
+   the next time Lamhix opens, with no restart.
+
 ## The header
 
 ```sh
