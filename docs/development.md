@@ -26,9 +26,10 @@ Starting Lamhix again shows the copy that is already running.
 
 - `crates/lamhix-core`: no UI. App discovery (`shell:AppsFolder` on Windows, `.app` on macOS,
   XDG `.desktop` on Linux), icons with a disk cache, fuzzy ranking (nucleo) and frecency,
-  keyboard-layout and Arabic query variants (`layouts.rs`), and every other source of results:
-  calculator, commands, web, tools, emoji, clipboard, windows, settings, extensions.
-  `results.rs` puts them together into `Item`s.
+  wrong-keyboard-layout and other-language query variants (`layouts.rs`, reading the
+  language files in `languages/` through `lang.rs`; see [languages.md](languages.md)), and
+  every other source of results: calculator, commands, web, tools, emoji, clipboard,
+  windows, settings, extensions. `results.rs` puts them together into `Item`s.
   `cargo run -p lamhix-core --example list_apps -- --all` shows what it finds.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
   socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI

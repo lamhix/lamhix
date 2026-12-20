@@ -1,0 +1,97 @@
+# Languages
+
+Lamhix's interface is in English, but what you type can be in other languages: `قفل`
+locks the screen, `٥٠ دينار بالدولار` converts currency, and `срщьу` (typed with the
+Russian layout still on) finds Chrome. These words live in plain files, one per language,
+in [`crates/lamhix-core/languages/`](../crates/lamhix-core/languages). Adding your
+language is one file and no Rust.
+
+Every language is on at once, next to English: nobody types another language's words by
+accident, so there is nothing to choose in settings.
+
+| File | What it has |
+|---|---|
+| `ar.toml` | Arabic: words for apps, commands, settings pages, emoji, currencies, cities and the grammar of maths, time and timers, plus the keyboard |
+| `ru.toml`, `el.toml` | Russian, Greek: the keyboard so far |
+
+## Trying words without building Lamhix
+
+Put a file in the `languages` folder beside your `settings.toml`
+(`%APPDATA%\lamhix\languages`, `~/Library/Application Support/lamhix/languages`,
+`~/.config/lamhix/languages`) and restart Lamhix. It works like a built-in one, so you
+can try a whole language this way, or keep a few words of your own. A file with a
+mistake is left out and the mistake is written to Lamhix's log.
+
+## The file
+
+Every section is optional except `name`. Write words the way people spell them: Lamhix
+compares them without case, and for Arabic without hamza on alef, taa marbuta, alef
+maqsura or short vowels. Use `ar.toml` as the example of every section.
+
+```toml
+name = "Spanish"
+
+# Words for apps, under the English word their names contain.
+[apps]
+calculator = ["calculadora"]
+settings = ["configuración", "ajustes"]
+
+# Lamhix's commands, by id. The ids are in crates/lamhix-core/src/commands.rs.
+[commands]
+"cmd:lock" = ["bloquear", "bloquear pantalla"]
+"cmd:restart" = ["reiniciar"]
+"layout:left" = ["mitad izquierda"]
+
+# Pages of the system's settings, by their English title in Lamhix.
+[settings]
+"Bluetooth" = ["bluetooth"]
+"Sound" = ["sonido"]
+
+# Emoji, under English words of their names: ":corazón" finds the hearts.
+[emoji]
+heart = ["corazón"]
+fire = ["fuego"]
+
+# Built-in extensions, by id: these words offer to turn one on while it's off.
+[extensions]
+prayer = ["oración"]
+
+# Currency names, by ISO code.
+[currencies]
+EUR = ["euro", "euros"]
+MXN = ["peso", "pesos"]
+
+# City names, by time zone (the IANA name).
+[cities]
+"Europe/Madrid" = ["madrid"]
+
+# Words of what you type, next to the English ones.
+[words]
+to = ["a", "en"]                    # "5 km a mi", "100 usd en eur"
+to_prefix = []                      # glued to a currency, as Arabic "بال"
+now = ["ahora", "hora", "fecha"]
+time_in = ["hora en"]               # "hora en tokio"
+timer = ["temporizador"]            # "temporizador 10 min"
+seconds = ["segundos"]
+minutes = ["minutos"]
+hours = ["horas"]
+clipboard = ["portapapeles"]        # then a space: clipboard history
+translate = ["traducir"]            # "traducir hola"
+password = ["contraseña"]
+
+# For a script that isn't Latin: what each key types, as the US QWERTY key in the
+# same place, so a search typed with your layout still on finds what the keys spelled.
+[keyboard]
+"й" = "q"
+"ц" = "w"
+```
+
+## Checking it
+
+`cargo test -p lamhix-core` checks every built-in file: that it reads, and that each
+command id, settings page, extension, time zone, currency code and emoji word names
+something real (a typo would otherwise quietly do nothing). Then open Lamhix and type a
+few of your words.
+
+To send it, add the file to `crates/lamhix-core/languages/`, list it in `BUILT_IN` at
+the top of `crates/lamhix-core/src/lang.rs`, and add a row to the table above.
