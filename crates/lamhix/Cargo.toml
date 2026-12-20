@@ -20,6 +20,9 @@ log.workspace = true
 raw-window-handle = "0.6"
 interprocess = "2"
 ureq = "3.6.0"
+
+# macOS posts notifications through osascript instead (native::notify says why).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 notify-rust = "4.19.0"
 
 [target.'cfg(windows)'.dependencies]

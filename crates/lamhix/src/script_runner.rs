@@ -142,14 +142,5 @@ pub fn run(run: &Run, cx: &App) -> Task<Finished> {
 
 /// A system notification, for scripts that run with the launcher closed.
 pub fn notify(title: String, body: String) {
-    std::thread::spawn(move || {
-        if let Err(err) = notify_rust::Notification::new()
-            .summary(&title)
-            .body(&body)
-            .appname("Lamhix")
-            .show()
-        {
-            log::warn!("could not show the notification: {err}");
-        }
-    });
+    crate::native::notify(title, body);
 }

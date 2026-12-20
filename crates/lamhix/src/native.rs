@@ -72,6 +72,48 @@ pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     log::warn!("window layouts are not available on this platform yet ({placement:?})");
 }
 
+/// A system notification, on its own thread so it never holds up the UI.
+pub fn notify(title: String, body: String) {
+    std::thread::spawn(move || {
+        // macOS: not through notify-rust. Its mac-notification-sys passes Lamhix off as
+        // Finder (a bare binary has no bundle identifier of its own), and after that the
+        // next time Lamhix shows itself it does not come to the front: keys keep going to
+        // the app you were in. osascript posts it from its own process instead. The title
+        // and body go in as arguments, so no quoting can break the script.
+        #[cfg(target_os = "macos")]
+        let result = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 2 of argv) with title (item 1 of argv) sound name \"default\"",
+                "-e",
+                "end run",
+                &title,
+                &body,
+            ])
+            .status()
+            .map_err(|err| err.to_string())
+            .and_then(|status| {
+                status
+                    .success()
+                    .then_some(())
+                    .ok_or_else(|| format!("osascript exited with {status}"))
+            });
+        #[cfg(not(target_os = "macos"))]
+        let result = notify_rust::Notification::new()
+            .summary(&title)
+            .body(&body)
+            .appname("Lamhix")
+            .show()
+            .map(drop)
+            .map_err(|err| err.to_string());
+        if let Err(err) = result {
+            log::warn!("could not show the notification: {err}");
+        }
+    });
+}
+
 /// Press the paste shortcut in whatever app is in front (after Lamhix hides).
 /// macOS needs Accessibility permission for this, Linux `xdotool` (X11) or `wtype`
 /// (Wayland); without them the text is still on the clipboard.

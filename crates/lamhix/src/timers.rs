@@ -56,14 +56,5 @@ fn finish(id: u64, cx: &mut App) {
     };
     let body = format!("Your {} timer is done.", format_seconds(timer.seconds));
     log::info!("timer {id} done");
-    std::thread::spawn(move || {
-        if let Err(err) = notify_rust::Notification::new()
-            .summary(&title)
-            .body(&body)
-            .appname("Lamhix")
-            .show()
-        {
-            log::warn!("could not show the notification: {err}");
-        }
-    });
+    crate::native::notify(title, body);
 }
