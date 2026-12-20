@@ -44,7 +44,7 @@ instead.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p lamhix-core        # 110 tests
+cargo test -p lamhix-core        # 114 tests
 cargo test -p lamhix             # 9 tests
 ```
 
@@ -147,7 +147,8 @@ passed, 63 cases):
 - Files: the index stops at its 250,000 limit in about 0.7 s (a home folder full of
   repositories).
 - Open time: 2 to 30 ms; 90 ms for `kill` and `port`, which run `ps` and `lsof`.
-- Window: 720 × 468 points at 396, 206 on a 1920 × 1080 screen, scale 2.
+- Window: 720 × 468 points at 396, 446 on the built-in 1512 × 982 screen (scale 2): its top
+  edge near the middle, its bottom just above the dock.
 
 ## 4. Key-press run
 
@@ -225,7 +226,9 @@ Memory after a few minutes: about 100 MB.
 ## 6. By hand (no script can judge these)
 
 1. The hotkey (Alt+Space; Option+Space on macOS) opens and closes it, ten times quickly.
-2. It opens just above the middle of the screen and rises a little into place.
+2. Its top edge sits on the middle line of the screen, so the results open
+   downwards (pulled up only to stay clear of the dock or taskbar); it rises a little into
+   place.
 3. You can type at once; clicking elsewhere hides it; focus goes back to your app.
 4. The icon: in the tray / menu bar, on `lamhix.exe` in Explorer, and in the notification
    (on macOS the notification shows Script Editor's icon for now, see section 8).

@@ -276,8 +276,20 @@ pub fn prewarm(cx: &mut App) {
 
 fn open(requested_at: Instant, show: bool, cx: &mut App) {
     let mut bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
-    // Just above the middle, where the eye already is; it rises into place on show.
-    bounds.origin.y = (bounds.origin.y - px(HEIGHT * 0.08)).max(px(0.));
+    // The top edge on the screen's middle line: the results open downwards.
+    // It rises into place on show.
+    if let Some(display) = cx.primary_display() {
+        let screen = display.bounds();
+        let visible = display.visible_bounds();
+        bounds.origin.y = px(lamhix_core::placement::launcher_top(
+            f32::from(screen.origin.y),
+            f32::from(screen.size.height),
+            f32::from(visible.origin.y),
+            f32::from(visible.size.height),
+            HEIGHT,
+            8.,
+        ));
+    }
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

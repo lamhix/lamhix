@@ -72,6 +72,24 @@ pub fn place(placement: Placement, work: Rect, current: Rect) -> Rect {
     }
 }
 
+/// Where the launcher's top edge rests, in logical pixels: on the screen's middle line,
+/// so the search field sits where the eye already is and the results open
+/// downwards. Pulled up only as far as needed to keep `margin` between the window and the
+/// dock or taskbar (the bottom of `visible`, the screen minus those), and never above the
+/// top of `visible` (the menu bar).
+pub fn launcher_top(
+    screen_top: f32,
+    screen_height: f32,
+    visible_top: f32,
+    visible_height: f32,
+    window_height: f32,
+    margin: f32,
+) -> f32 {
+    let middle = screen_top + screen_height / 2.;
+    let lowest = visible_top + visible_height - window_height - margin;
+    middle.min(lowest).max(visible_top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,5 +147,33 @@ mod tests {
             place(AlmostMaximize, WORK, WINDOW),
             Rect::new(96, 52, 1728, 936)
         );
+    }
+
+    #[test]
+    fn launcher_top_sits_on_the_middle_line() {
+        // Windows, 1920 x 1080 with a 48 px taskbar.
+        assert_eq!(launcher_top(0., 1080., 0., 1032., 468., 8.), 540.);
+        // macOS, 1920 x 1080 with a 25 px menu bar and a 70 px dock: 6 px short of the
+        // middle, so the window stays clear of the dock.
+        assert_eq!(launcher_top(0., 1080., 25., 985., 468., 8.), 534.);
+    }
+
+    #[test]
+    fn launcher_top_keeps_clear_of_the_dock() {
+        // A 14-inch MacBook: 982 points high, menu bar 38, dock 75. The middle (491) would
+        // put the bottom under the dock, so it moves up just enough.
+        assert_eq!(launcher_top(0., 982., 38., 869., 468., 8.), 431.);
+    }
+
+    #[test]
+    fn launcher_top_never_goes_above_the_menu_bar() {
+        assert_eq!(launcher_top(0., 600., 25., 520., 468., 8.), 69.);
+        assert_eq!(launcher_top(0., 500., 25., 420., 468., 8.), 25.);
+    }
+
+    #[test]
+    fn launcher_top_follows_a_screen_that_does_not_start_at_zero() {
+        // A second screen above the main one.
+        assert_eq!(launcher_top(-1080., 1080., -1080., 1080., 468., 8.), -540.);
     }
 }
