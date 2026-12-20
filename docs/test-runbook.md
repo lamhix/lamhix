@@ -228,6 +228,8 @@ Memory after a few minutes: about 100 MB.
 ## 6. By hand (no script can judge these)
 
 1. The hotkey (Alt+Space; Option+Space on macOS) opens and closes it, ten times quickly.
+   On macOS it has no Dock icon and is not in Cmd+Tab, and the menu bar stays the app
+   you were in.
 2. Its top edge sits on the middle line of the screen, so the results open
    downwards (pulled up only to stay clear of the dock or taskbar); it rises a little into
    place. With two screens it opens on the one under the pointer: move the
@@ -349,3 +351,18 @@ Memory after a few minutes: about 100 MB.
   (`native::notify`): 9 shows out of 9 came to the front afterwards. The notification shows
   Script Editor's icon (it showed Finder's before); a Lamhix icon needs the `.app` bundle
   and the UserNotifications framework.
+- Installed as Lamhix.app it showed in Cmd+Tab and the Dock, though Info.plist sets
+  `LSUIElement`: GPUI makes every windowed app a regular one. Lamhix now sets the
+  accessory policy itself (`main.rs`). Bringing the app forward on show then lost a key
+  press now and then and sent a pasted snippet to the wrong app, since macOS did not
+  always hand focus back on hide. So the launcher window, already a non-activating panel,
+  now takes the keyboard without activating the app, as Spotlight does: the app you were
+  in stays active and a paste lands there. Checked: typing reached the panel 6 of 6
+  times, Enter right after a fresh start 3 of 3, a click on another window hid it 3 of 3,
+  and two full key-press runs pasted into TextEdit. The first run after a rebuild lost
+  its first Enter once (the new binary's first launch is slow).
+- System Events never names an accessory app the frontmost process, so the runners'
+  safety check now asks Core Graphics whether the test copy's window ("lamhix"; the
+  installed app is "Lamhix") is on screen before pressing keys.
+- ChatGPT's desktop app holds Option+Space. A combination another app holds never
+  reaches Lamhix, not even while recording a hotkey in Settings, which says so now.

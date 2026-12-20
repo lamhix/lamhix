@@ -22,7 +22,8 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         if visible {
-            cx.activate(true);
+            // The window is a non-activating panel: it takes the keyboard while the app
+            // you were in stays active, as with Spotlight, so focus and pastes go back there.
             window.activate_window();
         } else {
             cx.hide();

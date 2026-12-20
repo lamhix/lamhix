@@ -83,6 +83,10 @@ fn main() {
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
+            // A launcher lives in the background: no Dock icon, no place in Cmd+Tab. GPUI
+            // makes every windowed app a regular one, whatever Info.plist's LSUIElement says.
+            #[cfg(target_os = "macos")]
+            cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
             text_input::bind_keys(cx);
             launcher::bind_keys(cx);
             settings_view::bind_keys(cx);
