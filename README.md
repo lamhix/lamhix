@@ -24,12 +24,14 @@ own commands, in one box. Native on Windows, macOS and Linux, written in Rust.
   [GPUI](https://github.com/zed-industries/gpui), the framework behind the Zed editor.
 - **Light.** Under 2 MB of memory while it waits in the background on Windows.
 - **Everything built in.** Calculator, units, currencies, emoji, clipboard history,
-  snippets that expand in any app, window layouts, timers, colour and text tools, prayer
-  times. No store to browse first.
+  snippets that expand in any app, window layouts, timers, colour and text tools. No store
+  to browse first.
 - **Yours to extend.** Any script becomes a command. Extensions talk to Lamhix over plain
   JSON lines, so you can write one in Python, PowerShell, Node, Rust or anything else.
-- **Speaks Arabic.** Arabic words find apps and commands, Arabic digits work in maths, and
-  text typed with the wrong keyboard layout (`ؤاقخةث` for "chrome") is understood.
+- **Speaks your language.** Search typed with the wrong keyboard layout still on is
+  understood (`срщьу` and `ؤاقخةث` both find Chrome), and words in other languages work
+  next to English ones: `قفل` locks the screen. Each language is one plain file;
+  [add yours](docs/languages.md).
 - **Open source.** GPL-3.0, no account, no telemetry.
 
 <table>
@@ -75,7 +77,7 @@ update it shows what is new.
 | `5 km to mi`, `72 f in c`, `1.5 gb to mb`, `90 min to h` | Unit conversion |
 | `100 usd to eur`, `50 دينار بالدولار` | Currency conversion with daily rates |
 | `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
-| `إعدادات`, `حاسبة`, `٣ × ٤` | Arabic names for apps and commands, Arabic digits in maths |
+| `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
 | `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
 | `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied, Enter pastes (on by default on Windows; turn it on in settings elsewhere) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
@@ -96,7 +98,6 @@ update it shows what is new.
 | `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
 | `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
 | `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
-| `prayer`, `مواعيد الصلاة`, `qibla`, `hijri` | Prayer times, Qibla direction, Hijri date (turn it on in Settings > Extensions) |
 | `jira 123` | Your own quicklinks: an address with what you typed in place of `{query}` |
 
 | Key | Action |
@@ -124,10 +125,14 @@ comments.
 - **Script commands:** any script (PowerShell, Python, shell, Node…) in Lamhix's `scripts`
   folder becomes a command. Type `scripts` to open the folder. See
   [Script commands](docs/script-commands.md).
-- **Extensions:** a folder with a small `extension.toml` and a program in any language.
-  Type its keyword and a space, and the results come from your program as you type. Type
-  `extensions` to open the folder, which has an example to start from. See
+- **Built-in extensions:** features only some people want, off until you turn them on in
+  Settings > Extensions. The first is Prayer Times (times, the Qibla and the Hijri date).
+- **Your own extensions:** a folder with a small `extension.toml` and a program in any
+  language. Type its keyword and a space, and the results come from your program as you
+  type. Type `extensions` to open the folder, which has an example to start from. See
   [Writing an extension](docs/extensions.md).
+- **Your language:** a file of words for apps, commands, currencies and the rest, which
+  Lamhix reads beside English. See [Languages](docs/languages.md).
 
 ## Building from source
 
