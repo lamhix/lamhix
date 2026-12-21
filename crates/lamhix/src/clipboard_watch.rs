@@ -217,9 +217,19 @@ pub fn set_pinned(id: &str, pinned: bool, cx: &mut App) {
 }
 
 pub fn clear(cx: &mut App) {
-    if cx.has_global::<ClipboardHistory>() {
-        cx.global_mut::<ClipboardHistory>().history.clear();
-        log::info!("clipboard history cleared");
-        save(cx);
+    if !cx.has_global::<ClipboardHistory>() {
+        return;
+    }
+    let state = cx.global_mut::<ClipboardHistory>();
+    if !state.enabled {
+        // Turned off it isn't loaded, but its file is still there.
+        state.history = History::load(History::default_path());
+    }
+    state.history.clear();
+    log::info!("clipboard history cleared");
+    save(cx);
+    let state = cx.global_mut::<ClipboardHistory>();
+    if !state.enabled {
+        state.history = History::default();
     }
 }

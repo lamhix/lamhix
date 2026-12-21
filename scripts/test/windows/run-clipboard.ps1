@@ -66,6 +66,15 @@ Result "no doubles" (([regex]::Matches((Last-Results), "Image 1600")).Count -eq 
 Send-Lamhix $Exe "clip image" "^k{UP}{ENTER}"; Start-Sleep 1
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
 Result "delete" ($stored.Count -eq 0) "$($stored.Count) image files left"
+
+# Clearing (it asks for a second Enter) works with the history turned off too, and leaves
+# the pinned one.
+$settings = [IO.File]::ReadAllText($script:TestSettings) -replace "clipboard_history = true", "clipboard_history = false"
+[IO.File]::WriteAllText($script:TestSettings, $settings); Start-Sleep 1
+$before = [IO.File]::ReadAllText("$data\clipboard.json")
+Send-Lamhix $Exe "clear clipboard history" "{ENTER}{ENTER}"; Start-Sleep 1
+$after = [IO.File]::ReadAllText("$data\clipboard.json")
+Result "clear while off" ($before -match "something else" -and $after -notmatch "something else|README" -and $after -match "fn main") "$($before.Length), then $($after.Length) characters"
 & $Exe hide
 
 if ($copiedBefore) { $Clip::SetText($copiedBefore) }
