@@ -41,6 +41,7 @@ messages = ["رسائل", "الرسائل"]
 
 # Lamhix's commands, by id (see crates/lamhix-core/src/commands.rs).
 [commands]
+"cmd:screentext" = ["نسخ نص من الشاشة", "نص من صورة", "نسخ من صورة", "قراءة الشاشة"]
 "cmd:fixlayout" = ["تصليح الكتابة", "صلح الكتابة", "لغة غلط", "كتابة غلط", "تصليح النص"]
 "layout:left" = ["نص يسار", "النصف الأيسر", "يسار"]
 "layout:right" = ["نص يمين", "النصف الأيمن", "يمين"]

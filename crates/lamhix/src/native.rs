@@ -461,6 +461,42 @@ pub fn restore_clipboard(saved: SavedClipboard, cx: &mut App) {
     }
 }
 
+/// A picture of a display: BGRA, from the top.
+#[cfg(target_os = "windows")]
+pub struct Picture {
+    pub pixels: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(target_os = "windows")]
+impl Picture {
+    /// A part of it, cut to what there is.
+    pub fn part(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
+        let (left, top) = (left.min(self.width), top.min(self.height));
+        let width = width.min(self.width - left);
+        let height = height.min(self.height - top);
+        let pixels = (top..top + height)
+            .flat_map(|y| {
+                let start = (y as usize * self.width as usize + left as usize) * 4;
+                &self.pixels[start..start + width as usize * 4]
+            })
+            .copied()
+            .collect();
+        Self {
+            pixels,
+            width,
+            height,
+        }
+    }
+}
+
+/// What is on a display now.
+#[cfg(target_os = "windows")]
+pub fn capture_display(display: gpui::DisplayId) -> anyhow::Result<Picture> {
+    windows_impl::capture_display(display)
+}
+
 /// Put a picture on the clipboard, as PNG and as the bitmap older apps look for.
 #[cfg(target_os = "windows")]
 pub fn write_image(png: &[u8], dib: &[u8]) {
@@ -603,6 +639,81 @@ mod windows_impl {
             let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
             (!monitor.is_invalid()).then(|| gpui::DisplayId::new(monitor.0 as u64))
         }
+    }
+
+    pub fn capture_display(display: gpui::DisplayId) -> anyhow::Result<super::Picture> {
+        use windows::Win32::Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap,
+            CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits,
+            GetMonitorInfoW, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
+        };
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let monitor = HMONITOR(u64::from(display) as *mut _);
+        // SAFETY: an unknown monitor is reported, not followed.
+        let known = unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool();
+        anyhow::ensure!(known, "the display is gone");
+        let area = info.rcMonitor;
+        let (width, height) = (area.right - area.left, area.bottom - area.top);
+        let mut pixels = vec![0u8; width as usize * height as usize * 4];
+        // SAFETY: everything created here is freed here, and `pixels` has room for the rows
+        // asked for: 32 bits a pixel need no padding.
+        let copied = unsafe {
+            let screen = GetDC(None);
+            let memory = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, width, height);
+            let before = SelectObject(memory, bitmap.into());
+            let drawn = BitBlt(
+                memory,
+                0,
+                0,
+                width,
+                height,
+                Some(screen),
+                area.left,
+                area.top,
+                SRCCOPY,
+            );
+            SelectObject(memory, before);
+            let mut header = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: width,
+                    // Negative: rows from the top.
+                    biHeight: -height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let rows = GetDIBits(
+                memory,
+                bitmap,
+                0,
+                height as u32,
+                Some(pixels.as_mut_ptr().cast()),
+                &mut header,
+                DIB_RGB_COLORS,
+            );
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(memory);
+            ReleaseDC(None, screen);
+            drawn.is_ok() && rows == height
+        };
+        anyhow::ensure!(copied, "Windows did not give a picture of the screen");
+        // The fourth byte means nothing to GDI; to us it is how solid the pixel is.
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        Ok(super::Picture {
+            pixels,
+            width: width as u32,
+            height: height as u32,
+        })
     }
 
     fn hwnd(window: &Window) -> Option<HWND> {

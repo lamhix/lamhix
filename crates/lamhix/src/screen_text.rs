@@ -1,0 +1,347 @@
+//! "Copy Text From Screen": drag over any part of the screen, and the text in it is on the
+//! clipboard. For error messages, videos, pictures and apps that don't let you select.
+//!
+//! On Windows each display is covered by a still picture of itself to drag on; macOS has
+//! its own way to pick a part of the screen, the one its screenshots use.
+
+use gpui::{App, ClipboardItem};
+
+use crate::native;
+
+/// What was read, or why nothing was.
+fn finish(read: anyhow::Result<String>, cx: &mut App) {
+    match read {
+        Ok(text) if text.trim().is_empty() => {
+            log::info!("screen text: none");
+            native::notify(
+                "No text found".into(),
+                "Try again with a little more around the text.".into(),
+            );
+        }
+        Ok(text) => {
+            log::info!("screen text: {} characters", text.chars().count());
+            let mut start: String = text.chars().take(120).collect();
+            if start.len() < text.len() {
+                start.push('…');
+            }
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            native::notify("Text copied".into(), start);
+        }
+        Err(err) => {
+            log::error!("could not read the screen: {err:#}");
+            native::notify("Could not read the text".into(), format!("{err:#}"));
+        }
+    }
+}
+
+/// Let the user pick a part of the screen (Lamhix has just hidden, or was never shown).
+#[cfg(target_os = "windows")]
+pub use overlay::run;
+
+#[cfg(target_os = "macos")]
+pub fn run(cx: &mut App) {
+    use gpui::AppContext as _;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
+    }
+    // Without the permission the picture would show the desktop and no windows.
+    // SAFETY: no arguments; the second one has macOS ask the user, once.
+    if !unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() } {
+        log::warn!("could not read the screen: Screen Recording is not allowed for Lamhix");
+        native::notify(
+            "Lamhix can't see the screen yet".into(),
+            "Allow Lamhix in System Settings > Privacy & Security > Screen Recording, then \
+             start it again."
+                .into(),
+        );
+        return;
+    }
+    let read = cx.background_spawn(async {
+        let path = std::env::temp_dir().join(format!("lamhix-text-{}.png", std::process::id()));
+        std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-i", "-x", "-o"])
+            .arg(&path)
+            .status()?;
+        // Esc leaves no file.
+        if !path.exists() {
+            return Ok(None);
+        }
+        let text = crate::ocr::read_file(&path);
+        let _ = std::fs::remove_file(&path);
+        text.map(Some)
+    });
+    cx.spawn(async move |cx| {
+        if let Some(read) = read.await.transpose() {
+            cx.update(|cx| finish(read, cx));
+        }
+    })
+    .detach();
+}
+
+/// Not offered on Linux (`commands::available`): it has no text recognition of its own.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn run(cx: &mut App) {
+    finish(Err(anyhow::anyhow!("Not available on Linux yet.")), cx);
+}
+
+#[cfg(target_os = "windows")]
+mod overlay {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use gpui::{
+        AnyWindowHandle, App, AppContext as _, Bounds, Context, FocusHandle, Global, ImageFrame,
+        KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+        RenderImage, Subscription, Window, WindowBounds, WindowKind, WindowOptions, div, img,
+        point, prelude::*, px, rgb, rgba,
+    };
+
+    use crate::{launcher, native, theme};
+
+    /// Smaller than this is a click, not a drag.
+    const SMALLEST: f32 = 6.;
+    const SHADE: u32 = 0x00000059;
+
+    /// The covers now on the displays.
+    #[derive(Default)]
+    struct Covers(Vec<AnyWindowHandle>);
+    impl Global for Covers {}
+
+    pub fn run(cx: &mut App) {
+        if !cx.default_global::<Covers>().0.is_empty() {
+            close(cx);
+            return;
+        }
+        let under_pointer = native::display_under_pointer();
+        for display in cx.displays() {
+            let id = display.id();
+            let picture = match native::capture_display(id) {
+                Ok(picture) => picture,
+                Err(err) => {
+                    log::error!("could not capture a display: {err:#}");
+                    continue;
+                }
+            };
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Fullscreen(display.bounds())),
+                titlebar: None,
+                kind: WindowKind::PopUp,
+                is_movable: false,
+                is_resizable: false,
+                is_minimizable: false,
+                display_id: Some(id),
+                app_id: Some("lamhix".into()),
+                focus: under_pointer == Some(id),
+                ..Default::default()
+            };
+            let main = under_pointer == Some(id);
+            let opening = cx.open_window(options, move |window, cx| {
+                cx.new(|cx| Cover::new(picture, main, window, cx))
+            });
+            cx.spawn(async move |cx| match opening.await {
+                Ok(handle) => cx.update(|cx| cx.default_global::<Covers>().0.push(handle.into())),
+                Err(err) => log::error!("could not cover a display: {err:#}"),
+            })
+            .detach();
+        }
+    }
+
+    fn close(cx: &mut App) {
+        for cover in std::mem::take(&mut cx.default_global::<Covers>().0) {
+            cover.update(cx, |_, window, _| window.remove_window()).ok();
+        }
+        // A picture of each display and the recognition itself take tens of megabytes.
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(launcher::TRIM_AFTER).await;
+            cx.update(|cx| {
+                if !launcher::is_visible(cx) {
+                    native::trim_memory();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A display's picture, darker except for the part being picked.
+    struct Cover {
+        picture: native::Picture,
+        shown: Arc<RenderImage>,
+        /// Where the drag started and is now.
+        drag: Option<(Point<Pixels>, Point<Pixels>)>,
+        /// Says what to do, on the display with the pointer.
+        main: bool,
+        focus: FocusHandle,
+        _activation: Subscription,
+    }
+
+    impl Cover {
+        fn new(
+            picture: native::Picture,
+            main: bool,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) -> Self {
+            let (width, height) = (picture.width, picture.height);
+            let frame =
+                ImageFrame::from_bgra(width, height, picture.pixels.clone(), Duration::ZERO);
+            let focus = cx.focus_handle();
+            if main {
+                window.activate_window();
+                window.focus(&focus, cx);
+            }
+            // Switched to another app: nothing to pick any more.
+            let activation = cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    return;
+                }
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    cx.update(|cx| {
+                        let active = cx.active_window();
+                        let covers = &cx.default_global::<Covers>().0;
+                        if !covers.iter().any(|cover| Some(*cover) == active) {
+                            close(cx);
+                        }
+                    });
+                })
+                .detach();
+            });
+            Self {
+                shown: Arc::new(RenderImage::from_frames(frame.ok())),
+                picture,
+                drag: None,
+                main,
+                focus,
+                _activation: activation,
+            }
+        }
+
+        fn picked(&self) -> Option<Bounds<Pixels>> {
+            let (from, to) = self.drag?;
+            Some(Bounds::from_corners(
+                point(from.x.min(to.x), from.y.min(to.y)),
+                point(from.x.max(to.x), from.y.max(to.y)),
+            ))
+        }
+
+        fn released(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            let Some(picked) = self.picked() else { return };
+            self.drag = None;
+            cx.notify();
+            if f32::from(picked.size.width) < SMALLEST || f32::from(picked.size.height) < SMALLEST {
+                return;
+            }
+            let scale = window.scale_factor();
+            let at = |side: Pixels| (f32::from(side) * scale).round().max(0.) as u32;
+            let part = self.picture.part(
+                at(picked.left()),
+                at(picked.top()),
+                at(picked.size.width),
+                at(picked.size.height),
+            );
+            let read = cx.background_spawn(async move {
+                crate::ocr::read(&part.pixels, part.width, part.height, scale)
+            });
+            cx.spawn(async move |_, cx| {
+                cx.update(close);
+                let read = read.await;
+                cx.update(|cx| super::finish(read, cx));
+            })
+            .detach();
+        }
+    }
+
+    impl Render for Cover {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = theme::get();
+            let shade = || div().absolute().bg(rgba(SHADE));
+            let shades = match self.picked() {
+                None => vec![shade().size_full()],
+                Some(part) => vec![
+                    shade().top_0().left_0().w_full().h(part.top()),
+                    shade().top(part.bottom()).left_0().w_full().bottom_0(),
+                    shade()
+                        .top(part.top())
+                        .left_0()
+                        .w(part.left())
+                        .h(part.size.height),
+                    shade()
+                        .top(part.top())
+                        .left(part.right())
+                        .right_0()
+                        .h(part.size.height),
+                    div()
+                        .absolute()
+                        .top(part.top())
+                        .left(part.left())
+                        .w(part.size.width)
+                        .h(part.size.height)
+                        .border_1()
+                        .border_color(rgb(t.accent)),
+                ],
+            };
+            div()
+                .size_full()
+                .relative()
+                .overflow_hidden()
+                .cursor_crosshair()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.defer(close);
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                        this.drag = Some((event.position, event.position));
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.defer(close))
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                    if let Some((_, to)) = &mut this.drag {
+                        *to = event.position;
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseUpEvent, window, cx| this.released(window, cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseUpEvent, window, cx| this.released(window, cx)),
+                )
+                .child(img(self.shown.clone()).absolute().size_full())
+                .children(shades)
+                .when(self.main && self.drag.is_none(), |cover| {
+                    cover.child(
+                        div()
+                            .absolute()
+                            .top(px(40.))
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded(px(10.))
+                                    .border_1()
+                                    .border_color(rgba(t.border))
+                                    .bg(rgb(t.panel_solid))
+                                    .text_color(rgb(t.text))
+                                    .text_sm()
+                                    .child("Drag over the text to copy it. Esc cancels."),
+                            ),
+                    )
+                })
+        }
+    }
+}

@@ -25,6 +25,7 @@ pub mod preferences;
 pub mod processes;
 pub mod projects;
 pub mod results;
+pub mod screen_text;
 pub mod script_commands;
 pub mod search;
 pub mod settings;

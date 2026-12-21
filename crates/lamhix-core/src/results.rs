@@ -194,6 +194,7 @@ fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<It
     let browsing = query.trim().is_empty();
     let specs: Vec<_> = COMMANDS
         .iter()
+        .filter(|spec| commands::available(spec))
         .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
         .collect();
     if browsing {

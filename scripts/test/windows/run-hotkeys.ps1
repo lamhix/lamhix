@@ -91,8 +91,8 @@ Result "short name" ((Settings-Have '"snippet:stamp" = "qq"') -and (Last-Results
 & $Exe hide
 
 # Settings: the Hotkeys section, one right of General; its suggestions come last,
-# the clipboard history and fixing text.
-Send-Lamhix $Exe "" "^,{RIGHT}{UP}{UP}{ENTER}"
+# the clipboard history, text from the screen and fixing text.
+Send-Lamhix $Exe "" "^,{RIGHT}{UP}{UP}{UP}{ENTER}"
 Send-LamhixKeys "^%+{F9}"; Send-LamhixKeys "{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-settings.png"
 Result "set in the settings" (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F9"') "hotkeys-settings.png"

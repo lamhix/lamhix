@@ -29,6 +29,7 @@ pub enum Command {
     ClearClipboard,
     /// Fix the text selected in the app in front, typed with the wrong keyboard layout on.
     FixLayout,
+    ScreenText,
     /// Look for a newer release and install it.
     CheckForUpdates,
     /// The welcome tour, again.
@@ -102,6 +103,12 @@ const fn layout(
         target: Target::Run(Command::Place(placement)),
         confirm: false,
     }
+}
+
+/// Whether this system can do it.
+pub fn available(spec: &Spec) -> bool {
+    let linux = cfg!(all(unix, not(target_os = "macos")));
+    !(linux && matches!(spec.target, Target::Run(Command::ScreenText)))
 }
 
 use crate::placement::Placement as P;
@@ -313,6 +320,22 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "⇄",
         target: Target::Run(Command::FixLayout),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:screentext",
+        title: "Copy Text From Screen",
+        subtitle: "Drag over a picture, a video or an error message",
+        keywords: &[
+            "ocr",
+            "screen text",
+            "read text",
+            "text from image",
+            "extract text",
+            "recognize text",
+        ],
+        glyph: "🔎",
+        target: Target::Run(Command::ScreenText),
         confirm: false,
     },
     Spec {

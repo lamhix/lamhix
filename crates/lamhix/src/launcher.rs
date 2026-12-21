@@ -92,7 +92,7 @@ pub(crate) fn mark(side: f32) -> impl IntoElement {
         .child(circle(42., 18., mark[2]))
 }
 /// How long the launcher stays hidden before its memory is handed back.
-const TRIM_AFTER: Duration = Duration::from_secs(30);
+pub(crate) const TRIM_AFTER: Duration = Duration::from_secs(30);
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
 #[cfg(target_os = "macos")]
@@ -318,6 +318,12 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             hide(cx);
             lamhix_core::commands::run_system(*command)
         }
+        Action::Run(Command::ScreenText) => {
+            let shown = is_visible(cx);
+            hide(cx);
+            pick_screen_text(shown, cx);
+            Ok(())
+        }
         Action::Run(Command::FixLayout) => {
             // In Lamhix itself, what is typed there is what needs fixing.
             match typed(cx).filter(|_| is_visible(cx)) {
@@ -372,6 +378,19 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         Ok(()) => catalog::get(cx).update(cx, |catalog, _| catalog.record_launch(id)),
         Err(err) => log::error!("could not {} {id}: {err:#}", item.action.verb()),
     }
+}
+
+/// Pick text on the screen, once the launcher (if it was `shown`) is no longer on it.
+fn pick_screen_text(shown: bool, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        if shown {
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+        }
+        cx.update(crate::screen_text::run);
+    })
+    .detach();
 }
 
 /// What is typed in the launcher.
@@ -1662,6 +1681,10 @@ impl Launcher {
                     cx.update(crate::fix_layout::run);
                 })
                 .detach();
+            }
+            Command::ScreenText => {
+                self.hide(window, cx);
+                pick_screen_text(true, cx);
             }
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
