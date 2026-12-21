@@ -1,0 +1,183 @@
+//! Your own ways to reach a result without searching for it: a hotkey that works in any
+//! app, and a short name that puts it first when typed.
+//!
+//! Both are kept in settings.toml by the result's id (`[hotkeys]` and `[short_names]`),
+//! and [`find`] turns an id back into the result when its hotkey is pressed.
+
+use std::collections::BTreeMap;
+
+use crate::items::{Action, Item};
+use crate::results::Sources;
+
+/// Hotkeys and short names, by result id.
+#[derive(Debug, Clone, Copy)]
+pub struct Shortcuts<'a> {
+    pub hotkeys: &'a BTreeMap<String, String>,
+    pub names: &'a BTreeMap<String, String>,
+}
+
+static NONE: BTreeMap<String, String> = BTreeMap::new();
+
+impl Shortcuts<'_> {
+    pub const NONE: Shortcuts<'static> = Shortcuts {
+        hotkeys: &NONE,
+        names: &NONE,
+    };
+}
+
+/// Commands the settings screen offers a hotkey for before you have set any.
+pub const SUGGESTED: &[&str] = &["mode:clipboard"];
+
+/// Whether `item` is something you come back to, not a one-off answer (a sum, a clip).
+pub fn allowed(item: &Item) -> bool {
+    match &item.action {
+        Action::Launch(_) | Action::Script(_) | Action::Run(_) => true,
+        Action::Paste(_) => item.id.starts_with("snippet:"),
+        Action::SetQuery(_) => ["mode:", "alias:", "script:"]
+            .iter()
+            .any(|kind| item.id.starts_with(kind)),
+        Action::Open(_) => ["file:", "bookmark:", "project:", "alias:", "settings:"]
+            .iter()
+            .any(|kind| item.id.starts_with(kind)),
+        _ => false,
+    }
+}
+
+/// The result with this id, wherever it comes from; `None` once it is gone (an app that
+/// was removed, a renamed snippet).
+pub fn find(id: &str, sources: &Sources) -> Option<Item> {
+    if let Some(app) = sources.apps.iter().find(|app| app.id == id) {
+        return Some(Item::app(app));
+    }
+    if let Some(spec) = crate::commands::COMMANDS.iter().find(|spec| spec.id == id) {
+        return Some(crate::commands::item(spec));
+    }
+    let (kind, rest) = id.split_once(':')?;
+    match kind {
+        "snippet" => {
+            let clip = sources.latest_text();
+            crate::snippets::get(rest, sources.snippets, clip)
+        }
+        "alias" => crate::settings::alias(rest, sources.aliases),
+        "settings" => crate::system_settings::find(rest),
+        "script" => sources
+            .scripts
+            .iter()
+            .find(|script| script.id() == id)
+            .map(crate::script_commands::entry),
+        "bookmark" => sources
+            .bookmarks
+            .iter()
+            .find(|bookmark| bookmark.url == rest)
+            .map(crate::bookmarks::item),
+        "project" => sources
+            .projects
+            .iter()
+            .find(|project| project.path == rest)
+            .map(crate::projects::item),
+        // Not looked up: the index may still be loading, and the path is all it takes.
+        "file" => std::path::Path::new(rest)
+            .exists()
+            .then(|| crate::files::entry(rest)),
+        _ => None,
+    }
+}
+
+/// Results whose short name is exactly `query`, to put first.
+pub fn named(query: &str, names: &BTreeMap<String, String>, sources: &Sources) -> Vec<Item> {
+    let query = crate::lang::fold(query);
+    if query.is_empty() {
+        return Vec::new();
+    }
+    names
+        .iter()
+        .filter(|(_, name)| crate::lang::fold(name) == query)
+        .filter_map(|(id, _)| find(id, sources))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frecency::Frecency;
+    use crate::results::{build, tests::app};
+    use crate::search::Searcher;
+
+    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn finds_results_again_by_their_id() {
+        let apps = [app("Steam")];
+        let frecency = Frecency::default();
+        let snippets = map(&[("sig", "Best,\nSam")]);
+        let aliases = map(&[("gh", "https://github.com"), ("jira", "https://j/{query}")]);
+        let sources = Sources {
+            snippets: &snippets,
+            aliases: &aliases,
+            ..Sources::new(&apps, &frecency, 0)
+        };
+        let title = |id: &str| find(id, &sources).map(|item| item.title);
+        assert_eq!(title("steam").as_deref(), Some("Steam"));
+        assert_eq!(title("cmd:lock").as_deref(), Some("Lock Screen"));
+        assert_eq!(title("settings:Wi-Fi").as_deref(), Some("Wi-Fi"));
+        assert!(matches!(
+            find("snippet:sig", &sources).unwrap().action,
+            Action::Paste(text) if text == "Best,\nSam"
+        ));
+        assert!(matches!(
+            find("alias:jira", &sources).unwrap().action,
+            Action::SetQuery(query) if query == "jira "
+        ));
+        for gone in ["snippet:none", "nothing", "app that left", "file:/no/such"] {
+            assert_eq!(title(gone), None, "{gone}");
+        }
+    }
+
+    #[test]
+    fn what_find_returns_can_have_a_shortcut_and_answers_cannot() {
+        let frecency = Frecency::default();
+        let sources = Sources::new(&[], &frecency, 0);
+        for id in SUGGESTED {
+            assert!(allowed(&find(id, &sources).unwrap()), "{id}");
+        }
+        for spec in crate::commands::COMMANDS {
+            let item = find(spec.id, &sources).unwrap();
+            assert_eq!(item.id, spec.id);
+            assert!(allowed(&item), "{}", spec.id);
+        }
+        assert!(!allowed(&Item::new("calc", "4", Action::Copy("4".into()))));
+        assert!(!allowed(&Item::new("clip", "x", Action::Paste("x".into()))));
+        let web = Item::new("web:g", "Search", Action::Open("https://x".into()));
+        assert!(!allowed(&web));
+    }
+
+    #[test]
+    fn a_short_name_puts_its_result_first_once() {
+        let apps = [app("Visual Studio Code"), app("Discord")];
+        let frecency = Frecency::default();
+        let names = map(&[("visual studio code", "d"), ("cmd:lock", "قف")]);
+        let sources = Sources {
+            names: &names,
+            ..Sources::new(&apps, &frecency, 0)
+        };
+        let titles = |query: &str| -> Vec<String> {
+            build(&mut Searcher::default(), query, &sources)
+                .into_iter()
+                .map(|item| item.title)
+                .collect()
+        };
+        let found = titles("D");
+        assert_eq!(found[0], "Visual Studio Code");
+        assert_eq!(
+            found.iter().filter(|t| *t == "Visual Studio Code").count(),
+            1
+        );
+        assert!(found.contains(&"Discord".to_string()));
+        assert_eq!(titles("قف")[0], "Lock Screen");
+    }
+}

@@ -281,24 +281,25 @@ pub fn matching(
             let texts = std::iter::once(command.title.as_str())
                 .chain(command.keywords.iter().map(String::as_str));
             let score = searcher.score(query, texts, &id, frecency, now)?;
-            let action = match &command.argument {
-                Some(_) => Action::SetQuery(format!("{} ", command.trigger())),
-                None => command.run(None),
-            };
-            let subtitle = match &command.argument {
-                Some(argument) => {
-                    format!("Type {} after its name · {}", argument, command.subtitle())
-                }
-                None => command.subtitle(),
-            };
-            let item = Item::new(id, &command.title, action)
-                .subtitle(subtitle)
-                .kind("Script")
-                .glyph(command.glyph())
-                .highlighted();
-            Some((item, score))
+            Some((entry(command), score))
         })
         .collect()
+}
+
+/// The command's row: runs it, or gets ready for its argument.
+pub fn entry(command: &ScriptCommand) -> Item {
+    let (action, subtitle) = match &command.argument {
+        Some(argument) => (
+            Action::SetQuery(format!("{} ", command.trigger())),
+            format!("Type {} after its name · {}", argument, command.subtitle()),
+        ),
+        None => (command.run(None), command.subtitle()),
+    };
+    Item::new(command.id(), &command.title, action)
+        .subtitle(subtitle)
+        .kind("Script")
+        .glyph(command.glyph())
+        .highlighted()
 }
 
 /// Example scripts written to a new scripts folder, so there is something to copy.

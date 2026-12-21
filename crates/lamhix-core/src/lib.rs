@@ -28,6 +28,7 @@ pub mod results;
 pub mod script_commands;
 pub mod search;
 pub mod settings;
+pub mod shortcuts;
 pub mod snippets;
 pub mod system_settings;
 pub mod text_tools;

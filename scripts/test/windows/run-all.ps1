@@ -35,6 +35,7 @@ Step "release build" { cargo build --release -p lamhix }
 Step "visual cases" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-visual.ps1" -Out $out }
 if (-not $SkipInteractive) {
     Step "key-press checks" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-interactive.ps1" -Out $out }
+    Step "hotkeys" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-hotkeys.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
 }
 

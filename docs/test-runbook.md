@@ -30,6 +30,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
 | `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
+| `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 
@@ -44,8 +45,8 @@ instead.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p lamhix-core        # 120 tests
-cargo test -p lamhix             # 9 tests
+cargo test -p lamhix-core
+cargo test -p lamhix
 ```
 
 The core also lints clean for the other two platforms from any machine:

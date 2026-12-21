@@ -247,7 +247,7 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
     })
 }
 
-fn item(project: &Project) -> Item {
+pub fn item(project: &Project) -> Item {
     let shown = match dirs::home_dir().map(|h| h.to_string_lossy().into_owned()) {
         Some(home) if project.path.starts_with(&home) => {
             format!("~{}", &project.path[home.len()..])

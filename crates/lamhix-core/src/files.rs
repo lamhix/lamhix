@@ -207,10 +207,20 @@ pub fn search(
 }
 
 fn item(index: &FileIndex, i: usize, home: Option<&str>) -> Item {
-    let path = index.path(i);
-    let dir = index.is_dir(i);
-    let name = index.name(i);
-    let parent = Path::new(&path)
+    row(&index.path(i), index.name(i), index.is_dir(i), home)
+}
+
+/// The row of one file or folder, by its path.
+pub fn entry(path: &str) -> Item {
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.into(), |name| name.to_string_lossy());
+    let home = dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
+    row(path, &name, Path::new(path).is_dir(), home.as_deref())
+}
+
+fn row(path: &str, name: &str, dir: bool, home: Option<&str>) -> Item {
+    let parent = Path::new(path)
         .parent()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -218,7 +228,7 @@ fn item(index: &FileIndex, i: usize, home: Option<&str>) -> Item {
         Some(home) if parent.starts_with(home) => format!("~{}", &parent[home.len()..]),
         _ => parent,
     };
-    Item::new(format!("file:{path}"), name, Action::Open(path.clone()))
+    Item::new(format!("file:{path}"), name, Action::Open(path.to_string()))
         .subtitle(parent)
         .kind(if dir { "Folder" } else { "File" })
         .glyph(Glyph::Text(icon(name, dir).into()))

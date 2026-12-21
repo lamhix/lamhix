@@ -20,12 +20,15 @@ use gpui::{
 };
 use lamhix_core::commands::Command;
 use lamhix_core::plugins::{self, Plugin};
+use lamhix_core::preferences as prefs;
+use lamhix_core::shortcuts::{self, Shortcuts};
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
+use crate::hotkey::Recorded;
 use crate::native;
 use crate::plugin_host;
-use crate::settings_view::{Close as SettingsClose, SettingsView};
+use crate::settings_view::{Close as SettingsClose, SettingsView, hotkey_caps};
 use crate::text_input::{InputEdited, TextInput, primary};
 use crate::theme;
 use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
@@ -97,10 +100,22 @@ const ACTIONS_KEY: &str = "⌘K";
 #[cfg(not(target_os = "macos"))]
 const ACTIONS_KEY: &str = "Ctrl K";
 
+/// What the action panel is showing.
+enum PanelMode {
+    Actions,
+    /// Waiting for the keys of a new hotkey.
+    Hotkey(Subscription),
+    /// Typing a short name.
+    Name(Entity<TextInput>),
+}
+
 /// The open action panel: what it is for and what it offers.
 struct ActionPanel {
     item: Item,
     actions: Vec<(String, Action)>,
+    mode: PanelMode,
+    /// Why the last key press or name was turned down.
+    error: Option<String>,
     selected: usize,
     /// Where it was right-clicked (window coordinates); `None` for Ctrl+K / Cmd+K, which
     /// opens it at the bottom right.
@@ -205,6 +220,207 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
         // Still being created: type it once the window exists.
         cx.default_global::<LauncherWindow>().pending_query = Some(text);
     }
+}
+
+/// Everything results come from now. `windows` and `processes` only where a mode lists them.
+fn sources<'a>(
+    catalog: &'a Catalog,
+    windows: &'a [lamhix_core::open_windows::OpenWindow],
+    processes: Option<&'a lamhix_core::processes::Snapshot>,
+    cx: &'a App,
+) -> results::Sources<'a> {
+    let settings = crate::config::get(cx);
+    results::Sources {
+        search_engine: &settings.search_engine,
+        clips: crate::clipboard_watch::clips(cx),
+        windows,
+        processes,
+        aliases: &settings.aliases,
+        names: &settings.short_names,
+        hotkeys: &settings.hotkeys,
+        prayer: settings
+            .extension_on(lamhix_core::extensions::PRAYER)
+            .then_some(&settings.prayer),
+        snippets: &settings.snippets,
+        rates: crate::rates::get(cx),
+        timers: crate::timers::running(cx),
+        files: crate::file_index::get(cx),
+        bookmarks: crate::bookmarks::get(cx),
+        projects: crate::projects::get(cx),
+        scripts: crate::script_runner::list(cx),
+        plugins: crate::plugin_host::list(cx),
+        ..results::Sources::new(&catalog.apps, &catalog.frecency, now_secs())
+    }
+}
+
+/// The result with this id, for its hotkey and the settings screen.
+pub fn find_item(id: &str, cx: &App) -> Option<Item> {
+    let catalog = catalog::get(cx);
+    shortcuts::find(id, &sources(catalog.read(cx), &[], None, cx))
+}
+
+/// What the result with this id is called, or the id once it is gone.
+pub fn item_title(id: &str, cx: &App) -> String {
+    find_item(id, cx).map_or_else(|| id.to_string(), |item| item.title)
+}
+
+/// A result's own hotkey was pressed: do what Enter does on it, showing the launcher only
+/// when there is something to see.
+pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
+    let Some(item) = find_item(id, cx) else {
+        log::warn!("hotkey for {id}, which is gone");
+        native::notify(
+            "Nothing to open".into(),
+            "What this hotkey was for is gone. Change it in Lamhix's settings, under Hotkeys."
+                .into(),
+        );
+        return;
+    };
+    log::info!("hotkey for {id}");
+    let result = match &item.action {
+        Action::SetQuery(text) => {
+            // Pressed again, it closes, as the launcher's own hotkey does.
+            if is_visible(cx) && typed(cx).as_deref() == Some(text) {
+                hide(cx);
+            } else {
+                search(text.clone(), pressed_at, cx);
+            }
+            Ok(())
+        }
+        // Restart, shut down…: still ask, with the first Enter already given.
+        _ if item.confirm => {
+            search(item.title.clone(), pressed_at, cx);
+            with_launcher(cx, move |launcher, _, cx| launcher.arm(&item.id, cx));
+            return;
+        }
+        Action::Run(Command::Place(placement)) => {
+            if !is_visible(cx) {
+                native::remember_front_window();
+            }
+            hide(cx);
+            native::place_previous_window(*placement);
+            Ok(())
+        }
+        Action::Run(command) if command.is_system() => {
+            hide(cx);
+            lamhix_core::commands::run_system(*command)
+        }
+        Action::Script(run) if run.output != lamhix_core::script_commands::Output::Show => {
+            hide(cx);
+            run_script_hidden(run.clone(), cx);
+            Ok(())
+        }
+        Action::Run(_) | Action::Script(_) => {
+            search(String::new(), pressed_at, cx);
+            with_launcher(cx, move |launcher, window, cx| {
+                let action = item.action.clone();
+                launcher.perform(item, action, window, cx)
+            });
+            return;
+        }
+        Action::Launch(app) => {
+            hide(cx);
+            // Already open: go to it rather than open it again.
+            let windows = native::list_windows();
+            match lamhix_core::open_windows::of_app(&app.name, &windows) {
+                Some(window) => {
+                    native::focus_window(window.id);
+                    Ok(())
+                }
+                None => lamhix_core::launch(app),
+            }
+        }
+        Action::Open(target) => {
+            hide(cx);
+            lamhix_core::open_target(target)
+        }
+        Action::Paste(text) => {
+            hide(cx);
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            paste_soon(cx);
+            Ok(())
+        }
+        other => Err(anyhow::anyhow!("{} has no hotkey", other.verb())),
+    };
+    match result {
+        Ok(()) => catalog::get(cx).update(cx, |catalog, _| catalog.record_launch(id)),
+        Err(err) => log::error!("could not {} {id}: {err:#}", item.action.verb()),
+    }
+}
+
+/// What is typed in the launcher.
+fn typed(cx: &mut App) -> Option<String> {
+    let handle = cx.default_global::<LauncherWindow>().handle?;
+    let launcher = handle.read(cx).ok()?;
+    Some(launcher.input.read(cx).text().to_owned())
+}
+
+/// Do something in the launcher once what is under way (its search changing) is done.
+/// Nothing happens where the window is still being created.
+fn with_launcher(
+    cx: &mut App,
+    f: impl FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>) + 'static,
+) {
+    cx.defer(move |cx| {
+        if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+            handle.update(cx, f).ok();
+        }
+    });
+}
+
+/// Wait until the keys of the hotkey that got us here are up (at most a second).
+pub(crate) async fn keys_released(cx: &gpui::AsyncApp) {
+    for _ in 0..100 {
+        if !native::modifiers_held() {
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+/// Paste into the app in front, once it has the focus back and no hotkey is held down.
+fn paste_soon(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(120))
+            .await;
+        keys_released(cx).await;
+        native::paste_keystroke();
+    })
+    .detach();
+}
+
+/// Run a script whose output isn't listed; copy or paste what it prints if it asks to.
+fn run_script_hidden(run: lamhix_core::script_commands::Run, cx: &mut App) {
+    use lamhix_core::script_commands::Output;
+    log::info!("run script {}", run.path.display());
+    let task = crate::script_runner::run(&run, cx);
+    cx.spawn(async move |cx| {
+        let finished = task.await;
+        if !finished.ok {
+            log::error!("script {} failed: {}", run.title, finished.stderr.trim());
+            crate::script_runner::notify(format!("{} failed", run.title), finished.error());
+            return;
+        }
+        let text = finished.stdout.trim_end().to_string();
+        log::info!("script {} finished", run.title);
+        match run.output {
+            Output::Copy if !text.is_empty() => {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())));
+                let preview: String = text.chars().take(120).collect();
+                crate::script_runner::notify(format!("Copied: {}", run.title), preview);
+            }
+            Output::Paste if !text.is_empty() => {
+                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                keys_released(cx).await;
+                native::paste_keystroke();
+            }
+            _ => {}
+        }
+    })
+    .detach();
 }
 
 /// Show the launcher on its settings screen (from the tray menu, which is Windows-only).
@@ -416,20 +632,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Self {
         native::prepare(window);
-        let input = cx.new(|cx| {
-            TextInput::new(
-                "Search apps, files, commands…",
-                || {
-                    let t = theme::get();
-                    [
-                        rgb(t.muted).into(),
-                        rgb(t.accent).into(),
-                        rgba(t.selection).into(),
-                    ]
-                },
-                cx,
-            )
-        });
+        let input = cx.new(|cx| TextInput::new("Search apps, files, commands…", input_colours, cx));
         let catalog = catalog::get(cx);
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
@@ -584,6 +787,7 @@ impl Launcher {
         if let Some((settings, _)) = &self.settings {
             settings.update(cx, |settings, cx| settings.stop_recording(cx));
         }
+        self.close_panel(window, cx);
         // A tour or "What's new" the user clicked away from waits for the next open.
         if let Some((intro, _)) = self.intro.take() {
             welcome_view::put_back(intro.read(cx).page(), cx);
@@ -650,29 +854,10 @@ impl Launcher {
         } else {
             self.processes = None;
         }
-        let settings = crate::config::get(cx);
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
-        let sources = results::Sources {
-            search_engine: &settings.search_engine,
-            clips: crate::clipboard_watch::clips(cx),
-            windows: &self.windows,
-            processes: self.processes.as_ref(),
-            aliases: &settings.aliases,
-            prayer: settings
-                .extension_on(lamhix_core::extensions::PRAYER)
-                .then_some(&settings.prayer),
-            snippets: &settings.snippets,
-            rates: crate::rates::get(cx),
-            timers: crate::timers::running(cx),
-            files: crate::file_index::get(cx),
-            bookmarks: crate::bookmarks::get(cx),
-            projects: crate::projects::get(cx),
-            scripts: crate::script_runner::list(cx),
-            plugins: crate::plugin_host::list(cx),
-            ..results::Sources::new(&self.apps, &catalog.frecency, now_secs())
-        };
+        let sources = sources(catalog, &self.windows, self.processes.as_ref(), cx);
         self.items = results::build(&mut self.searcher, &query, &sources);
         // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
         if log::log_enabled!(log::Level::Debug) {
@@ -684,11 +869,153 @@ impl Launcher {
                 .collect();
             log::debug!("results for {query:?}: {}", top.join(" | "));
         }
-        self.panel = None;
+        // A new list closes the actions, but not a hotkey or name being set for one row.
+        if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Actions)) {
+            self.panel = None;
+        }
         self.selected = 0;
         self.armed = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
+    }
+
+    /// Select the row with this id and take its first Enter as given.
+    fn arm(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(ix) = self.items.iter().position(|item| item.id == id) {
+            self.selected = ix;
+            self.armed = Some(ix);
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
+
+    /// Close the action panel; false if it wasn't open.
+    fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(panel) = self.panel.take() else {
+            return false;
+        };
+        match panel.mode {
+            PanelMode::Actions => {}
+            PanelMode::Hotkey(recording) => {
+                drop(recording);
+                crate::hotkey::apply(cx);
+            }
+            PanelMode::Name(_) => window.focus(&self.input.focus_handle(cx), cx),
+        }
+        cx.notify();
+        true
+    }
+
+    /// Record a hotkey for `item` in the action panel.
+    fn record_hotkey(&mut self, item: Item, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let recording = crate::hotkey::record(cx, move |pressed, cx| {
+            this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
+                .ok();
+        });
+        self.panel = Some(ActionPanel {
+            item,
+            actions: Vec::new(),
+            mode: PanelMode::Hotkey(recording),
+            error: None,
+            selected: 0,
+            at: None,
+        });
+        cx.notify();
+    }
+
+    fn hotkey_pressed(&mut self, pressed: Recorded, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        let id = panel.item.id.clone();
+        if let Recorded::Spec(spec) = pressed {
+            if let Some(problem) = crate::hotkey::problem(&spec, Some(&id), cx) {
+                panel.error = Some(problem);
+                cx.notify();
+                return;
+            }
+            let saved =
+                crate::config::change(cx, |doc| prefs::set_entry(doc, "hotkeys", None, &id, &spec));
+            if let Err(err) = saved {
+                panel.error = Some(format!("Could not save: {err:#}"));
+                cx.notify();
+                return;
+            }
+            log::info!("hotkey for {id} set to {spec}");
+        }
+        self.panel = None;
+        crate::hotkey::apply(cx);
+        self.refresh_in_place(cx);
+    }
+
+    /// Type a short name for `item` in the action panel.
+    fn edit_name(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+        let current = crate::config::get(cx).short_names.get(&item.id).cloned();
+        let name = cx.new(|cx| {
+            let mut input = TextInput::new("for example: v", input_colours, cx);
+            input.set_text(current.as_deref().unwrap_or_default(), cx);
+            input
+        });
+        window.focus(&name.focus_handle(cx), cx);
+        self.panel = Some(ActionPanel {
+            item,
+            actions: Vec::new(),
+            mode: PanelMode::Name(name),
+            error: None,
+            selected: 0,
+            at: None,
+        });
+        cx.notify();
+    }
+
+    /// Save the short name being typed (an empty one removes it).
+    fn save_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        let PanelMode::Name(input) = &panel.mode else {
+            return;
+        };
+        let id = panel.item.id.clone();
+        let name = input.read(cx).text().trim().to_string();
+        let fold = lamhix_core::lang::fold;
+        let taken = crate::config::get(cx)
+            .short_names
+            .iter()
+            .find(|(other, taken)| **other != id && fold(taken) == fold(&name))
+            .map(|(other, _)| other.clone());
+        if let Some(other) = taken {
+            let title = item_title(&other, cx);
+            panel.error = Some(format!("\"{name}\" is already for {title}."));
+            cx.notify();
+            return;
+        }
+        let saved = crate::config::change(cx, |doc| {
+            if name.is_empty() {
+                prefs::remove_entry(doc, "short_names", &id);
+            } else {
+                prefs::set_entry(doc, "short_names", None, &id, &name);
+            }
+        });
+        if let Err(err) = saved {
+            panel.error = Some(format!("Could not save: {err:#}"));
+            cx.notify();
+            return;
+        }
+        log::info!("short name for {id}: {name:?}");
+        self.close_panel(window, cx);
+        self.refresh_in_place(cx);
+    }
+
+    /// Build the rows again, staying on the selected one.
+    fn refresh_in_place(&mut self, cx: &mut Context<Self>) {
+        let id = self.items.get(self.selected).map(|item| item.id.clone());
+        self.refresh(cx);
+        if let Some(ix) = id.and_then(|id| self.items.iter().position(|item| item.id == id)) {
+            self.selected = ix;
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
     }
 
     /// Pass the search to the extension `plugin` (starting it if it isn't running); its
@@ -807,7 +1134,7 @@ impl Launcher {
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
-            panel.selected = (panel.selected + 1) % panel.actions.len();
+            panel.selected = (panel.selected + 1) % panel.actions.len().max(1);
             cx.notify();
         } else if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
@@ -820,7 +1147,7 @@ impl Launcher {
 
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
-            let count = panel.actions.len();
+            let count = panel.actions.len().max(1);
             panel.selected = (panel.selected + count - 1) % count;
             cx.notify();
         } else if self.row_count() > 0 {
@@ -833,6 +1160,10 @@ impl Launcher {
     }
 
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Name(_))) {
+            self.save_name(window, cx);
+            return;
+        }
         if let Some(panel) = self.panel.take() {
             if let Some((_, action)) = panel.actions.into_iter().nth(panel.selected) {
                 self.perform(panel.item, action, window, cx);
@@ -902,11 +1233,11 @@ impl Launcher {
         cx.notify();
     }
 
-    fn toggle_actions(&mut self, _: &ToggleActions, _: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_actions(&mut self, _: &ToggleActions, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.is_some() {
             return;
         }
-        if self.panel.take().is_none() {
+        if !self.close_panel(window, cx) {
             self.open_panel(self.selected, None, cx);
         }
         cx.notify();
@@ -919,10 +1250,18 @@ impl Launcher {
         };
         self.selected = ix;
         self.armed = None;
-        let actions = lamhix_core::actions::for_item(&item, &self.catalog.read(cx).frecency);
+        let settings = crate::config::get(cx);
+        let shortcuts = Shortcuts {
+            hotkeys: &settings.hotkeys,
+            names: &settings.short_names,
+        };
+        let frecency = &self.catalog.read(cx).frecency;
+        let actions = lamhix_core::actions::for_item(&item, frecency, shortcuts);
         self.panel = Some(ActionPanel {
             item,
             actions,
+            mode: PanelMode::Actions,
+            error: None,
             selected: 0,
             at,
         });
@@ -967,6 +1306,22 @@ impl Launcher {
                 self.catalog
                     .update(cx, |catalog, _| catalog.change_frecency(|f| f.forget(&id)));
                 self.refresh(cx);
+                return;
+            }
+            Action::SetHotkey(_) => {
+                self.record_hotkey(item, cx);
+                return;
+            }
+            Action::RemoveHotkey(id) => {
+                match crate::config::change(cx, |doc| prefs::remove_entry(doc, "hotkeys", id)) {
+                    Ok(()) => log::info!("hotkey for {id} removed"),
+                    Err(err) => log::error!("could not save settings: {err:#}"),
+                }
+                self.refresh_in_place(cx);
+                return;
+            }
+            Action::SetName(_) => {
+                self.edit_name(item, window, cx);
                 return;
             }
             Action::CloseWindow(id) => {
@@ -1044,14 +1399,7 @@ impl Launcher {
             Action::Paste(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 self.hide(window, cx);
-                // Give focus a moment to return to the previous app, then paste there.
-                cx.spawn(async move |_, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(120))
-                        .await;
-                    native::paste_keystroke();
-                })
-                .detach();
+                paste_soon(cx);
                 Ok(())
             }
         };
@@ -1083,38 +1431,13 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use lamhix_core::script_commands::Output;
-        log::info!("run script {}", run.path.display());
-        let task = crate::script_runner::run(&run, cx);
-        if run.output != Output::Show {
+        if run.output != lamhix_core::script_commands::Output::Show {
             self.hide(window, cx);
-            cx.spawn(async move |_, cx| {
-                let finished = task.await;
-                if !finished.ok {
-                    log::error!("script {} failed: {}", run.title, finished.stderr.trim());
-                    crate::script_runner::notify(format!("{} failed", run.title), finished.error());
-                    return;
-                }
-                let text = finished.stdout.trim_end().to_string();
-                log::info!("script {} finished", run.title);
-                match run.output {
-                    Output::Copy if !text.is_empty() => {
-                        cx.update(|cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                        });
-                        let preview: String = text.chars().take(120).collect();
-                        crate::script_runner::notify(format!("Copied: {}", run.title), preview);
-                    }
-                    Output::Paste if !text.is_empty() => {
-                        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
-                        native::paste_keystroke();
-                    }
-                    _ => {}
-                }
-            })
-            .detach();
+            run_script_hidden(run, cx);
             return;
         }
+        log::info!("run script {}", run.path.display());
+        let task = crate::script_runner::run(&run, cx);
         // Show: the rows become its output once it finishes.
         let title: SharedString = run.title.clone().into();
         self.output = Some(title.clone());
@@ -1243,8 +1566,7 @@ impl Launcher {
     }
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel.take().is_some() {
-            cx.notify();
+        if self.close_panel(window, cx) {
             return;
         }
         self.hide(window, cx);
@@ -1375,6 +1697,11 @@ impl Launcher {
             )
             .child(icon)
             .child(text)
+            .children(
+                item.hotkey
+                    .as_deref()
+                    .map(|keys| div().flex_none().child(hotkey_caps(keys))),
+            )
             .child(
                 div()
                     .flex_none()
@@ -1433,6 +1760,23 @@ impl Launcher {
 
     fn render_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let panel = self.panel.as_ref()?;
+        let setting: Option<AnyElement> = match &panel.mode {
+            PanelMode::Actions => None,
+            PanelMode::Hotkey(_) => Some(panel_editor(
+                "Press the keys…".into_any_element(),
+                "They will work in any app. If nothing happens, another app already uses them.",
+                panel.error.clone(),
+                "Cancel",
+                "esc",
+            )),
+            PanelMode::Name(input) => Some(panel_editor(
+                input.clone().into_any_element(),
+                "Type it in Lamhix and this comes first. Leave it empty to remove it.",
+                panel.error.clone(),
+                "Save",
+                "enter",
+            )),
+        };
         let rows = panel.actions.iter().enumerate().map(|(ix, (label, _))| {
             div()
                 .id(("action", ix))
@@ -1477,11 +1821,11 @@ impl Launcher {
                     .child(panel.item.title.clone()),
             )
             .children(rows)
+            .children(setting)
             // A click outside closes it, and only closes it (like a menu).
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if this.panel.take().is_some() {
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.close_panel(window, cx) {
                     cx.stop_propagation();
-                    cx.notify();
                 }
             }));
         Some(match panel.at {
@@ -1502,6 +1846,59 @@ impl Launcher {
                 .into_any_element(),
         })
     }
+}
+
+/// The panel while it takes a hotkey or a short name.
+fn panel_editor(
+    field: AnyElement,
+    help: &'static str,
+    error: Option<String>,
+    done: &'static str,
+    key: &'static str,
+) -> AnyElement {
+    let t = theme::get();
+    div()
+        .px_3()
+        .pb_2()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .h(px(34.))
+                .px_2p5()
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(rgb(t.accent))
+                .text_color(rgb(t.accent))
+                .child(div().flex_1().child(field)),
+        )
+        .child(match error {
+            Some(error) => div().text_xs().text_color(rgb(t.warn)).child(error),
+            None => div().text_xs().text_color(rgb(t.muted)).child(help),
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .text_xs()
+                .text_color(rgb(t.muted))
+                .child(done)
+                .child(keycap(key)),
+        )
+        .into_any_element()
+}
+
+fn input_colours() -> [gpui::Hsla; 3] {
+    let t = theme::get();
+    [
+        rgb(t.muted).into(),
+        rgb(t.accent).into(),
+        rgba(t.selection).into(),
+    ]
 }
 
 /// Turn sorted char positions into merged byte ranges of `text`.

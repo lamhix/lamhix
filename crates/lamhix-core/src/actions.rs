@@ -3,9 +3,10 @@
 use crate::apps::Launch;
 use crate::frecency::Frecency;
 use crate::items::{Action, Item};
+use crate::shortcuts::{self, Shortcuts};
 
 /// Actions for `item`, its Enter action first.
-pub fn for_item(item: &Item, frecency: &Frecency) -> Vec<(String, Action)> {
+pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(String, Action)> {
     let mut actions = vec![(title_case(item.action.verb()), item.action.clone())];
     match &item.action {
         Action::Launch(app) => {
@@ -52,6 +53,24 @@ pub fn for_item(item: &Item, frecency: &Frecency) -> Vec<(String, Action)> {
             actions.push(("Reset ranking".into(), Action::Forget(item.id.clone())));
         }
     }
+    if shortcuts::allowed(item) {
+        let id = item.id.clone();
+        match shortcuts.hotkeys.get(&id) {
+            Some(keys) => {
+                actions.push((
+                    format!("Change hotkey ({keys})…"),
+                    Action::SetHotkey(id.clone()),
+                ));
+                actions.push(("Remove hotkey".into(), Action::RemoveHotkey(id.clone())));
+            }
+            None => actions.push(("Set hotkey…".into(), Action::SetHotkey(id.clone()))),
+        }
+        let name = match shortcuts.names.get(&id) {
+            Some(name) => format!("Change short name ({name})…"),
+            None => "Set short name…".into(),
+        };
+        actions.push((name, Action::SetName(id)));
+    }
     actions
 }
 
@@ -69,7 +88,7 @@ mod tests {
     use crate::results::tests::app;
 
     fn labels(item: &Item, frecency: &Frecency) -> Vec<String> {
-        for_item(item, frecency)
+        for_item(item, frecency, Shortcuts::NONE)
             .into_iter()
             .map(|(l, _)| l)
             .collect()
@@ -81,24 +100,61 @@ mod tests {
         let steam = Item::app(&app("Steam"));
         assert_eq!(
             labels(&steam, &frecency),
-            vec!["Open", "Show in folder", "Copy name", "Pin to top"]
+            vec![
+                "Open",
+                "Show in folder",
+                "Copy name",
+                "Pin to top",
+                "Set hotkey…",
+                "Set short name…"
+            ]
         );
         frecency.toggle_pin(&steam.id);
         frecency.record(&steam.id, 1);
         assert_eq!(
-            labels(&steam, &frecency)[3..],
+            labels(&steam, &frecency)[3..5],
             ["Unpin".to_string(), "Reset ranking".to_string()]
         );
 
         let file = Item::new("file:x", "x.pdf", Action::Open("/home/me/x.pdf".into()));
         assert_eq!(
             labels(&file, &frecency),
-            vec!["Open", "Show in folder", "Copy path", "Pin to top"]
+            vec![
+                "Open",
+                "Show in folder",
+                "Copy path",
+                "Pin to top",
+                "Set hotkey…",
+                "Set short name…"
+            ]
         );
         let clip = Item::new("clip", "hello", Action::Paste("hello".into()));
         assert_eq!(
             labels(&clip, &frecency),
             vec!["Paste", "Copy without pasting", "Delete from history"]
+        );
+    }
+
+    #[test]
+    fn shortcuts_can_be_changed_once_set() {
+        let set = |text: &str| std::collections::BTreeMap::from([("steam".into(), text.into())]);
+        let (hotkeys, names) = (set("Ctrl+Alt+S"), set("st"));
+        let shortcuts = Shortcuts {
+            hotkeys: &hotkeys,
+            names: &names,
+        };
+        let labels: Vec<String> =
+            for_item(&Item::app(&app("Steam")), &Frecency::default(), shortcuts)
+                .into_iter()
+                .map(|(label, _)| label)
+                .collect();
+        assert_eq!(
+            labels[4..],
+            [
+                "Change hotkey (Ctrl+Alt+S)…",
+                "Remove hotkey",
+                "Change short name (st)…"
+            ]
         );
     }
 }

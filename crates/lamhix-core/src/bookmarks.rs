@@ -133,7 +133,7 @@ fn host(url: &str) -> &str {
     rest.split(['/', '?', '#']).next().unwrap_or(rest)
 }
 
-fn item(bookmark: &Bookmark) -> Item {
+pub fn item(bookmark: &Bookmark) -> Item {
     Item::new(
         format!("bookmark:{}", bookmark.url),
         &bookmark.title,

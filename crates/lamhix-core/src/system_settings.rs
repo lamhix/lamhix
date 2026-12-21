@@ -299,6 +299,22 @@ fn action(page: &Page) -> Option<Action> {
     }
 }
 
+fn item(page: &Page) -> Option<Item> {
+    let action = action(page)?;
+    Some(
+        Item::new(format!("settings:{}", page.title), page.title, action)
+            .subtitle("System settings")
+            .kind("Settings")
+            .glyph(Glyph::Text("⚙".into()))
+            .highlighted(),
+    )
+}
+
+/// The settings page with this title, if this system has it.
+pub fn find(title: &str) -> Option<Item> {
+    item(PAGES.iter().find(|page| page.title == title)?)
+}
+
 /// Settings pages matching `query`, with their scores (to merge with apps).
 pub fn matching(
     searcher: &mut Searcher,
@@ -309,18 +325,12 @@ pub fn matching(
     PAGES
         .iter()
         .filter_map(|page| {
-            let action = action(page)?;
-            let id = format!("settings:{}", page.title);
+            let item = item(page)?;
             let more = crate::lang::get().settings_page(page.title);
             let texts = std::iter::once(page.title)
                 .chain(page.keywords.iter().copied())
                 .chain(more.iter().map(String::as_str));
-            let score = searcher.score(query, texts, &id, frecency, now)?;
-            let item = Item::new(id, page.title, action)
-                .subtitle("System settings")
-                .kind("Settings")
-                .glyph(Glyph::Text("⚙".into()))
-                .highlighted();
+            let score = searcher.score(query, texts, &item.id, frecency, now)?;
             Some((item, score))
         })
         .collect()

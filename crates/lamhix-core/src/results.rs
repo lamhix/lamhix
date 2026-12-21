@@ -28,6 +28,10 @@ pub struct Sources<'a> {
     pub processes: Option<&'a crate::processes::Snapshot>,
     /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
+    /// Short names by result id (see [`crate::shortcuts`]).
+    pub names: &'a std::collections::BTreeMap<String, String>,
+    /// Hotkeys by result id, shown on their rows.
+    pub hotkeys: &'a std::collections::BTreeMap<String, String>,
     /// Prayer settings while the prayer extension is on.
     pub prayer: Option<&'a crate::prayer::PrayerSettings>,
     pub snippets: &'a std::collections::BTreeMap<String, String>,
@@ -58,6 +62,8 @@ impl<'a> Sources<'a> {
             processes: None,
             projects: &[],
             aliases: &NO_ALIASES,
+            names: &NO_ALIASES,
+            hotkeys: &NO_ALIASES,
             prayer: None,
             snippets: &NO_ALIASES,
             rates: None,
@@ -67,6 +73,11 @@ impl<'a> Sources<'a> {
             scripts: &[],
             plugins: &[],
         }
+    }
+
+    /// The last text copied, for `{clipboard}` and text tools typed alone.
+    pub fn latest_text(&self) -> Option<&'a str> {
+        self.clips.first().map(|clip| clip.text.as_str())
     }
 }
 
@@ -90,6 +101,21 @@ pub fn highlight_query(query: &str) -> &str {
 }
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
+    let mut items = build_rows(searcher, query, sources);
+    // What the user named themselves goes first, once.
+    let named = crate::shortcuts::named(query, sources.names, sources);
+    if !named.is_empty() {
+        items.retain(|item| !named.iter().any(|n| n.id == item.id));
+        items.splice(0..0, named);
+    }
+    for item in &mut items {
+        item.pinned = sources.frecency.is_pinned(&item.id);
+        item.hotkey = sources.hotkeys.get(&item.id).cloned();
+    }
+    items
+}
+
+fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     // Modes: a prefix that shows one kind of result only.
     if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
         return items;
@@ -124,7 +150,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
     ) {
         return items;
     }
-    let latest_clip = sources.clips.first().map(|clip| clip.text.as_str());
+    let latest_clip = sources.latest_text();
     if let Some(items) = crate::snippets::browse(searcher, query, sources.snippets, latest_clip) {
         return items;
     }
@@ -212,9 +238,6 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
-    for item in &mut items {
-        item.pinned = sources.frecency.is_pinned(&item.id);
-    }
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }

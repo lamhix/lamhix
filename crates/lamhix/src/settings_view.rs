@@ -8,12 +8,14 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, KeyBinding, KeyDownEvent, Keystroke, MouseButton, ScrollHandle, SharedString,
-    Window, actions, div, prelude::*, px, rgb, rgba, svg,
+    FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Window, actions,
+    div, prelude::*, px, rgb, rgba, svg,
 };
 use lamhix_core::extensions::{self, Extension};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
+use lamhix_core::shortcuts;
 
+use crate::hotkey::Recorded;
 use crate::launcher::keycap;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -52,12 +54,31 @@ enum Row {
     Add,
     /// A snippet or alias: name and text.
     Entry(String, String),
+    /// Something with a hotkey or a short name of its own.
+    Shortcut(Shortcut),
     OpenFile,
     ClearClipboard,
     /// The scripts folder: how many commands it has, and a way to open it.
     Scripts,
     /// The extensions folder: what is installed, and a way to open it.
     Installed,
+}
+
+#[derive(Clone)]
+struct Shortcut {
+    id: String,
+    title: String,
+    /// What it was for no longer exists.
+    gone: bool,
+    hotkey: Option<String>,
+    name: Option<String>,
+}
+
+/// Waiting for the keys of a new hotkey.
+struct Recording {
+    /// The result it is for; `None` for the launcher's own.
+    id: Option<String>,
+    _keys: Subscription,
 }
 
 /// A choice being picked.
@@ -87,7 +108,7 @@ pub struct SettingsView {
     /// The file, or why it can't be changed here.
     doc: Result<Document, String>,
     picker: Option<Picker>,
-    recording: bool,
+    recording: Option<Recording>,
     editor: Option<Editor>,
     /// Entry waiting for a second Delete.
     armed: Option<String>,
@@ -112,59 +133,6 @@ fn from_one_line(text: &str) -> String {
     text.replace("\\n", "\n")
 }
 
-/// A key press as a hotkey for settings.toml ("Ctrl+Shift+K"); `None` for modifier keys
-/// alone and keys a global hotkey can't use.
-fn hotkey_spec(keystroke: &Keystroke) -> Option<String> {
-    let key = keystroke.key.as_str();
-    let main = match key {
-        "space" => "Space".to_string(),
-        "enter" => "Enter".to_string(),
-        "backspace" => "Backspace".to_string(),
-        "tab" => "Tab".to_string(),
-        "up" => "ArrowUp".to_string(),
-        "down" => "ArrowDown".to_string(),
-        "left" => "ArrowLeft".to_string(),
-        "right" => "ArrowRight".to_string(),
-        k if k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric()) => k.to_uppercase(),
-        k if k.starts_with('f') && k[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
-            k.to_uppercase()
-        }
-        _ => return None,
-    };
-    let m = &keystroke.modifiers;
-    let mut parts = Vec::new();
-    if m.control {
-        parts.push("Ctrl");
-    }
-    if m.alt {
-        // The key's own name on each keyboard; the hotkey parser takes both.
-        parts.push(if cfg!(target_os = "macos") {
-            "Option"
-        } else {
-            "Alt"
-        });
-    }
-    if m.shift {
-        parts.push("Shift");
-    }
-    if m.platform {
-        parts.push(if cfg!(target_os = "macos") {
-            "Cmd"
-        } else {
-            "Super"
-        });
-    }
-    // A plain letter would fire while typing anywhere; function keys alone are fine.
-    if parts.is_empty() && !main.starts_with('F') {
-        return None;
-    }
-    if parts.is_empty() && main.len() == 1 {
-        return None;
-    }
-    parts.push(&main);
-    Some(parts.join("+"))
-}
-
 impl SettingsView {
     /// `at`: an extension to show (from "Turn on Prayer Times"), or "snippets" for the
     /// snippets (from the welcome tour).
@@ -183,7 +151,7 @@ impl SettingsView {
             path,
             doc,
             picker: None,
-            recording: false,
+            recording: None,
             editor: None,
             armed: None,
             notice: None,
@@ -202,7 +170,7 @@ impl SettingsView {
         this
     }
 
-    fn rows(&self, _cx: &App) -> Vec<Row> {
+    fn rows(&self, cx: &App) -> Vec<Row> {
         let Ok(doc) = &self.doc else {
             return vec![Row::OpenFile];
         };
@@ -211,6 +179,7 @@ impl SettingsView {
                 .map(Row::Field)
                 .chain([Row::OpenFile])
                 .collect(),
+            Section::Hotkeys => self.shortcuts(cx),
             Section::Clipboard => prefs::fields(Section::Clipboard)
                 .map(Row::Field)
                 .chain([Row::ClearClipboard])
@@ -354,7 +323,7 @@ impl SettingsView {
     }
 
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
-        if self.recording {
+        if self.recording.is_some() {
             self.stop_recording(cx);
         } else if self.picker.take().is_some() || self.armed.take().is_some() {
         } else if self.editor.take().is_some() {
@@ -419,12 +388,10 @@ impl SettingsView {
                     });
                     cx.notify();
                 }
-                Kind::Hotkey { .. } => {
-                    self.recording = true;
-                    crate::hotkey::suspend(cx);
-                    cx.notify();
-                }
+                Kind::Hotkey { .. } => self.record(None, cx),
             },
+            Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), cx),
+            Row::Shortcut(_) => {}
             Row::Extension(ext) => {
                 let on = self.extension_on(ext.id);
                 let key = format!("extensions.{}", ext.id);
@@ -465,8 +432,10 @@ impl SettingsView {
         if self.editor.is_some() || self.picker.is_some() {
             return;
         }
-        let Some(Row::Entry(name, _)) = self.rows(cx).get(self.selected).cloned() else {
-            return;
+        let name = match self.rows(cx).get(self.selected).cloned() {
+            Some(Row::Entry(name, _)) => name,
+            Some(Row::Shortcut(s)) if s.hotkey.is_some() || s.name.is_some() => s.id,
+            _ => return,
         };
         if self.armed.as_deref() == Some(name.as_str()) {
             self.remove_entry(&name, cx);
@@ -477,11 +446,15 @@ impl SettingsView {
     }
 
     fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
-        let Some(table) = self.section.table() else {
-            return;
-        };
         self.armed = None;
-        self.write(cx, |doc| prefs::remove_entry(doc, table, name));
+        if self.section == Section::Hotkeys {
+            self.write(cx, |doc| {
+                prefs::remove_entry(doc, "hotkeys", name);
+                prefs::remove_entry(doc, "short_names", name);
+            });
+        } else if let Some(table) = self.section.table() {
+            self.write(cx, |doc| prefs::remove_entry(doc, table, name));
+        }
         let count = self.rows(cx).len();
         self.selected = self.selected.min(count.saturating_sub(1));
     }
@@ -577,44 +550,96 @@ impl SettingsView {
         window.focus(&self.focus, cx);
     }
 
-    /// Stop listening for a new hotkey and take the current one back.
+    fn recording_for(&self, id: Option<&str>) -> bool {
+        matches!(&self.recording, Some(recording) if recording.id.as_deref() == id)
+    }
+
+    /// Take the next key press as the hotkey of `id` (`None`: the launcher's own).
+    fn record(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let keys = crate::hotkey::record(cx, move |pressed, cx| {
+            this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
+                .ok();
+        });
+        self.notice = None;
+        self.recording = Some(Recording { id, _keys: keys });
+        cx.notify();
+    }
+
+    /// Stop listening for a new hotkey and take the current ones back.
     pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
-        if self.recording {
-            self.recording = false;
-            let hotkey = crate::config::get(cx).hotkey.clone();
-            crate::hotkey::rebind(&hotkey, cx);
+        if self.recording.take().is_some() {
+            crate::hotkey::apply(cx);
             cx.notify();
         }
     }
 
-    fn record_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.recording {
-            return;
-        }
-        window.prevent_default();
-        cx.stop_propagation();
-        let keystroke = &event.keystroke;
-        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
-            self.stop_recording(cx);
-            return;
-        }
-        log::debug!("hotkey key: {keystroke:?}");
-        let Some(spec) = hotkey_spec(keystroke) else {
+    fn hotkey_pressed(&mut self, pressed: Recorded, cx: &mut Context<Self>) {
+        let Some(recording) = &self.recording else {
             return;
         };
-        if !crate::hotkey::is_valid(&spec) {
-            self.notice = Some(format!("{spec} can't be used as a hotkey.").into());
-            cx.notify();
-            return;
+        if let Recorded::Spec(spec) = pressed {
+            let id = recording.id.clone();
+            if let Some(problem) = crate::hotkey::problem(&spec, id.as_deref(), cx) {
+                self.notice = Some(problem.into());
+                cx.notify();
+                return;
+            }
+            log::info!(
+                "hotkey for {} set to {spec}",
+                id.as_deref().unwrap_or("Lamhix")
+            );
+            self.write(cx, |doc| match &id {
+                Some(id) => prefs::set_entry(doc, "hotkeys", None, id, &spec),
+                None => prefs::set_str(doc, "hotkey", &spec),
+            });
         }
-        self.recording = false;
-        log::info!("hotkey set to {spec}");
-        let unchanged = crate::config::get(cx).hotkey == spec;
-        self.write(cx, |doc| prefs::set_str(doc, "hotkey", &spec));
-        // The reload rebinds a changed hotkey; the same one again is taken back here.
-        if unchanged {
-            crate::hotkey::rebind(&spec, cx);
-        }
+        // The same hotkey again changes no settings, so it is taken back here.
+        self.stop_recording(cx);
+    }
+
+    /// Everything with a hotkey or a short name, by title, then what is worth giving one.
+    fn shortcuts(&self, cx: &App) -> Vec<Row> {
+        let Ok(doc) = &self.doc else {
+            return Vec::new();
+        };
+        let hotkeys = prefs::entries(doc, "hotkeys");
+        let names = prefs::entries(doc, "short_names");
+        let get = |list: &[(String, String)], id: &str| {
+            list.iter().find(|(i, _)| i == id).map(|(_, v)| v.clone())
+        };
+        let mut ids: Vec<&str> = hotkeys
+            .iter()
+            .chain(&names)
+            .map(|(id, _)| id.as_str())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut set: Vec<Shortcut> = ids
+            .iter()
+            .copied()
+            .chain(
+                shortcuts::SUGGESTED
+                    .iter()
+                    .copied()
+                    .filter(|id| !ids.contains(id)),
+            )
+            .map(|id| {
+                let item = crate::launcher::find_item(id, cx);
+                Shortcut {
+                    gone: item.is_none(),
+                    title: item.map_or_else(|| id.to_string(), |item| item.title),
+                    hotkey: get(&hotkeys, id),
+                    name: get(&names, id),
+                    id: id.to_string(),
+                }
+            })
+            .collect();
+        set.sort_by_key(|s| {
+            let unset = s.hotkey.is_none() && s.name.is_none();
+            (unset, s.title.to_lowercase())
+        });
+        set.into_iter().map(Row::Shortcut).collect()
     }
 }
 
@@ -640,6 +665,36 @@ fn switch(on: bool) -> impl IntoElement {
         } else {
             theme::get().muted
         })))
+}
+
+fn remove_button(ix: usize) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(("remove", ix))
+        .flex_none()
+        .px_2()
+        .py_0p5()
+        .rounded(px(6.))
+        .text_xs()
+        .text_color(rgb(theme::get().faint))
+        .hover(|b| {
+            b.bg(rgba(theme::get().warn_soft))
+                .text_color(rgb(theme::get().warn))
+        })
+        .child("Remove")
+}
+
+fn press_the_keys() -> impl IntoElement {
+    div()
+        .flex_none()
+        .px_2p5()
+        .h(px(28.))
+        .flex()
+        .items_center()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(rgb(theme::get().accent))
+        .text_color(rgb(theme::get().accent))
+        .child("Press the keys…")
 }
 
 fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
@@ -738,24 +793,17 @@ impl SettingsView {
                     (Kind::Choice { .. }, Some(doc)) => {
                         value_button(prefs::current_label(doc, field)).into_any_element()
                     }
-                    (Kind::Hotkey { .. }, Some(_)) if self.recording => div()
-                        .px_2p5()
-                        .h(px(28.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(7.))
-                        .border_1()
-                        .border_color(rgb(theme::get().accent))
-                        .text_color(rgb(theme::get().accent))
-                        .child("Press the keys…")
-                        .into_any_element(),
+                    (Kind::Hotkey { .. }, Some(_)) if self.recording_for(None) => {
+                        press_the_keys().into_any_element()
+                    }
                     (Kind::Hotkey { .. }, Some(doc)) => {
                         hotkey_caps(&prefs::current(doc, field)).into_any_element()
                     }
                     _ => div().into_any_element(),
                 };
                 // While a hotkey is being recorded: why a press might not arrive.
-                let help = if self.recording && matches!(field.kind, Kind::Hotkey { .. }) {
+                let help = if self.recording_for(None) && matches!(field.kind, Kind::Hotkey { .. })
+                {
                     "Press the new combination. If nothing happens, another app already \
                      uses it; try another one. Esc cancels."
                 } else {
@@ -845,24 +893,60 @@ impl SettingsView {
                 })
                 .when(!armed, |row| {
                     row.child(
-                        div()
-                            .id(("remove", ix))
-                            .flex_none()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(px(6.))
-                            .text_xs()
-                            .text_color(rgb(theme::get().faint))
-                            .hover(|b| {
-                                b.bg(rgba(theme::get().warn_soft))
-                                    .text_color(rgb(theme::get().warn))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.remove_entry(&name_for_delete, cx);
-                            }))
-                            .child("Remove"),
+                        remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_entry(&name_for_delete, cx);
+                        })),
                     )
+                })
+                .into_any_element()
+            }
+            Row::Shortcut(shortcut) => {
+                let armed = self.armed.as_deref() == Some(shortcut.id.as_str());
+                let set = shortcut.hotkey.is_some() || shortcut.name.is_some();
+                let recording = self.recording_for(Some(&shortcut.id));
+                let failed = shortcut.hotkey.is_some()
+                    && self.recording.is_none()
+                    && crate::hotkey::failed(&shortcut.id, cx);
+                let help = if recording {
+                    "Press the new combination. If nothing happens, another app already uses \
+                     it. Esc cancels."
+                        .to_string()
+                } else if armed {
+                    "Press Delete again to remove it".to_string()
+                } else if shortcut.gone {
+                    "No longer there. Remove its hotkey.".to_string()
+                } else if failed {
+                    "Another app uses this hotkey. Press Enter to pick another.".to_string()
+                } else if let Some(name) = &shortcut.name {
+                    format!("Short name: {name}")
+                } else if set {
+                    "Works in any app".to_string()
+                } else {
+                    "No hotkey yet. Press Enter to give it one.".to_string()
+                };
+                let id = shortcut.id.clone();
+                base.when(armed || failed, |row| {
+                    row.bg(rgba(theme::get().warn_soft))
+                        .border_color(rgba(theme::get().warn_border))
+                })
+                .child(label_block(shortcut.title.clone(), help))
+                .when(recording, |row| row.child(press_the_keys()))
+                .when(!recording, |row| {
+                    row.children(
+                        shortcut
+                            .hotkey
+                            .as_deref()
+                            .map(|keys| div().flex_none().child(hotkey_caps(keys))),
+                    )
+                    .when(set, |row| {
+                        row.child(
+                            remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.remove_entry(&id, cx);
+                            })),
+                        )
+                    })
                 })
                 .into_any_element()
             }
@@ -1206,7 +1290,10 @@ impl Render for SettingsView {
             );
 
         let counts = |section: Section| -> Option<usize> {
-            let table = section.table()?;
+            let table = match section {
+                Section::Hotkeys => "hotkeys",
+                _ => section.table()?,
+            };
             self.doc
                 .as_ref()
                 .ok()
@@ -1368,7 +1455,6 @@ impl Render for SettingsView {
             .on_action(cx.listener(Self::next_section))
             .on_action(cx.listener(Self::prev_section))
             .on_action(cx.listener(Self::remove))
-            .capture_key_down(cx.listener(Self::record_key))
             .size_full()
             .flex()
             .flex_col()
@@ -1391,46 +1477,6 @@ impl Render for SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::Modifiers;
-
-    fn key(key: &str, modifiers: Modifiers) -> Keystroke {
-        Keystroke {
-            modifiers,
-            key: key.into(),
-            key_char: None,
-        }
-    }
-
-    #[test]
-    fn key_presses_become_hotkeys() {
-        let alt = Modifiers {
-            alt: true,
-            ..Default::default()
-        };
-        let ctrl_shift = Modifiers {
-            control: true,
-            shift: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            hotkey_spec(&key("space", alt)).as_deref(),
-            Some(if cfg!(target_os = "macos") {
-                "Option+Space"
-            } else {
-                "Alt+Space"
-            })
-        );
-        assert_eq!(
-            hotkey_spec(&key("k", ctrl_shift)).as_deref(),
-            Some("Ctrl+Shift+K")
-        );
-        assert_eq!(
-            hotkey_spec(&key("f9", Modifiers::default())).as_deref(),
-            Some("F9")
-        );
-        assert_eq!(hotkey_spec(&key("k", Modifiers::default())), None);
-        assert_eq!(hotkey_spec(&key("alt", alt)), None);
-    }
 
     #[test]
     fn line_breaks_round_trip() {

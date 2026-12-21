@@ -21,6 +21,24 @@ pub fn is_mode(query: &str) -> bool {
     query.trim_start().starts_with(PREFIX)
 }
 
+/// The front-most window of the app called `name`, if one is open: by its program's name
+/// ("firefox" for Firefox) or a title that ends with the app's ("Inbox - Google Chrome").
+pub fn of_app<'a>(name: &str, windows: &'a [OpenWindow]) -> Option<&'a OpenWindow> {
+    let plain = |text: &str| text.to_lowercase().replace(' ', "");
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    windows.iter().find(|window| {
+        plain(&window.app) == plain(name)
+            || window
+                .title
+                .trim()
+                .strip_suffix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.trim_end().ends_with(['-', '–', '—']))
+    })
+}
+
 /// Window rows for a query that starts with [`PREFIX`]; `None` for other queries.
 /// `windows` come front-most first, which is kept when nothing is typed.
 pub fn search(searcher: &mut Searcher, query: &str, windows: &[OpenWindow]) -> Option<Vec<Item>> {
@@ -89,5 +107,22 @@ mod tests {
         assert_eq!(titles("w inbox"), vec!["Inbox – Mozilla Firefox"]);
         assert_eq!(titles("w code"), vec!["lamhix – launcher.rs"]);
         assert!(search(&mut Searcher::default(), "code", &windows).is_none());
+    }
+
+    #[test]
+    fn finds_an_apps_own_window() {
+        let windows = [
+            window(1, "Steam reviews - Google Chrome", "chrome"),
+            window(2, "Inbox — Mozilla Firefox", "firefox"),
+            window(3, "Settings", "App"),
+            window(4, "main.rs - Visual Studio Code", "Code"),
+        ];
+        let id = |name: &str| of_app(name, &windows).map(|window| window.id);
+        assert_eq!(id("Google Chrome"), Some(1));
+        assert_eq!(id("Firefox"), Some(2));
+        assert_eq!(id("Settings"), Some(3));
+        assert_eq!(id("Visual Studio Code"), Some(4));
+        assert_eq!(id("Steam"), None);
+        assert_eq!(id("Studio Code"), None);
     }
 }

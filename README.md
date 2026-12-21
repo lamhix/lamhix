@@ -107,7 +107,8 @@ update it shows what is new.
 | ↑ ↓, Tab | Move the selection |
 | Enter | Open, copy or run the selected result |
 | Alt+1 … Alt+9 | Open one of the first nine results |
-| Ctrl+K (Cmd+K), or right-click | More actions: show in folder, copy path, pin to top, close window… |
+| Ctrl+K (Cmd+K), or right-click | More actions: show in folder, copy path, pin to top, set a hotkey, close window… |
+| Your own | Any app, command, folder, snippet or script can have a hotkey that works in every app |
 | Ctrl+, (Cmd+,) | Settings |
 | Esc | Close |
 
@@ -116,6 +117,11 @@ update it shows what is new.
 The gear at the right of the search field opens them inside the launcher: the hotkey, start
 at login, web search engine, light or dark theme or the system's, an accent colour,
 clipboard history, snippets, quicklinks and extensions. Every change applies at once.
+
+To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):
+**Set hotkey…** gives it a key that works in any app (Ctrl+Alt+V for the clipboard history,
+say), and **Set short name…** puts it first when you type that name. Settings > Hotkeys
+lists them all.
 
 They live in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your

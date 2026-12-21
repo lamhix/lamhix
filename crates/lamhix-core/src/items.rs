@@ -27,6 +27,11 @@ pub enum Action {
     /// Forget how often this id was used.
     Forget(String),
     CloseWindow(u64),
+    /// Record a hotkey for the item with this id, or take its hotkey away.
+    SetHotkey(String),
+    RemoveHotkey(String),
+    /// Give the item with this id a short name (the editor opens with the current one).
+    SetName(String),
     /// Remove this text from clipboard history.
     DeleteClip(String),
     /// Run a script command.
@@ -56,6 +61,8 @@ impl Action {
             Self::TogglePin(_) => "pin",
             Self::Forget(_) => "reset",
             Self::CloseWindow(_) => "close",
+            Self::SetHotkey(_) | Self::SetName(_) => "set",
+            Self::RemoveHotkey(_) => "remove",
             Self::DeleteClip(_) => "delete",
             Self::Kill(_) => "end",
         }
@@ -91,6 +98,8 @@ pub struct Item {
     pub large: bool,
     /// Pinned to the top by the user.
     pub pinned: bool,
+    /// The hotkey the user gave it.
+    pub hotkey: Option<String>,
 }
 
 impl Item {
@@ -106,6 +115,7 @@ impl Item {
             confirm: false,
             large: false,
             pinned: false,
+            hotkey: None,
         }
     }
 

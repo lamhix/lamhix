@@ -74,6 +74,24 @@ pub fn close_window(id: u64) {
     let _ = id;
 }
 
+/// Note the window in front now as the one [`place_previous_window`] moves (for a layout's
+/// own hotkey, which doesn't show Lamhix).
+pub fn remember_front_window() {
+    #[cfg(target_os = "windows")]
+    windows_impl::remember_front_window();
+}
+
+/// Whether Ctrl, Alt, Shift or Win/Cmd is down: a hotkey's own keys still are when it
+/// fires, and would turn a key sent to an app into another shortcut.
+pub fn modifiers_held() -> bool {
+    #[cfg(target_os = "windows")]
+    return windows_impl::modifiers_held();
+    #[cfg(target_os = "macos")]
+    return mac_keys::modifiers_held();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    false
+}
+
 /// Move the window that was in front before Lamhix showed. Windows only for now.
 pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     #[cfg(target_os = "windows")]
@@ -120,6 +138,7 @@ mod mac_keys {
         fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> *mut c_void;
         fn CGEventSetFlags(event: *mut c_void, flags: u64);
         fn CGEventPost(tap: u32, event: *mut c_void);
+        fn CGEventSourceFlagsState(state: i32) -> u64;
     }
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
@@ -134,12 +153,19 @@ mod mac_keys {
     /// non-Latin layouts too.
     const KEY_V: u16 = 9;
     const FLAG_COMMAND: u64 = 1 << 20;
+    /// Shift, Control, Option and Command.
+    const FLAGS_ANY: u64 = (1 << 17) | (1 << 18) | (1 << 19) | FLAG_COMMAND;
     const HID_EVENT_TAP: u32 = 0;
     const HID_SYSTEM_STATE: i32 = 1;
 
     /// Whether Lamhix is allowed in Privacy & Security > Accessibility.
     pub fn trusted() -> bool {
         unsafe { AXIsProcessTrusted() }
+    }
+
+    pub fn modifiers_held() -> bool {
+        // SAFETY: reads the keyboard's state, no pointers involved.
+        unsafe { CGEventSourceFlagsState(HID_SYSTEM_STATE) & FLAGS_ANY != 0 }
     }
 
     pub fn paste() {
@@ -402,8 +428,8 @@ mod windows_impl {
         unsafe {
             if visible {
                 let front = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
-                if front != hwnd && !front.0.is_null() {
-                    PREVIOUS.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+                if front != hwnd {
+                    remember_front_window();
                 }
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 // Allowed: we just received the hotkey, the user's latest input.
@@ -412,6 +438,22 @@ mod windows_impl {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
         }
+    }
+
+    pub fn remember_front_window() {
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        if !front.0.is_null() {
+            PREVIOUS.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub fn modifiers_held() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        };
+        [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+            .iter()
+            .any(|key| unsafe { GetAsyncKeyState(key.0 as i32) } < 0)
     }
 
     pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {

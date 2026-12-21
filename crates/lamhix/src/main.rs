@@ -110,7 +110,7 @@ fn main() {
                 cx,
             );
             if bench.is_none() {
-                hotkey::init(&settings.hotkey, cx);
+                hotkey::init(cx);
                 expander::init(cx);
             }
             rates::init(cx);

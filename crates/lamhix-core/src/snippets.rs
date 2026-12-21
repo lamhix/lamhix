@@ -97,6 +97,16 @@ pub fn named(
         .collect()
 }
 
+/// The snippet with exactly this name.
+pub fn get(
+    name: &str,
+    snippets: &BTreeMap<String, String>,
+    clipboard: Option<&str>,
+) -> Option<Item> {
+    let (name, text) = snippets.get_key_value(name)?;
+    Some(item(name, text, clipboard))
+}
+
 /// What starts a snippet keyword typed in another app: `;` and the Arabic `؛`.
 pub const TRIGGERS: [char; 2] = [';', '؛'];
 

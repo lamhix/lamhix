@@ -14,6 +14,7 @@ pub type Document = DocumentMut;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
     General,
+    Hotkeys,
     Clipboard,
     Snippets,
     Aliases,
@@ -21,8 +22,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Section::General,
+        Section::Hotkeys,
         Section::Clipboard,
         Section::Snippets,
         Section::Aliases,
@@ -32,6 +34,7 @@ impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Section::General => "General",
+            Section::Hotkeys => "Hotkeys",
             Section::Clipboard => "Clipboard",
             Section::Snippets => "Snippets",
             Section::Aliases => "Aliases",
@@ -43,6 +46,10 @@ impl Section {
     pub fn help(self) -> &'static str {
         match self {
             Section::General => "How Lamhix opens and searches.",
+            Section::Hotkeys => {
+                "Keys that open or run one thing from any app, and short names that put it \
+                 first when typed. Add one to anything: find it in Lamhix, then Actions."
+            }
             Section::Clipboard => {
                 "History of the text you copy. Type clip and a space to search it."
             }

@@ -26,6 +26,10 @@ pub struct Settings {
     pub clipboard_history: Option<bool>,
     /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
     pub aliases: BTreeMap<String, String>,
+    /// Hotkeys for results, by id: `"cmd:lock" = "Ctrl+Alt+L"` (see `shortcuts`).
+    pub hotkeys: BTreeMap<String, String>,
+    /// Short names that put a result first, by id: `"cmd:lock" = "l"`.
+    pub short_names: BTreeMap<String, String>,
     /// Saved text to paste: name to text, with {date}, {time}, {clipboard}… placeholders.
     pub snippets: BTreeMap<String, String>,
     /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
@@ -47,6 +51,8 @@ impl Default for Settings {
             accent: "olive".into(),
             clipboard_history: None,
             aliases: BTreeMap::new(),
+            hotkeys: BTreeMap::new(),
+            short_names: BTreeMap::new(),
             snippets: BTreeMap::new(),
             snippet_expansion: None,
             prayer: Default::default(),
@@ -92,6 +98,13 @@ accent = "olive"
 # jira = "https://example.atlassian.net/browse/{query}"
 # dl = "~/Downloads"
 # mail = "https://mail.google.com"
+
+# Hotkeys that work in any app, and short names that put a result first when typed. Set
+# them from Lamhix: press Ctrl+K (Cmd+K) on any result.
+# [hotkeys]
+# "mode:clipboard" = "Ctrl+Alt+V"
+# [short_names]
+# "cmd:lock" = "l"
 
 # Text you paste often. Type the name (or ; to list them all), Enter pastes it where you
 # were typing. Placeholders: {date} {time} {datetime} {clipboard} {uuid}.
@@ -200,25 +213,33 @@ pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item>
     matches.sort_by_key(|(name, _)| (name.to_lowercase() != query, name.len()));
     matches
         .into_iter()
-        .map(|(name, target)| {
-            let item = if takes_query(target) {
-                Item::new(
-                    format!("alias:{name}"),
-                    name.clone(),
-                    Action::SetQuery(format!("{name} ")),
-                )
-                .kind("Quicklink")
-            } else {
-                Item::new(
-                    format!("alias:{name}"),
-                    name.clone(),
-                    Action::Open(expand_home(target)),
-                )
-                .kind("Alias")
-            };
-            item.subtitle(target.clone()).glyph(Glyph::Text("↗".into()))
-        })
+        .map(|(name, target)| alias_row(name, target))
         .collect()
+}
+
+/// The alias with exactly this name.
+pub fn alias(name: &str, aliases: &BTreeMap<String, String>) -> Option<Item> {
+    let (name, target) = aliases.get_key_value(name)?;
+    Some(alias_row(name, target))
+}
+
+fn alias_row(name: &str, target: &str) -> Item {
+    let item = if takes_query(target) {
+        Item::new(
+            format!("alias:{name}"),
+            name,
+            Action::SetQuery(format!("{name} ")),
+        )
+        .kind("Quicklink")
+    } else {
+        Item::new(
+            format!("alias:{name}"),
+            name,
+            Action::Open(expand_home(target)),
+        )
+        .kind("Alias")
+    };
+    item.subtitle(target).glyph(Glyph::Text("↗".into()))
 }
 
 const PLACEHOLDERS: [&str; 2] = ["{query}", "{q}"];

@@ -51,9 +51,9 @@ Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe 
 Send-Lamhix $Exe "calculator" "^k{UP}{ENTER}"; & $Exe hide
 $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
 Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
-# Settings screen: Ctrl+, then Snippets (two sections right), past its option to Add, name,
+# Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,
 # Tab, text, Enter.
-Send-Lamhix $Exe "" "^,{RIGHT}{RIGHT}{DOWN}{ENTER}"
+Send-Lamhix $Exe "" "^,{RIGHT}{RIGHT}{RIGHT}{DOWN}{ENTER}"
 Send-LamhixKeys "tst{TAB}Hello from settings{ENTER}"; Start-Sleep -Milliseconds 600
 Save-LamhixWindow "$Out\interactive-settings.png"
 Send-LamhixKeys "{ESC}"; & $Exe hide

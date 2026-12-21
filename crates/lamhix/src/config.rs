@@ -64,8 +64,8 @@ pub fn reload(cx: &mut App) {
     let old = std::mem::replace(&mut cx.global_mut::<Config>().settings, settings.clone());
     cx.global_mut::<Config>().modified = modified;
     log::info!("settings reloaded");
-    if old.hotkey != settings.hotkey {
-        crate::hotkey::rebind(&settings.hotkey, cx);
+    if old.hotkey != settings.hotkey || old.hotkeys != settings.hotkeys {
+        crate::hotkey::apply(cx);
     }
     if (old.theme != settings.theme || old.accent != settings.accent) && crate::theme::apply(cx) {
         cx.refresh_windows();
@@ -81,6 +81,22 @@ pub fn reload(cx: &mut App) {
             cx,
         );
     }
+}
+
+/// Change settings.toml (keeping its comments and layout) and apply it. An error when the
+/// file has a mistake or can't be written; then nothing changes.
+pub fn change(
+    cx: &mut App,
+    change: impl FnOnce(&mut lamhix_core::preferences::Document),
+) -> anyhow::Result<()> {
+    use lamhix_core::preferences as prefs;
+    let path = path(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
+    let mut doc =
+        prefs::load(&path).map_err(|err| anyhow::anyhow!("settings.toml has a mistake: {err}"))?;
+    change(&mut doc);
+    prefs::save(&path, &doc)?;
+    reload(cx);
+    Ok(())
 }
 
 /// Create the file if needed and open it in the user's editor.
