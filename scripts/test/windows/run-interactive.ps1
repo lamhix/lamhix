@@ -46,9 +46,10 @@ Result "close from panel" (-not (Get-Process -Id $form.Id -ErrorAction SilentlyC
 Send-Lamhix $Exe "timer 3s" "{ENTER}"; Start-Sleep 5
 Result "timer" ([bool](Select-String -Path $log -Pattern "timer \d+ done" -Quiet)) "a notification should have appeared"
 
-Send-Lamhix $Exe "calculator" "^k{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
+# Pin is the third action from the end, before Set hotkey and Set short name.
+Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
 Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide
-Send-Lamhix $Exe "calculator" "^k{UP}{ENTER}"; & $Exe hide
+Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{ENTER}"; & $Exe hide
 $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
 Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
 # Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,
@@ -63,7 +64,8 @@ Result "settings screen" $saved "a snippet added there is in settings.toml; inte
 Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
 Save-LamhixWindow "$Out\interactive-script.png"
 Send-LamhixKeys "{ESC}"; & $Exe hide
-$out = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
-Result "script command" ($out -and $out.Matches[0].Groups[1].Value -eq "Hello, Sam!") "output: $($out.Matches[0].Groups[1].Value); interactive-script.png shows it and مرحبا"
+$line = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
+$said = if ($line) { $line.Matches[0].Groups[1].Value } else { "nothing" }
+Result "script command" ($said -eq "Hello, Sam!") "output: $said; interactive-script.png shows it and مرحبا"
 Get-TestLamhix | Stop-Process -Force
 if ($script:fails) { exit 1 }

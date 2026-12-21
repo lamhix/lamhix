@@ -38,16 +38,17 @@ press Escape Escape
 result "LOOK" "action panel" "interactive-panel.png: Open, Show in folder, Copy path, Pin to top"
 
 
+# Pin is the third action from the end, before Set hotkey and Set short name.
 app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
-"$exe" search "$app"; sleep 0.7; press ctrl+k Up Return; "$exe" hide; sleep 0.4
+"$exe" search "$app"; sleep 0.7; press ctrl+k Up Up Up Return; "$exe" hide; sleep 0.4
 "$exe" search ""; sleep 0.7; capture "$out/interactive-pinned.png" "$log"; "$exe" hide
-"$exe" search "$app"; sleep 0.7; press ctrl+k Up Return; "$exe" hide
+"$exe" search "$app"; sleep 0.7; press ctrl+k Up Up Up Return; "$exe" hide
 pins=$(grep -oE "launcher\] (pinned|unpinned)" "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
-# Settings screen: Ctrl+, (Cmd+,), Snippets is two sections right, Down past "Expand in
+# Settings screen: Ctrl+, (Cmd+,), Snippets is three sections right, Down past "Expand in
 # any app" to "Add a snippet", Enter, name, Tab, text.
-"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Down Return; sleep 0.5
+"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Right Down Return; sleep 0.5
 type_text "tst"; press Tab; type_text "Hello from settings"; press Return; sleep 0.5
 capture "$out/interactive-settings.png" "$log"
 press Escape; "$exe" hide

@@ -14,7 +14,8 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not $?) { throw "could not build expand-typing.cs" }
 
 $arabic = [string]::new([char[]](0x645, 0x631, 0x62D, 0x628, 0x627))
-$settings = "[snippets]`nsig = `"Best,\nSam`"`nsignature = `"Sam Lamhix`"`nd = `"date {date}`"`nar = `"$arabic`"`n"
+# Names nobody has: your own Lamhix is watching the keys too.
+$settings = "[snippets]`nzqsig = `"Best,\nSam`"`nzqsignature = `"Sam Lamhix`"`nd = `"date {date}`"`nar = `"$arabic`"`n"
 [IO.File]::WriteAllText("$work\settings.toml", $settings, (New-Object Text.UTF8Encoding $false))
 $env:LAMHIX_SETTINGS = "$work\settings.toml"
 $env:LAMHIX_INSTANCE = 'expandtest'

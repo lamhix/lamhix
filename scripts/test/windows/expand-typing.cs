@@ -46,15 +46,15 @@ static class ExpandTest {
         // typed, wanted; "\b" is a backspace key
         var cases = new List<string[]> {
             new[] { "warm up", "warm up" },
-            new[] { "hi ;sig", "hi ;sig" },
-            new[] { "hi ;sig ", "hi Best,\r\nSam " },
-            new[] { ";signature", "Sam Lamhix" },
-            new[] { "a;signature", "a;signature" },
+            new[] { "hi ;zqsig", "hi ;zqsig" },
+            new[] { "hi ;zqsig ", "hi Best,\r\nSam " },
+            new[] { ";zqsignature", "Sam Lamhix" },
+            new[] { "a;zqsignature", "a;zqsignature" },
             new[] { "\u061Bar", "\u0645\u0631\u062D\u0628\u0627" },
             new[] { "x ;d", "x date " + today },
-            new[] { "Say ;SIGNATURE!", "Say Sam Lamhix!" },
-            new[] { ";signx\bature", "Sam Lamhix" },
-            new[] { "\u0001ok ;sig ", "ok Best,\r\nSam " },
+            new[] { "Say ;ZQSIGNATURE!", "Say Sam Lamhix!" },
+            new[] { ";zqsignx\bature", "Sam Lamhix" },
+            new[] { "\u0001ok ;zqsig ", "ok Best,\r\nSam " },
         };
         var output = new StringBuilder();
         int fails = 0, step = 0;
