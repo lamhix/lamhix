@@ -316,6 +316,7 @@ fn reserved() -> Vec<&'static str> {
         crate::bookmarks::PREFIX,
         crate::clipboard::PREFIX,
         crate::files::PREFIX,
+        crate::files::FOLDERS_PREFIX,
         crate::open_windows::PREFIX,
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,

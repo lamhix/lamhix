@@ -118,6 +118,8 @@ Mark each one ✅ or ❌, with a note if ❌.
 40. `timer 10s`, Enter: a notification about ten seconds later. `timer` lists running timers;
     Enter on one cancels it.
 41. `f ` and part of a file name in your home folder (the log says `indexed N files … in …`).
+    `fo ` and part of a folder name outside it, such as one on a second disk: only folders
+    are listed, and Enter opens one.
     Write down N and the time.
 42. `github` (or a site you bookmarked in Chrome, Brave or Edge) shows bookmarks; `b ` lists
     only bookmarks. The log says `N bookmarks`.

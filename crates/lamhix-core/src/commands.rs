@@ -407,10 +407,19 @@ pub const COMMANDS: &[Spec] = &[
     Spec {
         id: "mode:files",
         title: "Search Files",
-        subtitle: "Files and folders in your home folder. Or type f and a space",
-        keywords: &["files", "find file", "documents", "folders"],
+        subtitle: "Files and folders by name. Or type f and a space",
+        keywords: &["files", "find file", "documents"],
         glyph: "🔍",
         target: Target::Mode(crate::files::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: "mode:folders",
+        title: "Search Folders",
+        subtitle: "Every folder on this computer. Or type fo and a space",
+        keywords: &["folders", "find folder", "directories"],
+        glyph: "📁",
+        target: Target::Mode(crate::files::FOLDERS_PREFIX),
         confirm: false,
     },
     Spec {

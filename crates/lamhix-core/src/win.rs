@@ -29,6 +29,20 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
     ".url", ".chm", ".txt", ".html", ".htm", ".pdf", ".rtf", ".md", ".ini", ".log",
 ];
 
+/// The roots of the computer's own disks ("C:\\"): not network, USB stick or CD drives.
+pub fn fixed_drives() -> Vec<PathBuf> {
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const DRIVE_FIXED: u32 = 3;
+    let drives = unsafe { GetLogicalDrives() };
+    ('A'..='Z')
+        .enumerate()
+        .filter(|(bit, _)| drives & (1 << bit) != 0)
+        .map(|(_, letter)| format!("{letter}:\\"))
+        .filter(|root| unsafe { GetDriveTypeW(&HSTRING::from(root.as_str())) } == DRIVE_FIXED)
+        .map(PathBuf::from)
+        .collect()
+}
+
 /// Initializes COM for the current thread for as long as it lives.
 struct ComGuard(bool);
 impl ComGuard {

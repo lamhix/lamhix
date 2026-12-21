@@ -39,7 +39,8 @@ pub struct Sources<'a> {
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
     /// The file index, once built.
-    pub files: Option<&'a crate::files::FileIndex>,
+    /// The home folder's index first; empty until it is ready.
+    pub files: &'a [std::sync::Arc<crate::files::FileIndex>],
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
     /// Script commands from the scripts folder.
     pub scripts: &'a [crate::script_commands::ScriptCommand],
@@ -68,7 +69,7 @@ impl<'a> Sources<'a> {
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
-            files: None,
+            files: &[],
             bookmarks: &[],
             scripts: &[],
             plugins: &[],
@@ -93,6 +94,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::open_windows::PREFIX,
         crate::snippets::PREFIX,
         crate::files::PREFIX,
+        crate::files::FOLDERS_PREFIX,
         crate::bookmarks::PREFIX,
         crate::projects::PREFIX,
         crate::processes::KILL_PREFIX,

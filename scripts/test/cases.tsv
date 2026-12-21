@@ -50,6 +50,8 @@ snippet-name	sig	The sig snippet, kind Snippet, "enter = paste"	sig
 clip-mode	clip 	Clipboard chip in the search field; your recent copies with "… ago"	
 windows-mode	w 	Windows chip; your open windows (empty on macOS and Linux for now)	
 files	f downloads	Files chip; your Downloads folder first	Downloads
+folders	fo program files	Folders chip; only folders, C:\Program Files among the first on Windows	
+folders-cmd	search folders	The Search Folders command	Search Folders
 bookmarks	b github	Bookmarks chip; GitHub bookmarks from Chrome, Brave or Edge (if you have any)	
 bookmark-mixed	github	Bookmarks mixed into normal results (only when every word matches)	
 search-files-cmd	search files	The Search Files command	Search Files

@@ -2095,10 +2095,14 @@ fn mode_label(query: &str) -> Option<&'static str> {
     if lamhix_core::lang::after_word(query, &[], words).is_some() {
         return Some("Clipboard");
     }
+    if files::folders_query(query).is_some() {
+        return Some("Folders");
+    }
     [
         (clipboard::PREFIX, "Clipboard"),
         (open_windows::PREFIX, "Windows"),
         (files::PREFIX, "Files"),
+        (files::FOLDERS_PREFIX, "Folders"),
         (bookmarks::PREFIX, "Bookmarks"),
         (emoji::PREFIX, "Emoji"),
         (snippets::PREFIX, "Snippets"),

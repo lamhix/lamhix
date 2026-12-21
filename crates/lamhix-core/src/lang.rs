@@ -54,6 +54,8 @@ pub struct Words {
     /// After it: only images, or only files ("clip images").
     pub image: Vec<String>,
     pub file: Vec<String>,
+    /// Then a space: folders only ("fo ").
+    pub folder: Vec<String>,
     /// "tr hello".
     pub translate: Vec<String>,
     /// "password 24".
@@ -61,7 +63,7 @@ pub struct Words {
 }
 
 impl Words {
-    fn fields(&mut self) -> [&mut Vec<String>; 13] {
+    fn fields(&mut self) -> [&mut Vec<String>; 14] {
         [
             &mut self.to,
             &mut self.to_prefix,
@@ -74,6 +76,7 @@ impl Words {
             &mut self.clipboard,
             &mut self.image,
             &mut self.file,
+            &mut self.folder,
             &mut self.translate,
             &mut self.password,
         ]

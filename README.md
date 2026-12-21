@@ -84,7 +84,8 @@ update it shows what is new.
 | `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
-| `f invoice` | Files and folders in your home folder |
+| `f invoice` | Files and folders by name: your home folder, other disks (Windows), and folders anywhere else |
+| `fo photos` (or `مجلد صور`) | Folders only, on the whole computer |
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed |
 | `w ` | Switch to an open window (Windows for now) |
