@@ -103,6 +103,7 @@ accent = "olive"
 # them from Lamhix: press Ctrl+K (Cmd+K) on any result.
 # [hotkeys]
 # "mode:clipboard" = "Ctrl+Alt+V"
+# "mode:files" = "Alt+O then F"        # two steps: Alt+O, let go, F
 # [short_names]
 # "cmd:lock" = "l"
 

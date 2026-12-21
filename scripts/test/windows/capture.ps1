@@ -11,6 +11,7 @@ public static class LamhixTestWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
 }
 '@
 }
@@ -62,6 +63,20 @@ function Test-LamhixInFront {
 function Send-LamhixKeys([string]$Keys) {
     if (Test-LamhixInFront) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 300 }
     else { Write-Warning "Lamhix is not in front; not pressing $Keys" }
+}
+# Click a point of the test copy's window, only while it is in front, and put the pointer
+# back where it was.
+function Click-Lamhix([int]$X, [int]$Y, [switch]$Right) {
+    if (-not (Test-LamhixInFront)) { Write-Warning "Lamhix is not in front; not clicking"; return }
+    $r = New-Object LamhixTestWin+R
+    [LamhixTestWin]::GetWindowRect([LamhixTestWin]::GetForegroundWindow(), [ref]$r) | Out-Null
+    $before = [System.Windows.Forms.Cursor]::Position
+    [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ($r.L + $X), ($r.T + $Y)
+    Start-Sleep -Milliseconds 150
+    $down, $up = if ($Right) { 8, 16 } else { 2, 4 }
+    [LamhixTestWin]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+    [LamhixTestWin]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.Cursor]::Position = $before
 }
 # Show Lamhix with $Query typed, then press $Keys (SendKeys syntax) if given.
 # Windows lets an app come to the front only on a real hotkey, so the test copy is opened

@@ -133,6 +133,9 @@ Mark each one ✅ or ❌, with a note if ❌.
 
 45. Find an app, Ctrl+K / Cmd+K, **Set hotkey…**, press Ctrl+Alt+Y (Control+Option+Y). Close
     Lamhix and press it: the app opens. Settings > Hotkeys lists it; remove it there.
+    Set another one in two steps: press Ctrl+Alt+O, let go, press W. In another app
+    Ctrl+Alt+O then W opens it, and W alone still types w, also two seconds after
+    Ctrl+Alt+O.
 46. **Set short name…** on another app: type `zz`, Enter. Typing `zz` puts it first.
 47. Give **Fix Wrong Keyboard Layout** a hotkey. In a text editor type `hgsghl` with the
     English keyboard on, select it, press the hotkey: it turns into السلام. Select that and

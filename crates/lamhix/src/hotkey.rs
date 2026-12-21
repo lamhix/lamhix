@@ -1,17 +1,57 @@
 //! Global hotkeys: the one that shows the launcher (Alt+Space unless settings say
 //! otherwise), and the ones the user gave to single results (`[hotkeys]` in settings.toml).
+//! Those can have two steps: "Alt+O then W" is Alt+O, let go, and W.
 //!
 //! Works on Windows, macOS and X11. Wayland has no global hotkey API for normal clients;
 //! there users bind a compositor shortcut to `lamhix toggle`.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use gpui::{App, Global, Keystroke, Subscription};
+use gpui::{App, Global, Keystroke, Subscription, Task};
 
 const DEFAULT: &str = "Alt+Space";
+/// Between the steps of a hotkey in settings.toml.
+pub const THEN: &str = " then ";
+/// How long after its first step a hotkey waits for the second.
+const SECOND_STEP: Duration = Duration::from_secs(2);
+/// The same while recording; then the first step is the whole hotkey.
+const RECORD_SECOND_STEP: Duration = Duration::from_millis(1500);
+
+/// A hotkey from settings.toml.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Keys {
+    first: HotKey,
+    second: Option<HotKey>,
+}
+
+impl Keys {
+    fn parse(spec: &str) -> Result<Self, global_hotkey::hotkey::HotKeyParseError> {
+        Ok(match spec.split_once(THEN) {
+            Some((first, second)) => Self {
+                first: first.parse()?,
+                second: Some(second.parse()?),
+            },
+            None => Self {
+                first: spec.parse()?,
+                second: None,
+            },
+        })
+    }
+
+    /// Whether both can't be used: one is the other, or the start of the other.
+    fn clash(&self, other: &Self) -> bool {
+        self.first.id() == other.first.id()
+            && match (self.second, other.second) {
+                (Some(a), Some(b)) => a.id() == b.id(),
+                _ => true,
+            }
+    }
+}
 
 /// What a hotkey does.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +59,17 @@ enum Target {
     Launcher,
     /// Opens or runs the result with this id.
     Item(String),
+    /// Waits for one of these second steps, each for a result.
+    Steps(Vec<(HotKey, String)>),
+}
+
+/// The second steps being waited for. Registered only meanwhile, as they are often plain
+/// letters.
+struct Waiting {
+    steps: Vec<(HotKey, String)>,
+    /// Those of them that are registered; the others already were, for something else.
+    registered: Vec<HotKey>,
+    _timeout: Task<()>,
 }
 
 /// Keeps the hotkeys registered for as long as the app runs.
@@ -27,8 +78,17 @@ struct Registration {
     bound: Vec<(HotKey, Target)>,
     /// Results whose hotkey another app holds, or that isn't valid.
     failed: Vec<String>,
+    waiting: Option<Waiting>,
 }
 impl Global for Registration {}
+
+impl Registration {
+    fn stop_waiting(&mut self) {
+        for hotkey in self.waiting.take().into_iter().flat_map(|w| w.registered) {
+            let _ = self.manager.unregister(hotkey);
+        }
+    }
+}
 
 pub fn init(cx: &mut App) {
     let manager = match GlobalHotKeyManager::new() {
@@ -50,27 +110,66 @@ pub fn init(cx: &mut App) {
         manager,
         bound: Vec::new(),
         failed: Vec::new(),
+        waiting: None,
     });
     apply(cx);
 
     cx.spawn(async move |cx| {
         while let Ok((id, pressed_at)) = rx.recv().await {
-            cx.update(|cx| {
-                let target = cx
-                    .global::<Registration>()
-                    .bound
-                    .iter()
-                    .find(|(hotkey, _)| hotkey.id() == id)
-                    .map(|(_, target)| target.clone());
-                match target {
-                    Some(Target::Launcher) => crate::launcher::toggle(pressed_at, cx),
-                    Some(Target::Item(id)) => crate::launcher::run_hotkey(&id, pressed_at, cx),
-                    None => {}
-                }
-            });
+            cx.update(|cx| pressed(id, pressed_at, cx));
         }
     })
     .detach();
+}
+
+fn pressed(id: u32, pressed_at: Instant, cx: &mut App) {
+    let registration = cx.global_mut::<Registration>();
+    let second = registration.waiting.as_ref().and_then(|waiting| {
+        let step = waiting.steps.iter().find(|(hotkey, _)| hotkey.id() == id);
+        step.map(|(_, item)| Target::Item(item.clone()))
+    });
+    registration.stop_waiting();
+    let target = second.or_else(|| {
+        let bound = registration.bound.iter();
+        let mut bound = bound.filter(|(hotkey, _)| hotkey.id() == id);
+        bound.next().map(|(_, target)| target.clone())
+    });
+    match target {
+        Some(Target::Launcher) => crate::launcher::toggle(pressed_at, cx),
+        Some(Target::Item(id)) => crate::launcher::run_hotkey(&id, pressed_at, cx),
+        Some(Target::Steps(steps)) => wait_for(id, steps, cx),
+        None => {}
+    }
+}
+
+/// The first step `first` was pressed: take the next key if it is one of `steps`.
+fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
+    let timeout = cx.spawn(async move |cx| {
+        cx.background_executor().timer(SECOND_STEP).await;
+        cx.update(|cx| cx.global_mut::<Registration>().stop_waiting());
+    });
+    let registration = cx.global_mut::<Registration>();
+    let mut held = registration.bound.iter().map(|(hotkey, _)| hotkey);
+    let held = held.find(|hotkey| hotkey.id() == first).map(|h| h.mods);
+    // Someone quick still holds the first step's Alt.
+    let quick: Vec<(HotKey, String)> = steps
+        .iter()
+        .filter(|(step, _)| step.mods.is_empty())
+        .map(|(step, item)| (HotKey::new(held, step.key), item.clone()))
+        .filter(|(step, _)| step.id() != first && steps.iter().all(|(s, _)| s.id() != step.id()))
+        .collect();
+    let steps: Vec<_> = steps.into_iter().chain(quick).collect();
+    let registered = steps
+        .iter()
+        .map(|(step, _)| *step)
+        .filter(|step| registration.manager.register(*step).is_ok())
+        .collect();
+    log::debug!("waiting for the second step");
+    registration.waiting = Some(Waiting {
+        steps,
+        registered,
+        _timeout: timeout,
+    });
 }
 
 /// Let go of every hotkey while a new one is being recorded, so pressing one of them there
@@ -80,6 +179,7 @@ pub fn suspend(cx: &mut App) {
         return;
     }
     let registration = cx.global_mut::<Registration>();
+    registration.stop_waiting();
     for (hotkey, _) in registration.bound.drain(..) {
         let _ = registration.manager.unregister(hotkey);
     }
@@ -102,16 +202,29 @@ pub fn apply(cx: &mut App) {
     let mut wanted = vec![(launcher, Target::Launcher)];
     let mut failed = Vec::new();
     for (id, spec) in &settings.hotkeys {
-        match spec.parse::<HotKey>() {
-            Ok(hotkey) if wanted.iter().all(|(other, _)| other.id() != hotkey.id()) => {
-                wanted.push((hotkey, Target::Item(id.clone())));
-            }
-            Ok(_) => {
-                log::warn!("hotkey {spec} is used twice; {id} doesn't get it");
-                failed.push(id.clone());
-            }
+        let keys = match Keys::parse(spec) {
+            Ok(keys) => keys,
             Err(err) => {
                 log::error!("hotkey \"{spec}\" for {id} is not valid: {err}");
+                failed.push(id.clone());
+                continue;
+            }
+        };
+        let same = wanted
+            .iter_mut()
+            .find(|(other, _)| other.id() == keys.first.id());
+        match (same, keys.second) {
+            (None, None) => wanted.push((keys.first, Target::Item(id.clone()))),
+            (None, Some(second)) => {
+                wanted.push((keys.first, Target::Steps(vec![(second, id.clone())])));
+            }
+            (Some((_, Target::Steps(steps))), Some(second))
+                if steps.iter().all(|(other, _)| other.id() != second.id()) =>
+            {
+                steps.push((second, id.clone()));
+            }
+            _ => {
+                log::warn!("hotkey {spec} is used twice; {id} doesn't get it");
                 failed.push(id.clone());
             }
         }
@@ -123,13 +236,20 @@ pub fn apply(cx: &mut App) {
                 match &target {
                     Target::Launcher => log::info!("{hotkey} opens the launcher"),
                     Target::Item(id) => log::info!("{hotkey} is for {id}"),
+                    Target::Steps(steps) => {
+                        for (step, id) in steps {
+                            log::info!("{hotkey}{THEN}{step} is for {id}");
+                        }
+                    }
                 }
                 registration.bound.push((hotkey, target));
             }
             Err(err) => {
                 log::warn!("could not register {hotkey} (is another app using it?): {err}");
-                if let Target::Item(id) = target {
-                    failed.push(id);
+                match target {
+                    Target::Launcher => {}
+                    Target::Item(id) => failed.push(id),
+                    Target::Steps(steps) => failed.extend(steps.into_iter().map(|(_, id)| id)),
                 }
             }
         }
@@ -145,7 +265,7 @@ pub fn failed(id: &str, cx: &App) -> bool {
 
 /// Why `spec` can't be the hotkey of `id` (`None`: the launcher itself), if it can't. Asked
 /// while recording, when none of ours are registered.
-pub fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
+fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
     let settings = crate::config::get(cx);
     match conflict(spec, id, &settings.hotkey, &settings.hotkeys) {
         Some(Conflict::Invalid) => Some(format!("{spec} can't be used as a hotkey.")),
@@ -155,12 +275,13 @@ pub fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
         Some(Conflict::Launcher) => Some(format!("{spec} already opens Lamhix.")),
         Some(Conflict::Item(other)) => {
             let title = crate::launcher::item_title(&other, cx);
-            Some(format!("{spec} is already for {title}."))
+            let taken = settings.hotkeys.get(&other).map_or(spec, String::as_str);
+            Some(format!("{taken} is already for {title}."))
         }
         // Another app may hold it: the only way to know is to try.
         None => {
             let manager = &cx.try_global::<Registration>()?.manager;
-            let hotkey = spec.parse::<HotKey>().ok()?;
+            let hotkey = Keys::parse(spec).ok()?.first;
             match manager.register(hotkey) {
                 Ok(()) => {
                     let _ = manager.unregister(hotkey);
@@ -168,7 +289,10 @@ pub fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
                 }
                 Err(err) => {
                     log::info!("{spec} can't be registered: {err}");
-                    Some(format!("Another app already uses {spec}. Try another one."))
+                    let first = spec.split(THEN).next().unwrap_or(spec);
+                    Some(format!(
+                        "Another app already uses {first}. Try another one."
+                    ))
                 }
             }
         }
@@ -190,14 +314,10 @@ fn conflict(
     launcher: &str,
     hotkeys: &BTreeMap<String, String>,
 ) -> Option<Conflict> {
-    let Ok(wanted) = spec.parse::<HotKey>() else {
+    let Ok(wanted) = Keys::parse(spec) else {
         return Some(Conflict::Invalid);
     };
-    let same = |other: &str| {
-        other
-            .parse::<HotKey>()
-            .is_ok_and(|other| other.id() == wanted.id())
-    };
+    let same = |other: &str| Keys::parse(other).is_ok_and(|other| other.clash(&wanted));
     let primary = if cfg!(target_os = "macos") {
         "Cmd"
     } else {
@@ -222,32 +342,144 @@ fn conflict(
 pub enum Recorded {
     /// Esc: keep what was set before.
     Cancel,
-    /// A combination, as settings.toml writes it.
+    /// The hotkey, as settings.toml writes it. It can be used.
     Spec(String),
+    /// A first step; a second may follow.
+    First(String),
+    /// Why the keys can't be used. Still recording.
+    Problem(String),
+}
+
+type OnPress = Rc<dyn Fn(Recorded, &mut App)>;
+
+/// What [`record`] has so far.
+struct Recorder {
+    /// The result it is for; `None` for the launcher's own, which has one step.
+    id: Option<String>,
+    first: Option<(String, Keystroke)>,
+    /// Ends the wait for a second step.
+    timeout: Option<Task<()>>,
+    on_press: OnPress,
+}
+
+impl Recorder {
+    /// `spec` is all of it: hand it over if it can be used.
+    fn finish(this: &RefCell<Self>, spec: String, cx: &mut App) {
+        let mut recorder = this.borrow_mut();
+        recorder.first = None;
+        recorder.timeout = None;
+        let recorded = match problem(&spec, recorder.id.as_deref(), cx) {
+            Some(problem) => Recorded::Problem(problem),
+            None => Recorded::Spec(spec),
+        };
+        let on_press = recorder.on_press.clone();
+        drop(recorder);
+        on_press(recorded, cx);
+    }
+
+    fn press(this: &Rc<RefCell<Self>>, keystroke: &Keystroke, cx: &mut App) {
+        let (first, id, on_press) = {
+            let recorder = this.borrow();
+            let id = recorder.id.clone();
+            (recorder.first.clone(), id, recorder.on_press.clone())
+        };
+        let plain = !keystroke.modifiers.modified();
+        if keystroke.key == "escape" && plain {
+            on_press(Recorded::Cancel, cx);
+            return;
+        }
+        if let Some((spec, first)) = first {
+            if keystroke.key == "enter" && plain {
+                Self::finish(this, spec, cx);
+            } else if (&keystroke.key, keystroke.modifiers) != (&first.key, first.modifiers)
+                && let Some(second) = second_step(keystroke, &first)
+            {
+                Self::finish(this, format!("{spec}{THEN}{second}"), cx);
+            }
+            // Else the first step, repeated because it is still held down.
+            return;
+        }
+        let Some(spec) = spec(keystroke) else { return };
+        if id.is_none() || !can_start(&spec, id.as_deref(), cx) {
+            Self::finish(this, spec, cx);
+            return;
+        }
+        // Weak, or the wait would keep itself alive after the recording ends.
+        let weak = Rc::downgrade(this);
+        let single = spec.clone();
+        let timeout = cx.spawn(async move |cx| {
+            cx.background_executor().timer(RECORD_SECOND_STEP).await;
+            cx.update(|cx| {
+                if let Some(this) = weak.upgrade() {
+                    Self::finish(&this, single, cx);
+                }
+            });
+        });
+        let mut recorder = this.borrow_mut();
+        recorder.first = Some((spec.clone(), keystroke.clone()));
+        recorder.timeout = Some(timeout);
+        drop(recorder);
+        on_press(Recorded::First(spec), cx);
+    }
+}
+
+/// Whether a second step after `spec` could make a hotkey: it is free, or only used as the
+/// first step of others.
+fn can_start(spec: &str, id: Option<&str>, cx: &App) -> bool {
+    let settings = crate::config::get(cx);
+    match conflict(spec, id, &settings.hotkey, &settings.hotkeys) {
+        Some(Conflict::Item(other)) => settings.hotkeys[&other].contains(THEN),
+        Some(_) => false,
+        None => problem(spec, id, cx).is_none(),
+    }
+}
+
+/// The key after a first step: any key will do, as it is only waited for a moment.
+fn second_step(keystroke: &Keystroke, first: &Keystroke) -> Option<String> {
+    let mut keystroke = keystroke.clone();
+    if keystroke.modifiers == first.modifiers {
+        // The first step's Alt was still held; without it works as well (`wait_for`).
+        keystroke.modifiers = Default::default();
+    }
+    key_spec(&keystroke)
 }
 
 /// Take the next key presses for a new hotkey, before anything else in the window sees
-/// them. Records until the subscription is dropped; call [`apply`] then.
+/// them. `id` is the result it is for (`None`: the launcher itself). Records until the
+/// subscription is dropped; call [`apply`] then.
 pub fn record(
+    id: Option<String>,
     cx: &mut App,
-    mut on_press: impl FnMut(Recorded, &mut App) + 'static,
+    on_press: impl Fn(Recorded, &mut App) + 'static,
 ) -> Subscription {
     suspend(cx);
+    let recorder = Rc::new(RefCell::new(Recorder {
+        id,
+        first: None,
+        timeout: None,
+        on_press: Rc::new(on_press),
+    }));
     cx.intercept_keystrokes(move |event, _, cx| {
         cx.stop_propagation();
-        let keystroke = &event.keystroke;
-        log::debug!("hotkey key: {keystroke:?}");
-        if keystroke.key == "escape" && !keystroke.modifiers.modified() {
-            on_press(Recorded::Cancel, cx);
-        } else if let Some(spec) = spec(keystroke) {
-            on_press(Recorded::Spec(spec), cx);
-        }
+        log::debug!("hotkey key: {:?}", event.keystroke);
+        Recorder::press(&recorder, &event.keystroke, cx);
     })
 }
 
 /// A key press as a hotkey for settings.toml ("Ctrl+Shift+K"); `None` for modifier keys
 /// alone and keys a global hotkey can't use.
 fn spec(keystroke: &Keystroke) -> Option<String> {
+    let m = &keystroke.modifiers;
+    // A plain or shifted letter would fire while typing anywhere; function keys are fine.
+    let function_key = keystroke.key.len() > 1 && keystroke.key.starts_with('f');
+    if !function_key && !(m.control || m.alt || m.platform) {
+        return None;
+    }
+    key_spec(keystroke)
+}
+
+/// Any key press as settings.toml writes it.
+fn key_spec(keystroke: &Keystroke) -> Option<String> {
     let key = keystroke.key.as_str();
     let main = match key {
         "space" => "Space".to_string(),
@@ -265,11 +497,6 @@ fn spec(keystroke: &Keystroke) -> Option<String> {
         _ => return None,
     };
     let m = &keystroke.modifiers;
-    // A plain or shifted letter would fire while typing anywhere; function keys are fine.
-    let function_key = main.len() > 1 && main.starts_with('F');
-    if !function_key && !(m.control || m.alt || m.platform) {
-        return None;
-    }
     let mut parts = Vec::new();
     if m.control {
         parts.push("Ctrl");
@@ -369,5 +596,33 @@ mod tests {
         };
         assert_eq!(check(copy, Some("steam")), Some(Conflict::Everyday));
         assert_eq!(check("Nope+", None), Some(Conflict::Invalid));
+    }
+
+    #[test]
+    fn two_steps() {
+        let hotkeys = BTreeMap::from([
+            ("steam".to_string(), "Alt+O then W".to_string()),
+            ("brave".to_string(), "Alt+B".to_string()),
+        ]);
+        let check = |spec: &str, id: &str| conflict(spec, Some(id), "Alt+Space", &hotkeys);
+        // The first step can be shared, but not be a hotkey itself.
+        assert_eq!(check("Alt+O then E", "x"), None);
+        assert_eq!(check("Alt+O", "x"), Some(Conflict::Item("steam".into())));
+        assert_eq!(check("Alt+O", "steam"), None);
+        let steam = Some(Conflict::Item("steam".into()));
+        assert_eq!(check("Alt+O then W", "x"), steam);
+        let brave = Some(Conflict::Item("brave".into()));
+        assert_eq!(check("Alt+B then W", "x"), brave);
+        assert_eq!(check("Alt+Space then W", "x"), Some(Conflict::Launcher));
+
+        let alt = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        let first = key("o", alt);
+        let second = |k: &str, modifiers| second_step(&key(k, modifiers), &first);
+        assert_eq!(second("w", Modifiers::default()).as_deref(), Some("W"));
+        assert_eq!(second("w", alt).as_deref(), Some("W"), "Alt still held");
+        assert_eq!(second("shift", Modifiers::default()), None);
     }
 }

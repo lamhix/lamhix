@@ -30,7 +30,9 @@ use crate::catalog::{self, Catalog};
 use crate::hotkey::Recorded;
 use crate::native;
 use crate::plugin_host;
-use crate::settings_view::{Close as SettingsClose, SettingsView, hotkey_caps};
+use crate::settings_view::{
+    Close as SettingsClose, SECOND_STEP_HELP, SettingsView, first_step, hotkey_caps,
+};
 use crate::text_input::{InputEdited, TextInput, primary};
 use crate::theme;
 use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
@@ -114,7 +116,8 @@ const MAX_PREVIEW_FILES: usize = 8;
 enum PanelMode {
     Actions,
     /// Waiting for the keys of a new hotkey.
-    Hotkey(Subscription),
+    /// With the first step, once pressed, while a second may follow.
+    Hotkey(Subscription, Option<String>),
     /// Typing a short name.
     Name(Entity<TextInput>),
 }
@@ -966,7 +969,7 @@ impl Launcher {
         };
         match panel.mode {
             PanelMode::Actions => {}
-            PanelMode::Hotkey(recording) => {
+            PanelMode::Hotkey(recording, _) => {
                 drop(recording);
                 crate::hotkey::apply(cx);
             }
@@ -979,14 +982,14 @@ impl Launcher {
     /// Record a hotkey for `item` in the action panel.
     fn record_hotkey(&mut self, item: Item, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let recording = crate::hotkey::record(cx, move |pressed, cx| {
+        let recording = crate::hotkey::record(Some(item.id.clone()), cx, move |pressed, cx| {
             this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
                 .ok();
         });
         self.panel = Some(ActionPanel {
             item,
             actions: Vec::new(),
-            mode: PanelMode::Hotkey(recording),
+            mode: PanelMode::Hotkey(recording, None),
             error: None,
             selected: 0,
             at: None,
@@ -999,12 +1002,24 @@ impl Launcher {
             return;
         };
         let id = panel.item.id.clone();
-        if let Recorded::Spec(spec) = pressed {
-            if let Some(problem) = crate::hotkey::problem(&spec, Some(&id), cx) {
-                panel.error = Some(problem);
-                cx.notify();
-                return;
+        if let PanelMode::Hotkey(_, first) = &mut panel.mode {
+            *first = None;
+            match &pressed {
+                Recorded::First(spec) => {
+                    *first = Some(spec.clone());
+                    panel.error = None;
+                    cx.notify();
+                    return;
+                }
+                Recorded::Problem(problem) => {
+                    panel.error = Some(problem.clone());
+                    cx.notify();
+                    return;
+                }
+                Recorded::Spec(_) | Recorded::Cancel => {}
             }
+        }
+        if let Recorded::Spec(spec) = pressed {
             let saved =
                 crate::config::change(cx, |doc| prefs::set_entry(doc, "hotkeys", None, &id, &spec));
             if let Err(err) = saved {
@@ -1868,7 +1883,14 @@ impl Launcher {
         let panel = self.panel.as_ref()?;
         let setting: Option<AnyElement> = match &panel.mode {
             PanelMode::Actions => None,
-            PanelMode::Hotkey(_) => Some(panel_editor(
+            PanelMode::Hotkey(_, Some(first)) => Some(panel_editor(
+                first_step(first).into_any_element(),
+                SECOND_STEP_HELP,
+                None,
+                "Cancel",
+                "esc",
+            )),
+            PanelMode::Hotkey(_, None) => Some(panel_editor(
                 "Press the keys…".into_any_element(),
                 "They will work in any app. If nothing happens, another app already uses them.",
                 panel.error.clone(),

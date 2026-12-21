@@ -78,6 +78,8 @@ struct Shortcut {
 struct Recording {
     /// The result it is for; `None` for the launcher's own.
     id: Option<String>,
+    /// The first step, once pressed, while a second may follow.
+    first: Option<String>,
     _keys: Subscription,
 }
 
@@ -557,12 +559,16 @@ impl SettingsView {
     /// Take the next key press as the hotkey of `id` (`None`: the launcher's own).
     fn record(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let keys = crate::hotkey::record(cx, move |pressed, cx| {
+        let keys = crate::hotkey::record(id.clone(), cx, move |pressed, cx| {
             this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
                 .ok();
         });
         self.notice = None;
-        self.recording = Some(Recording { id, _keys: keys });
+        self.recording = Some(Recording {
+            id,
+            first: None,
+            _keys: keys,
+        });
         cx.notify();
     }
 
@@ -575,16 +581,26 @@ impl SettingsView {
     }
 
     fn hotkey_pressed(&mut self, pressed: Recorded, cx: &mut Context<Self>) {
-        let Some(recording) = &self.recording else {
+        let Some(recording) = &mut self.recording else {
             return;
         };
-        if let Recorded::Spec(spec) = pressed {
-            let id = recording.id.clone();
-            if let Some(problem) = crate::hotkey::problem(&spec, id.as_deref(), cx) {
-                self.notice = Some(problem.into());
+        let id = recording.id.clone();
+        recording.first = None;
+        match &pressed {
+            Recorded::First(spec) => {
+                recording.first = Some(spec.clone());
+                self.notice = None;
                 cx.notify();
                 return;
             }
+            Recorded::Problem(problem) => {
+                self.notice = Some(problem.clone().into());
+                cx.notify();
+                return;
+            }
+            Recorded::Spec(_) | Recorded::Cancel => {}
+        }
+        if let Recorded::Spec(spec) = pressed {
             log::info!(
                 "hotkey for {} set to {spec}",
                 id.as_deref().unwrap_or("Lamhix")
@@ -683,7 +699,21 @@ fn remove_button(ix: usize) -> gpui::Stateful<gpui::Div> {
         .child("Remove")
 }
 
-fn press_the_keys() -> impl IntoElement {
+/// Shown after the first step of a hotkey while recording.
+pub(crate) const SECOND_STEP_HELP: &str =
+    "Let go and press one more key for a hotkey in two steps. Or Enter to keep just this.";
+
+/// "Alt O then…"
+pub(crate) fn first_step(spec: &str) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(hotkey_caps(spec))
+        .child("then…")
+}
+
+fn press_the_keys(first: Option<&str>) -> impl IntoElement {
     div()
         .flex_none()
         .px_2p5()
@@ -694,7 +724,10 @@ fn press_the_keys() -> impl IntoElement {
         .border_1()
         .border_color(rgb(theme::get().accent))
         .text_color(rgb(theme::get().accent))
-        .child("Press the keys…")
+        .map(|field| match first {
+            Some(first) => field.child(first_step(first)),
+            None => field.child("Press the keys…"),
+        })
 }
 
 fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
@@ -715,10 +748,26 @@ fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
 }
 
 pub(crate) fn hotkey_caps(spec: &str) -> impl IntoElement {
+    let keys = |step: &str| -> Vec<AnyElement> {
+        step.split('+')
+            .map(|part| keycap(key_name(part.trim())).into_any_element())
+            .collect()
+    };
+    let then = || {
+        let muted = rgb(theme::get().muted);
+        div().text_xs().text_color(muted).child("then")
+    };
     div()
         .flex()
+        .items_center()
         .gap_1()
-        .children(spec.split('+').map(|part| keycap(key_name(part.trim()))))
+        .map(|caps| match spec.split_once(crate::hotkey::THEN) {
+            Some((first, second)) => caps
+                .children(keys(first))
+                .child(then())
+                .children(keys(second)),
+            None => caps.children(keys(spec)),
+        })
 }
 
 /// A key of a hotkey as this keyboard labels it: on a Mac "Alt" is ⌥ Option and the
@@ -794,7 +843,7 @@ impl SettingsView {
                         value_button(prefs::current_label(doc, field)).into_any_element()
                     }
                     (Kind::Hotkey { .. }, Some(_)) if self.recording_for(None) => {
-                        press_the_keys().into_any_element()
+                        press_the_keys(None).into_any_element()
                     }
                     (Kind::Hotkey { .. }, Some(doc)) => {
                         hotkey_caps(&prefs::current(doc, field)).into_any_element()
@@ -908,7 +957,10 @@ impl SettingsView {
                 let failed = shortcut.hotkey.is_some()
                     && self.recording.is_none()
                     && crate::hotkey::failed(&shortcut.id, cx);
-                let help = if recording {
+                let first = self.recording.as_ref().and_then(|r| r.first.as_deref());
+                let help = if recording && first.is_some() {
+                    SECOND_STEP_HELP.to_string()
+                } else if recording {
                     "Press the new combination. If nothing happens, another app already uses \
                      it. Esc cancels."
                         .to_string()
@@ -931,7 +983,7 @@ impl SettingsView {
                         .border_color(rgba(theme::get().warn_border))
                 })
                 .child(label_block(shortcut.title.clone(), help))
-                .when(recording, |row| row.child(press_the_keys()))
+                .when(recording, |row| row.child(press_the_keys(first)))
                 .when(!recording, |row| {
                     row.children(
                         shortcut

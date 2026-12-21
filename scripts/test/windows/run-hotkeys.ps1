@@ -1,7 +1,7 @@
 # Hotkeys and short names of single results: set from the action panel, used in another
 # app, turned down when taken, and shown in the settings. Then fixing text typed with the
 # wrong keyboard layout, in place, with the clipboard left as it was. Uses its own test window, and
-# presses keys only while that window or the test copy is in front (about 50 seconds).
+# presses keys only while that window or the test copy is in front (about a minute).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-hotkeys.ps1
 # -Part hotkeys or -Part fix runs one half.
 param([string]$Exe = "", [string]$Out = "", [ValidateSet("all", "hotkeys", "fix")][string]$Part = "all")
@@ -45,7 +45,8 @@ if ($Part -ne "fix") {
 # The last two actions are "Set hotkey..." and "Set short name...".
 Send-Lamhix $Exe "sig" "^k{UP}{UP}{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-record.png"
-Send-LamhixKeys "^%+{F10}"; Start-Sleep -Milliseconds 400
+# A second step may follow for a moment.
+Send-LamhixKeys "^%+{F10}"; Start-Sleep -Milliseconds 1800
 Result "set a hotkey" (Settings-Have '"snippet:sig" = "Ctrl+Alt+Shift+F10"') "from Ctrl+K on a snippet"
 Save-LamhixWindow "$Out\hotkeys-row.png"
 & $Exe hide; Focus-Form
@@ -58,6 +59,29 @@ Save-LamhixWindow "$Out\hotkeys-taken.png"
 Send-LamhixKeys "{ESC}"
 Result "taken by another" (-not (Settings-Have '"snippet:stamp" = "Ctrl+Alt+Shift+F10"')) "hotkeys-taken.png says who has it"
 
+# Two steps: the combination, let go, then a plain letter, which stays free otherwise.
+Send-Lamhix $Exe "stamp" "^k{UP}{UP}{ENTER}"
+Send-LamhixKeys "^%+{F5}"
+Save-LamhixWindow "$Out\hotkeys-first-step.png"
+Send-LamhixKeys "w"
+Save-LamhixWindow "$Out\hotkeys-two-steps.png"
+Result "set two steps" (Settings-Have '"snippet:stamp" = "Ctrl+Alt+Shift+F5 then W"') "hotkeys-first-step.png waits for the second"
+& $Exe hide; Focus-Form
+Press "^{HOME}^+{END}{DEL}"; Press "w"; Press "^%+{F5}"; Press "w"
+$text = Form-Text
+Result "use two steps" ($text -like "wChecked on *") $text
+Press "^{HOME}^+{END}{DEL}"; Press "^%+{F5}"; Start-Sleep 2; Press "w"
+Result "only for a moment" ((Form-Text) -eq "w") "w typed later is a w: $(Form-Text)"
+
+# The mouse: a click in the menu stays there, and doesn't open the row below it.
+Send-Lamhix $Exe "f downloads" ""
+Click-Lamhix 300 95 -Right
+Save-LamhixWindow "$Out\hotkeys-menu.png"
+Click-Lamhix 340 283
+Save-LamhixWindow "$Out\hotkeys-menu-clicked.png"
+Result "click in the menu" (Test-LamhixInFront) "hotkeys-menu-clicked.png asks for the keys"
+Send-LamhixKeys "{ESC}"; & $Exe hide
+
 Send-Lamhix $Exe "stamp" "^k{UP}{ENTER}"
 Send-LamhixKeys "qq"
 Save-LamhixWindow "$Out\hotkeys-name.png"
@@ -69,7 +93,7 @@ Result "short name" ((Settings-Have '"snippet:stamp" = "qq"') -and (Last-Results
 # Settings: the Hotkeys section, one right of General; its suggestions come last,
 # the clipboard history and fixing text.
 Send-Lamhix $Exe "" "^,{RIGHT}{UP}{UP}{ENTER}"
-Send-LamhixKeys "^%+{F9}"; Start-Sleep -Milliseconds 300
+Send-LamhixKeys "^%+{F9}"; Send-LamhixKeys "{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-settings.png"
 Result "set in the settings" (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F9"') "hotkeys-settings.png"
 Send-LamhixKeys "{ESC}"; & $Exe hide; Focus-Form

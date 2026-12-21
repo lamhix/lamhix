@@ -122,8 +122,9 @@ clipboard history, snippets, quicklinks and extensions. Every change applies at 
 
 To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):
 **Set hotkey…** gives it a key that works in any app (Ctrl+Alt+V for the clipboard history,
-say), and **Set short name…** puts it first when you type that name. Settings > Hotkeys
-lists them all.
+say). A hotkey can have two steps: press Alt+O, let go, then press W, so one combination
+opens many things. **Set short name…** puts it first when you type that name.
+Settings > Hotkeys lists them all.
 
 They live in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
