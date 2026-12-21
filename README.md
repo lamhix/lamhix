@@ -19,8 +19,9 @@ own commands, in one box. Native on Windows, macOS and Linux, written in Rust.
 
 ## Why Lamhix
 
-- **Fast.** Under 10 ms from the hotkey to the window on screen. A search takes a fifth of a
-  millisecond. No web view, no Electron: it is drawn on the GPU with
+- **Fast.** 10-20 ms from the hotkey to the window on screen, less than the key takes to come
+  back up. A search takes a fifth of a millisecond. No web view, no Electron: it is drawn on
+  the GPU with
   [GPUI](https://github.com/zed-industries/gpui), the framework behind the Zed editor.
 - **Light.** Under 2 MB of memory while it waits in the background on Windows.
 - **Everything built in.** Calculator, units, currencies, emoji, clipboard history,

@@ -54,11 +54,12 @@ Measured with `lamhix bench` on Windows 11 (release build):
 
 | | |
 |---|---|
-| Hotkey to first frame (window already running) | 8-10 ms |
+| Hotkey to first frame, opened again right away | 8-10 ms |
+| Hotkey to first frame in daily use (after waiting hidden) | 10-20 ms, now and then a little over 20 |
 | First open after starting | about 400 ms |
 | Building the results for a search | 0.1-0.2 ms |
 | Memory while open (working set, committed) | about 86 MB, 82 MB (an empty GPUI window alone: 58 MB); Task Manager shows about 10 MB |
-| Memory while waiting in the background | under 2 MB: 30 s after hiding, Lamhix hands its pages back to Windows, and the next open is still about 10 ms |
+| Memory while waiting in the background | under 2 MB: 30 s after hiding, Lamhix hands its pages back to Windows, and the next open takes 10-20 ms |
 | Apps found (Start menu, Store, Steam, system tools) | about 200 in 350 ms, then cached |
 
 CI runs the same bench on every system on each push and shows it in the run's summary
