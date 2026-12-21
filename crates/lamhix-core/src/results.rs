@@ -77,7 +77,10 @@ impl<'a> Sources<'a> {
 
     /// The last text copied, for `{clipboard}` and text tools typed alone.
     pub fn latest_text(&self) -> Option<&'a str> {
-        self.clips.first().map(|clip| clip.text.as_str())
+        self.clips
+            .iter()
+            .find(|clip| !clip.text.is_empty())
+            .map(|clip| clip.text.as_str())
     }
 }
 
@@ -109,7 +112,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         items.splice(0..0, named);
     }
     for item in &mut items {
-        item.pinned = sources.frecency.is_pinned(&item.id);
+        item.pinned |= sources.frecency.is_pinned(&item.id);
         item.hotkey = sources.hotkeys.get(&item.id).cloned();
     }
     items

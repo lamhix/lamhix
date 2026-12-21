@@ -36,6 +36,7 @@ Step "visual cases" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSSc
 if (-not $SkipInteractive) {
     Step "key-press checks" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-interactive.ps1" -Out $out }
     Step "hotkeys" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-hotkeys.ps1" -Out $out }
+    Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
 }
 

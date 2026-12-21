@@ -151,7 +151,11 @@ mod tests {
             assert!(allowed(&item), "{}", spec.id);
         }
         assert!(!allowed(&Item::new("calc", "4", Action::Copy("4".into()))));
-        assert!(!allowed(&Item::new("clip", "x", Action::Paste("x".into()))));
+        assert!(!allowed(&Item::new(
+            "clip:1",
+            "x",
+            Action::Paste("x".into())
+        )));
         let web = Item::new("web:g", "Search", Action::Open("https://x".into()));
         assert!(!allowed(&web));
     }

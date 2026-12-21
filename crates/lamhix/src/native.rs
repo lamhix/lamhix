@@ -461,6 +461,30 @@ pub fn restore_clipboard(saved: SavedClipboard, cx: &mut App) {
     }
 }
 
+/// Put a picture on the clipboard, as PNG and as the bitmap older apps look for.
+#[cfg(target_os = "windows")]
+pub fn write_image(png: &[u8], dib: &[u8]) {
+    windows_impl::write_image(png, dib);
+}
+
+/// Put files on the clipboard, as copying them in the file manager does. Linux gets their
+/// paths as text (GPUI has no file copies there).
+pub fn write_files(files: &[String], cx: &mut App) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = cx;
+        windows_impl::write_files(files);
+    }
+    #[cfg(target_os = "macos")]
+    cx.write_to_clipboard(gpui::ClipboardItem {
+        entries: vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+            files.iter().map(std::path::PathBuf::from).collect(),
+        ))],
+    });
+    #[cfg(all(unix, not(target_os = "macos")))]
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(files.join("\n")));
+}
+
 /// Whether Lamhix may send key presses to other apps: macOS asks for Accessibility (for
 /// pasting and snippet keywords); other systems need no permission.
 pub fn accessibility_allowed() -> bool {
@@ -1004,6 +1028,43 @@ mod windows_impl {
                 &0u32.to_le_bytes(),
             );
         }
+    }
+
+    /// Replace the clipboard with these formats of one thing.
+    fn write_formats(formats: &[(u32, &[u8])]) {
+        let Some(_open) = Open::new() else { return };
+        unsafe {
+            let _ = windows::Win32::System::DataExchange::EmptyClipboard();
+            for (format, data) in formats {
+                put(*format, data);
+            }
+        }
+    }
+
+    const CF_DIB: u32 = 8;
+    const CF_HDROP: u32 = 15;
+
+    pub fn write_image(png: &[u8], dib: &[u8]) {
+        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+        let png_format = unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) };
+        write_formats(&[(png_format, png), (CF_DIB, dib)]);
+    }
+
+    pub fn write_files(files: &[String]) {
+        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+        // DROPFILES: where the names start, a drop point (none), and that they are UTF-16;
+        // then the names, each ended by a zero, and one more zero.
+        let mut drop: Vec<u8> = Vec::new();
+        for field in [20u32, 0, 0, 0, 1] {
+            drop.extend(field.to_le_bytes());
+        }
+        for file in files {
+            drop.extend(file.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+        }
+        drop.extend([0, 0]);
+        // Copy them, not move.
+        let effect = unsafe { RegisterClipboardFormatW(windows::core::w!("Preferred DropEffect")) };
+        write_formats(&[(CF_HDROP, &drop), (effect, &1u32.to_le_bytes())]);
     }
 
     /// Put one format on the clipboard, which is open and emptied by us.

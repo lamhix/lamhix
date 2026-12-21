@@ -81,7 +81,7 @@ update it shows what is new.
 | `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
 | `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
 | `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
-| `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied, Enter pastes (on by default on Windows; turn it on in settings elsewhere) |
+| `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
 | `f invoice` | Files and folders in your home folder |

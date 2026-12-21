@@ -76,6 +76,8 @@ seconds = ["segundos"]
 minutes = ["minutos"]
 hours = ["horas"]
 clipboard = ["portapapeles"]        # then a space: clipboard history
+image = ["imagen", "imágenes"]      # after it: only images ("portapapeles imágenes")
+file = ["archivo", "archivos"]      # after it: only files
 translate = ["traducir"]            # "traducir hola"
 password = ["contraseña"]
 

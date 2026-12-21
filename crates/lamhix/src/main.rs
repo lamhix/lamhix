@@ -17,6 +17,7 @@ mod autostart;
 mod bench;
 mod bookmarks;
 mod catalog;
+mod clip_images;
 mod clipboard_watch;
 mod config;
 mod expander;

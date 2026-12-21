@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +19,7 @@ use gpui::{
     anchored, deferred, div, ease_out_quint, img, point, prelude::*, px, rgb, rgba, size, svg,
     transparent_black, uniform_list,
 };
+use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::plugins::{self, Plugin};
 use lamhix_core::preferences as prefs;
@@ -99,6 +101,14 @@ const QUICK_PREFIX: &str = "Alt ";
 const ACTIONS_KEY: &str = "⌘K";
 #[cfg(not(target_os = "macos"))]
 const ACTIONS_KEY: &str = "Ctrl K";
+
+/// Rows of the clipboard history have ids that start with this.
+const CLIP_ID: &str = "clip:";
+/// The list's width beside the preview.
+const CLIP_LIST_WIDTH: f32 = 300.;
+const MAX_PREVIEWS: usize = 8;
+const MAX_PREVIEW_CHARS: usize = 6000;
+const MAX_PREVIEW_FILES: usize = 8;
 
 /// What the action panel is showing.
 enum PanelMode {
@@ -405,6 +415,44 @@ fn paste_soon(cx: &mut App) {
     .detach();
 }
 
+/// Put a copied image or files on the clipboard again, and paste them if `paste`.
+fn copy_clip(clip: &Clip, paste: bool, cx: &mut App) {
+    if let Some(path) = clip.image.as_ref().and_then(ClipImage::full) {
+        let ready = cx.background_spawn(async move { crate::clip_images::load(&path) });
+        cx.spawn(async move |cx| match ready.await {
+            Ok(ready) => cx.update(|cx| {
+                crate::clip_images::copy(ready, cx);
+                if paste {
+                    paste_soon(cx);
+                }
+            }),
+            Err(err) => {
+                log::error!("could not read the copied image: {err:#}");
+                native::notify("Could not paste the image".into(), format!("{err:#}"));
+            }
+        })
+        .detach();
+        return;
+    }
+    let there: Vec<String> = clip
+        .files
+        .iter()
+        .filter(|file| Path::new(file).exists())
+        .cloned()
+        .collect();
+    if there.is_empty() {
+        native::notify(
+            "Nothing to paste".into(),
+            "The files you copied were moved or deleted.".into(),
+        );
+        return;
+    }
+    native::write_files(&there, cx);
+    if paste {
+        paste_soon(cx);
+    }
+}
+
 /// Run a script whose output isn't listed; copy or paste what it prints if it asks to.
 fn run_script_hidden(run: lamhix_core::script_commands::Run, cx: &mut App) {
     use lamhix_core::script_commands::Output;
@@ -624,6 +672,10 @@ pub struct Launcher {
     /// The title of the script whose output the rows show, while they do.
     output: Option<SharedString>,
     script: Option<Task<()>>,
+    /// Pictures of copied images, loaded as they are looked at and let go on hiding.
+    pictures: Entity<gpui::RetainAllImageCache>,
+    /// The previews in it, oldest first: only a few stay.
+    previews: std::collections::VecDeque<PathBuf>,
     /// The extension whose keyword starts the search, while it does, and the task that
     /// reads its replies.
     plugin: Option<(crate::plugin_host::Session, Task<()>)>,
@@ -703,6 +755,8 @@ impl Launcher {
             tour_paused: None,
             output: None,
             script: None,
+            pictures: gpui::RetainAllImageCache::new(cx),
+            previews: Default::default(),
             plugin: None,
             _subscriptions: subscriptions,
         };
@@ -809,6 +863,9 @@ impl Launcher {
         self.was_active = false;
         // An extension runs only while it is being used.
         self.plugin = None;
+        self.previews.clear();
+        self.pictures
+            .update(cx, |pictures, cx| pictures.clear(window, cx));
         // Not at once: people often open it again within seconds.
         self.schedule_trim(cx);
         if native::CAN_HIDE {
@@ -1343,9 +1400,24 @@ impl Launcher {
                 self.refresh(cx);
                 return;
             }
-            Action::DeleteClip(text) => {
-                crate::clipboard_watch::remove(text, cx);
+            Action::DeleteClip(id) => {
+                crate::clipboard_watch::remove(id, cx);
+                let selected = self.selected;
                 self.refresh(cx);
+                // Stay where it was, to go through a list.
+                self.selected = selected.min(self.items.len().saturating_sub(1));
+                self.scroll
+                    .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+                return;
+            }
+            Action::PinClip(id, pinned) => {
+                crate::clipboard_watch::set_pinned(id, *pinned, cx);
+                self.refresh_in_place(cx);
+                return;
+            }
+            Action::PasteClip(clip) | Action::CopyClip(clip) => {
+                self.hide(window, cx);
+                copy_clip(clip, matches!(action, Action::PasteClip(_)), cx);
                 return;
             }
             Action::Kill(pids) => {
@@ -1618,6 +1690,8 @@ impl Launcher {
         } else {
             Vec::new()
         };
+        // Beside the preview there is room for the title and little more.
+        let narrow = item.id.starts_with(CLIP_ID);
         let label = StyledText::new(title.clone()).with_highlights(
             char_ranges_to_byte_ranges(&item.title, &matched)
                 .into_iter()
@@ -1632,6 +1706,13 @@ impl Launcher {
                 None => letter_tile(&title).into_any_element(),
             },
             Glyph::Text(text) => glyph_tile(text.clone()).into_any_element(),
+            Glyph::Image(path) => img(path.clone())
+                .size(px(ICON_SIZE))
+                .flex_none()
+                .rounded_md()
+                .object_fit(gpui::ObjectFit::Cover)
+                .image_cache(&self.pictures)
+                .into_any_element(),
             Glyph::Color(color) => div()
                 .size(px(ICON_SIZE))
                 .flex_none()
@@ -1685,10 +1766,11 @@ impl Launcher {
                     .text_color(rgb(theme::get().muted))
                     .child(subtitle)
             }));
-        let kind = if item.pinned {
-            format!("★ {}", item.kind)
-        } else {
-            item.kind.to_string()
+        let kind = match (item.pinned, narrow) {
+            (true, true) => "★".to_string(),
+            (true, false) => format!("★ {}", item.kind),
+            (false, true) => String::new(),
+            (false, false) => item.kind.to_string(),
         };
 
         div()
@@ -2038,8 +2120,121 @@ fn title_case(word: &str) -> String {
         .unwrap_or_default()
 }
 
+impl Launcher {
+    /// The selected copy in full, beside the clipboard history's list.
+    fn render_preview(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let id = self.items.get(self.selected)?.id.clone();
+        let clip = crate::clipboard_watch::clips(cx)
+            .iter()
+            .find(|clip| clip.id() == id)?
+            .clone();
+        let t = theme::get();
+        let body: AnyElement = if let Some(path) = clip.image.as_ref().and_then(ClipImage::preview)
+        {
+            if !self.previews.contains(&path) {
+                self.previews.push_back(path.clone());
+                if self.previews.len() > MAX_PREVIEWS
+                    && let Some(old) = self.previews.pop_front()
+                {
+                    let old = gpui::Resource::Path(old.into());
+                    self.pictures
+                        .update(cx, |pictures, cx| pictures.remove(&old, window, cx));
+                }
+            }
+            div()
+                .size_full()
+                .p_3()
+                .child(
+                    img(path)
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::ScaleDown)
+                        .image_cache(&self.pictures),
+                )
+                .into_any_element()
+        } else if !clip.files.is_empty() {
+            let more = clip.files.len().saturating_sub(MAX_PREVIEW_FILES);
+            div()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(clip.files.iter().take(MAX_PREVIEW_FILES).map(|file| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .child(clipboard::file_name(file).to_string()),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(t.muted))
+                                .child(clipboard::folder(file).to_string()),
+                        )
+                }))
+                .when(more > 0, |list| {
+                    list.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child(format!("and {more} more")),
+                    )
+                })
+                .into_any_element()
+        } else {
+            let mut text: String = clip.text.chars().take(MAX_PREVIEW_CHARS).collect();
+            if text.len() < clip.text.len() {
+                text.push('…');
+            }
+            div().p_4().child(text).into_any_element()
+        };
+        let pinned = if clip.pinned { " · pinned" } else { "" };
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .border_l_1()
+                .border_color(rgba(t.divider))
+                .child(
+                    div()
+                        // Its own per clip, so each starts from the top.
+                        .id(SharedString::from(id))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(body),
+                )
+                .child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .border_t_1()
+                        .border_color(rgba(t.divider))
+                        .text_xs()
+                        .text_color(rgb(t.muted))
+                        .child(format!(
+                            "{} · {}{pinned}",
+                            clip.size(),
+                            clip.copied(now_secs())
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for Launcher {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
         let list =
@@ -2239,8 +2434,18 @@ impl Render for Launcher {
                         .flex_1()
                         .min_h_0()
                         .flex()
-                        .flex_col()
-                        .child(list)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .when(preview.is_some(), |list| {
+                                    list.w(px(CLIP_LIST_WIDTH)).flex_none()
+                                })
+                                .when(preview.is_none(), |list| list.flex_1())
+                                .child(list),
+                        )
+                        .children(preview)
                         .children(self.render_panel(cx)),
                 )
                 .child(footer),

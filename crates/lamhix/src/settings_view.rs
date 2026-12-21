@@ -1026,7 +1026,7 @@ impl SettingsView {
             Row::ClearClipboard => base
                 .child(label_block(
                     "Clear clipboard history",
-                    "Forget every text Lamhix has kept.",
+                    "Forget everything you copied, except what you pinned.",
                 ))
                 .child(div().text_color(rgb(theme::get().muted)).child("Clear"))
                 .into_any_element(),

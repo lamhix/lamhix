@@ -17,6 +17,9 @@ pub enum Action {
     Focus(u64),
     /// Put text on the clipboard and paste it into the app that was in front.
     Paste(String),
+    /// Paste a copied image or files again, or only put them on the clipboard.
+    PasteClip(Box<crate::clipboard::Clip>),
+    CopyClip(Box<crate::clipboard::Clip>),
     /// Start a timer: seconds and a label (may be empty).
     StartTimer(u64, String),
     CancelTimer(u64),
@@ -32,8 +35,10 @@ pub enum Action {
     RemoveHotkey(String),
     /// Give the item with this id a short name (the editor opens with the current one).
     SetName(String),
-    /// Remove this text from clipboard history.
+    /// Remove the clip with this id from clipboard history.
     DeleteClip(String),
+    /// Pin (true) or unpin the clip with this id.
+    PinClip(String, bool),
     /// Run a script command.
     Script(crate::script_commands::Run),
     /// End these processes (all of one program, or what listens on a port).
@@ -50,15 +55,16 @@ impl Action {
     pub fn verb(&self) -> &'static str {
         match self {
             Self::Launch(_) | Self::Open(_) => "open",
-            Self::Copy(_) => "copy",
+            Self::Copy(_) | Self::CopyClip(_) => "copy",
             Self::SetQuery(_) => "go",
             Self::Run(_) | Self::Script(_) | Self::Plugin { .. } => "run",
             Self::Focus(_) => "switch",
-            Self::Paste(_) => "paste",
+            Self::Paste(_) | Self::PasteClip(_) => "paste",
             Self::StartTimer(..) => "start",
             Self::CancelTimer(_) => "cancel",
             Self::Reveal(_) => "show",
-            Self::TogglePin(_) => "pin",
+            Self::TogglePin(_) | Self::PinClip(_, true) => "pin",
+            Self::PinClip(_, false) => "unpin",
             Self::Forget(_) => "reset",
             Self::CloseWindow(_) => "close",
             Self::SetHotkey(_) | Self::SetName(_) => "set",
@@ -76,6 +82,8 @@ pub enum Glyph {
     App(String),
     /// A symbol or emoji drawn as text.
     Text(String),
+    /// A small picture from a file.
+    Image(std::path::PathBuf),
     /// A colour swatch, 0xRRGGBB.
     Color(u32),
 }

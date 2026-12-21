@@ -318,7 +318,7 @@ pub const COMMANDS: &[Spec] = &[
     Spec {
         id: "cmd:clearclipboard",
         title: "Clear Clipboard History",
-        subtitle: "Forget everything Lamhix kept from the clipboard",
+        subtitle: "Forget what you copied, except what you pinned",
         keywords: &["clear clipboard", "forget clipboard"],
         glyph: "🧹",
         target: Target::Run(Command::ClearClipboard),

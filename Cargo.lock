@@ -3298,6 +3298,7 @@ dependencies = [
  "global-hotkey",
  "gpui",
  "gpui_platform",
+ "image",
  "interprocess",
  "lamhix-core",
  "log",

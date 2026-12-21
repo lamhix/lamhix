@@ -51,6 +51,9 @@ pub struct Words {
     pub hours: Vec<String>,
     /// Then a space: clipboard history ("clip ").
     pub clipboard: Vec<String>,
+    /// After it: only images, or only files ("clip images").
+    pub image: Vec<String>,
+    pub file: Vec<String>,
     /// "tr hello".
     pub translate: Vec<String>,
     /// "password 24".
@@ -58,7 +61,7 @@ pub struct Words {
 }
 
 impl Words {
-    fn fields(&mut self) -> [&mut Vec<String>; 11] {
+    fn fields(&mut self) -> [&mut Vec<String>; 13] {
         [
             &mut self.to,
             &mut self.to_prefix,
@@ -69,6 +72,8 @@ impl Words {
             &mut self.minutes,
             &mut self.hours,
             &mut self.clipboard,
+            &mut self.image,
+            &mut self.file,
             &mut self.translate,
             &mut self.password,
         ]

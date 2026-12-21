@@ -78,7 +78,7 @@ theme = "system"
 # The accent colour: olive, blue, purple, rose, teal, amber.
 accent = "olive"
 
-# Keep a history of copied text (type "clip " to search it).
+# Keep a history of the text, images and files you copy (type "clip " to search it).
 # Unset means on for Windows, which skips copies password managers mark private.
 # clipboard_history = true
 

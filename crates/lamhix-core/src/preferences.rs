@@ -51,7 +51,8 @@ impl Section {
                  first when typed. Add one to anything: find it in Lamhix, then Actions."
             }
             Section::Clipboard => {
-                "History of the text you copy. Type clip and a space to search it."
+                "The text, images and files you copy. Type clip and a space to search them; pin what \
+                 you want to keep from there (Actions)."
             }
             Section::Snippets => {
                 "Text you paste often. Type its name, or ; to list them, and Enter pastes it; in \
@@ -237,8 +238,8 @@ pub const FIELDS: &[Field] = &[
         section: Section::Clipboard,
         key: "clipboard_history",
         label: "Clipboard history",
-        help: "Keep the last 200 texts you copy. Copies password managers mark private are \
-               skipped on Windows. Takes effect after Lamhix restarts.",
+        help: "Keep your last 200 copies, on this computer only. What password managers copy \
+               is skipped on Windows.",
         kind: Kind::Toggle {
             default: cfg!(windows),
         },

@@ -1,7 +1,8 @@
-//! Clipboard history: what you copied, newest first, searchable. Text only.
+//! Clipboard history: the text, images and files you copied, newest first, searchable.
 //!
 //! The app watches the clipboard and calls [`History::push`]; this module stores and
-//! searches. Saved to `<data dir>/lamhix/clipboard.json`.
+//! searches. Saved to `<data dir>/lamhix/clipboard.json`, with images as files in the
+//! `clipboard` folder beside it (the app writes those, see [`ClipImage`]).
 
 use std::path::{Path, PathBuf};
 
@@ -12,21 +13,177 @@ use crate::search::Searcher;
 
 /// Typing this first shows clipboard history.
 pub const PREFIX: &str = "clip ";
+/// Kept beside the pinned ones, which stay until you unpin or delete them.
 pub const MAX_CLIPS: usize = 200;
 /// Longer copies (a whole file, a log) are skipped.
 const MAX_CHARS: usize = 100_000;
+/// Images take disk space: the oldest leave first past either of these.
+const MAX_IMAGES: usize = 60;
+const MAX_IMAGE_BYTES: u64 = 200 << 20;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One copy: text, an image, or files. Older files only have the text ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clip {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ClipImage>,
+    /// Paths of copied files and folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// Seconds since the Unix epoch.
     pub at: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The same copy has the same id; worked out once, as texts can be long.
+    #[serde(skip)]
+    id: String,
+}
+
+/// A copied image: three PNG files in [`images_dir`], so only what is on screen is loaded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipImage {
+    /// The files' names without the ending, from the image's pixels.
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// Size of the full image's file.
+    pub bytes: u64,
+}
+
+impl ClipImage {
+    /// The image as copied, one that fits the preview, and one for its row.
+    pub const SIZES: [&str; 3] = [".png", "-preview.png", "-tile.png"];
+
+    fn path(&self, size: usize) -> Option<PathBuf> {
+        Some(images_dir()?.join(format!("{}{}", self.name, Self::SIZES[size])))
+    }
+    pub fn full(&self) -> Option<PathBuf> {
+        self.path(0)
+    }
+    pub fn preview(&self) -> Option<PathBuf> {
+        self.path(1)
+    }
+    pub fn tile(&self) -> Option<PathBuf> {
+        self.path(2)
+    }
+}
+
+/// Where copied images are kept.
+pub fn images_dir() -> Option<PathBuf> {
+    crate::data_dir().map(|dir| dir.join("clipboard"))
+}
+
+/// A short fingerprint that stays the same between runs and versions (FNV-1a).
+pub fn fingerprint(parts: &[&[u8]]) -> String {
+    let hash = parts
+        .iter()
+        .flat_map(|part| part.iter())
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{hash:016x}")
+}
+
+impl Clip {
+    pub fn text(text: impl Into<String>, at: u64) -> Self {
+        Self {
+            text: text.into(),
+            at,
+            ..Self::default()
+        }
+        .with_id()
+    }
+
+    pub fn image(image: ClipImage, at: u64) -> Self {
+        Self {
+            image: Some(image),
+            at,
+            ..Self::default()
+        }
+        .with_id()
+    }
+
+    pub fn files(files: Vec<String>, at: u64) -> Self {
+        Self {
+            files,
+            at,
+            ..Self::default()
+        }
+        .with_id()
+    }
+
+    fn with_id(mut self) -> Self {
+        let print = match &self.image {
+            Some(image) => fingerprint(&[b"image", image.name.as_bytes()]),
+            None if !self.files.is_empty() => {
+                fingerprint(&[b"files", self.files.join("\n").as_bytes()])
+            }
+            None => fingerprint(&[b"text", self.text.as_bytes()]),
+        };
+        self.id = format!("clip:{print}");
+        self
+    }
+
+    /// Its row's id.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Whether there is anything worth keeping.
+    fn is_worth_keeping(&self) -> bool {
+        self.image.is_some()
+            || !self.files.is_empty()
+            || (!self.text.trim().is_empty() && self.text.chars().count() <= MAX_CHARS)
+    }
+
+    /// What it is and how much, for its row and the preview.
+    pub fn size(&self) -> String {
+        if let Some(image) = &self.image {
+            return format!(
+                "{} × {} · {}",
+                image.width,
+                image.height,
+                human_size(image.bytes)
+            );
+        }
+        match self.files.len() {
+            0 => {}
+            1 => return "1 file".into(),
+            n => return format!("{n} files"),
+        }
+        match self.text.lines().count() {
+            0 | 1 => format!("{} characters", self.text.chars().count()),
+            lines => format!("{lines} lines"),
+        }
+    }
+
+    pub fn copied(&self, now: u64) -> String {
+        ago(now.saturating_sub(self.at))
+    }
+}
+
+fn human_size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{} KB", bytes / 1024),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct History {
     clips: Vec<Clip>,
     path: Option<PathBuf>,
+    /// Images that left the history and whose files are still there.
+    left: Vec<ClipImage>,
+}
+
+/// What [`History::snapshot`] hands over to be written off the UI thread.
+pub struct Snapshot {
+    path: Option<PathBuf>,
+    clips: Vec<Clip>,
+    left: Vec<ClipImage>,
 }
 
 impl History {
@@ -36,66 +193,163 @@ impl History {
 
     /// Load from `path`; a missing or unreadable file starts empty.
     pub fn load(path: Option<PathBuf>) -> Self {
-        let clips = path
+        let clips: Vec<Clip> = path
             .as_deref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
-        Self { clips, path }
+        Self {
+            clips: clips.into_iter().map(Clip::with_id).collect(),
+            path,
+            left: Vec::new(),
+        }
     }
 
     pub fn clips(&self) -> &[Clip] {
         &self.clips
     }
 
-    /// Record a copy. Returns whether the history changed. A repeat moves to the top.
-    pub fn push(&mut self, text: &str, now: u64) -> bool {
-        if text.trim().is_empty() || text.chars().count() > MAX_CHARS {
+    /// Record a copy. Returns whether the history changed. A repeat moves to the top and
+    /// stays pinned if it was.
+    pub fn push(&mut self, mut clip: Clip) -> bool {
+        if !clip.is_worth_keeping() || self.clips.first().is_some_and(|c| c.id == clip.id) {
             return false;
         }
-        if self.clips.first().is_some_and(|clip| clip.text == text) {
-            return false;
+        if let Some(ix) = self.clips.iter().position(|c| c.id == clip.id) {
+            clip.pinned = self.clips.remove(ix).pinned;
         }
-        self.clips.retain(|clip| clip.text != text);
-        self.clips.insert(
-            0,
-            Clip {
-                text: text.to_string(),
-                at: now,
-            },
-        );
-        self.clips.truncate(MAX_CLIPS);
+        if let Some(image) = &clip.image {
+            self.left.retain(|left| left.name != image.name);
+        }
+        self.clips.insert(0, clip);
+        let (mut clips, mut images, mut bytes) = (0, 0, 0);
+        self.keep(|clip| {
+            if clip.pinned {
+                return true;
+            }
+            clips += 1;
+            if let Some(image) = &clip.image {
+                images += 1;
+                bytes += image.bytes;
+            }
+            clips <= MAX_CLIPS
+                && (clip.image.is_none() || (images <= MAX_IMAGES && bytes <= MAX_IMAGE_BYTES))
+        });
         true
     }
 
+    /// Keep the clips `wanted` says yes to; the files of the others' images go too.
+    fn keep(&mut self, mut wanted: impl FnMut(&Clip) -> bool) {
+        let left = &mut self.left;
+        self.clips.retain(|clip| {
+            let keep = wanted(clip);
+            if !keep {
+                left.extend(clip.image.clone());
+            }
+            keep
+        });
+    }
+
+    /// Forget everything that isn't pinned.
     pub fn clear(&mut self) {
-        self.clips.clear();
+        self.keep(|clip| clip.pinned);
     }
 
     /// Remove one clip; returns whether it was there.
-    pub fn remove(&mut self, text: &str) -> bool {
+    pub fn remove(&mut self, id: &str) -> bool {
         let before = self.clips.len();
-        self.clips.retain(|clip| clip.text != text);
+        self.keep(|clip| clip.id != id);
         self.clips.len() != before
     }
 
-    /// What [`save_to`] writes, so the write can happen off the UI thread.
-    pub fn snapshot(&self) -> (Option<PathBuf>, Vec<Clip>) {
-        (self.path.clone(), self.clips.clone())
+    /// Pin or unpin one clip; returns whether that changed anything.
+    pub fn set_pinned(&mut self, id: &str, pinned: bool) -> bool {
+        match self.clips.iter_mut().find(|clip| clip.id == id) {
+            Some(clip) if clip.pinned != pinned => {
+                clip.pinned = pinned;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// What there is to write now.
+    pub fn snapshot(&mut self) -> Snapshot {
+        Snapshot {
+            path: self.path.clone(),
+            clips: self.clips.clone(),
+            left: std::mem::take(&mut self.left),
+        }
     }
 }
 
-pub fn save_to(path: &Path, clips: &[Clip]) -> anyhow::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+impl Snapshot {
+    /// Write the history, and delete the images that left it.
+    pub fn save(&self) -> anyhow::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(&self.clips)?)?;
+        std::fs::rename(&tmp, path)?;
+        for file in self
+            .left
+            .iter()
+            .flat_map(|i| [i.full(), i.preview(), i.tile()])
+            .flatten()
+        {
+            let _ = std::fs::remove_file(file);
+        }
+        Ok(())
     }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(clips)?)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+
+    /// Delete images in `dir` that no clip has: Lamhix was stopped before it could.
+    pub fn delete_strays(&self, dir: &Path) {
+        let Ok(files) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for file in files.flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let known = self
+                .clips
+                .iter()
+                .filter_map(|c| c.image.as_ref())
+                .any(|image| {
+                    name.strip_prefix(&image.name)
+                        .is_some_and(|rest| ClipImage::SIZES.contains(&rest))
+                });
+            if !known && name.ends_with(".png") {
+                let _ = std::fs::remove_file(file.path());
+            }
+        }
+    }
+}
+
+/// Whether `clip` is of the kind `word` names ("image", "files"); `None` for other words.
+fn is_kind(clip: &Clip, word: &str) -> Option<bool> {
+    let words = &crate::lang::get().words;
+    let picture = [
+        "image",
+        "images",
+        "picture",
+        "pictures",
+        "photo",
+        "screenshot",
+    ];
+    if crate::lang::is_word(word, &picture, &words.image) {
+        Some(clip.image.is_some())
+    } else if crate::lang::is_word(word, &["file", "files"], &words.file) {
+        Some(!clip.files.is_empty())
+    } else {
+        None
+    }
 }
 
 /// Clipboard rows for a query that starts with [`PREFIX`]; `None` for other queries.
+/// Pinned ones come first until something is searched for.
 pub fn search(searcher: &mut Searcher, query: &str, clips: &[Clip], now: u64) -> Option<Vec<Item>> {
     // "clip ", or a language's word for it ("حافظة ").
     let words = &crate::lang::get().words.clipboard;
@@ -104,12 +358,24 @@ pub fn search(searcher: &mut Searcher, query: &str, clips: &[Clip], now: u64) ->
     let mut scored: Vec<(&Clip, f32)> = clips
         .iter()
         .filter_map(|clip| {
-            let head: String = clip.text.chars().take(500).collect();
-            let score = searcher.score(rest, [head.as_str()], "", &frecency, now)?;
+            if is_kind(clip, rest) == Some(true) {
+                return Some((clip, f32::MAX));
+            }
+            let mut texts: Vec<String> = clip.files.iter().map(|f| file_name(f).into()).collect();
+            if clip.image.is_some() {
+                texts.push(format!("Image {}", clip.size()));
+            }
+            if !clip.text.is_empty() {
+                texts.push(clip.text.chars().take(500).collect());
+            }
+            let texts = texts.iter().map(String::as_str);
+            let score = searcher.score(rest, texts, "", &frecency, now)?;
             Some((clip, score))
         })
         .collect();
-    if !rest.is_empty() {
+    if rest.is_empty() {
+        scored.sort_by_key(|(clip, _)| !clip.pinned);
+    } else {
         scored.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     Some(
@@ -120,24 +386,52 @@ pub fn search(searcher: &mut Searcher, query: &str, clips: &[Clip], now: u64) ->
     )
 }
 
+/// The last part of a path, whichever slashes it has.
+pub fn file_name(path: &str) -> &str {
+    let path = path.trim_end_matches(['/', '\\']);
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The folder a path is in.
+pub fn folder(path: &str) -> &str {
+    let path = path.trim_end_matches(['/', '\\']);
+    path[..path.len() - file_name(path).len()].trim_end_matches(['/', '\\'])
+}
+
 fn item(clip: &Clip, now: u64) -> Item {
-    let first_line = clip.text.trim().lines().next().unwrap_or_default().trim();
-    let mut title: String = first_line.chars().take(120).collect();
-    if title.len() < clip.text.trim().len() {
-        title.push('…');
-    }
-    let chars = clip.text.chars().count();
-    let lines = clip.text.lines().count();
-    let size = if lines > 1 {
-        format!("{lines} lines")
+    let paste = Action::PasteClip(Box::new(clip.clone()));
+    let mut item = if let Some(image) = &clip.image {
+        let title = format!("Image {} × {}", image.width, image.height);
+        let glyph = image.tile().map_or(Glyph::Text("🖼".into()), Glyph::Image);
+        Item::new(clip.id(), title, paste)
+            .subtitle(format!(
+                "{} · {}",
+                clip.copied(now),
+                human_size(image.bytes)
+            ))
+            .glyph(glyph)
+    } else if let Some(first) = clip.files.first() {
+        let names: Vec<&str> = clip.files.iter().take(4).map(|f| file_name(f)).collect();
+        let (title, glyph) = match clip.files.len() {
+            1 => (names[0].to_string(), crate::files::icon_of(first)),
+            n => (format!("{n} files: {}", names.join(", ")), "🗂"),
+        };
+        Item::new(clip.id(), title, paste)
+            .subtitle(format!("{} · {}", clip.copied(now), folder(first)))
+            .glyph(Glyph::Text(glyph.into()))
     } else {
-        format!("{chars} characters")
+        let text = clip.text.trim();
+        let first_line = text.lines().next().unwrap_or_default().trim();
+        let mut title: String = first_line.chars().take(120).collect();
+        if title.len() < text.len() {
+            title.push('…');
+        }
+        Item::new(clip.id(), title, Action::Paste(clip.text.clone()))
+            .subtitle(format!("{} · {}", clip.copied(now), clip.size()))
+            .glyph(Glyph::Text("📋".into()))
     };
-    Item::new("clip", title, Action::Paste(clip.text.clone()))
-        .subtitle(format!("{} · {size}", ago(now.saturating_sub(clip.at))))
-        .kind("Clipboard")
-        .glyph(Glyph::Text("📋".into()))
-        .highlighted()
+    item.pinned = clip.pinned;
+    item.kind("Clipboard").highlighted()
 }
 
 fn ago(seconds: u64) -> String {
@@ -158,32 +452,75 @@ mod tests {
             .map(|items| items.into_iter().map(|item| item.title).collect())
     }
 
+    fn image(name: &str, bytes: u64) -> ClipImage {
+        ClipImage {
+            name: name.into(),
+            width: 1920,
+            height: 1080,
+            bytes,
+        }
+    }
+
     #[test]
     fn newest_first_without_duplicates() {
         let mut history = History::default();
-        assert!(history.push("one", 1));
-        assert!(history.push("two", 2));
-        assert!(!history.push("two", 3), "same as the latest");
-        assert!(history.push("one", 4), "moves to the top");
-        assert!(!history.push("   ", 5));
+        assert!(history.push(Clip::text("one", 1)));
+        assert!(history.push(Clip::text("two", 2)));
+        assert!(!history.push(Clip::text("two", 3)), "same as the latest");
+        assert!(history.push(Clip::text("one", 4)), "moves to the top");
+        assert!(!history.push(Clip::text("   ", 5)));
         assert_eq!(titles("clip ", &history).unwrap(), vec!["one", "two"]);
     }
 
     #[test]
-    fn keeps_at_most_max_clips() {
+    fn keeps_at_most_max_clips_and_the_pinned_ones() {
         let mut history = History::default();
+        history.push(Clip::text("keep me", 0));
+        let id = history.clips()[0].id().to_string();
+        assert!(history.set_pinned(&id, true));
+        assert!(!history.set_pinned(&id, true));
         for i in 0..MAX_CLIPS + 10 {
-            history.push(&i.to_string(), i as u64);
+            history.push(Clip::text(i.to_string(), i as u64));
         }
-        assert_eq!(history.clips().len(), MAX_CLIPS);
+        assert_eq!(history.clips().len(), MAX_CLIPS + 1);
         assert_eq!(history.clips()[0].text, (MAX_CLIPS + 9).to_string());
+        // First in the list, copied again it stays pinned, and clearing leaves it.
+        assert_eq!(titles("clip ", &history).unwrap()[0], "keep me");
+        history.push(Clip::text("keep me", 999));
+        history.clear();
+        assert_eq!(titles("clip ", &history).unwrap(), vec!["keep me"]);
+        assert!(history.remove(&id));
+        assert!(history.clips().is_empty());
+    }
+
+    #[test]
+    fn old_images_leave_before_old_text() {
+        let mut history = History::default();
+        history.push(Clip::text("text", 0));
+        for i in 0..MAX_IMAGES + 2 {
+            history.push(Clip::image(image(&format!("i{i}"), 10), 1));
+        }
+        let images =
+            |history: &History| history.clips().iter().filter(|c| c.image.is_some()).count();
+        assert_eq!(images(&history), MAX_IMAGES);
+        assert_eq!(history.clips().last().unwrap().text, "text");
+        let left: Vec<String> = history
+            .snapshot()
+            .left
+            .into_iter()
+            .map(|i| i.name)
+            .collect();
+        assert_eq!(left, ["i0", "i1"]);
+        // One big image pushes out all the others.
+        history.push(Clip::image(image("big", MAX_IMAGE_BYTES), 2));
+        assert_eq!(images(&history), 1);
     }
 
     #[test]
     fn searches_and_shortens_long_clips() {
         let mut history = History::default();
-        history.push("cargo build --release", 1);
-        history.push("first line\nsecond line", 2);
+        history.push(Clip::text("cargo build --release", 1));
+        history.push(Clip::text("first line\nsecond line", 2));
         assert_eq!(
             titles("clip cargo", &history).unwrap(),
             vec!["cargo build --release"]
@@ -194,13 +531,65 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_loads() {
+    fn finds_images_and_files() {
+        let mut history = History::default();
+        history.push(Clip::text("about the image", 1));
+        history.push(Clip::image(image("a", 250_000), 2));
+        history.push(Clip::files(vec!["C:\\Work\\Report.pdf".into()], 3));
+        history.push(Clip::files(vec!["/tmp/a.txt".into(), "/tmp/b/".into()], 4));
+        assert_eq!(
+            titles("clip ", &history).unwrap(),
+            [
+                "2 files: a.txt, b",
+                "Report.pdf",
+                "Image 1920 × 1080",
+                "about the image"
+            ]
+        );
+        assert_eq!(
+            titles("clip image", &history).unwrap()[0],
+            "Image 1920 × 1080"
+        );
+        assert_eq!(
+            titles("حافظة صور", &history).unwrap()[0],
+            "Image 1920 × 1080"
+        );
+        assert_eq!(titles("clip files", &history).unwrap().len(), 2);
+        assert_eq!(titles("clip report", &history).unwrap(), ["Report.pdf"]);
+        let clips = history.clips();
+        assert_eq!(clips[2].size(), "1920 × 1080 · 244 KB");
+        assert_eq!(folder("C:\\Work\\Report.pdf"), "C:\\Work");
+    }
+
+    #[test]
+    fn saves_and_loads_older_files_too() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("clipboard.json");
+        std::fs::write(&path, r#"[{"text":"old","at":1}]"#).unwrap();
         let mut history = History::load(Some(path.clone()));
-        history.push("hello", 1);
-        let (path_out, clips) = history.snapshot();
-        save_to(&path_out.unwrap(), &clips).unwrap();
-        assert_eq!(History::load(Some(path)).clips(), clips.as_slice());
+        assert_eq!(history.clips(), [Clip::text("old", 1)]);
+        history.push(Clip::image(image("a", 5), 2));
+        history.push(Clip::files(vec!["/tmp/a".into()], 3));
+        let id = history.clips()[0].id().to_string();
+        history.set_pinned(&id, true);
+        history.snapshot().save().unwrap();
+        assert_eq!(History::load(Some(path)).clips(), history.clips());
+    }
+
+    #[test]
+    fn deletes_images_no_clip_has() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.png", "a-tile.png", "b.png", "b-preview.png", "notes.txt"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let mut history = History::default();
+        history.push(Clip::image(image("a", 5), 2));
+        history.snapshot().delete_strays(dir.path());
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a-tile.png", "a.png", "notes.txt"]);
     }
 }

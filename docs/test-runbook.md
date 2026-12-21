@@ -31,6 +31,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
 | `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken; text typed in the wrong layout fixed in place (`-Part hotkeys` or `-Part fix` for one half) |
+| `windows/run-clipboard.ps1` | Clipboard history with an image and files: kept, previewed, put back, pinned, deleted from the disk too |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 

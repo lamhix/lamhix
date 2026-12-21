@@ -137,6 +137,11 @@ Mark each one ✅ or ❌, with a note if ❌.
     press again: `hgsbl` (G then H types the same as B). Then paste somewhere: what you had
     copied before is still there. macOS needs Accessibility, X11 `xclip` or `xsel`, Wayland
     `wl-paste`. The Arabic keyboard meant is Windows' (on macOS, "Arabic – PC").
+48. Clipboard history on: copy some text, a picture from a web page (not on Linux) and a file.
+    `clip ` lists all three with a preview beside the list. Enter pastes the picture into a
+    chat or document, and the file into a folder. Ctrl+K / Cmd+K: **Pin to top** keeps one
+    first, even after **Clear Clipboard History**; **Delete from history** removes it.
+    `clip image` lists only pictures.
 
 **Resources**
 

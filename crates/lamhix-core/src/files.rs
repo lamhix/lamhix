@@ -235,6 +235,11 @@ fn row(path: &str, name: &str, dir: bool, home: Option<&str>) -> Item {
         .highlighted()
 }
 
+/// The symbol for the file or folder at `path`.
+pub fn icon_of(path: &str) -> &'static str {
+    icon(path, Path::new(path).is_dir())
+}
+
 fn icon(name: &str, dir: bool) -> &'static str {
     if dir {
         return "📁";

@@ -25,7 +25,8 @@ async-channel = "2"
 unicode-segmentation = "1"
 open = "5"
 tempfile = "3"
-# Same major as GPUI uses, so it is compiled once.
+# Same versions as GPUI uses, so they are compiled once.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 windows = "0.62"
 
 [profile.release]

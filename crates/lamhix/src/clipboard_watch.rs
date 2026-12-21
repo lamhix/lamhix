@@ -1,13 +1,13 @@
-//! Keeps clipboard history: checks the clipboard twice a second and records new text
-//! (stored and searched by `lamhix_core::clipboard`).
+//! Keeps clipboard history: checks the clipboard twice a second and records new text,
+//! images and files (stored and searched by `lamhix_core::clipboard`).
 //!
 //! Copies that apps mark as private (password managers) are skipped on Windows. macOS and
 //! Linux have no such check yet, so history is off there unless turned on in settings.
 
 use std::time::Duration;
 
-use gpui::{App, AppContext as _, Global};
-use lamhix_core::clipboard::{Clip, History, save_to};
+use gpui::{App, AppContext as _, ClipboardEntry, Global, ImageFormat};
+use lamhix_core::clipboard::{Clip, History, images_dir};
 use lamhix_core::now_secs;
 
 use crate::native;
@@ -64,6 +64,13 @@ pub fn set_enabled(enabled: bool, cx: &mut App) {
         state.last_token = native::clipboard_token();
         state.last_text = None;
         log::info!("clipboard history is on");
+        let snapshot = state.history.snapshot();
+        cx.background_spawn(async move {
+            if let Some(dir) = images_dir() {
+                snapshot.delete_strays(&dir);
+            }
+        })
+        .detach();
     } else {
         state.history = History::default();
         log::info!("clipboard history is off");
@@ -106,30 +113,78 @@ fn poll(cx: &mut App) {
     if token.is_some() && token == state.last_token {
         return;
     }
-    let text = if native::clipboard_is_private() {
+    let item = if native::clipboard_is_private() {
         None
     } else {
-        cx.read_from_clipboard().and_then(|item| item.text())
+        cx.read_from_clipboard()
     };
     let state = cx.global_mut::<ClipboardHistory>();
     state.last_token = token;
-    let Some(text) = text else { return };
-    // Without a token, compare with what was last seen so an old copy isn't re-added.
-    if state.last_text.as_ref() == Some(&text) {
+    let Some(item) = item else { return };
+    // Without a token the clipboard is read again and again: text only then, compared with
+    // what was last seen so an old copy isn't added again.
+    if token.is_none() {
+        let text = item.text();
+        if text.is_none() || state.last_text == text {
+            return;
+        }
+        state.last_text = text.clone();
+        add(Clip::text(text.unwrap_or_default(), now_secs()), cx);
         return;
     }
-    let changed = state.history.push(&text, now_secs());
-    state.last_text = Some(text);
-    if changed {
+    let mut image = None;
+    let mut text = None;
+    for entry in item.into_entries() {
+        match entry {
+            ClipboardEntry::ExternalPaths(paths) => {
+                let files = paths.paths().iter().map(|p| p.display().to_string());
+                add(Clip::files(files.collect(), now_secs()), cx);
+                return;
+            }
+            ClipboardEntry::String(string) if !string.text.trim().is_empty() => {
+                text.get_or_insert(string.text);
+            }
+            ClipboardEntry::Image(picture) if picture.format != ImageFormat::SVG => {
+                image.get_or_insert(picture);
+            }
+            _ => {}
+        }
+    }
+    // Spreadsheets and editors copy a picture of the text beside it.
+    match (text, image) {
+        (Some(text), _) => add(Clip::text(text, now_secs()), cx),
+        (None, Some(image)) => add_image(image, cx),
+        (None, None) => {}
+    }
+}
+
+fn add(clip: Clip, cx: &mut App) {
+    if cx.global_mut::<ClipboardHistory>().history.push(clip) {
         save(cx);
     }
 }
 
+fn add_image(image: gpui::Image, cx: &mut App) {
+    let Some(dir) = images_dir() else { return };
+    let copied_at = now_secs();
+    let stored = cx.background_spawn(async move { crate::clip_images::store(image.bytes(), &dir) });
+    cx.spawn(async move |cx| match stored.await {
+        Ok(image) => cx.update(|cx| {
+            // Turned off in the meantime: the file goes when it is turned on again.
+            if cx.global::<ClipboardHistory>().enabled {
+                log::info!("copied image: {} x {}", image.width, image.height);
+                add(Clip::image(image, copied_at), cx);
+            }
+        }),
+        Err(err) => log::info!("copied image not kept: {err:#}"),
+    })
+    .detach();
+}
+
 fn save(cx: &mut App) {
-    let (path, clips) = cx.global::<ClipboardHistory>().history.snapshot();
-    let Some(path) = path else { return };
+    let snapshot = cx.global_mut::<ClipboardHistory>().history.snapshot();
     cx.background_spawn(async move {
-        if let Err(err) = save_to(&path, &clips) {
+        if let Err(err) = snapshot.save() {
             log::warn!("could not save clipboard history: {err:#}");
         }
     })
@@ -142,10 +197,21 @@ pub fn clips(cx: &App) -> &[Clip] {
         .map_or(&[], |state| state.history.clips())
 }
 
-pub fn remove(text: &str, cx: &mut App) {
-    if cx.has_global::<ClipboardHistory>()
-        && cx.global_mut::<ClipboardHistory>().history.remove(text)
+pub fn remove(id: &str, cx: &mut App) {
+    if cx.has_global::<ClipboardHistory>() && cx.global_mut::<ClipboardHistory>().history.remove(id)
     {
+        save(cx);
+    }
+}
+
+pub fn set_pinned(id: &str, pinned: bool, cx: &mut App) {
+    if cx.has_global::<ClipboardHistory>()
+        && cx
+            .global_mut::<ClipboardHistory>()
+            .history
+            .set_pinned(id, pinned)
+    {
+        log::info!("clip {}", if pinned { "pinned" } else { "unpinned" });
         save(cx);
     }
 }

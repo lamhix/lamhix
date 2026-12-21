@@ -27,16 +27,30 @@ pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(
         }
         Action::Paste(text) => {
             actions.push(("Copy without pasting".into(), Action::Copy(text.clone())));
-            if item.id == "clip" {
-                actions.push((
-                    "Delete from history".into(),
-                    Action::DeleteClip(text.clone()),
-                ));
+        }
+        Action::PasteClip(clip) => {
+            let copy = Action::CopyClip(clip.clone());
+            actions.push(("Copy without pasting".into(), copy));
+            if let Some(path) = clip.image.as_ref().and_then(|image| image.full()) {
+                let path = path.to_string_lossy().into_owned();
+                actions.push(("Open image".into(), Action::Open(path)));
+            }
+            if let Some(path) = clip.files.first() {
+                actions.push(("Show in folder".into(), Action::Reveal(path.clone())));
+                actions.push(("Copy path".into(), Action::Copy(clip.files.join("\n"))));
             }
         }
         Action::Copy(text) => actions.push(("Paste".into(), Action::Paste(text.clone()))),
         Action::Focus(id) => actions.push(("Close window".into(), Action::CloseWindow(*id))),
         _ => {}
+    }
+    if item.id.starts_with("clip:") {
+        let pin = if item.pinned { "Unpin" } else { "Pin to top" };
+        actions.push((pin.into(), Action::PinClip(item.id.clone(), !item.pinned)));
+        actions.push((
+            "Delete from history".into(),
+            Action::DeleteClip(item.id.clone()),
+        ));
     }
     // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
@@ -128,10 +142,15 @@ mod tests {
                 "Set short name…"
             ]
         );
-        let clip = Item::new("clip", "hello", Action::Paste("hello".into()));
+        let clip = Item::new("clip:1", "hello", Action::Paste("hello".into()));
         assert_eq!(
             labels(&clip, &frecency),
-            vec!["Paste", "Copy without pasting", "Delete from history"]
+            vec![
+                "Paste",
+                "Copy without pasting",
+                "Pin to top",
+                "Delete from history"
+            ]
         );
     }
 
