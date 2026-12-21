@@ -1,7 +1,8 @@
 //! `lamhix bench [file]`: opens the launcher the way a user does and measures what they
-//! feel: the first open after starting, opening again (the hotkey case), building
-//! results for typical searches, and memory once it settles (and after trimming, as when it
-//! waits hidden). Writes JSON to `file`
+//! feel: the first open after starting, opening again right away, opening after it has
+//! waited hidden and given its memory back (the usual hotkey case), building results for
+//! typical searches, and memory once it settles (and after trimming, as when it waits
+//! hidden). Writes JSON to `file`
 //! (default `lamhix-bench.json`) and quits. CI runs it on every push.
 
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use crate::launcher;
 /// Searches a user types: an app prefix, a word, maths, a command, a miss.
 const QUERIES: &[&str] = &["c", "chr", "settings", "(2^10 + 24) * 3", "lock", "qwzx"];
 const WARM_SHOWS: usize = 15;
+const IDLE_SHOWS: usize = 7;
 
 pub fn out_path(arg: Option<&str>) -> PathBuf {
     PathBuf::from(arg.unwrap_or("lamhix-bench.json"))
@@ -84,6 +86,22 @@ async fn measure(cx: &mut AsyncApp) -> String {
         }
     }
 
+    // Opening after it waited: hidden long enough to trim, so memory comes back on the way.
+    let mut idle_opens = Vec::new();
+    for _ in 0..IDLE_SHOWS {
+        cx.update(launcher::hide);
+        sleep(cx, 300).await;
+        crate::native::trim_memory();
+        sleep(cx, 2000).await;
+        cx.update(|cx| {
+            launcher::take_last_open(cx);
+            launcher::show(Instant::now(), cx);
+        });
+        if let Some(elapsed) = next_frame(cx).await {
+            idle_opens.push(ms(elapsed));
+        }
+    }
+
     let mut searches = Vec::new();
     for query in QUERIES {
         // The best of three: the first run warms caches no user waits on twice.
@@ -107,11 +125,13 @@ async fn measure(cx: &mut AsyncApp) -> String {
 
     let number = |v: Option<f64>| v.map_or("null".to_string(), |v| format!("{v:.2}"));
     format!(
-        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {},\n  \"private_memory_mb\": {},\n  \"idle_memory_mb\": {}\n}}",
+        "{{\n  \"os\": {:?},\n  \"apps\": {apps},\n  \"cold_open_ms\": {},\n  \"warm_open_median_ms\": {},\n  \"warm_open_max_ms\": {},\n  \"idle_open_median_ms\": {},\n  \"idle_open_max_ms\": {},\n  \"search_ms\": {{\n{}\n  }},\n  \"memory_mb\": {},\n  \"private_memory_mb\": {},\n  \"idle_memory_mb\": {}\n}}",
         std::env::consts::OS,
         number(cold.map(ms)),
         number(median(warm.clone())),
         number(warm.iter().copied().reduce(f64::max)),
+        number(median(idle_opens.clone())),
+        number(idle_opens.iter().copied().reduce(f64::max)),
         searches.join(",\n"),
         number(memory),
         number(private),
