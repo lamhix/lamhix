@@ -31,6 +31,7 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
     #[cfg(target_os = "macos")]
     {
         if visible {
+            crate::mac_windows::remember_front();
             // The window is a non-activating panel: it takes the keyboard while the app
             // you were in stays active, as with Spotlight, so focus and pastes go back there.
             window.activate_window();
@@ -54,7 +55,9 @@ pub fn prepare(window: &Window) {
 pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
     #[cfg(target_os = "windows")]
     return windows_impl::list_windows();
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    return crate::mac_windows::list();
+    #[cfg(all(unix, not(target_os = "macos")))]
     Vec::new()
 }
 
@@ -62,7 +65,9 @@ pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
 pub fn focus_window(id: u64) {
     #[cfg(target_os = "windows")]
     windows_impl::focus_window(id);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    crate::mac_windows::focus(id);
+    #[cfg(all(unix, not(target_os = "macos")))]
     let _ = id;
 }
 
@@ -70,7 +75,9 @@ pub fn focus_window(id: u64) {
 pub fn close_window(id: u64) {
     #[cfg(target_os = "windows")]
     windows_impl::close_window(id);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    crate::mac_windows::close(id);
+    #[cfg(all(unix, not(target_os = "macos")))]
     let _ = id;
 }
 
@@ -79,6 +86,8 @@ pub fn close_window(id: u64) {
 pub fn remember_front_window() {
     #[cfg(target_os = "windows")]
     windows_impl::remember_front_window();
+    #[cfg(target_os = "macos")]
+    crate::mac_windows::remember_front();
 }
 
 /// Whether Ctrl, Alt, Shift or Win/Cmd is down: a hotkey's own keys still are when it
@@ -92,11 +101,13 @@ pub fn modifiers_held() -> bool {
     false
 }
 
-/// Move the window that was in front before Lamhix showed. Windows only for now.
+/// Move the window that was in front before Lamhix showed. Not on Linux yet.
 pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     #[cfg(target_os = "windows")]
     windows_impl::place_previous_window(placement);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    crate::mac_windows::place_previous(placement);
+    #[cfg(all(unix, not(target_os = "macos")))]
     log::warn!("window layouts are not available on this platform yet ({placement:?})");
 }
 
@@ -530,11 +541,15 @@ pub fn accessibility_allowed() -> bool {
     true
 }
 
+/// Privacy & Security > Accessibility in System Settings, on macOS.
+pub const ACCESSIBILITY_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
 /// Open System Settings at Privacy & Security > Accessibility (macOS only).
 pub fn open_accessibility_settings() {
     #[cfg(target_os = "macos")]
     if let Err(err) = std::process::Command::new("open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .arg(ACCESSIBILITY_SETTINGS)
         .spawn()
     {
         log::warn!("could not open Accessibility settings: {err}");
@@ -576,33 +591,14 @@ pub fn clipboard_token() -> Option<u32> {
 
 #[cfg(target_os = "macos")]
 mod mac_pasteboard {
-    use std::ffi::{CStr, c_char, c_void};
-
-    #[link(name = "objc")]
-    unsafe extern "C" {
-        fn objc_getClass(name: *const c_char) -> *mut c_void;
-        fn sel_registerName(name: *const c_char) -> *mut c_void;
-        fn objc_msgSend();
-    }
+    use crate::objc::{class, send};
 
     /// `[[NSPasteboard generalPasteboard] changeCount]`: goes up with every copy.
     pub fn change_count() -> Option<u32> {
-        const CLASS: &CStr = c"NSPasteboard";
-        const GENERAL: &CStr = c"generalPasteboard";
-        const COUNT: &CStr = c"changeCount";
-        // SAFETY: both messages take no arguments and return a pointer and an NSInteger;
-        // AppKit is loaded (GPUI links it), and a missing class or object is checked.
+        // SAFETY: both methods take no arguments and return a pointer and an NSInteger.
         unsafe {
-            let get: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                std::mem::transmute(objc_msgSend as *const c_void);
-            let count: unsafe extern "C" fn(*mut c_void, *mut c_void) -> isize =
-                std::mem::transmute(objc_msgSend as *const c_void);
-            let class = objc_getClass(CLASS.as_ptr());
-            if class.is_null() {
-                return None;
-            }
-            let board = get(class, sel_registerName(GENERAL.as_ptr()));
-            (!board.is_null()).then(|| count(board, sel_registerName(COUNT.as_ptr())) as u32)
+            let board = send(class(c"NSPasteboard"), c"generalPasteboard", 0);
+            (!board.is_null()).then(|| send(board, c"changeCount", 0) as usize as u32)
         }
     }
 }

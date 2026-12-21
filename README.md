@@ -89,8 +89,8 @@ update it shows what is new.
 | `fo photos` (or `مجلد صور`) | Folders only, on the whole computer |
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed |
-| `w ` | Switch to an open window (Windows for now) |
-| `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows for now) |
+| `w ` | Switch to an open window (Windows, macOS) |
+| `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows, macOS) |
 | `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels them |
 | `kill chrome`, `port 3000` | End a program, or whatever listens on a port |
 | `lock`, `sleep`, `restart`, `قفل`, `إطفاء` | System commands (the risky ones ask for a second Enter) |

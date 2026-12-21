@@ -26,7 +26,11 @@ mod fix_layout;
 mod hotkey;
 mod ipc;
 mod launcher;
+#[cfg(target_os = "macos")]
+mod mac_windows;
 mod native;
+#[cfg(target_os = "macos")]
+mod objc;
 mod ocr;
 mod plugin_host;
 mod projects;

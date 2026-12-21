@@ -101,7 +101,10 @@ Mark each one ✅ or ❌, with a note if ❌.
     `[aliases]` `gh = "https://github.com"`, then type `gh`.
 33. Clipboard history (off by default on macOS and Linux): add `clipboard_history = true` to
     settings and restart Lamhix, copy three texts, type `clip `. Enter copies the old one back.
-34. `w ` (window switcher): expected empty on macOS and Linux for now; on Windows it lists windows.
+34. `w ` (window switcher) lists the open windows, the front one first (empty on Linux for
+    now). Enter goes to one, also a minimised one; Ctrl+K / Cmd+K, **Close window** closes
+    it. macOS: only windows of the current Space, and without Accessibility there is one row
+    that opens that setting.
 
 **Batch 3**
 
@@ -126,8 +129,11 @@ Mark each one ✅ or ❌, with a note if ❌.
 43. Ctrl+K / Cmd+K on a result opens the action panel; ↑ ↓ and Enter pick, Esc closes it.
     On an app: **Show in folder**, **Pin to top**. Pin one, open Lamhix with nothing typed:
     it is first with a ★. Unpin it again.
-44. `left half` etc.: expected "not available on this platform yet" in the log on macOS and
-    Linux for now.
+44. `left half`, `right two thirds`, `maximize`, `center`: the window you were in moves, clear
+    of the menu bar, dock and taskbar. `next display` with two displays. On macOS the log says
+    `window moved: true`, with where it should be and where it is; try Finder, a browser and
+    a window in full screen (a notification says to leave it first). On Linux the log says
+    it is not available yet.
 
 **Batch 4**
 

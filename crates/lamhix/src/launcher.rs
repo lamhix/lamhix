@@ -352,8 +352,12 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         }
         Action::Launch(app) => {
             hide(cx);
-            // Already open: go to it rather than open it again.
-            let windows = native::list_windows();
+            // Already open: go to it rather than open it again. macOS does that itself.
+            let windows = if cfg!(target_os = "macos") {
+                Vec::new()
+            } else {
+                native::list_windows()
+            };
             match lamhix_core::open_windows::of_app(&app.name, &windows) {
                 Some(window) => {
                     native::focus_window(window.id);
@@ -951,6 +955,20 @@ impl Launcher {
         self.icons = catalog.icons.clone();
         let sources = sources(catalog, &self.windows, self.processes.as_ref(), cx);
         self.items = results::build(&mut self.searcher, &query, &sources);
+        if self.windows.is_empty()
+            && lamhix_core::open_windows::is_mode(&query)
+            && !native::accessibility_allowed()
+        {
+            self.items = vec![
+                Item::new(
+                    "allow:accessibility",
+                    "Allow Lamhix to see your windows",
+                    Action::Open(native::ACCESSIBILITY_SETTINGS.into()),
+                )
+                .subtitle("System Settings > Privacy & Security > Accessibility")
+                .kind("Settings"),
+            ];
+        }
         // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
         if log::log_enabled!(log::Level::Debug) {
             let top: Vec<&str> = self

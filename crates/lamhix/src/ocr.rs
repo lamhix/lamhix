@@ -131,106 +131,23 @@ pub fn read_file(path: &std::path::Path) -> anyhow::Result<String> {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::ffi::{CStr, CString, c_char, c_void};
     use std::path::Path;
 
-    type Id = *mut c_void;
+    use crate::objc::{Id, Pool, class, items, responds, send, send2, string, text};
 
-    #[link(name = "objc")]
-    unsafe extern "C" {
-        fn objc_getClass(name: *const c_char) -> Id;
-        fn sel_registerName(name: *const c_char) -> Id;
-        fn objc_msgSend();
-        fn objc_autoreleasePoolPush() -> Id;
-        fn objc_autoreleasePoolPop(pool: Id);
-    }
     #[link(name = "Vision", kind = "framework")]
     unsafe extern "C" {}
-    #[link(name = "Foundation", kind = "framework")]
-    unsafe extern "C" {}
-
-    /// `[to name:with]` where the method takes one argument the size of a pointer, or none
-    /// (`with` is ignored then), and returns a pointer or an integer.
-    unsafe fn send(to: Id, name: &CStr, with: usize) -> Id {
-        // SAFETY: up to the caller: `to` is an object or null (which answers null), and has
-        // a method like this.
-        unsafe {
-            let send: unsafe extern "C" fn(Id, Id, usize) -> Id =
-                std::mem::transmute(objc_msgSend as *const c_void);
-            send(to, sel_registerName(name.as_ptr()), with)
-        }
-    }
-
-    /// The same for a method with two arguments.
-    unsafe fn send2(to: Id, name: &CStr, a: usize, b: usize) -> Id {
-        // SAFETY: as for `send`.
-        unsafe {
-            let send: unsafe extern "C" fn(Id, Id, usize, usize) -> Id =
-                std::mem::transmute(objc_msgSend as *const c_void);
-            send(to, sel_registerName(name.as_ptr()), a, b)
-        }
-    }
-
-    /// A method that takes a selector and answers yes or no, or takes a flag.
-    unsafe fn responds(to: Id, method: &CStr) -> bool {
-        // SAFETY: every object has respondsToSelector:.
-        unsafe {
-            let send: unsafe extern "C" fn(Id, Id, Id) -> bool =
-                std::mem::transmute(objc_msgSend as *const c_void);
-            send(
-                to,
-                sel_registerName(c"respondsToSelector:".as_ptr()),
-                sel_registerName(method.as_ptr()),
-            )
-        }
-    }
-
-    unsafe fn string(text: &str) -> Id {
-        let text = CString::new(text).unwrap_or_default();
-        // SAFETY: NSString copies the bytes.
-        unsafe {
-            let class = objc_getClass(c"NSString".as_ptr());
-            send(class, c"stringWithUTF8String:", text.as_ptr() as usize)
-        }
-    }
-
-    unsafe fn text(string: Id) -> String {
-        // SAFETY: the bytes live as long as the string, which the pool still holds.
-        unsafe {
-            let bytes = send(string, c"UTF8String", 0) as *const c_char;
-            if bytes.is_null() {
-                return String::new();
-            }
-            CStr::from_ptr(bytes).to_string_lossy().into_owned()
-        }
-    }
-
-    unsafe fn items(array: Id) -> Vec<Id> {
-        // SAFETY: up to the caller: `array` is an NSArray or null.
-        unsafe {
-            let count = send(array, c"count", 0) as usize;
-            (0..count)
-                .map(|i| send(array, c"objectAtIndex:", i))
-                .collect()
-        }
-    }
 
     pub fn read_file(path: &Path) -> anyhow::Result<String> {
-        // SAFETY: the pool is popped on this thread after everything made in it is done
-        // with; what is allocated here is released.
-        unsafe {
-            let pool = objc_autoreleasePoolPush();
-            let result = recognize(path);
-            objc_autoreleasePoolPop(pool);
-            result
-        }
+        let _pool = Pool::new();
+        // SAFETY: what is made there is gone before the pool is.
+        unsafe { recognize(path) }
     }
 
     unsafe fn recognize(path: &Path) -> anyhow::Result<String> {
         // SAFETY: the methods exist since macOS 10.15 (GPUI needs that too), except the
         // ones checked for; a missing class is null, which answers null to everything.
         unsafe {
-            let class = |name: &CStr| objc_getClass(name.as_ptr());
             let url = send(
                 class(c"NSURL"),
                 c"fileURLWithPath:",
@@ -278,7 +195,7 @@ mod mac {
             }
             let list = send(request, c"supportedRecognitionLanguagesAndReturnError:", 0);
             let supported: Vec<String> = items(list).into_iter().map(|s| text(s)).collect();
-            let locale = objc_getClass(c"NSLocale".as_ptr());
+            let locale = class(c"NSLocale");
             let mut wanted: Vec<String> = items(send(locale, c"preferredLanguages", 0))
                 .into_iter()
                 .map(|s| text(s))
@@ -298,8 +215,7 @@ mod mac {
             if chosen.is_empty() {
                 return;
             }
-            let class = objc_getClass(c"NSMutableArray".as_ptr());
-            let languages = send(class, c"array", 0);
+            let languages = send(class(c"NSMutableArray"), c"array", 0);
             for tag in chosen {
                 send(languages, c"addObject:", string(tag) as usize);
             }

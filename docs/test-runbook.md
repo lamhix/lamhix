@@ -191,8 +191,8 @@ asks. macOS needs **Accessibility** for the app that runs the script, Linux `xdo
 or `wtype` (Wayland). It checks the snippet paste, the action panel
 (`interactive-panel.png`), pin/unpin (`PIN_APP=…` to choose the app; Calculator on macOS,
 Files on Linux), adding a snippet in the settings screen, a script command and, last, a
-3-second timer. Window layouts and the window switcher are Windows only for now, so they are
-not in this run.
+3-second timer. Window layouts and the window switcher are not in this run: try them by
+hand (34 and 44 in `testing.md`).
 
 On macOS every key waits for Lamhix to be the front app (up to 3 s) and the run stops
 instead of pressing keys anywhere else; it also stops at once if Accessibility is missing.

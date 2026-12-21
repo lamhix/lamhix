@@ -72,6 +72,25 @@ pub fn place(placement: Placement, work: Rect, current: Rect) -> Rect {
     }
 }
 
+/// Which of `displays` a window is on: the one with most of it, or the nearest where it is
+/// on none.
+pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
+    // How far two ranges overlap; below zero, how far apart they are.
+    let shared = |a: i32, a_len: i32, b: i32, b_len: i32| -> i64 {
+        i64::from((a + a_len).min(b + b_len)) - i64::from(a.max(b))
+    };
+    let fit = |display: &Rect| {
+        let across = shared(window.x, window.width, display.x, display.width);
+        let down = shared(window.y, window.height, display.y, display.height);
+        if across > 0 && down > 0 {
+            across * down
+        } else {
+            across.min(0) + down.min(0)
+        }
+    };
+    (0..displays.len()).max_by_key(|i| fit(&displays[*i]))
+}
+
 /// Where the launcher's top edge rests, in logical pixels: on the screen's middle line,
 /// so the search field sits where the eye already is and the results open
 /// downwards. Pulled up only as far as needed to keep `margin` between the window and the
@@ -147,6 +166,21 @@ mod tests {
             place(AlmostMaximize, WORK, WINDOW),
             Rect::new(96, 52, 1728, 936)
         );
+    }
+
+    #[test]
+    fn a_window_is_on_the_display_with_most_of_it() {
+        let displays = [
+            Rect::new(-1280, 0, 1280, 800),
+            Rect::new(0, 0, 1920, 1080),
+            Rect::new(1920, 0, 1000, 1000),
+        ];
+        assert_eq!(display_of(WINDOW, &displays), Some(1));
+        let across = Rect::new(-600, 100, 1000, 600);
+        assert_eq!(display_of(across, &displays), Some(0));
+        let lost = Rect::new(5000, 100, 300, 300);
+        assert_eq!(display_of(lost, &displays), Some(2));
+        assert_eq!(display_of(WINDOW, &[]), None);
     }
 
     #[test]
