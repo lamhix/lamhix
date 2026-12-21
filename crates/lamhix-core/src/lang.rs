@@ -89,6 +89,7 @@ impl Words {
 /// What each key of a keyboard layout types, as the US QWERTY key in the same place.
 pub struct Keyboard {
     pub language: String,
+    /// What it types (lowercase) and the US key: a capital or "?" where Shift is held.
     /// Longest first: on the Arabic keyboard one key types "لا".
     pub keys: Vec<(String, char)>,
 }
@@ -196,7 +197,7 @@ impl Languages {
             let mut chars = key.chars();
             match (chars.next(), chars.next()) {
                 (Some(c), None) if c.is_ascii() && !typed.is_empty() => {
-                    keys.push((typed.to_lowercase(), c.to_ascii_lowercase()));
+                    keys.push((typed.to_lowercase(), c));
                 }
                 _ => {
                     return Err(format!(

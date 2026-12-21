@@ -4,7 +4,10 @@
 //! "ؤاقخةث" is what "chrome" looks like on an Arabic keyboard, "срщьу" on a Russian one.
 //! [`query_variants`] turns such a query back into what the keys spelled in US QWERTY, and
 //! maps words for apps in other languages ("إعدادات", "حاسبة") to the English app names
-//! they mean. The keyboards and words come from the language files (see `lang.rs`).
+//! they mean. [`fix`] turns whole text into what the other keyboard would have typed, both
+//! ways. The keyboards and words come from the language files (see `lang.rs`).
+
+use crate::lang::Keyboard;
 
 /// Unify spellings that people type interchangeably: alef forms, taa marbuta, alef maqsura,
 /// and drop tatweel and short vowels.
@@ -67,11 +70,187 @@ fn respell(text: &str, keys: &[(String, char)]) -> Option<String> {
         let (prefix, key) = keys
             .iter()
             .find(|(prefix, _)| rest.starts_with(prefix.as_str()))?;
-        out.push(*key);
         rest = &rest[prefix.len()..];
+        if prefix == LAM_ALEF && is_g_and_h(&out, next_key(rest, keys)) {
+            out.push_str("gh");
+        } else {
+            out.push(key.to_ascii_lowercase());
+        }
         used_layout = true;
     }
     used_layout.then_some(out)
+}
+
+/// One key (B) on the Arabic keyboard, and also what G then H type: "light" and "library"
+/// both come out with it.
+const LAM_ALEF: &str = "لا";
+
+/// The US key that types what `rest` starts with, if it is a letter.
+fn next_key(rest: &str, keys: &[(String, char)]) -> Option<char> {
+    let first = rest.chars().next()?;
+    let key = if first.is_ascii_alphabetic() {
+        first
+    } else {
+        keys.iter().find(|(typed, _)| rest.starts_with(typed))?.1
+    };
+    key.is_ascii_alphabetic().then(|| key.to_ascii_lowercase())
+}
+
+/// Whether [`LAM_ALEF`] after `before` stands for "gh" rather than "b", as English spells:
+/// night, high, eight, laugh, though; but library, about, double, doubt.
+fn is_g_and_h(before: &str, next: Option<char>) -> bool {
+    let mut back = before.chars().rev().map(|c| c.to_ascii_lowercase());
+    let (last, second, third) = (back.next(), back.next(), back.next());
+    match last {
+        Some('i') => {
+            next == Some('t')
+                || second == Some('e')
+                || (next.is_none() && matches!(second, Some('h' | 's' | 'n')))
+        }
+        Some('u') => match second {
+            Some('a') => !matches!(next, Some('u' | 'r')),
+            Some('o') => next != Some('l') && !(third == Some('d') && next == Some('t')),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// `text` as it would read had the other keyboard been on: Latin letters become the
+/// language you also type in, and that language's letters become Latin. `installed` is
+/// whatever the system says about the keyboards you have, for picking between languages.
+/// `None` when nothing in it changes.
+pub fn fix(text: &str, installed: &str) -> Option<String> {
+    let keyboards = &crate::lang::get().keyboards;
+    let latin = text.chars().filter(char::is_ascii_alphabetic).count();
+    // How much of the text each keyboard could have typed.
+    let typed = |keyboard: &Keyboard| {
+        text.chars()
+            .filter(|c| !c.is_ascii())
+            .filter(|c| {
+                let c = c.to_lowercase().to_string();
+                keyboard.keys.iter().any(|(typed, _)| *typed == c)
+            })
+            .count()
+    };
+    let (count, other) = keyboards
+        .iter()
+        .map(|keyboard| (typed(keyboard), keyboard))
+        .rev()
+        .max_by_key(|(count, _)| *count)?;
+    let fixed = if count > latin {
+        to_latin(text, &other.keys)
+    } else if latin > 0 {
+        let installed = installed.to_lowercase();
+        let yours = keyboards
+            .iter()
+            .filter_map(|k| Some((installed.find(&k.language.to_lowercase())?, k)))
+            .min_by_key(|(at, _)| *at)
+            .map(|(_, k)| k);
+        from_latin(text, &yours.or(keyboards.first())?.keys)
+    } else {
+        return None;
+    };
+    (fixed != text).then_some(fixed)
+}
+
+/// The keys a US keyboard has under Shift, beside the letters.
+const SHIFTED: [(char, char); 21] = [
+    ('`', '~'),
+    ('1', '!'),
+    ('2', '@'),
+    ('3', '#'),
+    ('4', '$'),
+    ('5', '%'),
+    ('6', '^'),
+    ('7', '&'),
+    ('8', '*'),
+    ('9', '('),
+    ('0', ')'),
+    ('-', '_'),
+    ('=', '+'),
+    ('[', '{'),
+    (']', '}'),
+    ('\\', '|'),
+    (';', ':'),
+    ('\'', '"'),
+    (',', '<'),
+    ('.', '>'),
+    ('/', '?'),
+];
+
+fn shift(key: char) -> char {
+    SHIFTED
+        .iter()
+        .find(|(plain, _)| *plain == key)
+        .map_or(key.to_ascii_uppercase(), |(_, shifted)| *shifted)
+}
+
+fn unshift(key: char) -> char {
+    SHIFTED
+        .iter()
+        .find(|(_, shifted)| *shifted == key)
+        .map_or(key.to_ascii_lowercase(), |(plain, _)| *plain)
+}
+
+/// What the US keyboard types with the same keys. What isn't on the layout stays.
+fn to_latin(text: &str, keys: &[(String, char)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        // Compared one character at a time: lowercasing can change a text's length.
+        let found = keys.iter().find_map(|(typed, key)| {
+            let mut chars = rest.chars();
+            typed
+                .chars()
+                .all(|t| chars.next().is_some_and(|c| c.to_lowercase().eq([t])))
+                .then_some((typed.as_str(), *key, chars.as_str()))
+        });
+        let Some((typed, key, after)) = found else {
+            out.push(first);
+            rest = &rest[first.len_utf8()..];
+            continue;
+        };
+        rest = after;
+        if typed == LAM_ALEF && is_g_and_h(&out, next_key(rest, keys)) {
+            out.push_str("gh");
+        } else if first.is_uppercase() {
+            out.push(shift(key));
+        } else {
+            out.push(key);
+        }
+    }
+    out
+}
+
+/// What the layout types with the keys that spell `text` on the US keyboard.
+fn from_latin(text: &str, keys: &[(String, char)]) -> String {
+    let typed_by = |key: char| {
+        keys.iter()
+            .find(|(_, k)| *k == key)
+            .map(|(t, _)| t.as_str())
+    };
+    let has_case = keys.iter().any(|(typed, _)| typed.to_uppercase() != *typed);
+    // Caps Lock changes nothing on a keyboard without capital letters.
+    let letters = || text.chars().filter(char::is_ascii_alphabetic);
+    let caps_lock = !has_case && letters().count() > 1 && letters().all(|c| c.is_ascii_uppercase());
+    let mut out = String::with_capacity(text.len() * 2);
+    for c in text.chars() {
+        let key = if caps_lock { c.to_ascii_lowercase() } else { c };
+        let plain = unshift(key);
+        if let Some(typed) = typed_by(key) {
+            out.push_str(typed);
+        } else if let Some(typed) = typed_by(plain)
+            && plain != key
+            // A capital letter, or a letter under a symbol ("Ж" is Shift and ";").
+            && (typed.to_uppercase() != typed || key.is_ascii_alphabetic())
+        {
+            out.push_str(&typed.to_uppercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -83,6 +262,48 @@ mod tests {
         assert_eq!(query_variants("ؤاقخةث"), vec!["chrome"]);
         // "لا" is one key: b.
         assert_eq!(query_variants("لاقشرث"), vec!["brave"]);
+    }
+
+    #[test]
+    fn tells_gh_from_b_on_the_arabic_keyboard() {
+        let keys = &crate::lang::get().keyboards[0].keys;
+        for word in [
+            "light", "night", "high", "weigh", "eight", "neighbor", "laugh", "laughing", "taught",
+            "though", "thought", "enough", "library", "about", "double", "trouble", "doubt",
+            "github", "brave", "job", "auburn",
+        ] {
+            assert_eq!(to_latin(&from_latin(word, keys), keys), word);
+        }
+        assert_eq!(query_variants("مهلاف"), vec!["light"]);
+    }
+
+    #[test]
+    fn fixes_text_typed_on_the_other_keyboard() {
+        let installed = "English Arabic";
+        let fixed = |text: &str| fix(text, installed).unwrap();
+        assert_eq!(fixed("hgsghl ugd;l"), "السلام عليكم");
+        assert_eq!(fixed("lvpfh K ;dt hgphg?"), "مرحبا ، كيف الحال؟");
+        assert_eq!(fixed("Hpl]"), "أحمد");
+        assert_eq!(fixed("HGSGHL"), "السلام");
+        assert_eq!(fixed("ؤاقخةث"), "chrome");
+        assert_eq!(fixed("اخص شقث غخع؟"), "how are you?");
+        assert_eq!(fixed("أثممخ"), "Hello");
+        // Lines, digits and what no key types stay as they are.
+        assert_eq!(fixed("hgsghl\n12 🙂"), "السلام\n12 🙂");
+        assert_eq!(fix("12 + 3 🙂", installed), None);
+        assert_eq!(fix("", installed), None);
+    }
+
+    #[test]
+    fn picks_the_keyboard_you_have() {
+        assert_eq!(fix("ghbdtn", "English, Russian").unwrap(), "привет");
+        assert_eq!(fix("Ghbdtn", "Russian Arabic").unwrap(), "Привет");
+        assert_eq!(fix("GHBDTN", "Russian").unwrap(), "ПРИВЕТ");
+        assert_eq!(fix("ghbdtn", "English Arabic").unwrap()[..2], *"ل");
+        assert_eq!(fix("Руддщ", "").unwrap(), "Hello");
+        assert_eq!(fix(":bpym", "Russian").unwrap(), "Жизнь");
+        assert_eq!(fix("Жизнь", "Russian").unwrap(), ":bpym");
+        assert_eq!(fix("kalhmera", "Greek").unwrap(), "καλημερα");
     }
 
     #[test]

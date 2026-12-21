@@ -1,8 +1,10 @@
 # Hotkeys and short names of single results: set from the action panel, used in another
-# app, turned down when taken, and shown in the settings. Uses its own test window, and
-# presses keys only while that window or the test copy is in front (about 40 seconds).
+# app, turned down when taken, and shown in the settings. Then fixing text typed with the
+# wrong keyboard layout, in place, with the clipboard left as it was. Uses its own test window, and
+# presses keys only while that window or the test copy is in front (about 50 seconds).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-hotkeys.ps1
-param([string]$Exe = "", [string]$Out = "")
+# -Part hotkeys or -Part fix runs one half.
+param([string]$Exe = "", [string]$Out = "", [ValidateSet("all", "hotkeys", "fix")][string]$Part = "all")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
 if (-not $Out) { $Out = "$Root\target\test-shots" }
@@ -20,8 +22,17 @@ function Focus-Form {
     if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
 }
 function Press([string]$Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 900 }
-function Form-Text { ((Get-Content $state -Encoding UTF8 | Select-Object -Skip 1) -join " ").Trim() }
+function Form-Text {
+    # Empty while the window is writing it: look again.
+    for ($i = 0; $i -lt 5; $i++) {
+        $lines = @(Get-Content $state -Encoding UTF8 -ErrorAction SilentlyContinue)
+        if ($lines.Count -gt 1) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    (($lines | Select-Object -Skip 1) -join " ").Trim()
+}
 $script:fails = 0
+$copiedBefore = [System.Windows.Forms.Clipboard]::GetText()
 function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     if (-not $Ok) { $script:fails++ }
     "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
@@ -30,6 +41,7 @@ function Settings-Have([string]$Line) { (Get-Content $script:TestSettings -Encod
 function Last-Results { (Select-String -Path $log -Pattern "results for .*" | Select-Object -Last 1).Matches[0].Value }
 Focus-Form
 
+if ($Part -ne "fix") {
 # The last two actions are "Set hotkey..." and "Set short name...".
 Send-Lamhix $Exe "sig" "^k{UP}{UP}{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-record.png"
@@ -54,8 +66,9 @@ Send-Lamhix $Exe "qq" ""
 Result "short name" ((Settings-Have '"snippet:stamp" = "qq"') -and (Last-Results) -match 'results for "qq": stamp') (Last-Results)
 & $Exe hide
 
-# Settings: the Hotkeys section, one right of General; its suggestion is the last row.
-Send-Lamhix $Exe "" "^,{RIGHT}{UP}{ENTER}"
+# Settings: the Hotkeys section, one right of General; its suggestions come last,
+# the clipboard history and fixing text.
+Send-Lamhix $Exe "" "^,{RIGHT}{UP}{UP}{ENTER}"
 Send-LamhixKeys "^%+{F9}"; Start-Sleep -Milliseconds 300
 Save-LamhixWindow "$Out\hotkeys-settings.png"
 Result "set in the settings" (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F9"') "hotkeys-settings.png"
@@ -78,6 +91,44 @@ Press "^%+{F7}"
 $b = (Get-Content $state -TotalCount 1) -split ","
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Result "window layout" ([math]::Abs(([int]$b[0] + [int]$b[2]) - ($wa.X + $wa.Width / 2)) -le 10) "rect $($b -join ',')"
+
+}
+if ($Part -ne "hotkeys") {
+$text = [IO.File]::ReadAllText($script:TestSettings)
+if ($text -notmatch '(?m)^\[hotkeys\]') { $text += "`n[hotkeys]`n" }
+$text = $text -replace '(?m)^\[hotkeys\]\r?\n', "[hotkeys]`n`"cmd:fixlayout`" = `"Ctrl+Alt+Shift+F6`"`n"
+[IO.File]::WriteAllText($script:TestSettings, $text, (New-Object Text.UTF8Encoding $false))
+Send-Lamhix $Exe "" ""; & $Exe hide
+# Text typed with the wrong layout on, selected and fixed in place, both ways, while a file
+# is on the clipboard. (Arabic by code: Windows PowerShell reads this file as ANSI.)
+function From-Codes([int[]]$Codes) { [string]::new([char[]]$Codes) }
+$salam = From-Codes 0x627, 0x644, 0x633, 0x644, 0x627, 0x645
+$chrome = From-Codes 0x624, 0x627, 0x642, 0x62E, 0x629, 0x62B
+function Fix-Text([string]$Typed) {
+    Focus-Form
+    [System.Windows.Forms.Clipboard]::SetText($Typed)
+    Press "^{HOME}^+{END}^v"
+    $files = New-Object System.Collections.Specialized.StringCollection
+    [void]$files.Add($script:TestSettings)
+    [System.Windows.Forms.Clipboard]::SetFileDropList($files)
+    Press "^{HOME}^+{END}"
+    Press "^%+{F6}"
+    Start-Sleep -Milliseconds 600
+    Form-Text
+}
+$fixed = Fix-Text "hgsghl"
+Result "fix to Arabic" ($fixed -eq $salam) "hgsghl became $fixed"
+$fixed = Fix-Text $chrome
+Result "fix to English" ($fixed -eq "chrome") "became $fixed"
+$files = [System.Windows.Forms.Clipboard]::GetFileDropList()
+Result "clipboard kept" ($files.Count -eq 1 -and $files[0] -eq $script:TestSettings) "the copied file is still there: $files"
+$clips = Get-Content "$env:APPDATA\lamhix-test\clipboard.json" -Raw -Encoding UTF8
+Result "not in the history" (-not $clips.Contains($salam)) "fixed text is not recorded as copied"
+# Nothing selected: nothing changes.
+Press "^{END}"; Press "^%+{F6}"; Start-Sleep 1
+Result "nothing selected" ((Form-Text) -eq "chrome") "still $(Form-Text); a notification says to select text first"
+}
+if ($copiedBefore) { [System.Windows.Forms.Clipboard]::SetText($copiedBefore) }
 
 Stop-Process -Id $form.Id -ErrorAction SilentlyContinue
 Get-TestLamhix | Stop-Process -Force

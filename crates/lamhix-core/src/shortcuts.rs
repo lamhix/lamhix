@@ -26,7 +26,7 @@ impl Shortcuts<'_> {
 }
 
 /// Commands the settings screen offers a hotkey for before you have set any.
-pub const SUGGESTED: &[&str] = &["mode:clipboard"];
+pub const SUGGESTED: &[&str] = &["mode:clipboard", "cmd:fixlayout"];
 
 /// Whether `item` is something you come back to, not a one-off answer (a sum, a clip).
 pub fn allowed(item: &Item) -> bool {

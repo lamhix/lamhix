@@ -41,6 +41,7 @@ messages = ["رسائل", "الرسائل"]
 
 # Lamhix's commands, by id (see crates/lamhix-core/src/commands.rs).
 [commands]
+"cmd:fixlayout" = ["تصليح الكتابة", "صلح الكتابة", "لغة غلط", "كتابة غلط", "تصليح النص"]
 "layout:left" = ["نص يسار", "النصف الأيسر", "يسار"]
 "layout:right" = ["نص يمين", "النصف الأيمن", "يمين"]
 "layout:top" = ["النصف العلوي", "فوق"]
@@ -206,12 +207,14 @@ translate = ["ترجم"]                           # "ترجم مرحبا"
 password = ["كلمة", "باسورد"]
 
 # What each key of the Arabic keyboard types, as the US QWERTY key in the same place,
-# so "ؤاقخةث" (typed with the Arabic layout still on) finds Chrome.
+# so "ؤاقخةث" (typed with the Arabic layout still on) finds Chrome, and selected text typed
+# in the wrong layout can be fixed. This is the Windows one, which macOS calls "Arabic – PC"
+# (its plain "Arabic" has some letters elsewhere). A capital letter or shifted symbol means Shift is held.
 [keyboard]
 "لا" = "b"
-"لأ" = "g"
-"لإ" = "t"
-"لآ" = "b"
+"لأ" = "G"
+"لإ" = "T"
+"لآ" = "B"
 "ض" = "q"
 "ص" = "w"
 "ث" = "e"
@@ -230,7 +233,7 @@ password = ["كلمة", "باسورد"]
 "ب" = "f"
 "ل" = "g"
 "ا" = "h"
-"أ" = "h"
+"أ" = "H"
 "ت" = "j"
 "ن" = "k"
 "م" = "l"
@@ -241,10 +244,34 @@ password = ["كلمة", "باسورد"]
 "ؤ" = "c"
 "ر" = "v"
 "ى" = "n"
-"آ" = "n"
+"آ" = "N"
 "ة" = "m"
 "و" = ","
 "ز" = "."
 "ظ" = "/"
 "ذ" = "`"
-"إ" = "y"
+"إ" = "Y"
+"؟" = "?"
+"،" = "K"
+"؛" = "P"
+"ـ" = "J"
+"×" = "O"
+"÷" = "I"
+"/" = "L"
+"[" = "F"
+"]" = "D"
+"<" = "{"
+">" = "}"
+"{" = "V"
+"}" = "C"
+"(" = ")"
+")" = "("
+"\u064E" = "Q"
+"\u064B" = "W"
+"\u064F" = "E"
+"\u064C" = "R"
+"\u0650" = "A"
+"\u064D" = "S"
+"\u0652" = "X"
+"\u0651" = "~"
+"~" = "Z"

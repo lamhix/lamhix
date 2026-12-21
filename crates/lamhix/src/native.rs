@@ -152,6 +152,7 @@ mod mac_keys {
     /// kVK_ANSI_V: the V key's position; with Command held, macOS reads it as Cmd+V in
     /// non-Latin layouts too.
     const KEY_V: u16 = 9;
+    const KEY_C: u16 = 8;
     const FLAG_COMMAND: u64 = 1 << 20;
     /// Shift, Control, Option and Command.
     const FLAGS_ANY: u64 = (1 << 17) | (1 << 18) | (1 << 19) | FLAG_COMMAND;
@@ -180,12 +181,29 @@ mod mac_keys {
             );
             return;
         }
+        command(KEY_V);
+    }
+
+    pub fn copy() {
+        if trusted() {
+            command(KEY_C);
+        } else {
+            log::warn!("could not copy: Accessibility is not allowed for Lamhix");
+            super::notify(
+                "Lamhix can't read the selection yet".into(),
+                "Allow Lamhix in System Settings > Privacy & Security > Accessibility.".into(),
+            );
+        }
+    }
+
+    /// Press Command and a key.
+    fn command(key: u16) {
         unsafe {
             let source = CGEventSourceCreate(HID_SYSTEM_STATE);
             for down in [true, false] {
-                let event = CGEventCreateKeyboardEvent(source, KEY_V, down);
+                let event = CGEventCreateKeyboardEvent(source, key, down);
                 if event.is_null() {
-                    log::warn!("could not paste: no key event");
+                    log::warn!("could not press a key: no key event");
                     break;
                 }
                 CGEventSetFlags(event, FLAG_COMMAND);
@@ -328,6 +346,121 @@ pub fn paste_keystroke() {
     }
 }
 
+/// Press the copy shortcut in the app in front. Linux reads [`primary_selection`] instead.
+pub fn copy_keystroke() {
+    #[cfg(target_os = "windows")]
+    windows_impl::copy_keystroke();
+    #[cfg(target_os = "macos")]
+    mac_keys::copy();
+}
+
+/// The text selected in the app in front, on X11 and Wayland (needs `xclip`, `xsel` or
+/// `wl-paste`). `None` elsewhere.
+pub fn primary_selection() -> Option<String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let tools: &[(&str, &[&str])] = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            &[("wl-paste", &["--primary", "--no-newline"])]
+        } else {
+            &[
+                ("xclip", &["-o", "-selection", "primary"]),
+                ("xsel", &["-o", "-p"]),
+            ]
+        };
+        for (program, args) in tools {
+            match std::process::Command::new(program).args(*args).output() {
+                Ok(output) => {
+                    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+                    return (output.status.success() && !text.is_empty()).then_some(text);
+                }
+                Err(err) => log::warn!("could not read the selection ({program}): {err}"),
+            }
+        }
+    }
+    None
+}
+
+/// Whether the app in front is a terminal, where the copy shortcut without a selection
+/// stops the running program, and text can't be replaced anyway. Known on Windows only.
+pub fn terminal_in_front() -> bool {
+    #[cfg(target_os = "windows")]
+    return windows_impl::terminal_in_front();
+    #[cfg(not(target_os = "windows"))]
+    false
+}
+
+/// What the system says about the keyboards the user has, in their order: English names of
+/// their languages, among whatever else. Empty when it can't tell. Runs a program on macOS
+/// and Linux, so call it off the UI thread.
+pub fn keyboards_installed() -> String {
+    #[cfg(target_os = "windows")]
+    return windows_impl::keyboards_installed();
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("defaults")
+        .args(["read", "com.apple.HIToolbox", "AppleEnabledInputSources"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let ask = |program: &str, args: &[&str]| {
+            std::process::Command::new(program)
+                .args(args)
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                .unwrap_or_default()
+        };
+        let layouts = ask(
+            "gsettings",
+            &["get", "org.gnome.desktop.input-sources", "sources"],
+        ) + &ask("setxkbmap", &["-query"]);
+        // xkb calls them by country or language code.
+        let names: Vec<&str> = layouts
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter_map(|code| match code {
+                "ara" | "ar" | "iq" | "sy" | "ma" | "eg" | "dz" => Some("Arabic"),
+                "ru" => Some("Russian"),
+                "gr" => Some("Greek"),
+                _ => None,
+            })
+            .collect();
+        names.join(" ")
+    }
+}
+
+/// What was on the clipboard, to put back after using it for something else.
+pub enum SavedClipboard {
+    /// Every format as the apps wrote it, so files and formatted text survive.
+    #[cfg(target_os = "windows")]
+    Raw(windows_impl::RawClipboard),
+    #[cfg(not(target_os = "windows"))]
+    Item(Option<gpui::ClipboardItem>),
+}
+
+pub fn save_clipboard(cx: &mut App) -> SavedClipboard {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = cx;
+        SavedClipboard::Raw(windows_impl::save_clipboard())
+    }
+    #[cfg(not(target_os = "windows"))]
+    SavedClipboard::Item(cx.read_from_clipboard())
+}
+
+pub fn restore_clipboard(saved: SavedClipboard, cx: &mut App) {
+    match saved {
+        #[cfg(target_os = "windows")]
+        SavedClipboard::Raw(raw) => {
+            let _ = cx;
+            windows_impl::restore_clipboard(raw);
+        }
+        #[cfg(not(target_os = "windows"))]
+        SavedClipboard::Item(Some(item)) => cx.write_to_clipboard(item),
+        #[cfg(not(target_os = "windows"))]
+        SavedClipboard::Item(None) => {}
+    }
+}
+
 /// Whether Lamhix may send key presses to other apps: macOS asks for Accessibility (for
 /// pasting and snippet keywords); other systems need no permission.
 pub fn accessibility_allowed() -> bool {
@@ -370,13 +503,48 @@ pub fn screen_scale() -> f32 {
     2.
 }
 
-/// Changes whenever the clipboard does, where the system offers that cheaply (Windows);
-/// `None` means "unknown, read it and compare".
+/// Changes whenever the clipboard does, where the system offers that cheaply (Windows and
+/// macOS); `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
     #[cfg(target_os = "windows")]
     return Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() });
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    return mac_pasteboard::change_count();
+    #[cfg(all(unix, not(target_os = "macos")))]
     None
+}
+
+#[cfg(target_os = "macos")]
+mod mac_pasteboard {
+    use std::ffi::{CStr, c_char, c_void};
+
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    /// `[[NSPasteboard generalPasteboard] changeCount]`: goes up with every copy.
+    pub fn change_count() -> Option<u32> {
+        const CLASS: &CStr = c"NSPasteboard";
+        const GENERAL: &CStr = c"generalPasteboard";
+        const COUNT: &CStr = c"changeCount";
+        // SAFETY: both messages take no arguments and return a pointer and an NSInteger;
+        // AppKit is loaded (GPUI links it), and a missing class or object is checked.
+        unsafe {
+            let get: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let count: unsafe extern "C" fn(*mut c_void, *mut c_void) -> isize =
+                std::mem::transmute(objc_msgSend as *const c_void);
+            let class = objc_getClass(CLASS.as_ptr());
+            if class.is_null() {
+                return None;
+            }
+            let board = get(class, sel_registerName(GENERAL.as_ptr()));
+            (!board.is_null()).then(|| count(board, sel_registerName(COUNT.as_ptr())) as u32)
+        }
+    }
 }
 
 /// Whether the app that copied asked clipboard tools not to keep it (password managers do).
@@ -676,9 +844,198 @@ mod windows_impl {
     }
 
     pub fn paste_keystroke() {
+        control(windows::Win32::UI::Input::KeyboardAndMouse::VK_V);
+    }
+
+    pub fn copy_keystroke() {
+        control(windows::Win32::UI::Input::KeyboardAndMouse::VK_C);
+    }
+
+    pub fn terminal_in_front() -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        let front = unsafe { GetForegroundWindow() };
+        // The console window that cmd and PowerShell run in, and Windows Terminal.
+        let mut class = [0u16; 64];
+        let length = unsafe { GetClassNameW(front, &mut class) }.max(0) as usize;
+        let class = String::from_utf16_lossy(&class[..length]);
+        if ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"].contains(&class.as_str()) {
+            return true;
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(front, Some(&mut pid)) };
+        let name = process_name(pid).unwrap_or_default().to_lowercase();
+        [
+            "mintty",
+            "alacritty",
+            "wezterm-gui",
+            "kitty",
+            "putty",
+            "hyper",
+            "tabby",
+        ]
+        .contains(&name.as_str())
+    }
+
+    pub fn keyboards_installed() -> String {
+        use windows::Win32::Globalization::{
+            GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SENGLISHLANGUAGENAME,
+        };
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL};
+        use windows::core::PCWSTR;
+        let mut layouts = [HKL::default(); 32];
+        let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) }.max(0) as usize;
+        let names: Vec<String> = layouts[..count.min(layouts.len())]
+            .iter()
+            .filter_map(|layout| {
+                // The low word of a layout is its language.
+                let language = layout.0 as usize as u32 & 0xFFFF;
+                let (mut locale, mut name) = ([0u16; 85], [0u16; 128]);
+                // SAFETY: buffers with their lengths; the locale name comes back
+                // null-terminated.
+                let length = unsafe {
+                    if LCIDToLocaleName(language, Some(&mut locale), 0) == 0 {
+                        return None;
+                    }
+                    GetLocaleInfoEx(
+                        PCWSTR(locale.as_ptr()),
+                        LOCALE_SENGLISHLANGUAGENAME,
+                        Some(&mut name),
+                    )
+                };
+                (length > 1).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
+            })
+            .collect();
+        names.join(" ")
+    }
+
+    /// The clipboard's formats and their bytes.
+    #[derive(Default)]
+    pub struct RawClipboard(Vec<(u32, Vec<u8>)>);
+
+    /// Past this, putting it back isn't worth the wait and memory.
+    const MAX_SAVED: usize = 128 << 20;
+
+    /// The clipboard, open until dropped.
+    struct Open;
+    impl Open {
+        /// Another app may be using it: worth a few tries.
+        fn new() -> Option<Self> {
+            use windows::Win32::System::DataExchange::OpenClipboard;
+            for _ in 0..10 {
+                if unsafe { OpenClipboard(None) }.is_ok() {
+                    return Some(Self);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            log::warn!("the clipboard is in use by another app");
+            None
+        }
+    }
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = unsafe { windows::Win32::System::DataExchange::CloseClipboard() };
+        }
+    }
+
+    pub fn save_clipboard() -> RawClipboard {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::{EnumClipboardFormats, GetClipboardData};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        let mut saved = Vec::new();
+        let mut total = 0;
+        let Some(_open) = Open::new() else {
+            return RawClipboard::default();
+        };
+        let mut format = 0;
+        // SAFETY: the clipboard is open; each handle is memory for the formats kept here,
+        // and is only read, within its size, while locked.
+        unsafe {
+            loop {
+                format = EnumClipboardFormats(format);
+                if format == 0 {
+                    break;
+                }
+                // Handles to drawing objects (bitmap, metafiles, palette, an app's own),
+                // which Windows makes again from the other formats.
+                if matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF) {
+                    continue;
+                }
+                let Ok(handle) = GetClipboardData(format) else {
+                    continue;
+                };
+                let memory = HGLOBAL(handle.0);
+                let size = GlobalSize(memory);
+                total += size;
+                if total > MAX_SAVED {
+                    log::info!("the clipboard is too big to put back");
+                    return RawClipboard::default();
+                }
+                let data = GlobalLock(memory);
+                if data.is_null() {
+                    continue;
+                }
+                saved.push((
+                    format,
+                    std::slice::from_raw_parts(data as *const u8, size).to_vec(),
+                ));
+                let _ = GlobalUnlock(memory);
+            }
+        }
+        RawClipboard(saved)
+    }
+
+    pub fn restore_clipboard(saved: RawClipboard) {
+        use windows::Win32::System::DataExchange::{EmptyClipboard, RegisterClipboardFormatW};
+        use windows::core::w;
+        if saved.0.is_empty() {
+            return;
+        }
+        let Some(_open) = Open::new() else { return };
+        unsafe {
+            let _ = EmptyClipboard();
+            for (format, data) in &saved.0 {
+                put(*format, data);
+            }
+            // It is in the Win+V history already.
+            put(
+                RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")),
+                &0u32.to_le_bytes(),
+            );
+        }
+    }
+
+    /// Put one format on the clipboard, which is open and emptied by us.
+    unsafe fn put(format: u32, data: &[u8]) {
+        use windows::Win32::Foundation::{GlobalFree, HANDLE};
+        use windows::Win32::System::DataExchange::SetClipboardData;
+        use windows::Win32::System::Memory::{
+            GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        };
+        // SAFETY: the copy fits the memory just made for it, which belongs to the
+        // clipboard once it takes it and is freed here if it doesn't.
+        unsafe {
+            let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1)) else {
+                return;
+            };
+            let target = GlobalLock(memory);
+            if !target.is_null() {
+                std::ptr::copy_nonoverlapping(data.as_ptr(), target as *mut u8, data.len());
+                let _ = GlobalUnlock(memory);
+                if SetClipboardData(format, Some(HANDLE(memory.0))).is_ok() {
+                    return;
+                }
+            }
+            let _ = GlobalFree(Some(memory));
+        }
+    }
+
+    /// Press Ctrl and a key.
+    fn control(letter: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-            SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LMENU, VK_RMENU, VK_V,
+            SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LMENU, VK_RMENU,
         };
         let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
             r#type: INPUT_KEYBOARD,
@@ -699,8 +1056,8 @@ mod windows_impl {
             key(VK_LMENU, true),
             key(VK_RMENU, true),
             key(VK_CONTROL, false),
-            key(VK_V, false),
-            key(VK_V, true),
+            key(letter, false),
+            key(letter, true),
             key(VK_CONTROL, true),
         ];
         unsafe {

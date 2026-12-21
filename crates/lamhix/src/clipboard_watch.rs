@@ -19,6 +19,8 @@ struct ClipboardHistory {
     enabled: bool,
     last_token: Option<u32>,
     last_text: Option<String>,
+    /// Lamhix itself is using the clipboard (see `fix_layout`).
+    paused: bool,
 }
 impl Global for ClipboardHistory {}
 
@@ -31,6 +33,7 @@ pub fn init(enabled: bool, cx: &mut App) {
         enabled: false,
         last_token: None,
         last_text: None,
+        paused: false,
     });
     set_enabled(enabled, cx);
     // Runs even while history is off (then it only checks the flag), so turning it on in
@@ -67,8 +70,35 @@ pub fn set_enabled(enabled: bool, cx: &mut App) {
     }
 }
 
+/// Don't record what is copied from now until [`resume`].
+pub fn pause(cx: &mut App) {
+    if cx.has_global::<ClipboardHistory>() {
+        // Something copied a moment ago still counts.
+        poll(cx);
+        cx.global_mut::<ClipboardHistory>().paused = true;
+    }
+}
+
+/// Record again. What is on the clipboard now was there before.
+pub fn resume(cx: &mut App) {
+    if !cx.has_global::<ClipboardHistory>() {
+        return;
+    }
+    let text = match native::clipboard_token() {
+        Some(_) => None,
+        None => cx.read_from_clipboard().and_then(|item| item.text()),
+    };
+    let state = cx.global_mut::<ClipboardHistory>();
+    state.last_token = native::clipboard_token();
+    if text.is_some() {
+        state.last_text = text;
+    }
+    state.paused = false;
+}
+
 fn poll(cx: &mut App) {
-    if !cx.global::<ClipboardHistory>().enabled {
+    let state = cx.global::<ClipboardHistory>();
+    if !state.enabled || state.paused {
         return;
     }
     let token = native::clipboard_token();

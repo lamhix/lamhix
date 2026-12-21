@@ -305,6 +305,19 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             hide(cx);
             lamhix_core::commands::run_system(*command)
         }
+        Action::Run(Command::FixLayout) => {
+            // In Lamhix itself, what is typed there is what needs fixing.
+            match typed(cx).filter(|_| is_visible(cx)) {
+                Some(text) => {
+                    let installed = native::keyboards_installed();
+                    if let Some(fixed) = lamhix_core::layouts::fix(&text, &installed) {
+                        search(fixed, pressed_at, cx);
+                    }
+                }
+                None => crate::fix_layout::run(cx),
+            }
+            Ok(())
+        }
         Action::Script(run) if run.output != lamhix_core::script_commands::Output::Show => {
             hide(cx);
             run_script_hidden(run.clone(), cx);
@@ -1551,6 +1564,17 @@ impl Launcher {
             Command::Place(placement) => {
                 self.hide(window, cx);
                 native::place_previous_window(placement);
+            }
+            Command::FixLayout => {
+                self.hide(window, cx);
+                // Give focus a moment to return to the app the text is in.
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    cx.update(crate::fix_layout::run);
+                })
+                .detach();
             }
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);

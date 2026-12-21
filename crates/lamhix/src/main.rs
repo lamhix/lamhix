@@ -21,6 +21,7 @@ mod clipboard_watch;
 mod config;
 mod expander;
 mod file_index;
+mod fix_layout;
 mod hotkey;
 mod ipc;
 mod launcher;

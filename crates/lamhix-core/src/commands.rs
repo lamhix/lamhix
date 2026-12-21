@@ -27,6 +27,8 @@ pub enum Command {
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
+    /// Fix the text selected in the app in front, typed with the wrong keyboard layout on.
+    FixLayout,
     /// Look for a newer release and install it.
     CheckForUpdates,
     /// The welcome tour, again.
@@ -296,6 +298,21 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["clipboard", "paste", "copied"],
         glyph: "📋",
         target: Target::Mode(crate::clipboard::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:fixlayout",
+        title: "Fix Wrong Keyboard Layout",
+        subtitle: "Select the text first. Best with a hotkey of its own",
+        keywords: &[
+            "fix layout",
+            "wrong keyboard",
+            "wrong language",
+            "convert layout",
+            "respell",
+        ],
+        glyph: "⇄",
+        target: Target::Run(Command::FixLayout),
         confirm: false,
     },
     Spec {

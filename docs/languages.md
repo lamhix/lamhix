@@ -80,10 +80,13 @@ translate = ["traducir"]            # "traducir hola"
 password = ["contraseña"]
 
 # For a script that isn't Latin: what each key types, as the US QWERTY key in the
-# same place, so a search typed with your layout still on finds what the keys spelled.
+# same place, so a search typed with your layout still on finds what the keys spelled,
+# and Fix Wrong Keyboard Layout works both ways. Capitals of your letters are worked out;
+# write a capital or a shifted symbol only for other things Shift types.
 [keyboard]
 "й" = "q"
 "ц" = "w"
+"№" = "#"
 ```
 
 ## Checking it

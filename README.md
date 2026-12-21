@@ -78,6 +78,7 @@ update it shows what is new.
 | `5 km to mi`, `72 f in c`, `1.5 gb to mb`, `90 min to h` | Unit conversion |
 | `100 usd to eur`, `50 دينار بالدولار` | Currency conversion with daily rates |
 | `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
+| `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
 | `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
 | `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
 | `clip ` (or `حافظة `) | Clipboard history: the last 200 texts you copied, Enter pastes (on by default on Windows; turn it on in settings elsewhere) |
