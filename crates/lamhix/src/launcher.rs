@@ -1908,6 +1908,8 @@ impl Launcher {
         });
         let card = div()
             .id("action-panel")
+            // Clicks and hovering stay in it, and don't reach the row below.
+            .occlude()
             .w(px(280.))
             .p_1()
             .flex()
