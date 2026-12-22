@@ -25,8 +25,12 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
   [GPUI](https://github.com/zed-industries/gpui), the framework behind the Zed editor.
 - **Light.** Under 2 MB of memory while it waits in the background on Windows.
 - **Everything built in.** Calculator, units, currencies, emoji, clipboard history,
-  snippets that expand in any app, window layouts, timers, colour and text tools. No store
-  to browse first.
+  snippets that expand in any app, text copied straight off the screen, window layouts,
+  timers, colour and text tools. No store to browse first.
+- **Your whole desk in a word.** Save the windows you work with as a workspace, and one
+  word or hotkey opens them all again, each in its place.
+- **Goes where you go.** One file takes your settings, snippets, hotkeys, workspaces and
+  scripts to another computer, also from Windows to a Mac.
 - **Yours to extend.** Any script becomes a command. Extensions talk to Lamhix over plain
   JSON lines, so you can write one in Python, PowerShell, Node, Rust or anything else.
 - **Speaks your language.** Search typed with the wrong keyboard layout still on is
@@ -71,39 +75,68 @@ update it shows what is new.
 
 ## What you can type
 
+### Find and open
+
 | Type | Get |
 |---|---|
 | An app's name, or a few letters of it | The app; the ones you open often rise to the top |
-| `(2^10 + 24) * 3`, `sqrt(2)`, `2*pi` | The answer on top; Enter copies it |
-| `5 km to mi`, `72 f in c`, `1.5 gb to mb`, `90 min to h` | Unit conversion |
-| `100 usd to eur`, `50 دينار بالدولار` | Currency conversion with daily rates |
-| `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
-| `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
-| `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
-| `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
-| `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
-| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
-| `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
-| `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
 | `f invoice` | Files and folders by name: your home folder, other disks (Windows), and folders anywhere else |
 | `fo photos` (or `مجلد صور`) | Folders only, on the whole computer |
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed |
-| `w ` | Switch to an open window (Windows, macOS) |
+| `bluetooth`, `display`, `wifi` | That page of the system settings |
+| `yt lofi`, `gh gpui`, `wiki rust`, `maps cafe` | Search that site; anything ends with a web search row |
+| `jira 123` | Your own quicklinks: an address with what you typed in place of `{query}` |
+
+### Answers
+
+| Type | Get |
+|---|---|
+| `(2^10 + 24) * 3`, `sqrt(2)`, `2*pi` | The answer on top; Enter copies it |
+| `5 km to mi`, `72 f in c`, `1.5 gb to mb`, `90 min to h` | Unit conversion |
+| `100 usd to eur`, `50 دينار بالدولار` | Currency conversion with daily rates |
+| `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
+| `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
+| `#ff8800`, `rgb(…)`, `hsl(…)` | The colour in every format, with a swatch |
+| `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English |
+| `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
+| `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
+
+### Copy, paste and type
+
+| Type | Get |
+|---|---|
+| `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
+| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
+| `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
+| `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
+| `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
+
+### Windows
+
+| Type | Get |
+|---|---|
 | `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (Windows, macOS) |
+| `w ` | Switch to an open window (Windows, macOS) |
 | `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows, macOS) |
+
+### Your computer
+
+| Type | Get |
+|---|---|
 | `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels them |
 | `kill chrome`, `port 3000` | End a program, or whatever listens on a port |
 | `lock`, `sleep`, `restart`, `قفل`, `إطفاء` | System commands (the risky ones ask for a second Enter) |
 | `volume up`, `mute`, `dark mode`, `الوضع الليلي` | Sound and light / dark appearance |
-| `bluetooth`, `display`, `wifi` | That page of the system settings |
-| `yt lofi`, `gh gpui`, `wiki rust`, `maps cafe` | Search that site; anything ends with a web search row |
-| `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English |
-| `#ff8800`, `rgb(…)`, `hsl(…)` | The colour in every format, with a swatch |
-| `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
-| `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
-| `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
-| `jira 123` | Your own quicklinks: an address with what you typed in place of `{query}` |
+
+### Other languages
+
+| Type | Get |
+|---|---|
+| `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
+| `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
+
+### Keys
 
 | Key | Action |
 |---|---|
