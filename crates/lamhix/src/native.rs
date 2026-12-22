@@ -764,6 +764,21 @@ mod mac_pasteboard {
                 .any(|kind| MARKS.contains(&text(kind).as_str()))
         }
     }
+
+    /// The app in front, by name and by its file's name.
+    pub fn front_app() -> Vec<String> {
+        let _pool = Pool::new();
+        // SAFETY: an NSRunningApplication or null, whose properties are strings and a URL.
+        unsafe {
+            let app = send(crate::mac_windows::workspace(), c"frontmostApplication", 0);
+            let path = text(send(send(app, c"bundleURL", 0), c"path", 0));
+            let file = path.rsplit('/').next().unwrap_or_default();
+            vec![
+                text(send(app, c"localizedName", 0)),
+                file.trim_end_matches(".app").to_string(),
+            ]
+        }
+    }
 }
 
 /// Whether the app that copied asked clipboard tools not to keep it (password managers do).
@@ -774,6 +789,43 @@ pub fn clipboard_is_private() -> bool {
     return mac_pasteboard::is_private();
     #[cfg(all(unix, not(target_os = "macos")))]
     false
+}
+
+/// Whether the app that copied asked for it not to leave this computer.
+pub fn clipboard_stays_here() -> bool {
+    #[cfg(target_os = "windows")]
+    return windows_impl::clipboard_stays_here();
+    #[cfg(not(target_os = "windows"))]
+    false
+}
+
+/// The app that copied what is on the clipboard, by the names it may go by. Empty where
+/// that can't be told.
+pub fn clipboard_source() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    return windows_impl::clipboard_source();
+    #[cfg(target_os = "macos")]
+    return mac_pasteboard::front_app();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Vec::new()
+}
+
+/// What this computer is called, to tell it from others.
+pub fn computer_name() -> String {
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+    // "Sam's MacBook Pro", as in System Settings; the network's name is "Sams-MacBook-Pro".
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let name = std::fs::read_to_string("/etc/hostname").ok();
+    name.map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Computer".into())
 }
 
 #[cfg(target_os = "windows")]
@@ -1417,6 +1469,76 @@ mod windows_impl {
             let format = RegisterClipboardFormatW(name);
             format != 0 && IsClipboardFormatAvailable(format).is_ok()
         })
+    }
+
+    /// Set to 0 by apps whose copies Windows shouldn't send to your other computers either.
+    pub fn clipboard_stays_here() -> bool {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::{GetClipboardData, RegisterClipboardFormatW};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        use windows::core::w;
+        // Not known: then it stays.
+        let Some(_open) = Open::new() else {
+            return true;
+        };
+        // SAFETY: the clipboard is open, and the memory is read within its size while locked.
+        unsafe {
+            let format = RegisterClipboardFormatW(w!("CanUploadToCloudClipboard"));
+            let Ok(handle) = GetClipboardData(format) else {
+                return false;
+            };
+            let memory = HGLOBAL(handle.0);
+            if GlobalSize(memory) < 4 {
+                return false;
+            }
+            let data = GlobalLock(memory) as *const u32;
+            if data.is_null() {
+                return false;
+            }
+            let allowed = data.read_unaligned();
+            let _ = GlobalUnlock(memory);
+            allowed == 0
+        }
+    }
+
+    /// The program that owns the clipboard, or is in front when it didn't say.
+    pub fn clipboard_source() -> Vec<String> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::DataExchange::GetClipboardOwner;
+        use windows::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        use windows::core::PWSTR;
+        // SAFETY: plain questions; the buffer is as long as said and the handle is closed.
+        let path = unsafe {
+            let window = GetClipboardOwner().unwrap_or_else(|_| GetForegroundWindow());
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return Vec::new();
+            };
+            let mut buffer = [0u16; 1024];
+            let mut length = buffer.len() as u32;
+            let read = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut length,
+            );
+            let _ = CloseHandle(process);
+            if read.is_err() {
+                return Vec::new();
+            }
+            std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize]))
+        };
+        path.file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .into_iter()
+            .collect()
     }
 
     /// Windows 11 rounds normal windows but not borderless pop-ups; ask for it.

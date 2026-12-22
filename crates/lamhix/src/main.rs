@@ -21,6 +21,7 @@ mod catalog;
 mod clip_images;
 mod clipboard_watch;
 mod config;
+mod devices;
 mod expander;
 mod file_index;
 mod fix_layout;
@@ -60,7 +61,8 @@ use gpui::{App, QuitMode};
 fn main() {
     let started = Instant::now();
     env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("lamhix=info,lamhix_core=info"),
+        env_logger::Env::default()
+            .default_filter_or("lamhix=info,lamhix_core=info,lamhix_link=info"),
     )
     .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -126,6 +128,7 @@ fn main() {
                 cx,
             );
             if bench.is_none() {
+                devices::init(cx);
                 hotkey::init(cx);
                 expander::init(cx);
             }

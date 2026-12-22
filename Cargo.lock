@@ -3592,6 +3592,7 @@ dependencies = [
  "image",
  "interprocess",
  "lamhix-core",
+ "lamhix-link",
  "log",
  "notify-rust",
  "raw-window-handle",

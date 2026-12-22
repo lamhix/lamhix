@@ -24,6 +24,11 @@ pub struct Settings {
     pub accent: String,
     /// Keep clipboard history. Unset: on where private copies can be detected (Windows).
     pub clipboard_history: Option<bool>,
+    /// Send what is copied to the paired computers. Unset: on where private copies can be
+    /// detected (Windows and macOS).
+    pub share_copies: Option<bool>,
+    /// Apps whose copies are never sent, separated by commas.
+    pub share_not_from: String,
     /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
     pub aliases: BTreeMap<String, String>,
     /// Hotkeys for results, by id: `"cmd:lock" = "Ctrl+Alt+L"` (see `shortcuts`).
@@ -52,6 +57,8 @@ impl Default for Settings {
             theme: "system".into(),
             accent: "olive".into(),
             clipboard_history: None,
+            share_copies: None,
+            share_not_from: String::new(),
             aliases: BTreeMap::new(),
             hotkeys: BTreeMap::new(),
             short_names: BTreeMap::new(),
@@ -84,6 +91,11 @@ accent = "olive"
 # Keep a history of the text, images and files you copy (type "clip " to search it).
 # Unset means on for Windows, which skips copies password managers mark private.
 # clipboard_history = true
+
+# With another computer paired (Settings > Clipboard): send it the text you copy, except
+# from these apps. Unset means on for Windows and macOS.
+# share_copies = true
+# share_not_from = "KeePassXC, Signal"
 
 # Look for new versions of Lamhix and install them while it is hidden (on unless set to
 # false). "Check for Updates" in Lamhix and `lamhix update` work either way.

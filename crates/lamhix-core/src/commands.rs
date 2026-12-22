@@ -27,6 +27,10 @@ pub enum Command {
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
+    /// Paste what was copied last on another computer.
+    PasteFromDevice,
+    /// Stop or go on sending what is copied here to the other computers.
+    ToggleSharing,
     /// Save everything you set up in one file, for another computer.
     ExportSettings,
     /// Pick such a file and show what is in it.
@@ -109,6 +113,14 @@ const fn layout(
         target: Target::Run(Command::Place(placement)),
         confirm: false,
     }
+}
+
+/// Whether it is only of use with another computer paired.
+pub fn needs_device(spec: &Spec) -> bool {
+    matches!(
+        spec.target,
+        Target::Run(Command::PasteFromDevice | Command::ToggleSharing)
+    )
 }
 
 /// Whether this system can do it.
@@ -356,6 +368,49 @@ pub const COMMANDS: &[Spec] = &[
         glyph: "🧹",
         target: Target::Run(Command::ClearClipboard),
         confirm: true,
+    },
+    Spec {
+        id: "cmd:pastefromdevice",
+        title: "Paste from Other Computer",
+        subtitle: "What you copied there last. Best with a hotkey of its own",
+        keywords: &[
+            "paste from device",
+            "paste from mac",
+            "paste from windows",
+            "remote clipboard",
+        ],
+        glyph: "⇤",
+        target: Target::Run(Command::PasteFromDevice),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:sharecopies",
+        title: "Pause or Resume Sharing Copies",
+        subtitle: "Whether your other computers get what you copy here",
+        keywords: &[
+            "share copies",
+            "pause clipboard",
+            "stop sharing",
+            "sync clipboard",
+        ],
+        glyph: "⏯",
+        target: Target::Run(Command::ToggleSharing),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:connectdevice",
+        title: "Connect Another Computer",
+        subtitle: "What you copy on one can then be pasted on the other",
+        keywords: &[
+            "pair",
+            "connect device",
+            "devices",
+            "universal clipboard",
+            "link computer",
+        ],
+        glyph: "⇄",
+        target: Target::Run(Command::OpenSettings(Some("devices"))),
+        confirm: false,
     },
     Spec {
         id: "cmd:welcome",

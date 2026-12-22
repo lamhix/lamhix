@@ -52,7 +52,8 @@ impl Section {
             }
             Section::Clipboard => {
                 "The text, images and files you copy. Type clip and a space to search them; pin what \
-                 you want to keep from there (Actions)."
+                 you want to keep from there (Actions). Tab shows what you copied on your other \
+                 computers."
             }
             Section::Snippets => {
                 "Text you paste often. Type its name, or ; to list them, and Enter pastes it; in \
@@ -238,10 +239,21 @@ pub const FIELDS: &[Field] = &[
         section: Section::Clipboard,
         key: "clipboard_history",
         label: "Clipboard history",
-        help: "Keep your last 200 copies, on this computer only. What password managers mark \
-               as secret is skipped on Windows and macOS.",
+        help: "Keep your last 200 copies on this computer. What password managers \
+               mark as secret is skipped on Windows and macOS.",
         kind: Kind::Toggle {
             default: cfg!(windows),
+        },
+        extension: None,
+    },
+    Field {
+        section: Section::Clipboard,
+        key: "share_copies",
+        label: "Send what I copy",
+        help: "Text you copy here goes to your other computers. What password managers mark \
+               as secret never does.",
+        kind: Kind::Toggle {
+            default: cfg!(any(windows, target_os = "macos")),
         },
         extension: None,
     },

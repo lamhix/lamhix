@@ -2,7 +2,8 @@
 //!
 //! The app watches the clipboard and calls [`History::push`]; this module stores and
 //! searches. Saved to `<data dir>/lamhix/clipboard.json`, with images as files in the
-//! `clipboard` folder beside it (the app writes those, see [`ClipImage`]).
+//! `clipboard` folder beside it (the app writes those, see [`ClipImage`]). What is copied on
+//! a paired computer has a history of its own ([`History::of_device`]).
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,8 @@ pub const PREFIX: &str = "clip ";
 pub const MAX_CLIPS: usize = 200;
 /// Longer copies (a whole file, a log) are skipped.
 const MAX_CHARS: usize = 100_000;
+/// Rows of another computer's history have ids that start with this, then whose it is.
+const DEVICE_ID: &str = "clip:@";
 /// Images take disk space: the oldest leave first past either of these.
 const MAX_IMAGES: usize = 60;
 const MAX_IMAGE_BYTES: u64 = 200 << 20;
@@ -67,6 +70,11 @@ impl ClipImage {
     pub fn tile(&self) -> Option<PathBuf> {
         self.path(2)
     }
+}
+
+/// Whether a row is something copied on another computer.
+pub fn is_from_device(id: &str) -> bool {
+    id.starts_with(DEVICE_ID)
 }
 
 /// Where copied images are kept.
@@ -177,6 +185,8 @@ pub struct History {
     path: Option<PathBuf>,
     /// Images that left the history and whose files are still there.
     left: Vec<ClipImage>,
+    /// Goes before every id, so the same copy in two histories is two rows.
+    prefix: String,
 }
 
 /// What [`History::snapshot`] hands over to be written off the UI thread.
@@ -202,7 +212,23 @@ impl History {
             clips: clips.into_iter().map(Clip::with_id).collect(),
             path,
             left: Vec::new(),
+            prefix: String::new(),
         }
+    }
+
+    /// What was copied on the paired computer `device`.
+    pub fn of_device(device: &str, path: Option<PathBuf>) -> Self {
+        let mut history = Self::load(path);
+        history.prefix = format!("{DEVICE_ID}{device}:");
+        for clip in &mut history.clips {
+            clip.id = clip.id.replacen("clip:", &history.prefix, 1);
+        }
+        history
+    }
+
+    /// Whether the row with this id is from here.
+    pub fn has(&self, id: &str) -> bool {
+        self.clips.iter().any(|clip| clip.id == id)
     }
 
     pub fn clips(&self) -> &[Clip] {
@@ -212,6 +238,9 @@ impl History {
     /// Record a copy. Returns whether the history changed. A repeat moves to the top and
     /// stays pinned if it was.
     pub fn push(&mut self, mut clip: Clip) -> bool {
+        if !self.prefix.is_empty() {
+            clip.id = clip.id.replacen("clip:", &self.prefix, 1);
+        }
         if !clip.is_worth_keeping() || self.clips.first().is_some_and(|c| c.id == clip.id) {
             return false;
         }
@@ -348,6 +377,12 @@ fn is_kind(clip: &Clip, word: &str) -> Option<bool> {
     }
 }
 
+/// Whether a query lists the clipboard history.
+pub fn is_mode(query: &str) -> bool {
+    let words = &crate::lang::get().words.clipboard;
+    crate::lang::after_word(query, &[PREFIX.trim()], words).is_some()
+}
+
 /// Clipboard rows for a query that starts with [`PREFIX`]; `None` for other queries.
 /// Pinned ones come first until something is searched for.
 pub fn search(searcher: &mut Searcher, query: &str, clips: &[Clip], now: u64) -> Option<Vec<Item>> {
@@ -459,6 +494,31 @@ mod tests {
             height: 1080,
             bytes,
         }
+    }
+
+    #[test]
+    fn the_same_copy_on_two_computers_is_two_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mac.json");
+        let (mut here, mut there) = (
+            History::default(),
+            History::of_device("1234", Some(path.clone())),
+        );
+        for history in [&mut here, &mut there] {
+            assert!(history.push(Clip::text("same", 1)));
+        }
+        let (own, other) = (here.clips()[0].id(), there.clips()[0].id().to_string());
+        assert_ne!(own, other);
+        assert!(!is_from_device(own) && is_from_device(&other));
+        assert!(!here.has(&other) && there.has(&other));
+        // A repeat moves up instead of being a second row, also after a restart.
+        there.push(Clip::text("another", 2));
+        there.snapshot().save().unwrap();
+        let mut there = History::of_device("1234", Some(path));
+        assert!(there.has(&other));
+        there.push(Clip::text("same", 3));
+        assert_eq!(there.clips().len(), 2);
+        assert_eq!(there.clips()[0].id(), other);
     }
 
     #[test]

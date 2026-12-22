@@ -45,6 +45,8 @@ actions!(
     [
         SelectNext,
         SelectPrev,
+        NextList,
+        PrevList,
         Confirm,
         Dismiss,
         Quit,
@@ -152,10 +154,10 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("down", SelectNext, Some(CONTEXT)),
         KeyBinding::new("ctrl-n", SelectNext, Some(CONTEXT)),
-        KeyBinding::new("tab", SelectNext, Some(CONTEXT)),
+        KeyBinding::new("tab", NextList, Some(CONTEXT)),
         KeyBinding::new("up", SelectPrev, Some(CONTEXT)),
         KeyBinding::new("ctrl-p", SelectPrev, Some(CONTEXT)),
-        KeyBinding::new("shift-tab", SelectPrev, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PrevList, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(CONTEXT)),
         KeyBinding::new("escape", Dismiss, Some(CONTEXT)),
         KeyBinding::new(primary!("r"), Rescan, Some(CONTEXT)),
@@ -253,6 +255,7 @@ fn sources<'a>(
     results::Sources {
         search_engine: &settings.search_engine,
         clips: crate::clipboard_watch::clips(cx),
+        paired: crate::devices::any_paired(cx),
         windows,
         processes,
         aliases: &settings.aliases,
@@ -325,6 +328,15 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         Action::Run(command) if command.is_system() => {
             hide(cx);
             lamhix_core::commands::run_system(*command)
+        }
+        Action::Run(Command::PasteFromDevice) => {
+            hide(cx);
+            crate::devices::paste_latest(cx);
+            Ok(())
+        }
+        Action::Run(Command::ToggleSharing) => {
+            crate::devices::toggle_sharing(cx);
+            Ok(())
         }
         Action::Run(Command::ScreenText) => {
             let shown = is_visible(cx);
@@ -689,6 +701,8 @@ pub struct Launcher {
     windows: Vec<lamhix_core::open_windows::OpenWindow>,
     /// The windows open now, as a workspace to save, when the query asks for workspaces.
     arrangement: Vec<Spot>,
+    /// The paired computer whose copies the clipboard history shows; `None`: this one.
+    device: Option<String>,
     /// Running programs and ports, taken when the query asks for them.
     processes: Option<lamhix_core::processes::Snapshot>,
     scroll: UniformListScrollHandle,
@@ -760,6 +774,22 @@ impl Launcher {
                     this.refresh(cx)
                 }
             }),
+            // A computer came or went, or something was copied there.
+            cx.observe_global::<crate::devices::Devices>(|this, cx| {
+                let devices = crate::devices::paired(cx);
+                if !devices.iter().any(|d| Some(&d.id) == this.device.as_ref()) {
+                    this.device = None;
+                }
+                let query = this.input.read(cx).text().to_owned();
+                // Not under open actions: they are about a row.
+                if this.visible
+                    && this.output.is_none()
+                    && this.panel.is_none()
+                    && clipboard::is_mode(&query)
+                {
+                    this.refresh_in_place(cx);
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
                     this.was_active = true;
@@ -783,6 +813,7 @@ impl Launcher {
             panel: None,
             windows: Vec::new(),
             arrangement: Vec::new(),
+            device: None,
             processes: None,
             scroll: UniformListScrollHandle::new(),
             visible: show,
@@ -833,7 +864,9 @@ impl Launcher {
         crate::config::reload_if_changed(cx);
         crate::script_runner::reload_if_changed(cx);
         crate::plugin_host::reload_if_changed(cx);
+        crate::devices::wake(cx);
         self.settings = None;
+        self.device = None;
         self.output = None;
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
@@ -980,10 +1013,15 @@ impl Launcher {
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
-        let sources = results::Sources {
+        let mut sources = results::Sources {
             arrangement: &self.arrangement,
             ..sources(catalog, &self.windows, self.processes.as_ref(), cx)
         };
+        if let Some(device) = &self.device
+            && clipboard::is_mode(&query)
+        {
+            sources.clips = crate::devices::clips(device, cx);
+        }
         self.items = results::build(&mut self.searcher, &query, &sources);
         if self.windows.is_empty()
             && self.arrangement.is_empty()
@@ -1394,6 +1432,47 @@ impl Launcher {
         }
     }
 
+    /// The lists of the clipboard history, while more than one can be shown.
+    fn clip_lists(&self, cx: &App) -> Vec<crate::devices::Paired> {
+        if self.output.is_none() && clipboard::is_mode(self.input.read(cx).text()) {
+            crate::devices::paired(cx)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn show_list(&mut self, device: Option<String>, cx: &mut Context<Self>) {
+        self.device = device;
+        self.refresh(cx);
+    }
+
+    /// Tab: the clipboard history's next list, or the next row where there is one list.
+    fn next_list(&mut self, _: &NextList, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_list(1, cx) {
+            self.select_next(&SelectNext, window, cx);
+        }
+    }
+
+    fn prev_list(&mut self, _: &PrevList, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.step_list(-1, cx) {
+            self.select_prev(&SelectPrev, window, cx);
+        }
+    }
+
+    fn step_list(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let devices = self.clip_lists(cx);
+        if devices.is_empty() || self.panel.is_some() {
+            return false;
+        }
+        let lists: Vec<Option<String>> = std::iter::once(None)
+            .chain(devices.into_iter().map(|device| Some(device.id)))
+            .collect();
+        let now = lists.iter().position(|list| *list == self.device);
+        let next = (now.unwrap_or(0) as isize + by).rem_euclid(lists.len() as isize);
+        self.show_list(lists[next as usize].clone(), cx);
+        true
+    }
+
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
             let count = panel.actions.len().max(1);
@@ -1618,7 +1697,11 @@ impl Launcher {
                 return;
             }
             Action::DeleteClip(id) => {
-                crate::clipboard_watch::remove(id, cx);
+                if clipboard::is_from_device(id) {
+                    crate::devices::remove_clip(id, cx);
+                } else {
+                    crate::clipboard_watch::remove(id, cx);
+                }
                 let selected = self.selected;
                 self.refresh(cx);
                 // Stay where it was, to go through a list.
@@ -1628,7 +1711,11 @@ impl Launcher {
                 return;
             }
             Action::PinClip(id, pinned) => {
-                crate::clipboard_watch::set_pinned(id, *pinned, cx);
+                if clipboard::is_from_device(id) {
+                    crate::devices::set_pinned(id, *pinned, cx);
+                } else {
+                    crate::clipboard_watch::set_pinned(id, *pinned, cx);
+                }
                 self.refresh_in_place(cx);
                 return;
             }
@@ -1670,6 +1757,12 @@ impl Launcher {
             Action::Launch(app) => lamhix_core::launch(app),
             Action::Open(target) => lamhix_core::open_target(target),
             Action::Copy(text) => {
+                use crate::clipboard_watch::{Own, is_own};
+                if clipboard::is_from_device(&item.id) {
+                    is_own(text, Own::FromDevice, cx);
+                } else if item.id == "tool:password" {
+                    is_own(text, Own::Secret, cx);
+                }
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 Ok(())
             }
@@ -1716,6 +1809,11 @@ impl Launcher {
                 self.run_script(run.clone(), window, cx);
                 self.catalog
                     .update(cx, |catalog, _| catalog.record_launch(&item.id));
+                return;
+            }
+            Action::Paste(text) if clipboard::is_from_device(&item.id) => {
+                self.hide(window, cx);
+                crate::devices::paste(text.clone(), cx);
                 return;
             }
             Action::Paste(text) => {
@@ -2058,6 +2156,14 @@ impl Launcher {
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.input.update(cx, |input, cx| input.clear(cx));
+            }
+            Command::PasteFromDevice => {
+                self.hide(window, cx);
+                crate::devices::paste_latest(cx);
+            }
+            Command::ToggleSharing => {
+                self.hide(window, cx);
+                crate::devices::toggle_sharing(cx);
             }
             Command::ExportSettings => self.export_settings(window, cx),
             Command::ImportSettings => self.import_settings(window, cx),
@@ -2572,6 +2678,95 @@ fn title_case(word: &str) -> String {
 }
 
 impl Launcher {
+    /// Above the clipboard history: this computer, and each paired one.
+    fn render_lists(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let devices = self.clip_lists(cx);
+        if devices.is_empty() {
+            return None;
+        }
+        let t = theme::get();
+        let tab = |ix: usize, name: String, connected: bool, id: Option<String>, here: bool| {
+            div()
+                .id(("clip-list", ix))
+                .h(px(26.))
+                .max_w(px(220.))
+                .px_2p5()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .rounded(px(7.))
+                .cursor_pointer()
+                .text_color(rgb(if here { t.text } else { t.muted }))
+                .when(here, |tab| tab.bg(rgba(t.selected)))
+                .when(!here, |tab| tab.hover(|tab| tab.bg(rgba(t.hover))))
+                .on_click(cx.listener(move |this, _, _, cx| this.show_list(id.clone(), cx)))
+                .when(ix > 0, |tab| {
+                    // Lit while it is connected.
+                    let colour = if connected { t.fast } else { t.faint };
+                    tab.child(
+                        div()
+                            .flex_none()
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(rgb(colour)),
+                    )
+                })
+                .child(div().truncate().child(name))
+        };
+        let mut tabs = vec![tab(
+            0,
+            "This computer".into(),
+            true,
+            None,
+            self.device.is_none(),
+        )];
+        for (ix, device) in devices.into_iter().enumerate() {
+            let here = self.device.as_ref() == Some(&device.id);
+            tabs.push(tab(
+                ix + 1,
+                device.name,
+                device.connected,
+                Some(device.id),
+                here,
+            ));
+        }
+        Some(
+            div()
+                .h(px(38.))
+                .flex_none()
+                .px_3()
+                .flex()
+                .items_center()
+                .gap_1()
+                .border_b_1()
+                .border_color(rgba(t.divider))
+                .text_xs()
+                .children(tabs)
+                .child(div().flex_1())
+                .child(keycap("Tab"))
+                .into_any_element(),
+        )
+    }
+
+    /// What an empty list means.
+    fn nothing_to_show(&self, query: &str, cx: &App) -> String {
+        if self.apps.is_empty() {
+            return "Looking for apps…".into();
+        }
+        let device = crate::devices::paired(cx)
+            .into_iter()
+            .find(|device| Some(&device.id) == self.device.as_ref());
+        match device {
+            Some(device)
+                if clipboard::is_mode(query)
+                    && crate::devices::clips(&device.id, cx).is_empty() =>
+            {
+                format!("Nothing copied on {} yet", device.name)
+            }
+            _ => "No results".into(),
+        }
+    }
+
     /// The selected copy in full, beside the clipboard history's list.
     fn render_preview(
         &mut self,
@@ -2581,7 +2776,8 @@ impl Launcher {
         let id = self.items.get(self.selected)?.id.clone();
         let clip = crate::clipboard_watch::clips(cx)
             .iter()
-            .find(|clip| clip.id() == id)?
+            .find(|clip| clip.id() == id)
+            .or_else(|| crate::devices::clip(&id, cx))?
             .clone();
         let t = theme::get();
         let body: AnyElement = if let Some(path) = clip.image.as_ref().and_then(ClipImage::preview)
@@ -2688,41 +2884,38 @@ impl Render for Launcher {
         let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
-        let list =
-            if count == 0 {
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(div().opacity(0.5).child(mark(48.)))
-                    .child(div().text_color(rgb(theme::get().muted)).child(
-                        if self.apps.is_empty() {
-                            "Looking for apps…"
-                        } else {
-                            "No results"
-                        },
-                    ))
-                    .into_any_element()
-            } else {
-                uniform_list(
-                    "results",
-                    count,
-                    cx.processor(|this, range: Range<usize>, _window, cx| {
-                        let query = this.input.read(cx).text().to_owned();
-                        range
-                            .map(|ix| this.render_row(ix, &query, cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.scroll)
+        let list = if count == 0 {
+            div()
                 .flex_1()
-                .px_2()
-                .py_1p5()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(div().opacity(0.5).child(mark(48.)))
+                .child(
+                    div()
+                        .text_color(rgb(theme::get().muted))
+                        .child(self.nothing_to_show(&query, cx)),
+                )
                 .into_any_element()
-            };
+        } else {
+            uniform_list(
+                "results",
+                count,
+                cx.processor(|this, range: Range<usize>, _window, cx| {
+                    let query = this.input.read(cx).text().to_owned();
+                    range
+                        .map(|ix| this.render_row(ix, &query, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .px_2()
+            .py_1p5()
+            .into_any_element()
+        };
 
         let speed = self.last_open.map(|elapsed| {
             div()
@@ -2845,6 +3038,8 @@ impl Render for Launcher {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
+            .on_action(cx.listener(Self::next_list))
+            .on_action(cx.listener(Self::prev_list))
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
@@ -2879,6 +3074,7 @@ impl Render for Launcher {
             (None, None) => root
                 .child(header)
                 .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
+                .children(self.render_lists(cx))
                 .child(
                     div()
                         .relative()

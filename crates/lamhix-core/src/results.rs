@@ -20,6 +20,8 @@ pub struct Sources<'a> {
     pub search_engine: &'a str,
     /// Clipboard history, newest first (empty when it is off).
     pub clips: &'a [crate::clipboard::Clip],
+    /// Whether another computer is paired.
+    pub paired: bool,
     /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
     pub windows: &'a [crate::open_windows::OpenWindow],
     /// Folders recently opened in code editors.
@@ -67,6 +69,7 @@ impl<'a> Sources<'a> {
             now,
             search_engine: "google",
             clips: &[],
+            paired: false,
             windows: &[],
             processes: None,
             projects: &[],
@@ -218,6 +221,7 @@ fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<It
     let specs: Vec<_> = COMMANDS
         .iter()
         .filter(|spec| commands::available(spec))
+        .filter(|spec| sources.paired || !commands::needs_device(spec))
         .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
         .collect();
     if browsing {

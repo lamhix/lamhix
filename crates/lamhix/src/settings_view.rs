@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Window, actions,
-    div, prelude::*, px, rgb, rgba, svg,
+    FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
+    actions, div, prelude::*, px, rgb, rgba, svg,
 };
 use lamhix_core::extensions::{self, Extension};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
@@ -58,6 +58,14 @@ enum Row {
     Shortcut(Shortcut),
     OpenFile,
     ClearClipboard,
+    /// A paired computer.
+    Device(crate::devices::Paired),
+    /// Show a code for another computer, and the code while it is shown.
+    ShowCode(Option<crate::devices::Code>),
+    /// Type the code another computer shows.
+    TypeCode,
+    /// The apps whose copies stay here.
+    NotFrom(String),
     /// The scripts folder: how many commands it has, and a way to open it.
     Scripts,
     /// The extensions folder: what is installed, and a way to open it.
@@ -102,6 +110,24 @@ struct Editor {
     error: Option<String>,
 }
 
+/// What a single line is typed for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineFor {
+    /// The code another computer shows.
+    Code,
+    /// The apps whose copies stay here.
+    NotFrom,
+}
+
+/// Typing one line under its section's title.
+struct LineEditor {
+    what: LineFor,
+    input: Entity<TextInput>,
+    error: Option<String>,
+    /// Looking for the computer that shows the code.
+    busy: Option<Task<()>>,
+}
+
 pub struct SettingsView {
     focus: FocusHandle,
     section: Section,
@@ -112,10 +138,13 @@ pub struct SettingsView {
     picker: Option<Picker>,
     recording: Option<Recording>,
     editor: Option<Editor>,
+    line: Option<LineEditor>,
     /// Entry waiting for a second Delete.
     armed: Option<String>,
     notice: Option<SharedString>,
     scroll: ScrollHandle,
+    /// Paired computers come and go while they are shown.
+    _devices: Subscription,
 }
 
 impl EventEmitter<Close> for SettingsView {}
@@ -135,9 +164,29 @@ fn from_one_line(text: &str) -> String {
     text.replace("\\n", "\n")
 }
 
+fn new_input(placeholder: &str, value: &str, cx: &mut Context<SettingsView>) -> Entity<TextInput> {
+    let placeholder = placeholder.to_string();
+    cx.new(|cx| {
+        let mut input = TextInput::new(
+            placeholder,
+            || {
+                let t = theme::get();
+                [
+                    rgb(t.faint).into(),
+                    rgb(t.accent).into(),
+                    rgba(t.selection).into(),
+                ]
+            },
+            cx,
+        );
+        input.set_text(value, cx);
+        input
+    })
+}
+
 impl SettingsView {
-    /// `at`: an extension to show (from "Turn on Prayer Times"), or "snippets" for the
-    /// snippets (from the welcome tour).
+    /// `at`: an extension to show (from "Turn on Prayer Times"), "snippets" for the
+    /// snippets (from the welcome tour), or "devices" for the paired computers.
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let path = crate::config::path(cx);
         let doc = match &path {
@@ -155,12 +204,22 @@ impl SettingsView {
             picker: None,
             recording: None,
             editor: None,
+            line: None,
             armed: None,
             notice: None,
             scroll: ScrollHandle::new(),
+            _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
         };
         if at == Some("snippets") {
             this.section = Section::Snippets;
+        } else if at == Some("devices") {
+            this.section = Section::Clipboard;
+            this.selected = this
+                .rows(cx)
+                .iter()
+                .position(|row| matches!(row, Row::Device(_) | Row::ShowCode(_)))
+                .unwrap_or(0);
+            this.scroll.scroll_to_item(this.selected);
         } else if let Some(id) = at {
             this.section = Section::Extensions;
             this.selected = this
@@ -182,10 +241,23 @@ impl SettingsView {
                 .chain([Row::OpenFile])
                 .collect(),
             Section::Hotkeys => self.shortcuts(cx),
-            Section::Clipboard => prefs::fields(Section::Clipboard)
-                .map(Row::Field)
-                .chain([Row::ClearClipboard])
-                .collect(),
+            Section::Clipboard => {
+                let devices = crate::devices::paired(cx);
+                let paired = !devices.is_empty();
+                let mut rows: Vec<Row> = prefs::fields(Section::Clipboard)
+                    .filter(|field| paired || field.key != "share_copies")
+                    .map(Row::Field)
+                    .collect();
+                if paired {
+                    let apps = prefs::get_str(doc, "share_not_from").unwrap_or_default();
+                    rows.push(Row::NotFrom(apps));
+                }
+                rows.extend(devices.into_iter().map(Row::Device));
+                rows.push(Row::ShowCode(crate::devices::code(cx)));
+                rows.push(Row::TypeCode);
+                rows.push(Row::ClearClipboard);
+                rows
+            }
             Section::Snippets | Section::Aliases => {
                 let table = self.section.table().expect("a list section");
                 // The section's options (expanding snippets in any app), then the list.
@@ -256,6 +328,7 @@ impl SettingsView {
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         self.editor = None;
+        self.line = None;
         self.picker = None;
         self.armed = None;
         self.selected = 0;
@@ -269,7 +342,7 @@ impl SettingsView {
             picker.selected = (picker.selected + count - 1) % count;
             picker.scroll.scroll_to_item(picker.selected);
             cx.notify();
-        } else if self.editor.is_none() {
+        } else if self.editor.is_none() && self.line.is_none() {
             let count = self.rows(cx).len().max(1);
             self.select((self.selected + count - 1) % count, cx);
         }
@@ -280,7 +353,7 @@ impl SettingsView {
             picker.selected = (picker.selected + 1) % picker.options.len();
             picker.scroll.scroll_to_item(picker.selected);
             cx.notify();
-        } else if self.editor.is_none() {
+        } else if self.editor.is_none() && self.line.is_none() {
             let count = self.rows(cx).len().max(1);
             self.select((self.selected + 1) % count, cx);
         }
@@ -298,7 +371,7 @@ impl SettingsView {
             window.focus(&next.focus_handle(cx), cx);
             return;
         }
-        if self.picker.is_some() {
+        if self.picker.is_some() || self.line.is_some() {
             return;
         }
         let ix = Section::ALL
@@ -313,7 +386,7 @@ impl SettingsView {
             self.next_section(&NextSection, window, cx);
             return;
         }
-        if self.picker.is_some() {
+        if self.picker.is_some() || self.line.is_some() {
             return;
         }
         let ix = Section::ALL
@@ -328,7 +401,7 @@ impl SettingsView {
         if self.recording.is_some() {
             self.stop_recording(cx);
         } else if self.picker.take().is_some() || self.armed.take().is_some() {
-        } else if self.editor.take().is_some() {
+        } else if self.editor.take().is_some() || self.line.take().is_some() {
             window.focus(&self.focus, cx);
         } else {
             cx.emit(Close);
@@ -346,6 +419,10 @@ impl SettingsView {
         }
         if self.editor.is_some() {
             self.save_editor(window, cx);
+            return;
+        }
+        if self.line.is_some() {
+            self.save_line(window, cx);
             return;
         }
         if let Some(row) = self.rows(cx).get(self.selected).cloned() {
@@ -422,6 +499,17 @@ impl SettingsView {
                 }
                 cx.notify();
             }
+            Row::Device(_) => {}
+            Row::ShowCode(Some(_)) => crate::devices::hide_code(cx),
+            Row::ShowCode(None) => {
+                if let Err(err) = crate::devices::show_code(cx) {
+                    log::error!("no code to show: {err:#}");
+                    self.notice = Some(format!("Could not start: {err:#}").into());
+                }
+                cx.notify();
+            }
+            Row::TypeCode => self.open_line(LineFor::Code, "", window, cx),
+            Row::NotFrom(apps) => self.open_line(LineFor::NotFrom, &apps, window, cx),
             Row::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.notice = Some("Clipboard history cleared.".into());
@@ -431,11 +519,12 @@ impl SettingsView {
     }
 
     fn remove(&mut self, _: &Remove, _: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() || self.picker.is_some() {
+        if self.editor.is_some() || self.picker.is_some() || self.line.is_some() {
             return;
         }
         let name = match self.rows(cx).get(self.selected).cloned() {
             Some(Row::Entry(name, _)) => name,
+            Some(Row::Device(device)) => device.id,
             Some(Row::Shortcut(s)) if s.hotkey.is_some() || s.name.is_some() => s.id,
             _ => return,
         };
@@ -449,7 +538,9 @@ impl SettingsView {
 
     fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
         self.armed = None;
-        if self.section == Section::Hotkeys {
+        if self.section == Section::Clipboard {
+            crate::devices::remove(name, cx);
+        } else if self.section == Section::Hotkeys {
             self.write(cx, |doc| {
                 prefs::remove_entry(doc, "hotkeys", name);
                 prefs::remove_entry(doc, "short_names", name);
@@ -471,33 +562,13 @@ impl SettingsView {
         let Some(table) = self.section.table() else {
             return;
         };
-        let input = |placeholder: &str, value: &str, cx: &mut Context<Self>| {
-            let placeholder = placeholder.to_string();
-            let value = value.to_string();
-            cx.new(|cx| {
-                let mut input = TextInput::new(
-                    placeholder,
-                    || {
-                        let t = theme::get();
-                        [
-                            rgb(t.faint).into(),
-                            rgb(t.accent).into(),
-                            rgba(t.selection).into(),
-                        ]
-                    },
-                    cx,
-                );
-                input.set_text(&value, cx);
-                input
-            })
-        };
         let (name_hint, text_hint) = if table == "snippets" {
             ("sig", "Best regards,\\nSam")
         } else {
             ("gh", "https://github.com/notifications")
         };
-        let name = input(name_hint, old.as_deref().unwrap_or_default(), cx);
-        let text = input(text_hint, &to_one_line(&text), cx);
+        let name = new_input(name_hint, old.as_deref().unwrap_or_default(), cx);
+        let text = new_input(text_hint, &to_one_line(&text), cx);
         window.focus(&name.focus_handle(cx), cx);
         self.editor = Some(Editor {
             table,
@@ -507,6 +578,75 @@ impl SettingsView {
             error: None,
         });
         cx.notify();
+    }
+
+    fn open_line(
+        &mut self,
+        what: LineFor,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hint = match what {
+            LineFor::Code => "482 913",
+            LineFor::NotFrom => "KeePassXC, Signal",
+        };
+        let input = new_input(hint, text, cx);
+        window.focus(&input.focus_handle(cx), cx);
+        self.notice = None;
+        self.line = Some(LineEditor {
+            what,
+            input,
+            error: None,
+            busy: None,
+        });
+        cx.notify();
+    }
+
+    fn save_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(line) = &mut self.line else { return };
+        if line.busy.is_some() {
+            return;
+        }
+        let text = line.input.read(cx).text().trim().to_string();
+        match line.what {
+            LineFor::NotFrom => {
+                self.line = None;
+                window.focus(&self.focus, cx);
+                self.write(cx, |doc| prefs::set_str(doc, "share_not_from", &text));
+            }
+            LineFor::Code => {
+                line.error = None;
+                let joining = crate::devices::join(text, cx);
+                line.busy = Some(cx.spawn_in(window, async move |this, cx| {
+                    let joined = joining.await;
+                    this.update_in(cx, |this, window, cx| {
+                        match joined {
+                            Ok(name) => {
+                                this.line = None;
+                                let rows = this.rows(cx);
+                                let row = rows.iter().position(
+                                    |row| matches!(row, Row::Device(d) if d.name == name),
+                                );
+                                this.selected = row.unwrap_or(this.selected);
+                                this.scroll.scroll_to_item(this.selected);
+                                window.focus(&this.focus, cx);
+                            }
+                            Err(err) => {
+                                log::info!("not paired: {err}");
+                                if let Some(line) = &mut this.line {
+                                    line.busy = None;
+                                    line.error = Some(err.to_string());
+                                }
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+                cx.notify();
+            }
+        }
     }
 
     fn save_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -785,6 +925,32 @@ fn key_name(part: &str) -> String {
     }
 }
 
+/// A labelled text field.
+fn input_field(label: &'static str, input: &Entity<TextInput>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(theme::get().muted))
+                .child(label),
+        )
+        .child(
+            div()
+                .h(px(34.))
+                .px_2p5()
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(rgba(theme::get().border))
+                .bg(rgba(theme::get().keycap))
+                .child(div().flex_1().child(input.clone())),
+        )
+}
+
 fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_1()
@@ -803,7 +969,7 @@ fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) ->
 
 impl SettingsView {
     fn render_row(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
-        let selected = ix == self.selected && self.editor.is_none();
+        let selected = ix == self.selected && self.editor.is_none() && self.line.is_none();
         let doc = self.doc.as_ref().ok();
         let base = div()
             .id(("setting", ix))
@@ -1075,6 +1241,102 @@ impl SettingsView {
                 )
                 .into_any_element()
             }
+            Row::Device(device) => {
+                let armed = self.armed.as_deref() == Some(device.id.as_str());
+                let help = match (armed, device.connected) {
+                    (true, _) => "Press Delete again to disconnect it",
+                    (false, true) => "Connected",
+                    (false, false) => "Not there now. It connects by itself when it is.",
+                };
+                let id = device.id.clone();
+                let colour = if device.connected {
+                    theme::get().fast
+                } else {
+                    theme::get().faint
+                };
+                base.when(armed, |row| {
+                    row.bg(rgba(theme::get().warn_soft))
+                        .border_color(rgba(theme::get().warn_border))
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(8.))
+                        .rounded_full()
+                        .bg(rgb(colour)),
+                )
+                .child(label_block(device.name.clone(), help))
+                .child(
+                    remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_entry(&id, cx);
+                    })),
+                )
+                .into_any_element()
+            }
+            Row::ShowCode(None) => base
+                .child(label_block(
+                    "Connect another computer",
+                    "Text you copy on one can then be pasted on the other. This shows a code to \
+                     type there, in the same place.",
+                ))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(theme::get().muted))
+                        .child("Show code"),
+                )
+                .into_any_element(),
+            Row::ShowCode(Some(code)) => {
+                let help = match &code.address {
+                    Some(address) => format!(
+                        "On the other computer: Settings > Clipboard > Type a code. If it finds \
+                         nothing, type this after the code: {address}"
+                    ),
+                    None => "On the other computer: Settings > Clipboard > Type a code.".into(),
+                };
+                let (first, second) = code.digits.split_at(code.digits.len() / 2);
+                base.bg(rgba(theme::get().selected))
+                    .border_color(rgba(theme::get().selected_border))
+                    .child(label_block("Waiting for the other computer", help))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(24.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::get().accent))
+                            .child(format!("{first} {second}")),
+                    )
+                    .into_any_element()
+            }
+            Row::TypeCode => base
+                .child(label_block(
+                    "Type a code",
+                    "The code another computer shows after Connect another computer.",
+                ))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(theme::get().muted))
+                        .child("Type"),
+                )
+                .into_any_element(),
+            Row::NotFrom(apps) => base
+                .child(label_block(
+                    "Never from these apps",
+                    if apps.is_empty() {
+                        "What you copy in them stays on this computer.".to_string()
+                    } else {
+                        apps.clone()
+                    },
+                ))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(theme::get().muted))
+                        .child("Change"),
+                )
+                .into_any_element(),
             Row::ClearClipboard => base
                 .child(label_block(
                     "Clear clipboard history",
@@ -1088,30 +1350,6 @@ impl SettingsView {
     fn render_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.editor.as_ref()?;
         let snippets = editor.table == "snippets";
-        let field = |label: &'static str, input: &Entity<TextInput>| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::get().muted))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .h(px(34.))
-                        .px_2p5()
-                        .flex()
-                        .items_center()
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(rgba(theme::get().border))
-                        .bg(rgba(theme::get().keycap))
-                        .child(div().flex_1().child(input.clone())),
-                )
-        };
         let title = match (&editor.old, snippets) {
             (None, true) => "New snippet",
             (None, false) => "New alias",
@@ -1136,8 +1374,11 @@ impl SettingsView {
                 .border_color(rgba(theme::get().selected_border))
                 .bg(rgba(theme::get().footer))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(field("Name", &editor.name))
-                .child(field(if snippets { "Text" } else { "Opens" }, &editor.text))
+                .child(input_field("Name", &editor.name))
+                .child(input_field(
+                    if snippets { "Text" } else { "Opens" },
+                    &editor.text,
+                ))
                 .child(
                     div()
                         .text_xs()
@@ -1150,50 +1391,104 @@ impl SettingsView {
                         .text_color(rgb(theme::get().warn))
                         .child(error)
                 }))
+                .child(self.render_buttons("Save", cx))
+                .into_any_element(),
+        )
+    }
+
+    /// Cancel and `save`, under what is being typed.
+    fn render_buttons(&self, save: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .justify_end()
+            .gap_2()
+            .child(
+                div()
+                    .id("editor-cancel")
+                    .px_3()
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_color(rgb(theme::get().muted))
+                    .hover(|b| b.bg(rgba(theme::get().hover)))
+                    .on_click(cx.listener(|this, _, window, cx| this.back(&Back, window, cx)))
+                    .child("Cancel")
+                    .child(keycap("Esc")),
+            )
+            .child(
+                div()
+                    .id("editor-save")
+                    .px_3()
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .bg(rgba(theme::get().selected))
+                    .border_1()
+                    .border_color(rgba(theme::get().selected_border))
+                    .text_color(rgb(theme::get().accent))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.activate(&Activate, window, cx)),
+                    )
+                    .child(save)
+                    .child(keycap("enter")),
+            )
+    }
+
+    fn render_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let line = self.line.as_ref()?;
+        let (title, label, hint, save) = match line.what {
+            LineFor::Code => (
+                "Type a code",
+                "Code",
+                "On the other computer: Settings > Clipboard > Connect another computer. Both \
+                 must be on the same network.",
+                if line.busy.is_some() {
+                    "Connecting…"
+                } else {
+                    "Connect"
+                },
+            ),
+            LineFor::NotFrom => (
+                "Never from these apps",
+                "Apps",
+                "Their names with commas between them. Text you copy in them is not sent to \
+                 your other computers.",
+                "Save",
+            ),
+        };
+        Some(
+            div()
+                .mx_2()
+                .mb_2()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_2p5()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(rgba(theme::get().selected_border))
+                .bg(rgba(theme::get().footer))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(input_field(label, &line.input))
                 .child(
                     div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            div()
-                                .id("editor-cancel")
-                                .px_3()
-                                .h(px(28.))
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .rounded(px(7.))
-                                .cursor_pointer()
-                                .text_color(rgb(theme::get().muted))
-                                .hover(|b| b.bg(rgba(theme::get().hover)))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.back(&Back, window, cx)),
-                                )
-                                .child("Cancel")
-                                .child(keycap("Esc")),
-                        )
-                        .child(
-                            div()
-                                .id("editor-save")
-                                .px_3()
-                                .h(px(28.))
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .rounded(px(7.))
-                                .cursor_pointer()
-                                .bg(rgba(theme::get().selected))
-                                .border_1()
-                                .border_color(rgba(theme::get().selected_border))
-                                .text_color(rgb(theme::get().accent))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.save_editor(window, cx)),
-                                )
-                                .child("Save")
-                                .child(keycap("enter")),
-                        ),
+                        .text_xs()
+                        .text_color(rgb(theme::get().muted))
+                        .child(hint),
                 )
+                .children(line.error.clone().map(|error| {
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::get().warn))
+                        .child(error)
+                }))
+                .child(self.render_buttons(save, cx))
                 .into_any_element(),
         )
     }
@@ -1444,6 +1739,7 @@ impl Render for SettingsView {
             .children(problem)
             .children(notice)
             .children(self.render_editor(cx))
+            .children(self.render_line(cx))
             .child(
                 div()
                     .id("settings-rows")

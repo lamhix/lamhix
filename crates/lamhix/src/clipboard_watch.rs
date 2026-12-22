@@ -1,6 +1,8 @@
 //! Keeps clipboard history: checks the clipboard twice a second and records new text,
 //! images and files (stored and searched by `lamhix_core::clipboard`).
 //!
+//! Copied text also goes to the paired computers (`devices`), with or without a history.
+//!
 //! Copies that apps mark as private (password managers) are skipped on Windows and macOS.
 //! Linux has no such check yet. History is off outside Windows unless turned on in settings.
 
@@ -21,10 +23,32 @@ struct ClipboardHistory {
     last_text: Option<String>,
     /// Lamhix itself is using the clipboard (see `fix_layout`).
     paused: bool,
+    /// Whether copies were looked at last time, for the history or to share them.
+    watching: bool,
+    /// Text Lamhix put on the clipboard itself, which isn't a copy like others.
+    own: Option<(String, Own)>,
+    /// What was shared last: reading it again is no new copy.
+    shared: Option<String>,
 }
 impl Global for ClipboardHistory {}
 
-/// On by default only where private copies can be recognised.
+/// What to do with text that Lamhix puts on the clipboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Own {
+    /// From another computer's list: it stays there and doesn't go back.
+    FromDevice,
+    /// A password it made: not for other computers.
+    Secret,
+}
+
+/// Text about to be put on the clipboard is not a copy like others.
+pub fn is_own(text: &str, own: Own, cx: &mut App) {
+    if cx.has_global::<ClipboardHistory>() {
+        cx.global_mut::<ClipboardHistory>().own = Some((text.to_string(), own));
+    }
+}
+
+/// On by default only on Windows, where it always has been.
 pub const DEFAULT_ENABLED: bool = cfg!(target_os = "windows");
 
 pub fn init(enabled: bool, cx: &mut App) {
@@ -34,6 +58,9 @@ pub fn init(enabled: bool, cx: &mut App) {
         last_token: None,
         last_text: None,
         paused: false,
+        watching: false,
+        own: None,
+        shared: None,
     });
     set_enabled(enabled, cx);
     // Runs even while history is off (then it only checks the flag), so turning it on in
@@ -63,6 +90,7 @@ pub fn set_enabled(enabled: bool, cx: &mut App) {
         // What is on the clipboard now was copied before; only later copies are recorded.
         state.last_token = native::clipboard_token();
         state.last_text = None;
+        state.watching = true;
         log::info!("clipboard history is on");
         let snapshot = state.history.snapshot();
         cx.background_spawn(async move {
@@ -104,20 +132,40 @@ pub fn resume(cx: &mut App) {
 }
 
 fn poll(cx: &mut App) {
-    let state = cx.global::<ClipboardHistory>();
-    if !state.enabled || state.paused {
+    let sharing = crate::devices::sharing(cx);
+    let token = native::clipboard_token();
+    let state = cx.global_mut::<ClipboardHistory>();
+    if state.paused {
         return;
     }
-    let token = native::clipboard_token();
-    let state = cx.global::<ClipboardHistory>();
+    if !state.enabled && !sharing {
+        state.watching = false;
+        return;
+    }
+    if !state.watching {
+        // What is on the clipboard now was copied before; only later copies count.
+        state.watching = true;
+        state.last_token = token;
+        if token.is_none() {
+            let text = cx.read_from_clipboard().and_then(|item| item.text());
+            cx.global_mut::<ClipboardHistory>().last_text = text;
+        }
+        return;
+    }
     if token.is_some() && token == state.last_token {
         return;
     }
-    let item = if native::clipboard_is_private() {
+    let private = native::clipboard_is_private();
+    let share = !private && crate::devices::may_share(cx);
+    let item = if private {
         None
     } else {
         cx.read_from_clipboard()
     };
+    // Something else was copied while looking: what was found is about the copy before.
+    if token.is_some() && token != native::clipboard_token() {
+        return;
+    }
     let state = cx.global_mut::<ClipboardHistory>();
     state.last_token = token;
     let Some(item) = item else { return };
@@ -129,7 +177,7 @@ fn poll(cx: &mut App) {
             return;
         }
         state.last_text = text.clone();
-        add(Clip::text(text.unwrap_or_default(), now_secs()), cx);
+        add_text(text.unwrap_or_default(), share, cx);
         return;
     }
     let mut image = None;
@@ -152,13 +200,37 @@ fn poll(cx: &mut App) {
     }
     // Spreadsheets and editors copy a picture of the text beside it.
     match (text, image) {
-        (Some(text), _) => add(Clip::text(text, now_secs()), cx),
+        (Some(text), _) => add_text(text, share, cx),
         (None, Some(image)) => add_image(image, cx),
         (None, None) => {}
     }
 }
 
+fn add_text(text: String, share: bool, cx: &mut App) {
+    let state = cx.global_mut::<ClipboardHistory>();
+    let own = match &state.own {
+        Some((own, kind)) if *own == text => Some(*kind),
+        _ => None,
+    };
+    if own.is_none() {
+        state.own = None;
+    }
+    if own == Some(Own::FromDevice) {
+        return;
+    }
+    if own.is_none() && state.shared.as_ref() != Some(&text) && !text.trim().is_empty() {
+        state.shared = Some(text.clone());
+        if share {
+            crate::devices::share(&text, cx);
+        }
+    }
+    add(Clip::text(text, now_secs()), cx);
+}
+
 fn add(clip: Clip, cx: &mut App) {
+    if !cx.global::<ClipboardHistory>().enabled {
+        return;
+    }
     if cx.global_mut::<ClipboardHistory>().history.push(clip) {
         save(cx);
     }
@@ -220,6 +292,7 @@ pub fn clear(cx: &mut App) {
     if !cx.has_global::<ClipboardHistory>() {
         return;
     }
+    crate::devices::clear(cx);
     let state = cx.global_mut::<ClipboardHistory>();
     if !state.enabled {
         // Turned off it isn't loaded, but its file is still there.
