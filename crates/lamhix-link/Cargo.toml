@@ -1,0 +1,31 @@
+[package]
+name = "lamhix-link"
+description = "Pairs two computers and passes copied text between them, encrypted, on the local network."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+getrandom = "0.3"
+hmac = "0.13.0"
+if-addrs = "0.16.0"
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+# Noise: the encrypted connection. Only what its one cipher suite needs.
+snow = { version = "0.10.3", default-features = false, features = [
+    "default-resolver",
+    "std",
+    "use-chacha20poly1305",
+    "use-curve25519",
+    "use-getrandom",
+    "use-sha2",
+] }
+# Turns the short code into a key without letting anyone try codes afterwards.
+spake2 = "0.4.0"
+
+[dev-dependencies]
+tempfile.workspace = true

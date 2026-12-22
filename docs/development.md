@@ -31,6 +31,11 @@ Starting Lamhix again shows the copy that is already running.
   every other source of results: calculator, commands, web, tools, emoji, clipboard,
   windows, settings, extensions. `results.rs` puts them together into `Item`s.
   `cargo run -p lamhix-core --example list_apps -- --all` shows what it finds.
+- `crates/lamhix-link`: copying between computers. Pairing by code (`pair.rs`), the encrypted
+  connection (`channel.rs`), finding each other on the network (`find.rs`, UDP and TCP port
+  25816) and delivering text (`lib.rs`). It knows nothing of the app; `devices.rs` in
+  `crates/lamhix` decides what is sent and keeps what arrives. Nothing listens on the
+  network until a computer is paired or a code is shown.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
   socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI
   doesn't expose yet (`native.rs`).
@@ -41,6 +46,7 @@ Starting Lamhix again shows the copy that is already running.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p lamhix-core
+cargo test -p lamhix-link
 cargo test -p lamhix
 ```
 

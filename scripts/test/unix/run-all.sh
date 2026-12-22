@@ -39,6 +39,7 @@ fi
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets ${features[@]+"${features[@]}"} -- -D warnings
 step "core tests" cargo test -p lamhix-core
+step "link tests" cargo test -p lamhix-link
 step "app tests" cargo test -p lamhix ${features[@]+"${features[@]}"}
 step "release build" cargo build --release -p lamhix ${features[@]+"${features[@]}"}
 step "visual cases" bash "$here/run-visual.sh"

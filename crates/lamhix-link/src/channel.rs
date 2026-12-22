@@ -1,0 +1,348 @@
+//! The encrypted connection: Noise XX over TCP. Both sides prove their key while it opens,
+//! and everything after is encrypted for this connection only.
+//!
+//! On the wire each part is a length (two bytes) and that many encrypted bytes. A message
+//! starts with its whole length and may take several parts.
+
+use std::io::{Read as _, Write as _};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use snow::StatelessTransportState;
+
+use crate::keys::Key;
+
+const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
+/// Both sides must agree on it, so an incompatible version doesn't connect at all.
+const PROLOGUE: &[u8] = b"lamhix link 1";
+const HANDSHAKE: Duration = Duration::from_secs(8);
+/// Noise's limit for one part, and the bytes its proof takes of it.
+const PART: usize = 65535;
+const TAG: usize = 16;
+/// The longest message taken: the longest text, written as JSON.
+const MAX: usize = 1 << 20;
+
+/// What a connection is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Talk,
+    Pair,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Message {
+    Hello {
+        name: String,
+        os: String,
+        /// Where it listens, to be called back.
+        port: u16,
+    },
+    /// Copied text, and how many seconds ago (the clocks may differ).
+    Text {
+        id: u64,
+        age: u64,
+        text: String,
+    },
+    /// The text with this id arrived.
+    Got {
+        id: u64,
+    },
+    Ping,
+    /// "We aren't paired": forget me.
+    Forget,
+    /// Pairing: see `pair`.
+    Start {
+        share: String,
+    },
+    Proof {
+        tag: String,
+        name: String,
+        os: String,
+        port: u16,
+    },
+    WrongCode,
+    Paired,
+    /// From a newer version.
+    #[serde(other)]
+    Other,
+}
+
+pub struct Sender {
+    stream: TcpStream,
+    noise: Arc<StatelessTransportState>,
+    nonce: u64,
+}
+
+pub struct Receiver {
+    stream: TcpStream,
+    noise: Arc<StatelessTransportState>,
+    nonce: u64,
+}
+
+/// An open connection; `remote` has proven to hold that key, nothing more.
+pub struct Channel {
+    pub sender: Sender,
+    pub receiver: Receiver,
+    pub remote: Key,
+    /// Differs for every connection and pair of keys, and is the same on both ends.
+    pub hash: Vec<u8>,
+    pub purpose: Purpose,
+}
+
+fn write_part(mut stream: &TcpStream, part: &[u8]) -> Result<()> {
+    let mut data = Vec::with_capacity(part.len() + 2);
+    data.extend((part.len() as u16).to_be_bytes());
+    data.extend(part);
+    stream.write_all(&data)?;
+    Ok(())
+}
+
+fn read_part(mut stream: &TcpStream) -> Result<Vec<u8>> {
+    let mut length = [0; 2];
+    stream.read_exact(&mut length)?;
+    let mut part = vec![0; u16::from_be_bytes(length) as usize];
+    stream.read_exact(&mut part)?;
+    Ok(part)
+}
+
+/// Open a connection as the one who called. With `expected`, only that device will do, and
+/// anyone else doesn't learn who called.
+pub fn connect(
+    stream: TcpStream,
+    private: &Key,
+    purpose: Purpose,
+    expected: Option<&Key>,
+) -> Result<Channel> {
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(HANDSHAKE))?;
+    stream.set_write_timeout(Some(HANDSHAKE))?;
+    let mut noise = snow::Builder::new(PATTERN.parse()?)
+        .prologue(PROLOGUE)?
+        .local_private_key(private)?
+        .build_initiator()?;
+    let mut buffer = vec![0; PART];
+    let n = noise.write_message(&[], &mut buffer)?;
+    write_part(&stream, &buffer[..n])?;
+    noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    let remote = noise.get_remote_static().context("no key")?;
+    if let Some(expected) = expected {
+        ensure!(remote == expected, "another device answered");
+    }
+    let say: &[u8] = match purpose {
+        Purpose::Talk => b"talk",
+        Purpose::Pair => b"pair",
+    };
+    let n = noise.write_message(say, &mut buffer)?;
+    write_part(&stream, &buffer[..n])?;
+    finish(stream, noise, purpose)
+}
+
+/// Open a connection someone else made.
+pub fn accept(stream: TcpStream, private: &Key) -> Result<Channel> {
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(HANDSHAKE))?;
+    stream.set_write_timeout(Some(HANDSHAKE))?;
+    let mut noise = snow::Builder::new(PATTERN.parse()?)
+        .prologue(PROLOGUE)?
+        .local_private_key(private)?
+        .build_responder()?;
+    let mut buffer = vec![0; PART];
+    noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    let n = noise.write_message(&[], &mut buffer)?;
+    write_part(&stream, &buffer[..n])?;
+    let n = noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    let purpose = match &buffer[..n] {
+        b"talk" => Purpose::Talk,
+        b"pair" => Purpose::Pair,
+        _ => bail!("it asked for something this version doesn't know"),
+    };
+    finish(stream, noise, purpose)
+}
+
+fn finish(stream: TcpStream, noise: snow::HandshakeState, purpose: Purpose) -> Result<Channel> {
+    let remote = noise
+        .get_remote_static()
+        .and_then(|key| key.try_into().ok())
+        .context("no key")?;
+    let hash = noise.get_handshake_hash().to_vec();
+    let noise = Arc::new(noise.into_stateless_transport_mode()?);
+    Ok(Channel {
+        sender: Sender {
+            stream: stream.try_clone()?,
+            noise: noise.clone(),
+            nonce: 0,
+        },
+        receiver: Receiver {
+            stream,
+            noise,
+            nonce: 0,
+        },
+        remote,
+        hash,
+        purpose,
+    })
+}
+
+impl Sender {
+    pub fn send(&mut self, message: &Message) -> Result<()> {
+        let json = serde_json::to_vec(message)?;
+        ensure!(json.len() <= MAX, "too long to send");
+        let mut data = Vec::with_capacity(json.len() + 4);
+        data.extend((json.len() as u32).to_be_bytes());
+        data.extend(json);
+        let mut buffer = vec![0; PART];
+        for part in data.chunks(PART - TAG) {
+            let n = self.noise.write_message(self.nonce, part, &mut buffer)?;
+            self.nonce += 1;
+            write_part(&self.stream, &buffer[..n])?;
+        }
+        Ok(())
+    }
+
+    /// End the connection, for the receiver too.
+    pub fn close(&self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl Receiver {
+    pub fn set_timeout(&self, timeout: Duration) -> Result<()> {
+        self.stream.set_read_timeout(Some(timeout))?;
+        Ok(())
+    }
+
+    fn part(&mut self) -> Result<Vec<u8>> {
+        let part = read_part(&self.stream)?;
+        let mut buffer = vec![0; part.len()];
+        let n = self.noise.read_message(self.nonce, &part, &mut buffer)?;
+        self.nonce += 1;
+        ensure!(n > 0, "an empty part");
+        buffer.truncate(n);
+        Ok(buffer)
+    }
+
+    /// Wait for the next message.
+    pub fn receive(&mut self) -> Result<Message> {
+        let mut data = self.part()?;
+        ensure!(data.len() > 4, "a message without a start");
+        let length = u32::from_be_bytes(data[..4].try_into()?) as usize;
+        ensure!(length <= MAX, "a message of {length} bytes");
+        data.drain(..4);
+        while data.len() < length {
+            data.extend(self.part()?);
+        }
+        ensure!(data.len() == length, "a message longer than it said");
+        Ok(serde_json::from_slice(&data)?)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::net::TcpListener;
+
+    use super::*;
+
+    pub fn keypair() -> (Key, Key) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::keys::Store::load(dir.path().join("x")).unwrap();
+        (store.private, store.public)
+    }
+
+    pub fn streams() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let there = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        (there, listener.accept().unwrap().0)
+    }
+
+    /// Both ends of a connection, and the keys they opened it with.
+    pub fn pair(purpose: Purpose) -> (Channel, Channel) {
+        let ((a, _), (b, _)) = (keypair(), keypair());
+        let (there, here) = streams();
+        let caller = std::thread::spawn(move || connect(there, &a, purpose, None).unwrap());
+        let called = accept(here, &b).unwrap();
+        (caller.join().unwrap(), called)
+    }
+
+    #[test]
+    fn messages_arrive_whole_both_ways() {
+        let (mut a, mut b) = pair(Purpose::Talk);
+        assert_eq!(a.hash, b.hash);
+        assert_eq!(b.purpose, Purpose::Talk);
+        // Longer than one part, and not only Latin.
+        let text = "مرحبا \u{1} 😀\n".repeat(12_000);
+        for id in 0..3 {
+            let sent = Message::Text {
+                id,
+                age: 0,
+                text: text.clone(),
+            };
+            let long = sent.clone();
+            let sending = std::thread::spawn(move || {
+                a.sender.send(&long).unwrap();
+                a
+            });
+            assert_eq!(b.receiver.receive().unwrap(), sent);
+            a = sending.join().unwrap();
+            b.sender.send(&Message::Got { id }).unwrap();
+            assert_eq!(a.receiver.receive().unwrap(), Message::Got { id });
+        }
+    }
+
+    #[test]
+    fn a_message_from_a_newer_version_is_no_error() {
+        let message: Message = serde_json::from_str(r#"{"type":"image","id":3}"#).unwrap();
+        assert_eq!(message, Message::Other);
+    }
+
+    #[test]
+    fn only_the_expected_device_will_do() {
+        let ((a, _), (b, _), (_, other)) = (keypair(), keypair(), keypair());
+        let (there, here) = streams();
+        let called = std::thread::spawn(move || accept(here, &b).is_err());
+        assert!(connect(there, &a, Purpose::Talk, Some(&other)).is_err());
+        assert!(called.join().unwrap());
+    }
+
+    #[test]
+    fn a_changed_byte_ends_the_connection() {
+        use std::io::{Read as _, Write as _};
+        let ((a, _), (b, _)) = (keypair(), keypair());
+        let (there, mut middle_a) = streams();
+        let (mut middle_b, here) = streams();
+        // Someone in the middle who passes the opening on, then changes a byte.
+        std::thread::spawn({
+            let (mut from, mut to) = (middle_b.try_clone().unwrap(), middle_a.try_clone().unwrap());
+            move || std::io::copy(&mut from, &mut to)
+        });
+        std::thread::spawn(move || {
+            let mut part = 0;
+            loop {
+                let mut length = [0; 2];
+                if middle_a.read_exact(&mut length).is_err() {
+                    return;
+                }
+                let mut data = vec![0; u16::from_be_bytes(length) as usize];
+                middle_a.read_exact(&mut data).unwrap();
+                part += 1;
+                // The opening's first and third part, then the message.
+                if part == 3 {
+                    data[5] ^= 1;
+                }
+                middle_b.write_all(&length).unwrap();
+                middle_b.write_all(&data).unwrap();
+            }
+        });
+        let caller = std::thread::spawn(move || {
+            let mut channel = connect(there, &a, Purpose::Talk, None).unwrap();
+            channel.sender.send(&Message::Ping).unwrap();
+            channel
+        });
+        let mut called = accept(here, &b).unwrap();
+        assert!(called.receiver.receive().is_err());
+        drop(caller.join());
+    }
+}
