@@ -46,10 +46,10 @@ Result "close from panel" (-not (Get-Process -Id $form.Id -ErrorAction SilentlyC
 Send-Lamhix $Exe "timer 3s" "{ENTER}"; Start-Sleep 5
 Result "timer" ([bool](Select-String -Path $log -Pattern "timer \d+ done" -Quiet)) "a notification should have appeared"
 
-# Pin is the third action from the end, before Set hotkey and Set short name.
-Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
+# Pin is the fourth action from the end: before Set hotkey, Set short name and Uninstall.
+Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
 Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide
-Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{ENTER}"; & $Exe hide
+Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide
 $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
 Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
 # Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,

@@ -33,6 +33,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken; text typed in the wrong layout fixed in place (`-Part hotkeys` or `-Part fix` for one half) |
 | `windows/run-screentext.ps1` | Copy text from the screen: drags over a window with English, Arabic and both in one line, checks what was copied, and that Esc cancels |
 | `windows/run-transfer.ps1` | Export Settings, then Import Settings on a copy with other settings: what comes along, what stays, and the backup |
+| `windows/run-apps.ps1` | Quit completely, Restart, Force quit and Uninstall, on an app it makes: one that stays in the background and one that asks about unsaved work. Needs a normal terminal, as it adds a Start menu entry for a minute |
 | `windows/run-workspace.ps1` | Workspaces: saves the open windows, brings back two folders and Calculator after closing, moving and minimising them, then renames and deletes the workspace |
 | `windows/run-clipboard.ps1` | Clipboard history with an image and files: kept, previewed, put back, pinned, deleted from the disk too |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |

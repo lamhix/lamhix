@@ -38,6 +38,7 @@ if (-not $SkipInteractive) {
     Step "hotkeys" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-hotkeys.ps1" -Out $out }
     Step "screen text" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-screentext.ps1" -Out $out }
     Step "transfer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-transfer.ps1" -Out $out }
+    Step "app actions" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-apps.ps1" -Out $out }
     Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
