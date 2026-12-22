@@ -139,6 +139,12 @@ Mark each one ✅ or ❌, with a note if ❌.
     and back too) and `import settings` there: it lists what is in the file, Enter brings
     it in. Snippets, colours, scripts and the hotkeys of apps both computers have work at
     once; the last row says where what was replaced is kept.
+43b. Ctrl+K / Cmd+K on an app that runs: **Quit completely** also ends one that hides beside
+    the clock; with unsaved work it asks, and stays open if you cancel. **Restart** opens it
+    again. **Force quit** and **Uninstall…** (**Move to Trash** on a Mac) ask for a second
+    Enter; ↓ or Esc takes it back. Windows: **Run as administrator** brings up Windows'
+    question, and No does nothing. Neither quitting nor uninstalling shows for File Explorer,
+    the Finder and other parts of the system.
 44b. Windows and macOS: put a browser, an editor with a project and a folder side by side,
     type `ws work`, Enter. Close one, move another, minimise the third, then type `work`,
     Enter: all three come back in their places, and windows that aren't in it stay as they

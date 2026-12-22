@@ -144,10 +144,27 @@ update it shows what is new.
 | ↑ ↓, Tab | Move the selection |
 | Enter | Open, copy or run the selected result |
 | Alt+1 … Alt+9 | Open one of the first nine results |
-| Ctrl+K (Cmd+K), or right-click | More actions: show in folder, copy path, pin to top, set a hotkey, close window… |
+| Ctrl+K (Cmd+K), or right-click | More actions: run as administrator, quit, restart, uninstall, show in folder, pin to top, set a hotkey… |
 | Your own | Any app, command, folder, snippet or script can have a hotkey that works in every app |
 | Ctrl+, (Cmd+,) | Settings |
 | Esc | Close |
+
+## What you can do with an app
+
+Find it and press Ctrl+K (Cmd+K), or right-click it:
+
+- **Run as administrator** (Windows).
+- **Quit completely** closes its windows and ends what it keeps in the background, such as
+  an app that hides beside the clock. One that asks about unsaved work stays open until you
+  answer.
+- **Restart** quits it and opens it again.
+- **Force quit** ends it at once, for an app that hangs. Unsaved work is lost, so it asks
+  for a second Enter.
+- **Uninstall…** starts its own uninstaller, or removes a Store app, after a second Enter.
+  On macOS it is **Move to Trash**. It isn't there for what belongs to the system, or when
+  the app came without an uninstaller.
+
+Quitting is offered while the app runs. On Linux, `kill` and a name ends a program.
 
 ## Settings
 
@@ -155,15 +172,17 @@ The gear at the right of the search field opens them inside the launcher: the ho
 at login, web search engine, light or dark theme or the system's, an accent colour,
 clipboard history, snippets, quicklinks and extensions. Every change applies at once.
 
+All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
+`~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
+comments.
+
+## Hotkeys and short names
+
 To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):
 **Set hotkey…** gives it a key that works in any app (Ctrl+Alt+V for the clipboard history,
 say). A hotkey can have two steps: press Alt+O, let go, then press W, so one combination
 opens many things. **Set short name…** puts it first when you type that name.
 Settings > Hotkeys lists them all.
-
-They live in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
-`~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
-comments.
 
 ## Make it yours
 
