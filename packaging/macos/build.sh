@@ -23,13 +23,21 @@ app=$stage/Lamhix.app
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
+# GPUI compiles its Metal shaders with a tool only the full Xcode has. Without it they are
+# compiled when Lamhix starts; it looks the same.
+features=
+if ! xcrun metal --version >/dev/null 2>&1; then
+  echo "No Metal compiler (Xcode): the shaders will be compiled when Lamhix starts."
+  features="--features gpui_platform/runtime_shaders"
+fi
+
 if $install; then
-  cargo build --release -p lamhix --locked
+  cargo build --release -p lamhix --locked $features
   cp "$target/release/lamhix" "$app/Contents/MacOS/lamhix"
 else
   rustup target add aarch64-apple-darwin x86_64-apple-darwin
-  cargo build --release -p lamhix --locked --target aarch64-apple-darwin
-  cargo build --release -p lamhix --locked --target x86_64-apple-darwin
+  cargo build --release -p lamhix --locked --target aarch64-apple-darwin $features
+  cargo build --release -p lamhix --locked --target x86_64-apple-darwin $features
   lipo -create -output "$app/Contents/MacOS/lamhix" \
     "$target/aarch64-apple-darwin/release/lamhix" "$target/x86_64-apple-darwin/release/lamhix"
 fi
