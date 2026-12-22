@@ -217,7 +217,7 @@ another resolution and come along to another computer.
 
 ## Copying between computers
 
-Copy text on one computer, paste it on the other. They talk to each other directly over your
+Copy text, an image or files on one computer, paste them on the other. They talk to each other directly over your
 network, encrypted: no account and no server.
 
 **Connect them once.** On one, type `connect another computer`, press Enter, and Enter again
@@ -235,7 +235,14 @@ what you copied there last, and is worth a hotkey (Ctrl+K, **Set hotkey…**).
 
 What is sent, and what isn't:
 
-- Text, up to 100,000 characters. Images and files stay where they are for now.
+- Text, up to 100,000 characters, and images, up to 40 MB.
+- Files and folders of any size. Only their names are sent when you copy them; the files come
+  over when you paste them, so the computer they are on has to be on then. If that takes more
+  than three seconds, Lamhix tells you when they are here and Ctrl+V (Cmd+V) pastes them. The
+  list shows how far they are, Enter there stops it, and a connection that breaks for a moment
+  is no problem. The other computer can only ask for files you copied. Links inside a folder
+  are left out. What came over is kept for a day in the `received` folder beside Lamhix's data.
+- Linux sends only text for now, and pastes files from another computer as their paths.
 - Copies that a password manager marks as secret are never sent, nor are the passwords
   Lamhix makes. A password that you select and copy as ordinary text looks like any other
   text, so it is. Linux has no such mark that Lamhix can read, so sending is off there until

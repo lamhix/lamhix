@@ -177,6 +177,12 @@ Mark each one ✅ or ❌, with a note if ❌.
       Ctrl+V there still pastes that computer's own last copy.
     - **Paste from Other Computer** with a hotkey pastes in an editor; the clipboard is as
       before.
+    - Copy a screenshot: it arrives by itself, and Enter pastes it in a chat or document.
+    - Copy a file and a folder: their names arrive, and Enter pastes them into a folder. Do
+      it with one of a few GB too: the row says how far it is, Enter there stops it, and
+      once it is there a notification says so and Ctrl+V / Cmd+V pastes it. Turn the Wi-Fi
+      off for a few seconds in the middle: it goes on. A program copied from a Mac to a Mac
+      still runs, and names in Arabic stay as they are.
     - Copy a password from a password manager: it does not arrive. Nor does anything from an
       app named in **Never from these apps**, or while sharing is paused.
     - Put one to sleep, copy on the other, wake it: the text arrives. Move both to another
