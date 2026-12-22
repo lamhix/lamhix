@@ -106,6 +106,7 @@ update it shows what is new.
 
 | Type | Get |
 |---|---|
+| `clip `, then Tab | What you copied on your [other computer](#copying-between-computers) (Windows, macOS, Linux) |
 | `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
 | `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
@@ -141,7 +142,7 @@ update it shows what is new.
 | Key | Action |
 |---|---|
 | Alt+Space (Option+Space on macOS) | Show / hide |
-| ↑ ↓, Tab | Move the selection |
+| ↑ ↓, Tab | Move the selection (Tab changes the list in clipboard history, with another computer connected) |
 | Enter | Open, copy or run the selected result |
 | Alt+1 … Alt+9 | Open one of the first nine results |
 | Ctrl+K (Cmd+K), or right-click | More actions: run as administrator, quit, restart, uninstall, show in folder, pin to top, set a hotkey… |
@@ -213,6 +214,39 @@ Accessibility permission for this.
 
 They are in `settings.toml` under `[workspaces]`, in percent of the display, so they fit
 another resolution and come along to another computer.
+
+## Copying between computers
+
+Copy text on one computer, paste it on the other. They talk to each other directly over your
+network, encrypted: no account and no server.
+
+**Connect them once.** On one, type `connect another computer`, press Enter, and Enter again
+on **Connect another computer**: it shows a code of six digits. On the other, open the same
+place, choose **Type a code** and type it. Both need Lamhix and the same network. Windows may
+ask whether Lamhix may use your network, and macOS asks once: allow it. If it finds nothing,
+type the address shown under the code after it (`482 913 192.168.1.20`).
+
+**Then just copy.** The other computer's copies have a list of their own: type `clip ` and
+press Tab. Ctrl+V always pastes what you copied on the computer you are at; nothing from the
+other one lands on your clipboard until you pick it. **Paste from Other Computer** pastes
+what you copied there last, and is worth a hotkey (Ctrl+K, **Set hotkey…**).
+
+What is sent, and what isn't:
+
+- Text, up to 100,000 characters. Images and files stay where they are for now.
+- Copies that a password manager marks as secret are never sent, nor are the passwords
+  Lamhix makes. A password that you select and copy as ordinary text looks like any other
+  text, so it is. Linux has no such mark that Lamhix can read, so sending is off there until
+  you turn it on.
+- **Never from these apps**, in Settings > Clipboard, keeps the copies of the apps you name.
+- **Pause or Resume Sharing Copies** stops sending for as long as you want.
+- What you copy while the other computer is off waits for it, up to a day, as long as Lamhix
+  keeps running.
+
+**Remove** beside a computer in the settings ends the connection on both and deletes its
+copies. The encryption is the Noise protocol, which WireGuard is built on too, and the code
+is checked with SPAKE2, so listening on the network doesn't give it away. The Rust libraries
+that do this, `snow` and `spake2`, have had no formal audit.
 
 ## On another computer
 
