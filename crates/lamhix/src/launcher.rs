@@ -115,6 +115,8 @@ const CLIP_ID: &str = "clip:";
 const CLIP_LIST_WIDTH: f32 = 300.;
 const MAX_PREVIEWS: usize = 8;
 const MAX_PREVIEW_CHARS: usize = 6000;
+/// Under the names of files copied on another computer.
+const STILL_THERE: &str = "Still on the other computer: fetched when you paste.";
 const MAX_PREVIEW_FILES: usize = 8;
 
 /// What the action panel is showing.
@@ -1023,6 +1025,13 @@ impl Launcher {
             sources.clips = crate::devices::clips(device, cx);
         }
         self.items = results::build(&mut self.searcher, &query, &sources);
+        if self.device.is_some() {
+            for item in &mut self.items {
+                if let Some(progress) = crate::devices::progress(&item.id, cx) {
+                    item.subtitle = Some(format!("{progress} · Enter stops it"));
+                }
+            }
+        }
         if self.windows.is_empty()
             && self.arrangement.is_empty()
             && (lamhix_core::open_windows::is_mode(&query) || workspaces::is_mode(&query))
@@ -1720,8 +1729,16 @@ impl Launcher {
                 return;
             }
             Action::PasteClip(clip) | Action::CopyClip(clip) => {
-                self.hide(window, cx);
-                copy_clip(clip, matches!(action, Action::PasteClip(_)), cx);
+                let paste = matches!(action, Action::PasteClip(_));
+                if !clipboard::is_from_device(clip.id()) {
+                    self.hide(window, cx);
+                    copy_clip(clip, paste, cx);
+                } else if crate::devices::stop(clip.id(), cx) {
+                    self.refresh_in_place(cx);
+                } else {
+                    self.hide(window, cx);
+                    crate::devices::take(clip, paste, cx);
+                }
                 return;
             }
             Action::Kill(pids) => {
@@ -1759,9 +1776,9 @@ impl Launcher {
             Action::Copy(text) => {
                 use crate::clipboard_watch::{Own, is_own};
                 if clipboard::is_from_device(&item.id) {
-                    is_own(text, Own::FromDevice, cx);
+                    is_own(&Clip::text(text.clone(), 0), Own::FromDevice, cx);
                 } else if item.id == "tool:password" {
-                    is_own(text, Own::Secret, cx);
+                    is_own(&Clip::text(text.clone(), 0), Own::Secret, cx);
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 Ok(())
@@ -1813,7 +1830,8 @@ impl Launcher {
             }
             Action::Paste(text) if clipboard::is_from_device(&item.id) => {
                 self.hide(window, cx);
-                crate::devices::paste(text.clone(), cx);
+                let text = Clip::text(text.clone(), 0);
+                crate::devices::take(&text, true, cx);
                 return;
             }
             Action::Paste(text) => {
@@ -2803,7 +2821,8 @@ impl Launcher {
                 )
                 .into_any_element()
         } else if !clip.files.is_empty() {
-            let more = clip.files.len().saturating_sub(MAX_PREVIEW_FILES);
+            let count = clip.remote.as_ref().map_or(clip.files.len(), |r| r.count);
+            let more = count.saturating_sub(clip.files.len().min(MAX_PREVIEW_FILES));
             div()
                 .p_4()
                 .flex()
@@ -2832,6 +2851,15 @@ impl Launcher {
                             .text_xs()
                             .text_color(rgb(t.muted))
                             .child(format!("and {more} more")),
+                    )
+                })
+                .when(clip.remote.is_some(), |list| {
+                    list.child(
+                        div()
+                            .pt_2()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child(STILL_THERE),
                     )
                 })
                 .into_any_element()

@@ -16,9 +16,33 @@ const MAX_PIXELS: u64 = 50_000_000;
 const PREVIEW: (u32, u32) = (800, 640);
 const TILE: u32 = 96;
 
-/// Write a copied image to `dir`. The same picture always gets the same name, whatever
-/// format an app copied it in.
-pub fn store(bytes: &[u8], dir: &Path) -> anyhow::Result<ClipImage> {
+/// A copied image, not written yet.
+pub struct Prepared {
+    pub image: ClipImage,
+    /// In the order of [`ClipImage::SIZES`].
+    files: [Vec<u8>; 3],
+}
+
+impl Prepared {
+    /// The whole image as PNG.
+    pub fn into_png(self) -> Vec<u8> {
+        let [png, ..] = self.files;
+        png
+    }
+
+    /// Write it to `dir`.
+    pub fn store(&self, dir: &Path) -> anyhow::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        for (ending, bytes) in ClipImage::SIZES.iter().zip(&self.files) {
+            std::fs::write(dir.join(format!("{}{ending}", self.image.name)), bytes)?;
+        }
+        Ok(())
+    }
+}
+
+/// Read a copied image. The same picture always gets the same name, whatever format an app
+/// copied it in.
+pub fn prepare(bytes: &[u8]) -> anyhow::Result<Prepared> {
     let image = decode(bytes)?;
     let (width, height) = image.dimensions();
     let name = fingerprint(&[&width.to_le_bytes(), &height.to_le_bytes(), image.as_raw()]);
@@ -28,8 +52,8 @@ pub fn store(bytes: &[u8], dir: &Path) -> anyhow::Result<ClipImage> {
         width,
         height,
         bytes: png.len() as u64,
+        ..ClipImage::default()
     };
-    std::fs::create_dir_all(dir)?;
     let image = DynamicImage::from(image);
     let small = |width, height| {
         // Never larger than the image itself.
@@ -42,10 +66,10 @@ pub fn store(bytes: &[u8], dir: &Path) -> anyhow::Result<ClipImage> {
         encode(&small)
     };
     let files = [png, small(PREVIEW.0, PREVIEW.1)?, small(TILE, TILE)?];
-    for (ending, bytes) in ClipImage::SIZES.iter().zip(&files) {
-        std::fs::write(dir.join(format!("{}{ending}", stored.name)), bytes)?;
-    }
-    Ok(stored)
+    Ok(Prepared {
+        image: stored,
+        files,
+    })
 }
 
 fn decode(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
@@ -154,8 +178,13 @@ mod tests {
             .to_rgb8()
             .write_to(&mut Cursor::new(&mut bmp), ImageFormat::Bmp)
             .unwrap();
-        let from_bmp = store(&bmp, &dir).unwrap();
-        let from_png = store(&encode(&picture).unwrap(), &dir).unwrap();
+        let store = |bytes: &[u8]| {
+            let prepared = prepare(bytes).unwrap();
+            prepared.store(&dir).unwrap();
+            prepared.image
+        };
+        let from_bmp = store(&bmp);
+        let from_png = store(&encode(&picture).unwrap());
         assert_eq!(from_bmp, from_png);
         assert_eq!((from_png.width, from_png.height), (1000, 3));
         let open =
@@ -168,7 +197,7 @@ mod tests {
 
     #[test]
     fn turns_down_what_is_not_an_image() {
-        assert!(store(b"hello", Path::new("nowhere")).is_err());
+        assert!(prepare(b"hello").is_err());
     }
 
     #[cfg(target_os = "windows")]

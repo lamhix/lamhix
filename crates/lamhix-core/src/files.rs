@@ -333,7 +333,7 @@ pub fn icon_of(path: &str) -> &'static str {
     icon(path, Path::new(path).is_dir())
 }
 
-fn icon(name: &str, dir: bool) -> &'static str {
+pub(crate) fn icon(name: &str, dir: bool) -> &'static str {
     if dir {
         return "📁";
     }

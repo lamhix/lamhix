@@ -1,31 +1,57 @@
 //! Paired computers: what is copied here goes to them, and what is copied there is kept in
 //! a list of its own. The clipboard itself stays as it is until you paste from that list.
 //!
+//! Text and images arrive by themselves. Of files only the names do; they are fetched when
+//! you paste them.
+//!
 //! The connection is `lamhix_link`'s; this decides what is sent and keeps what arrives.
 
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
-use gpui::{App, AppContext as _, Global, Task};
-use lamhix_core::clipboard::{Clip, History};
+use gpui::{App, AppContext as _, AsyncApp, Global, Task};
+use lamhix_core::clipboard::{Clip, ClipImage, History, RemoteFiles, human_size, images_dir};
 use lamhix_core::now_secs;
 pub use lamhix_link::{Code, JoinError};
 use lamhix_link::{Config, Device, Event, Link, PORT};
 
-use crate::{clipboard_watch, config, native};
+use crate::clip_images::{self, Ready};
+use crate::clipboard_watch::{self, Own};
+use crate::{config, native};
 
 /// On by default only where private copies can be recognised.
 const SHARE: bool = cfg!(any(windows, target_os = "macos"));
+/// Files that are here by then are pasted at once. After that you may be anywhere, so they
+/// go on the clipboard and a notification says so.
+const AT_ONCE: Duration = Duration::from_secs(3);
+/// Fetched files stay this long: whatever they were pasted into may still be reading them.
+const KEEP_FILES: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub struct Devices {
     /// `None` if it couldn't start; the log says why.
     link: Option<Link>,
     /// By device, in the order they were paired.
     lists: Vec<(Device, History)>,
+    /// Files on their way here.
+    fetching: Vec<Fetching>,
 }
 impl Global for Devices {}
+
+struct Fetching {
+    /// The row they are for.
+    id: String,
+    progress: Arc<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    stop: AtomicBool,
+    done: AtomicU64,
+    total: AtomicU64,
+}
 
 /// A paired computer, for the lists and the settings screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,9 +71,22 @@ pub fn init(cx: &mut App) {
     let mut devices = Devices {
         link,
         lists: Vec::new(),
+        fetching: Vec::new(),
     };
     devices.sync();
+    let lists: Vec<_> = devices
+        .lists
+        .iter_mut()
+        .filter_map(|(device, history)| Some((pictures(device)?, history.snapshot())))
+        .collect();
     cx.set_global(devices);
+    cx.background_spawn(async move {
+        delete_old_files();
+        for (dir, snapshot) in lists {
+            snapshot.delete_strays(&dir);
+        }
+    })
+    .detach();
     cx.spawn(async move |cx| {
         while let Ok(event) = events.recv().await {
             cx.update(|cx| took_place(event, cx));
@@ -73,11 +112,35 @@ fn start(on_event: impl Fn(Event) + Send + Sync + 'static) -> anyhow::Result<Lin
     )
 }
 
+/// The start of a device's key, which is hex: enough to tell a few apart, in file names.
+fn short(device: &str) -> Option<&str> {
+    device.get(..16)
+}
+
 /// Where the copies of a device are kept.
 fn list_path(device: &Device) -> Option<PathBuf> {
-    // The start of its key, which is hex: enough to tell a few devices apart.
-    let id = device.id.get(..16)?;
+    let id = short(&device.id)?;
     Some(lamhix_core::data_dir()?.join(format!("clipboard-{id}.json")))
+}
+
+/// And the images among them.
+fn pictures(device: &Device) -> Option<PathBuf> {
+    Some(images_dir()?.join(short(&device.id)?))
+}
+
+/// Where fetched files go, each copy to a folder of its own.
+fn received_dir() -> Option<PathBuf> {
+    lamhix_core::data_dir().map(|dir| dir.join("received"))
+}
+
+fn delete_old_files() {
+    let folders = received_dir().and_then(|dir| std::fs::read_dir(dir).ok());
+    for folder in folders.into_iter().flatten().flatten() {
+        let age = folder.metadata().and_then(|about| about.modified());
+        if age.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP_FILES)) {
+            let _ = std::fs::remove_dir_all(folder.path());
+        }
+    }
 }
 
 impl Devices {
@@ -86,8 +149,13 @@ impl Devices {
         let paired = self.link.as_ref().map(Link::devices).unwrap_or_default();
         self.lists.retain(|(device, _)| {
             let still = paired.iter().any(|(d, _)| d.id == device.id);
-            if !still && let Some(path) = list_path(device) {
-                let _ = std::fs::remove_file(path);
+            if !still {
+                if let Some(path) = list_path(device) {
+                    let _ = std::fs::remove_file(path);
+                }
+                if let Some(dir) = pictures(device) {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
             }
             still
         });
@@ -109,14 +177,25 @@ fn took_place(event: Event, cx: &mut App) {
     match event {
         Event::Changed => {}
         Event::Text { device, text, age } => {
-            let lists = &mut cx.global_mut::<Devices>().lists;
-            let Some((from, history)) = lists.iter_mut().find(|(d, _)| d.id == device) else {
-                return;
+            let clip = Clip::text(text, now_secs().saturating_sub(age));
+            arrived(&device, clip, cx);
+        }
+        Event::Image { device, png, age } => image_arrived(device, png, age, cx),
+        Event::Files {
+            device,
+            token,
+            names,
+            count,
+            bytes,
+            age,
+        } => {
+            let remote = RemoteFiles {
+                token,
+                count,
+                bytes,
             };
-            log::info!("{} characters from {}", text.chars().count(), from.name);
-            if history.push(Clip::text(text, now_secs().saturating_sub(age))) {
-                save(&device, cx);
-            }
+            let clip = Clip::remote_files(names, remote, now_secs().saturating_sub(age));
+            arrived(&device, clip, cx);
         }
         Event::Paired(device) => {
             log::info!("paired with {}", device.name);
@@ -132,6 +211,56 @@ fn took_place(event: Event, cx: &mut App) {
             "This computer was removed there.".into(),
         ),
     }
+}
+
+/// Put something copied on a device in its list.
+fn arrived(device: &str, clip: Clip, cx: &mut App) {
+    let lists = &mut cx.global_mut::<Devices>().lists;
+    let Some((from, history)) = lists.iter_mut().find(|(d, _)| d.id == device) else {
+        return;
+    };
+    let what = match (&clip.image, &clip.remote) {
+        (Some(image), _) => format!("an image of {} x {}", image.width, image.height),
+        (_, Some(remote)) => format!("the names of {} files", remote.count),
+        _ => format!("{} characters", clip.text.chars().count()),
+    };
+    log::info!("{what} from {}", from.name);
+    if history.push(clip) {
+        save(device, cx);
+    }
+}
+
+fn image_arrived(device: String, png: Vec<u8>, age: u64, cx: &mut App) {
+    let copied_at = now_secs().saturating_sub(age);
+    let Some(dir) = short(&device).map(str::to_string) else {
+        return;
+    };
+    let Some(folder) = images_dir().map(|images| images.join(&dir)) else {
+        return;
+    };
+    let stored = cx.background_spawn({
+        let folder = folder.clone();
+        async move {
+            let prepared = clip_images::prepare(&png)?;
+            prepared.store(&folder)?;
+            anyhow::Ok(ClipImage {
+                dir,
+                ..prepared.image
+            })
+        }
+    });
+    cx.spawn(async move |cx| match stored.await {
+        Ok(image) => cx.update(|cx| {
+            // Removed in the meantime, and its images with it.
+            if !paired(cx).iter().any(|paired| paired.id == device) {
+                let _ = std::fs::remove_dir_all(folder);
+                return;
+            }
+            arrived(&device, Clip::image(image, copied_at), cx);
+        }),
+        Err(err) => log::warn!("an image from another computer isn't kept: {err:#}"),
+    })
+    .detach();
 }
 
 fn save(device: &str, cx: &mut App) {
@@ -257,6 +386,29 @@ pub fn share(text: &str, cx: &App) {
     }
 }
 
+/// Send a copied image, as PNG.
+pub fn share_image(png: Vec<u8>, cx: &App) {
+    if let Some(link) = link(cx)
+        && let Err(err) = link.send_image(png)
+    {
+        log::info!("a copied image stays here: {err:#}");
+    }
+}
+
+/// Tell the paired computers of copied files, so they can be pasted there.
+pub fn share_files(files: Vec<PathBuf>, cx: &App) {
+    let Some(link) = link(cx).cloned() else {
+        return;
+    };
+    // They may be on a slow disk or in the network.
+    cx.background_spawn(async move {
+        if let Err(err) = link.send_files(files) {
+            log::warn!("copied files aren't shared: {err:#}");
+        }
+    })
+    .detach();
+}
+
 /// Whether `list` ("KeePassXC, Signal") has one of the names an app goes by.
 fn is_left_out(list: &str, names: &[String]) -> bool {
     let plain = |name: &str| {
@@ -280,7 +432,7 @@ pub fn toggle_sharing(cx: &mut App) {
         (Err(err), _) => ("Could not change it".to_string(), format!("{err:#}")),
         (Ok(()), true) => (
             "Sharing what you copy".into(),
-            "Your other computers get the text you copy here.".into(),
+            "Your other computers get what you copy here.".into(),
         ),
         (Ok(()), false) => (
             "Sharing is paused".into(),
@@ -309,15 +461,15 @@ pub fn clip<'a>(id: &str, cx: &'a App) -> Option<&'a Clip> {
     clips.find(|clip| clip.id() == id)
 }
 
-/// The text copied last on any of them.
-fn latest(cx: &App) -> Option<String> {
+/// What was copied last on any of them.
+fn latest(cx: &App) -> Option<Clip> {
     let devices = cx.try_global::<Devices>()?;
     let newest = devices
         .lists
         .iter()
         .filter_map(|(_, history)| history.clips().first())
         .max_by_key(|clip| clip.at)?;
-    Some(newest.text.clone())
+    Some(newest.clone())
 }
 
 /// Change the list a row is in, and save it.
@@ -358,10 +510,12 @@ pub fn clear(cx: &mut App) {
     }
 }
 
-/// Paste the text copied last on another computer.
+/// Paste what was copied last on another computer.
 pub fn paste_latest(cx: &mut App) {
     match latest(cx) {
-        Some(text) => paste(text, cx),
+        // Used again while its files are on their way: they still are.
+        Some(clip) if progress(clip.id(), cx).is_some() => {}
+        Some(clip) => take(&clip, true, cx),
         None => native::notify(
             "Nothing to paste".into(),
             "Nothing has been copied on your other computer since they were connected.".into(),
@@ -369,35 +523,251 @@ pub fn paste_latest(cx: &mut App) {
     }
 }
 
-/// Paste text from another computer into the app in front, and put back what was on the
-/// clipboard: that stays what was copied here.
-pub fn paste(text: String, cx: &mut App) {
-    use std::time::Duration;
-    clipboard_watch::pause(cx);
-    cx.spawn(async move |cx| {
-        // Until the app has the focus back.
-        cx.background_executor()
-            .timer(Duration::from_millis(120))
-            .await;
-        crate::launcher::keys_released(cx).await;
-        let before = cx.update(native::save_clipboard);
-        cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)));
-        native::paste_keystroke();
-        // It reads the clipboard when it gets to the key press.
-        cx.background_executor()
-            .timer(Duration::from_millis(400))
-            .await;
-        cx.update(|cx| {
+/// Something from another computer, ready for the clipboard.
+enum Content {
+    Text(String),
+    Image(ClipImage, Ready),
+    Files(Vec<String>),
+}
+
+impl Content {
+    fn put(self, cx: &mut App) {
+        // Not a copy made here: it isn't recorded, and doesn't go back.
+        let clip = match &self {
+            Self::Text(text) => Clip::text(text.clone(), 0),
+            Self::Image(image, _) => Clip::image(image.clone(), 0),
+            Self::Files(files) => Clip::files(files.clone(), 0),
+        };
+        clipboard_watch::is_own(&clip, Own::FromDevice, cx);
+        match self {
+            Self::Text(text) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)),
+            Self::Image(_, ready) => clip_images::copy(ready, cx),
+            Self::Files(files) => native::write_files(&files, cx),
+        }
+    }
+
+    /// Until an app has read it, after the key press.
+    fn time_to_read(&self) -> Duration {
+        Duration::from_millis(match self {
+            Self::Text(_) => 400,
+            // The larger ones, and file managers, take longer.
+            Self::Image(..) => 1000,
+            Self::Files(_) => 1500,
+        })
+    }
+}
+
+/// Paste a row of another computer's list into the app in front, or only put it on the
+/// clipboard. Files are fetched first.
+pub fn take(clip: &Clip, paste: bool, cx: &mut App) {
+    if let Some(image) = clip.image.clone() {
+        let ready = cx.background_spawn(async move {
+            let path = image
+                .full()
+                .ok_or_else(|| anyhow::anyhow!("no data folder"))?;
+            Ok::<_, anyhow::Error>((clip_images::load(&path)?, image))
+        });
+        cx.spawn(async move |cx| match ready.await {
+            Ok((ready, image)) => give(Content::Image(image, ready), paste, cx).await,
+            Err(err) => {
+                log::error!("could not read the image: {err:#}");
+                native::notify("Could not paste the image".into(), format!("{err:#}"));
+            }
+        })
+        .detach();
+    } else if let Some(remote) = &clip.remote {
+        fetch(clip, remote.token, paste, cx);
+    } else {
+        let content = Content::Text(clip.text.clone());
+        cx.spawn(async move |cx| give(content, paste, cx).await)
+            .detach();
+    }
+}
+
+async fn give(content: Content, paste: bool, cx: &mut AsyncApp) {
+    if !paste {
+        cx.update(|cx| content.put(cx));
+        return;
+    }
+    // Pasted, what was on the clipboard is put back: that stays what was copied here.
+    cx.update(clipboard_watch::pause);
+    // Until the app has the focus back.
+    cx.background_executor()
+        .timer(Duration::from_millis(120))
+        .await;
+    crate::launcher::keys_released(cx).await;
+    let time = content.time_to_read();
+    let before = cx.update(native::save_clipboard);
+    cx.update(|cx| content.put(cx));
+    let ours = native::clipboard_token();
+    native::paste_keystroke();
+    cx.background_executor().timer(time).await;
+    cx.update(|cx| {
+        if native::clipboard_token() == ours {
             native::restore_clipboard(before, cx);
             clipboard_watch::resume(cx);
+        } else {
+            // Something was copied meanwhile, which counts.
+            clipboard_watch::resume_after(ours, cx);
+        }
+    });
+}
+
+// ---- files -----------------------------------------------------------------------------
+
+/// How far the files of a row are, while they are on their way here.
+pub fn progress(id: &str, cx: &App) -> Option<String> {
+    let devices = cx.try_global::<Devices>()?;
+    let fetching = devices.fetching.iter().find(|f| f.id == id)?;
+    let done = fetching.progress.done.load(Ordering::Relaxed);
+    let total = fetching.progress.total.load(Ordering::Relaxed);
+    Some(how_far(done, total))
+}
+
+fn how_far(done: u64, total: u64) -> String {
+    match (u128::from(done) * 100).checked_div(u128::from(total)) {
+        Some(percent) => format!("Getting it: {percent}% of {}", human_size(total)),
+        None => "Getting it…".into(),
+    }
+}
+
+/// Stop fetching the files of a row; `false` if they aren't on their way.
+pub fn stop(id: &str, cx: &mut App) -> bool {
+    if progress(id, cx).is_none() {
+        return false;
+    }
+    cx.global_mut::<Devices>().fetching.retain(|fetching| {
+        let this = fetching.id == id;
+        if this {
+            fetching.progress.stop.store(true, Ordering::Relaxed);
+        }
+        !this
+    });
+    true
+}
+
+/// Get files from the computer they were copied on, then paste them.
+fn fetch(clip: &Clip, token: u64, paste: bool, cx: &mut App) {
+    let id = clip.id().to_string();
+    let (Some(link), Some(received)) = (link(cx).cloned(), received_dir()) else {
+        return;
+    };
+    let devices = cx.global_mut::<Devices>();
+    let Some((device, _)) = devices.lists.iter().find(|(_, list)| list.has(&id)) else {
+        return;
+    };
+    let device = device.clone();
+    let progress = Arc::new(Progress::default());
+    devices.fetching.push(Fetching {
+        id: id.clone(),
+        progress: progress.clone(),
+    });
+    let title = match &clip.files[..] {
+        [name] => name.clone(),
+        _ => clip.size(),
+    };
+    log::info!("getting {title} from {}", device.name);
+    let began = Instant::now();
+    let mut fetched = cx.background_spawn({
+        let (progress, device) = (progress.clone(), device.id.clone());
+        async move {
+            delete_old_files();
+            let into = new_folder(&received)?;
+            let files = link.fetch(&device, token, &into, &progress.stop, |done, total| {
+                progress.done.store(done, Ordering::Relaxed);
+                progress.total.store(total, Ordering::Relaxed);
+            })?;
+            let path = |file: PathBuf| file.to_string_lossy().into_owned();
+            anyhow::Ok(files.into_iter().map(path).collect::<Vec<_>>())
+        }
+    });
+    cx.spawn(async move |cx| {
+        let mut told = false;
+        let fetched = loop {
+            let tick = cx.background_executor().timer(Duration::from_millis(300));
+            match first(&mut fetched, tick).await {
+                Some(fetched) => break fetched,
+                // Show how far it is.
+                None => cx.update(|cx| {
+                    cx.global_mut::<Devices>();
+                }),
+            }
+            if !told && began.elapsed() > AT_ONCE && !progress.stop.load(Ordering::Relaxed) {
+                told = true;
+                native::notify(
+                    format!("Getting {title} from {}", device.name),
+                    "You'll be told when it can be pasted. Enter on it in the clipboard list \
+                     stops it."
+                        .into(),
+                );
+            }
+        };
+        cx.update(|cx| {
+            let fetching = &mut cx.global_mut::<Devices>().fetching;
+            fetching.retain(|f| !Arc::ptr_eq(&f.progress, &progress));
         });
+        match fetched {
+            Ok(files) => {
+                log::info!("got {title} from {}", device.name);
+                give(Content::Files(files), paste && !told, cx).await;
+                if told {
+                    let keys = if cfg!(target_os = "macos") {
+                        "Cmd+V"
+                    } else {
+                        "Ctrl+V"
+                    };
+                    native::notify(format!("{title} is here"), format!("{keys} pastes it."));
+                }
+            }
+            Err(err) if err.is::<lamhix_link::Stopped>() => log::info!("{title}: stopped"),
+            Err(err) => {
+                log::warn!("could not get {title}: {err:#}");
+                native::notify(
+                    format!("Could not get {title} from {}", device.name),
+                    format!("{err:#}"),
+                );
+            }
+        }
     })
     .detach();
 }
 
+/// What `task` gives, or `None` if the timer is first.
+async fn first<T: Unpin + 'static>(
+    task: &mut Task<T>,
+    timer: impl Future<Output = ()>,
+) -> Option<T> {
+    use std::pin::{Pin, pin};
+    use std::task::Poll;
+    let mut timer = pin!(timer);
+    std::future::poll_fn(|cx| {
+        if let Poll::Ready(done) = Pin::new(&mut *task).poll(cx) {
+            return Poll::Ready(Some(done));
+        }
+        timer.as_mut().poll(cx).map(|()| None)
+    })
+    .await
+}
+
+/// The path for a copy's files; the same file may be fetched twice.
+fn new_folder(received: &Path) -> anyhow::Result<PathBuf> {
+    let name = format!("{:016x}", lamhix_link::files::random()?);
+    Ok(received.join(name))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_left_out;
+    use super::{how_far, is_left_out};
+
+    #[test]
+    fn says_how_far_it_is() {
+        assert_eq!(how_far(0, 0), "Getting it…");
+        assert_eq!(how_far(0, 2048), "Getting it: 0% of 2 KB");
+        assert_eq!(
+            how_far(u64::MAX / 2, u64::MAX / 2 + 1).get(..15),
+            Some("Getting it: 99%")
+        );
+    }
 
     #[test]
     fn apps_are_left_out_by_name() {

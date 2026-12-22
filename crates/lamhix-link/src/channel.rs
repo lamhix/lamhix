@@ -13,6 +13,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use snow::StatelessTransportState;
 
+use crate::files::Entry;
 use crate::keys::Key;
 
 const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
@@ -24,6 +25,10 @@ const PART: usize = 65535;
 const TAG: usize = 16;
 /// The longest message taken: the longest text, written as JSON.
 const MAX: usize = 1 << 20;
+/// Images and files go in pieces of this many bytes, which aren't JSON: they start with a
+/// zero, then the token, the file, and where in it.
+pub const PIECE: usize = 256 << 10;
+const PIECE_START: usize = 1 + 8 + 4 + 8;
 
 /// What a connection is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +52,54 @@ pub enum Message {
         age: u64,
         text: String,
     },
-    /// The text with this id arrived.
+    /// A copied image of this many bytes (PNG), to be asked for.
+    Image {
+        id: u64,
+        age: u64,
+        token: u64,
+        bytes: u64,
+    },
+    /// Copied files, to be asked for when they are pasted.
+    Files {
+        id: u64,
+        age: u64,
+        token: u64,
+        /// Of the first few.
+        names: Vec<String>,
+        count: usize,
+        /// Not known when there is a folder among them.
+        bytes: Option<u64>,
+    },
+    /// What is in the files with this token, from the one with this number on?
+    List {
+        token: u64,
+        from: usize,
+    },
+    Listing {
+        token: u64,
+        from: usize,
+        entries: Vec<Entry>,
+        last: bool,
+    },
+    /// A piece of a file, please; the answer is a `Piece`.
+    Ask {
+        token: u64,
+        file: u32,
+        at: u64,
+    },
+    #[serde(skip)]
+    Piece {
+        token: u64,
+        file: u32,
+        at: u64,
+        data: Vec<u8>,
+    },
+    /// It can't be had.
+    Gone {
+        token: u64,
+        why: String,
+    },
+    /// The copy with this id arrived.
     Got {
         id: u64,
     },
@@ -192,11 +244,26 @@ fn finish(stream: TcpStream, noise: snow::HandshakeState, purpose: Purpose) -> R
 
 impl Sender {
     pub fn send(&mut self, message: &Message) -> Result<()> {
-        let json = serde_json::to_vec(message)?;
-        ensure!(json.len() <= MAX, "too long to send");
-        let mut data = Vec::with_capacity(json.len() + 4);
-        data.extend((json.len() as u32).to_be_bytes());
-        data.extend(json);
+        let mut data = vec![0; 4];
+        match message {
+            Message::Piece {
+                token,
+                file,
+                at,
+                data: piece,
+            } => {
+                data.reserve(PIECE_START + piece.len());
+                data.push(0);
+                data.extend(token.to_be_bytes());
+                data.extend(file.to_be_bytes());
+                data.extend(at.to_be_bytes());
+                data.extend(piece);
+            }
+            message => serde_json::to_writer(&mut data, message)?,
+        }
+        let length = data.len() - 4;
+        ensure!(length <= MAX, "too long to send");
+        data[..4].copy_from_slice(&(length as u32).to_be_bytes());
         let mut buffer = vec![0; PART];
         for part in data.chunks(PART - TAG) {
             let n = self.noise.write_message(self.nonce, part, &mut buffer)?;
@@ -239,6 +306,16 @@ impl Receiver {
             data.extend(self.part()?);
         }
         ensure!(data.len() == length, "a message longer than it said");
+        if data.first() == Some(&0) {
+            ensure!(data.len() >= PIECE_START, "a piece without a start");
+            let piece = data.split_off(PIECE_START);
+            return Ok(Message::Piece {
+                token: u64::from_be_bytes(data[1..9].try_into()?),
+                file: u32::from_be_bytes(data[9..13].try_into()?),
+                at: u64::from_be_bytes(data[13..21].try_into()?),
+                data: piece,
+            });
+        }
         Ok(serde_json::from_slice(&data)?)
     }
 }
@@ -297,7 +374,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_message_from_a_newer_version_is_no_error() {
-        let message: Message = serde_json::from_str(r#"{"type":"image","id":3}"#).unwrap();
+        let message: Message = serde_json::from_str(r#"{"type":"hologram","id":3}"#).unwrap();
         assert_eq!(message, Message::Other);
     }
 

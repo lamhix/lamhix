@@ -250,7 +250,7 @@ pub const FIELDS: &[Field] = &[
         section: Section::Clipboard,
         key: "share_copies",
         label: "Send what I copy",
-        help: "Text you copy here goes to your other computers. What password managers mark \
+        help: "What you copy here goes to your other computers. What password managers mark \
                as secret never does.",
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),

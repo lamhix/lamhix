@@ -1,17 +1,21 @@
-//! Pairs computers on the same network and passes the text you copy between them: straight
+//! Pairs computers on the same network and passes what you copy between them: straight
 //! from one to the other, encrypted, with no server or account.
 //!
 //! - [`keys`]: this computer's key and the devices it is paired with.
 //! - [`channel`]: the encrypted connection and the messages on it.
 //! - [`pair`]: getting to know a device by a six-digit code.
 //! - [`find`]: finding devices on the network.
+//! - [`files`]: which files are offered, and how they are named on the other side.
+//! - [`transfer`]: images and files, piece by piece.
 //! - [`Link`]: all of it running. Nothing listens on the network until a device is paired
 //!   or a code is shown.
 
 pub mod channel;
+pub mod files;
 pub mod find;
 pub mod keys;
 pub mod pair;
+pub mod transfer;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -20,19 +24,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 
 use channel::{Channel, Message, Purpose};
+use files::Offers;
 use find::Wanted;
 pub use keys::Device;
 use keys::{Store, hex, key_of};
 use pair::About;
 pub use pair::WrongCode;
+pub use transfer::Stopped;
 
 /// Where Lamhix listens (TCP for connections, UDP for being found), unless it is taken.
 pub const PORT: u16 = 25816;
 /// Longer texts stay where they were copied.
 pub const MAX_CHARS: usize = 100_000;
+/// Larger images stay where they were copied; copied as a file they can still go.
+pub const MAX_IMAGE: usize = 40 << 20;
+/// Names sent with copied files, to show before they are asked for.
+const NAMES: usize = 50;
 /// How long to look for the device whose code was typed.
 const LOOK_FOR: Duration = Duration::from_secs(20);
 /// A code is good for this long, and this many tries.
@@ -40,12 +50,16 @@ pub const CODE_LASTS: Duration = Duration::from_secs(5 * 60);
 const CODE_TRIES: u32 = 5;
 /// Copies kept for a device that isn't there, and for how long.
 const WAITING: usize = 20;
+/// And of the images among them, at most this many bytes.
+const WAITING_BYTES: usize = 100 << 20;
 const WAITING_LASTS: Duration = Duration::from_secs(24 * 60 * 60);
 /// A quiet connection says something this often, and is given up after the longer time.
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(40);
 /// Connections being opened at once: strangers can't take more than this.
 const OPENING: usize = 16;
+/// Questions a device may have open.
+const ASKS: usize = 1024;
 
 pub struct Config {
     /// The key and the paired devices.
@@ -67,6 +81,22 @@ pub enum Event {
     Text {
         device: String,
         text: String,
+        age: u64,
+    },
+    /// An image copied on a device, as PNG.
+    Image {
+        device: String,
+        png: Vec<u8>,
+        age: u64,
+    },
+    /// Files copied on a device: [`Link::fetch`] gets them.
+    Files {
+        device: String,
+        token: u64,
+        /// Of the first few of `count`.
+        names: Vec<String>,
+        count: usize,
+        bytes: Option<u64>,
         age: u64,
     },
     Paired(Device),
@@ -119,10 +149,66 @@ struct Shown {
     tries: u32,
 }
 
+/// Something copied, on its way to a device.
 struct Waiting {
     id: u64,
-    text: Arc<str>,
+    copy: Copied,
     copied: Instant,
+}
+
+#[derive(Clone)]
+enum Copied {
+    Text(Arc<str>),
+    Image {
+        token: u64,
+        png: Arc<Vec<u8>>,
+    },
+    Files {
+        token: u64,
+        names: Vec<String>,
+        count: usize,
+        bytes: Option<u64>,
+    },
+}
+
+impl Waiting {
+    fn message(&self) -> Message {
+        let (id, age) = (self.id, self.copied.elapsed().as_secs());
+        match self.copy.clone() {
+            Copied::Text(text) => Message::Text {
+                id,
+                age,
+                text: text.to_string(),
+            },
+            Copied::Image { token, png } => Message::Image {
+                id,
+                age,
+                token,
+                bytes: png.len() as u64,
+            },
+            Copied::Files {
+                token,
+                names,
+                count,
+                bytes,
+            } => Message::Files {
+                id,
+                age,
+                token,
+                names,
+                count,
+                bytes,
+            },
+        }
+    }
+
+    /// What it takes in memory, where that is much.
+    fn bytes(&self) -> usize {
+        match &self.copy {
+            Copied::Image { png, .. } => png.len(),
+            _ => 0,
+        }
+    }
 }
 
 struct Listening {
@@ -135,6 +221,13 @@ struct State {
     /// Newest last. Two devices may call each other at once; both connections then work.
     connections: Vec<Connection>,
     waiting: HashMap<String, VecDeque<Waiting>>,
+    /// Files copied here that devices may ask for.
+    offers: Offers,
+    listed: transfer::Listed,
+    /// What is being got from devices, by token.
+    fetches: HashMap<u64, transfer::Fetch>,
+    /// Images that arrived, as one may be offered twice.
+    taken: VecDeque<u64>,
     code: Option<Shown>,
     listening: Option<Listening>,
     opening: usize,
@@ -208,6 +301,7 @@ impl Link {
     /// Start with the devices in `config.file`. `on_event` is called on other threads.
     pub fn start(config: Config, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<Self> {
         let store = Store::load(config.file.clone())?;
+        let offers = Offers::load(config.file.with_file_name("shared-files.json"));
         let link = Self(Arc::new(Inner {
             config,
             on_event: Box::new(on_event),
@@ -215,6 +309,10 @@ impl Link {
                 store,
                 connections: Vec::new(),
                 waiting: HashMap::new(),
+                offers,
+                listed: transfer::Listed::default(),
+                fetches: HashMap::new(),
+                taken: VecDeque::new(),
                 code: None,
                 listening: None,
                 opening: 0,
@@ -443,50 +541,106 @@ impl Link {
             }
             device
         };
+        if self.state().store.devices.is_empty() {
+            self.state().offers.clear();
+        }
         log::info!("no longer paired with {}", device.name);
         self.listen_if_needed();
         self.tell(Event::Changed);
         Some(device)
     }
 
-    // ---- texts -------------------------------------------------------------------------
+    // ---- copies ------------------------------------------------------------------------
 
     /// Send copied text to every paired device; one that is away gets it when it is back.
     pub fn send(&self, text: &str) {
-        if text.chars().count() > MAX_CHARS {
-            return;
+        if text.chars().count() <= MAX_CHARS {
+            self.send_copy(&Copied::Text(text.into()));
         }
-        let text: Arc<str> = text.into();
+    }
+
+    /// Send a copied image, as PNG.
+    pub fn send_image(&self, png: Vec<u8>) -> Result<()> {
+        ensure!(png.len() <= MAX_IMAGE, "too large to send");
+        self.send_copy(&Copied::Image {
+            token: files::random()?,
+            png: Arc::new(png),
+        });
+        Ok(())
+    }
+
+    /// Offer copied files: their names go now, they themselves when they are asked for.
+    pub fn send_files(&self, paths: Vec<PathBuf>) -> Result<()> {
+        ensure!(!paths.is_empty(), "no files");
+        let about: Vec<_> = paths.iter().map(std::fs::metadata).collect();
+        let count = paths.len();
+        let name = |path: &PathBuf| path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let names = paths.iter().filter_map(name).take(NAMES).collect();
+        let copy = Copied::Files {
+            token: self.state().offers.add(paths)?,
+            names,
+            count,
+            bytes: about
+                .iter()
+                .map(|about| about.as_ref().ok().filter(|a| a.is_file()).map(|a| a.len()))
+                .sum(),
+        };
+        self.send_copy(&copy);
+        Ok(())
+    }
+
+    fn send_copy(&self, copy: &Copied) {
         let mut away = false;
         {
             let state = &mut *self.state();
             for device in &state.store.devices {
                 state.serial += 1;
-                let id = state.serial;
-                let waiting = state.waiting.entry(device.id.clone()).or_default();
-                waiting.push_back(Waiting {
-                    id,
-                    text: text.clone(),
+                let copy = Waiting {
+                    id: state.serial,
+                    copy: copy.clone(),
                     copied: Instant::now(),
-                });
+                };
+                match state.connections.iter().rfind(|c| c.device == device.id) {
+                    Some(connection) => {
+                        let _ = connection.messages.send(copy.message());
+                    }
+                    None => away = true,
+                }
+                let waiting = state.waiting.entry(device.id.clone()).or_default();
+                waiting.push_back(copy);
                 if waiting.len() > WAITING {
                     waiting.pop_front();
                 }
-                match state.connections.iter().rfind(|c| c.device == device.id) {
-                    Some(connection) => {
-                        let _ = connection.messages.send(Message::Text {
-                            id,
-                            age: 0,
-                            text: text.to_string(),
-                        });
-                    }
-                    None => away = true,
+                while waiting.iter().map(Waiting::bytes).sum::<usize>() > WAITING_BYTES
+                    && let Some(ix) = waiting.iter().position(|w| w.bytes() > 0)
+                {
+                    waiting.remove(ix);
                 }
             }
         }
         if away {
             self.wake();
         }
+    }
+
+    /// The image with this token, while it waits for `device`.
+    fn image(&self, device: &str, token: u64) -> Option<Arc<Vec<u8>>> {
+        let state = self.state();
+        state
+            .waiting
+            .get(device)?
+            .iter()
+            .find_map(|w| match &w.copy {
+                Copied::Image { token: t, png } if *t == token => Some(png.clone()),
+                _ => None,
+            })
+    }
+
+    /// Send on the connection with this number; `false` when it has ended.
+    fn answer(&self, serial: u64, message: Message) -> bool {
+        let state = self.state();
+        let connection = state.connections.iter().find(|c| c.serial == serial);
+        connection.is_some_and(|c| c.messages.send(message).is_ok())
     }
 
     // ---- connections -------------------------------------------------------------------
@@ -676,12 +830,8 @@ impl Link {
             });
             if let Some(waiting) = state.waiting.get_mut(&device) {
                 waiting.retain(|w| w.copied.elapsed() < WAITING_LASTS);
-                for text in waiting {
-                    let _ = messages.send(Message::Text {
-                        id: text.id,
-                        age: text.copied.elapsed().as_secs(),
-                        text: text.text.to_string(),
-                    });
+                for copy in waiting {
+                    let _ = messages.send(copy.message());
                 }
             }
             state.serial += 1;
@@ -712,9 +862,18 @@ impl Link {
             sender.close();
         });
 
-        let ended = self.listen_to(&mut receiver, &device, ip, serial);
+        let (asks, to_answer) = mpsc::sync_channel(ASKS);
+        std::thread::spawn({
+            let (link, device) = (self.clone(), device.clone());
+            move || transfer::serve(&link, &device, serial, &to_answer)
+        });
+        let ended = self.listen_to(&mut receiver, &device, ip, serial, &asks);
         log::info!("connection to {short} ended: {ended:#}");
-        self.state().connections.retain(|c| c.serial != serial);
+        {
+            let mut state = self.state();
+            state.connections.retain(|c| c.serial != serial);
+            state.fetches.retain(|_, fetch| !fetch.is_on(serial));
+        }
         self.tell(Event::Changed);
         // Not when it ended at once, or two that don't get along would keep at it.
         if began.elapsed() > Duration::from_secs(10) {
@@ -729,6 +888,7 @@ impl Link {
         device: &str,
         ip: IpAddr,
         serial: u64,
+        asks: &mpsc::SyncSender<Message>,
     ) -> anyhow::Error {
         if let Err(err) = receiver.set_timeout(SILENCE) {
             return err;
@@ -752,11 +912,55 @@ impl Link {
                             age,
                         });
                     }
-                    let state = self.state();
-                    if let Some(this) = state.connections.iter().find(|c| c.serial == serial) {
-                        let _ = this.messages.send(Message::Got { id });
+                    self.answer(serial, Message::Got { id });
+                }
+                Message::Image {
+                    id,
+                    age,
+                    token,
+                    bytes,
+                } => {
+                    let (taken, coming) = {
+                        let state = self.state();
+                        let taken = state.taken.contains(&token) || bytes > MAX_IMAGE as u64;
+                        (taken, state.fetches.contains_key(&token))
+                    };
+                    if taken {
+                        self.answer(serial, Message::Got { id });
+                    } else if !coming {
+                        let (link, device) = (self.clone(), device.to_string());
+                        std::thread::spawn(move || {
+                            link.take_image(&device, id, age, token, bytes);
+                        });
                     }
                 }
+                Message::Files {
+                    id,
+                    age,
+                    token,
+                    names,
+                    count,
+                    bytes,
+                } => {
+                    self.tell(Event::Files {
+                        device: device.into(),
+                        token,
+                        names,
+                        count,
+                        bytes,
+                        age,
+                    });
+                    self.answer(serial, Message::Got { id });
+                }
+                ask @ (Message::List { .. } | Message::Ask { .. }) => {
+                    // Nobody asks for more at once.
+                    if asks.try_send(ask).is_err() {
+                        return anyhow!("it asked for too much at once");
+                    }
+                }
+                Message::Listing { token, .. }
+                | Message::Piece { token, .. }
+                | Message::Gone { token, .. } => self.answered(serial, token, message),
                 Message::Got { id } => {
                     if let Some(waiting) = self.state().waiting.get_mut(device) {
                         waiting.retain(|w| w.id != id);
@@ -971,6 +1175,145 @@ mod tests {
         a.until("taken", |link| {
             link.state().waiting.values().all(VecDeque::is_empty)
         });
+    }
+
+    #[test]
+    fn an_image_arrives_whole() {
+        let (a, b) = paired();
+        let png: Vec<u8> = (0..channel::PIECE * 10 + 7)
+            .map(|i| (i * 7 % 251) as u8)
+            .collect();
+        a.link.send_image(png.clone()).unwrap();
+        a.link.send("a text after it");
+        let got = b.wait("image", |event| match event {
+            Event::Image { png, .. } => Some(png),
+            _ => None,
+        });
+        assert!(got == png);
+        a.until("taken", |link| {
+            link.state().waiting.values().all(VecDeque::is_empty)
+        });
+        assert!(b.link.state().fetches.is_empty());
+        assert!(a.link.send_image(vec![0; MAX_IMAGE + 1]).is_err());
+    }
+
+    /// Files copied on `a`, as `b` hears of them: the device, the token and the names.
+    fn offered(a: &Side, b: &Side, paths: Vec<PathBuf>) -> (String, u64, Vec<String>) {
+        a.link.send_files(paths).unwrap();
+        b.wait("files", |event| match event {
+            Event::Files {
+                device,
+                token,
+                names,
+                ..
+            } => Some((device, token, names)),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn files_and_folders_come_when_they_are_asked_for() {
+        let (a, b) = paired();
+        let from = tempfile::tempdir().unwrap();
+        let folder = from.path().join("project");
+        std::fs::create_dir_all(folder.join("src/empty")).unwrap();
+        let big: Vec<u8> = (0..channel::PIECE * 20 + 3)
+            .map(|i| (i % 253) as u8)
+            .collect();
+        std::fs::write(folder.join("src/big.bin"), &big).unwrap();
+        for i in 0..200 {
+            std::fs::write(folder.join(format!("{i}.txt")), format!("file {i}")).unwrap();
+        }
+        let note = from.path().join("ملاحظة.txt");
+        std::fs::write(&note, "").unwrap();
+
+        let (device, token, names) = offered(&a, &b, vec![folder, note]);
+        assert_eq!(names, ["project", "ملاحظة.txt"]);
+        let into = b.dir.path().join("got");
+        let seen = Mutex::new((0, 0));
+        let go = AtomicBool::new(false);
+        let got = b
+            .link
+            .fetch(&device, token, &into, &go, |done, total| {
+                *seen.lock().unwrap() = (done, total);
+            })
+            .unwrap();
+        assert_eq!(got, [into.join("project"), into.join("ملاحظة.txt")]);
+        assert!(std::fs::read(into.join("project/src/big.bin")).unwrap() == big);
+        assert!(into.join("project/src/empty").is_dir());
+        assert_eq!(std::fs::read(&got[1]).unwrap(), b"");
+        for i in 0..200 {
+            let text = std::fs::read_to_string(into.join(format!("project/{i}.txt"))).unwrap();
+            assert_eq!(text, format!("file {i}"));
+        }
+        let (done, total) = *seen.lock().unwrap();
+        assert!(done == total && total > big.len() as u64);
+    }
+
+    #[test]
+    fn only_what_was_offered_can_be_had() {
+        let (a, b) = paired();
+        let from = tempfile::tempdir().unwrap();
+        let file = from.path().join("a.txt");
+        std::fs::write(&file, "secret").unwrap();
+        let (device, token, _) = offered(&a, &b, vec![file.clone()]);
+        let into = b.dir.path().join("got");
+        let go = AtomicBool::new(false);
+        let fetch = |token| b.link.fetch(&device, token, &into, &go, |_, _| {});
+        assert!(fetch(token ^ 1).is_err());
+        assert!(!into.exists());
+        // Deleted since.
+        std::fs::remove_file(&file).unwrap();
+        let err = fetch(token).unwrap_err().to_string();
+        assert!(err.contains("a.txt is no longer there"), "{err}");
+        // Stopped by the user.
+        std::fs::write(&file, "secret").unwrap();
+        go.store(true, Ordering::Relaxed);
+        assert!(fetch(token).unwrap_err().is::<Stopped>());
+        assert!(!into.exists() && b.link.state().fetches.is_empty());
+    }
+
+    #[test]
+    fn a_stopped_fetch_can_be_started_again_at_once() {
+        let (a, b) = paired();
+        let from = tempfile::tempdir().unwrap();
+        let file = from.path().join("big.bin");
+        let big: Vec<u8> = (0..channel::PIECE * 30).map(|i| (i % 247) as u8).collect();
+        std::fs::write(&file, &big).unwrap();
+        let (device, token, _) = offered(&a, &b, vec![file]);
+        for i in 0..5 {
+            let into = b.dir.path().join(format!("got {i}"));
+            let stop = AtomicBool::new(false);
+            let stopped = b.link.fetch(&device, token, &into, &stop, |done, _| {
+                stop.store(done as usize >= channel::PIECE * i, Ordering::Relaxed);
+            });
+            assert!(stopped.unwrap_err().is::<Stopped>());
+            let go = AtomicBool::new(false);
+            let got = b.link.fetch(&device, token, &into, &go, |_, _| {});
+            assert!(std::fs::read(&got.unwrap()[0]).unwrap() == big);
+        }
+    }
+
+    #[test]
+    fn a_fetch_goes_on_after_the_connection_breaks() {
+        let (a, b) = paired();
+        let from = tempfile::tempdir().unwrap();
+        let file = from.path().join("big.bin");
+        let big: Vec<u8> = (0..channel::PIECE * 40).map(|i| (i % 249) as u8).collect();
+        std::fs::write(&file, &big).unwrap();
+        let (device, token, _) = offered(&a, &b, vec![file]);
+        let into = b.dir.path().join("got");
+        let broken = AtomicBool::new(false);
+        let got = b
+            .link
+            .fetch(&device, token, &into, &AtomicBool::new(false), |done, _| {
+                if done as usize > big.len() / 3 && !broken.swap(true, Ordering::Relaxed) {
+                    b.link.state().connections.clear();
+                }
+            })
+            .unwrap();
+        assert!(broken.load(Ordering::Relaxed));
+        assert!(std::fs::read(&got[0]).unwrap() == big);
     }
 
     #[test]

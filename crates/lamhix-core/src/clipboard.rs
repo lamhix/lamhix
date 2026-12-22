@@ -31,9 +31,12 @@ pub struct Clip {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ClipImage>,
-    /// Paths of copied files and folders.
+    /// Paths of copied files and folders; only their names if they are on another computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The files are on another computer, to be fetched from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteFiles>,
     /// Seconds since the Unix epoch.
     pub at: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -41,6 +44,17 @@ pub struct Clip {
     /// The same copy has the same id; worked out once, as texts can be long.
     #[serde(skip)]
     id: String,
+}
+
+/// Files copied on a paired computer that aren't here yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteFiles {
+    /// What to ask for them by.
+    pub token: u64,
+    /// All of them; there are only names for the first few.
+    pub count: usize,
+    /// Not known when there is a folder among them.
+    pub bytes: Option<u64>,
 }
 
 /// A copied image: three PNG files in [`images_dir`], so only what is on screen is loaded.
@@ -52,6 +66,9 @@ pub struct ClipImage {
     pub height: u32,
     /// Size of the full image's file.
     pub bytes: u64,
+    /// The folder in [`images_dir`] it is in, for one from a paired computer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dir: String,
 }
 
 impl ClipImage {
@@ -59,7 +76,8 @@ impl ClipImage {
     pub const SIZES: [&str; 3] = [".png", "-preview.png", "-tile.png"];
 
     fn path(&self, size: usize) -> Option<PathBuf> {
-        Some(images_dir()?.join(format!("{}{}", self.name, Self::SIZES[size])))
+        let dir = images_dir()?.join(&self.dir);
+        Some(dir.join(format!("{}{}", self.name, Self::SIZES[size])))
     }
     pub fn full(&self) -> Option<PathBuf> {
         self.path(0)
@@ -121,9 +139,23 @@ impl Clip {
         .with_id()
     }
 
+    /// Files on another computer, by the names it gave.
+    pub fn remote_files(names: Vec<String>, remote: RemoteFiles, at: u64) -> Self {
+        Self {
+            files: names,
+            remote: Some(remote),
+            at,
+            ..Self::default()
+        }
+        .with_id()
+    }
+
     fn with_id(mut self) -> Self {
         let print = match &self.image {
             Some(image) => fingerprint(&[b"image", image.name.as_bytes()]),
+            None if let Some(remote) = &self.remote => {
+                fingerprint(&[b"remote", &remote.token.to_le_bytes()])
+            }
             None if !self.files.is_empty() => {
                 fingerprint(&[b"files", self.files.join("\n").as_bytes()])
             }
@@ -155,6 +187,15 @@ impl Clip {
                 human_size(image.bytes)
             );
         }
+        if let Some(remote) = &self.remote {
+            let bytes = remote.bytes.map(human_size);
+            return match (remote.count, bytes) {
+                (0 | 1, Some(bytes)) => bytes,
+                (0 | 1, None) => "Folder".into(),
+                (n, Some(bytes)) => format!("{n} files, {bytes}"),
+                (n, None) => format!("{n} files and folders"),
+            };
+        }
         match self.files.len() {
             0 => {}
             1 => return "1 file".into(),
@@ -171,11 +212,12 @@ impl Clip {
     }
 }
 
-fn human_size(bytes: u64) -> String {
+pub fn human_size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),
         1024..1_048_576 => format!("{} KB", bytes / 1024),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+        1_048_576..1_073_741_824 => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+        _ => format!("{:.1} GB", bytes as f64 / 1_073_741_824.),
     }
 }
 
@@ -244,13 +286,20 @@ impl History {
         if !clip.is_worth_keeping() || self.clips.first().is_some_and(|c| c.id == clip.id) {
             return false;
         }
+        // An image from another computer takes a while, and what was copied there after it
+        // may be here already.
+        let after = |c: &Clip| !self.prefix.is_empty() && c.at > clip.at;
         if let Some(ix) = self.clips.iter().position(|c| c.id == clip.id) {
+            if after(&self.clips[ix]) {
+                return false;
+            }
             clip.pinned = self.clips.remove(ix).pinned;
         }
+        let place = self.clips.iter().take_while(|c| after(c)).count();
         if let Some(image) = &clip.image {
             self.left.retain(|left| left.name != image.name);
         }
-        self.clips.insert(0, clip);
+        self.clips.insert(place, clip);
         let (mut clips, mut images, mut bytes) = (0, 0, 0);
         self.keep(|clip| {
             if clip.pinned {
@@ -447,12 +496,21 @@ fn item(clip: &Clip, now: u64) -> Item {
             .glyph(glyph)
     } else if let Some(first) = clip.files.first() {
         let names: Vec<&str> = clip.files.iter().take(4).map(|f| file_name(f)).collect();
-        let (title, glyph) = match clip.files.len() {
-            1 => (names[0].to_string(), crate::files::icon_of(first)),
-            n => (format!("{n} files: {}", names.join(", ")), "🗂"),
+        let count = clip.remote.as_ref().map_or(clip.files.len(), |r| r.count);
+        let (title, glyph) = match (count, &clip.remote) {
+            (0 | 1, None) => (names[0].to_string(), crate::files::icon_of(first)),
+            (0 | 1, Some(remote)) => {
+                let glyph = crate::files::icon(first, remote.bytes.is_none());
+                (names[0].to_string(), glyph)
+            }
+            (n, _) => (format!("{n} files: {}", names.join(", ")), "🗂"),
+        };
+        let about = match &clip.remote {
+            Some(_) => clip.size(),
+            None => folder(first).to_string(),
         };
         Item::new(clip.id(), title, paste)
-            .subtitle(format!("{} · {}", clip.copied(now), folder(first)))
+            .subtitle(format!("{} · {about}", clip.copied(now)))
             .glyph(Glyph::Text(glyph.into()))
     } else {
         let text = clip.text.trim();
@@ -493,7 +551,53 @@ mod tests {
             width: 1920,
             height: 1080,
             bytes,
+            ..ClipImage::default()
         }
+    }
+
+    #[test]
+    fn files_on_another_computer() {
+        let files = |names: &[&str], count, bytes, token, at| {
+            let names = names.iter().map(|name| name.to_string()).collect();
+            let remote = RemoteFiles {
+                token,
+                count,
+                bytes,
+            };
+            Clip::remote_files(names, remote, at)
+        };
+        let mut there = History::of_device("1234", None);
+        there.push(files(&["report.pdf"], 1, Some(3 << 20), 7, 1));
+        there.push(files(&["photos"], 1, None, 8, 2));
+        there.push(files(&["a", "b"], 70, Some(5 << 30), 9, 3));
+        assert_eq!(
+            titles("clip ", &there).unwrap(),
+            ["70 files: a, b", "photos", "report.pdf"]
+        );
+        let sizes: Vec<_> = there.clips().iter().map(Clip::size).collect();
+        assert_eq!(sizes, ["70 files, 5.0 GB", "Folder", "3.0 MB"]);
+        // The same files copied again, with another size now.
+        assert!(there.push(files(&["report.pdf"], 1, Some(4), 7, 4)));
+        assert_eq!(there.clips().len(), 3);
+        assert_eq!(there.clips()[0].size(), "4 B");
+    }
+
+    #[test]
+    fn a_late_image_goes_where_it_was_copied() {
+        let mut there = History::of_device("1234", None);
+        there.push(Clip::text("before", 1));
+        there.push(Clip::text("after", 3));
+        assert!(there.push(Clip::image(image("a", 1), 2)));
+        assert_eq!(
+            titles("clip ", &there).unwrap(),
+            ["after", "Image 1920 × 1080", "before"]
+        );
+        assert!(!there.push(Clip::text("after", 2)), "an older copy of it");
+        // Here a clock that was set back must not hide a new copy.
+        let mut here = History::default();
+        here.push(Clip::text("before", 5));
+        here.push(Clip::text("new", 1));
+        assert_eq!(here.clips()[0].text, "new");
     }
 
     #[test]

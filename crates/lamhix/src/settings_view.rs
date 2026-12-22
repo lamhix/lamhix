@@ -1278,7 +1278,7 @@ impl SettingsView {
             Row::ShowCode(None) => base
                 .child(label_block(
                     "Connect another computer",
-                    "Text you copy on one can then be pasted on the other. This shows a code to \
+                    "What you copy on one can then be pasted on the other. This shows a code to \
                      type there, in the same place.",
                 ))
                 .child(
@@ -1460,7 +1460,7 @@ impl SettingsView {
             LineFor::NotFrom => (
                 "Never from these apps",
                 "Apps",
-                "Their names with commas between them. Text you copy in them is not sent to \
+                "Their names with commas between them. What you copy in them is not sent to \
                  your other computers.",
                 "Save",
             ),

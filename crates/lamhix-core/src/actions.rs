@@ -66,7 +66,10 @@ pub fn for_item(
                 let path = path.to_string_lossy().into_owned();
                 actions.push(("Open image".into(), Action::Open(path)));
             }
-            if let Some(path) = clip.files.first() {
+            // Files on another computer have no place here.
+            if let Some(path) = clip.files.first()
+                && clip.remote.is_none()
+            {
                 actions.push(("Show in folder".into(), Action::Reveal(path.clone())));
                 actions.push(("Copy path".into(), Action::Copy(clip.files.join("\n"))));
             }
