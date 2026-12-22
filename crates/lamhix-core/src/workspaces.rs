@@ -100,37 +100,53 @@ pub fn owner<'a>(
         }
     }
     let program = program?.to_lowercase();
-    let own = |app: &&AppEntry| {
-        app.id.to_lowercase() == program
-            || app
-                .program
-                .as_ref()
-                .is_some_and(|own| own.to_lowercase() == program)
-    };
     // Several entries may start the same program; the plain one has the shortest name.
     let shortest = |app: &&AppEntry| app.name.len();
+    let own = |app: &&AppEntry| is_program(app, &program);
     if let Some(app) = apps.iter().filter(own).min_by_key(shortest) {
         return Some(app);
     }
-    // The window's program is another one in the app's folder, named after it:
-    // Discord\Discord.exe starts Discord\app-1.0\Discord.exe, steam.exe steamwebhelper.exe.
-    let (_, file) = split_path(&program)?;
-    apps.iter()
-        .filter(|app| {
-            let Some(own) = app.program.as_ref().map(|own| own.to_lowercase()) else {
-                return false;
-            };
-            let Some((folder, own_file)) = split_path(&own) else {
-                return false;
-            };
-            let stem = own_file.strip_suffix(".exe").unwrap_or(own_file);
-            stem.len() > 2
-                && file.starts_with(stem)
-                && program
-                    .strip_prefix(folder)
-                    .is_some_and(|rest| rest.starts_with('\\'))
-        })
-        .min_by_key(shortest)
+    let helper = |app: &&AppEntry| is_helper(app, &program);
+    apps.iter().filter(helper).min_by_key(shortest)
+}
+
+/// Whether a process is `app`'s, by the id it runs under and its program's file.
+pub fn runs(app: &AppEntry, app_id: Option<&str>, program: Option<&str>) -> bool {
+    if app_id
+        .is_some_and(|id| format!(r"shell:AppsFolder\{id}").to_lowercase() == app.id.to_lowercase())
+    {
+        return true;
+    }
+    program
+        .map(str::to_lowercase)
+        .is_some_and(|program| is_program(app, &program) || is_helper(app, &program))
+}
+
+/// Whether `program` (in lower case) is the file the app starts.
+fn is_program(app: &AppEntry, program: &str) -> bool {
+    app.id.to_lowercase() == program
+        || app
+            .program
+            .as_ref()
+            .is_some_and(|own| own.to_lowercase() == program)
+}
+
+/// Whether `program` (in lower case) is another one in the app's folder, named after it:
+/// Discord\Discord.exe starts Discord\app-1.0\Discord.exe, steam.exe steamwebhelper.exe.
+fn is_helper(app: &AppEntry, program: &str) -> bool {
+    let Some(own) = app.program.as_ref().map(|own| own.to_lowercase()) else {
+        return false;
+    };
+    let (Some((folder, own_file)), Some((_, file))) = (split_path(&own), split_path(program))
+    else {
+        return false;
+    };
+    let stem = own_file.strip_suffix(".exe").unwrap_or(own_file);
+    stem.len() > 2
+        && file.starts_with(stem)
+        && program
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('\\'))
 }
 
 fn split_path(path: &str) -> Option<(&str, &str)> {

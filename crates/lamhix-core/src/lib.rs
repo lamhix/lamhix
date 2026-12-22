@@ -36,6 +36,7 @@ pub mod text_tools;
 pub mod timers;
 pub mod tools;
 pub mod transfer;
+pub mod uninstall;
 pub mod update;
 pub mod web;
 pub mod welcome;

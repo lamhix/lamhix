@@ -110,6 +110,99 @@ pub fn raise_windows(ids: &[u64]) {
     let _ = ids;
 }
 
+/// The processes of an app. Empty where it can't be told, and for the system's own.
+pub fn app_processes(app: &lamhix_core::AppEntry) -> Vec<u32> {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::processes(app);
+    #[cfg(target_os = "macos")]
+    return crate::mac_apps::processes(app);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = app;
+        Vec::new()
+    }
+}
+
+/// Whether an app that was asked to close still has something open.
+pub fn app_has_windows(app: &lamhix_core::AppEntry, pids: &[u32]) -> bool {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::has_windows(app, pids);
+    // Quitting ends the whole app there, or it is waiting for your answer.
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        !pids.is_empty()
+    }
+}
+
+pub fn ask_to_close(app: &lamhix_core::AppEntry, pids: &[u32]) {
+    #[cfg(target_os = "windows")]
+    crate::win_apps::ask_to_close(app, pids);
+    #[cfg(target_os = "macos")]
+    crate::mac_apps::ask_to_quit(pids);
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, pids);
+}
+
+/// End processes without asking them.
+pub fn end_processes(pids: &[u32]) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    return crate::mac_apps::end(pids);
+    #[cfg(not(target_os = "macos"))]
+    lamhix_core::processes::kill(pids)
+}
+
+pub fn can_run_as_admin(app: &lamhix_core::AppEntry) -> bool {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::can_run_as_admin(app);
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+pub fn run_as_admin(app: &lamhix_core::AppEntry) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::run_as_admin(app);
+    #[cfg(not(target_os = "windows"))]
+    anyhow::bail!("{} can't be run as administrator here", app.name)
+}
+
+/// How to uninstall an app, where that is certain.
+pub fn uninstaller(app: &lamhix_core::AppEntry) -> Option<lamhix_core::uninstall::Uninstall> {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::uninstaller(app);
+    #[cfg(target_os = "macos")]
+    return crate::mac_apps::uninstaller(app);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+pub fn start_uninstaller(file: &str, arguments: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::start_uninstaller(file, arguments);
+    #[cfg(not(target_os = "windows"))]
+    anyhow::bail!("{file} {arguments} is for Windows")
+}
+
+pub fn remove_package(full_name: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    return crate::win_apps::remove_package(full_name);
+    #[cfg(not(target_os = "windows"))]
+    anyhow::bail!("{full_name} is for Windows")
+}
+
+pub fn move_to_trash(path: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    return crate::mac_apps::move_to_trash(path);
+    #[cfg(not(target_os = "macos"))]
+    anyhow::bail!("{path} can't be moved to the Trash here")
+}
+
 #[cfg(target_os = "windows")]
 pub use windows_impl::program_of;
 

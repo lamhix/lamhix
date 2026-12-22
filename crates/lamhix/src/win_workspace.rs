@@ -88,7 +88,7 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
 }
 
 /// The id a window is grouped under in the taskbar, where its app set one.
-fn window_app_id(window: HWND) -> Option<String> {
+pub fn window_app_id(window: HWND) -> Option<String> {
     // System.AppUserModel.ID.
     const APP_ID: PROPERTYKEY = PROPERTYKEY {
         fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
@@ -103,7 +103,7 @@ fn window_app_id(window: HWND) -> Option<String> {
 }
 
 /// The id of a packaged app's process.
-fn process_app_id(pid: u32) -> Option<String> {
+pub fn process_app_id(pid: u32) -> Option<String> {
     // SAFETY: the buffer is as long as said, and the handle is closed.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

@@ -4,16 +4,47 @@ use crate::apps::Launch;
 use crate::frecency::Frecency;
 use crate::items::{Action, Item};
 use crate::shortcuts::{self, Shortcuts};
+use crate::uninstall::Uninstall;
 
-/// Actions for `item`, its Enter action first.
-pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(String, Action)> {
+/// What can be done with an app right now, looked up when its actions open.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AppState {
+    /// It runs, and can be told to quit.
+    pub running: bool,
+    /// Windows can start it as administrator.
+    pub admin: bool,
+    pub uninstall: Option<Uninstall>,
+}
+
+/// Actions for `item`, its Enter action first. `state` is for an app's.
+pub fn for_item(
+    item: &Item,
+    frecency: &Frecency,
+    shortcuts: Shortcuts,
+    state: &AppState,
+) -> Vec<(String, Action)> {
     let mut actions = vec![(title_case(item.action.verb()), item.action.clone())];
     match &item.action {
         Action::Launch(app) => {
+            if state.admin {
+                let action = Action::RunAsAdmin(app.clone());
+                actions.push(("Run as administrator".into(), action));
+            }
+            if state.running {
+                actions.push(("Quit completely".into(), Action::Quit(app.clone())));
+                actions.push(("Restart".into(), Action::Relaunch(app.clone())));
+                actions.push(("Force quit".into(), Action::ForceQuit(app.clone())));
+            }
             if let Launch::Open(path) = &app.launch {
                 let path = path.to_string_lossy();
-                if !path.starts_with("shell:") {
-                    actions.push(("Show in folder".into(), Action::Reveal(path.into_owned())));
+                // Windows' own list of apps isn't a folder, but the program is in one.
+                let file = match &app.program {
+                    _ if !path.starts_with("shell:") => Some(path.into_owned()),
+                    Some(program) if !app.packaged => Some(program.clone()),
+                    _ => None,
+                };
+                if let Some(file) = file {
+                    actions.push(("Show in folder".into(), Action::Reveal(file)));
                 }
             }
             actions.push(("Copy name".into(), Action::Copy(app.name.clone())));
@@ -97,6 +128,15 @@ pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(
         };
         actions.push((name, Action::SetName(id)));
     }
+    // Last, away from what you use every day.
+    if let (Action::Launch(app), Some(how)) = (&item.action, &state.uninstall) {
+        let label = match how {
+            Uninstall::Program { name, .. } if *name != app.name => format!("Uninstall {name}…"),
+            Uninstall::Trash { .. } => "Move to Trash".into(),
+            _ => "Uninstall…".into(),
+        };
+        actions.push((label, Action::Uninstall(app.clone(), how.clone())));
+    }
     actions
 }
 
@@ -114,7 +154,7 @@ mod tests {
     use crate::results::tests::app;
 
     fn labels(item: &Item, frecency: &Frecency) -> Vec<String> {
-        for_item(item, frecency, Shortcuts::NONE)
+        for_item(item, frecency, Shortcuts::NONE, &AppState::default())
             .into_iter()
             .map(|(l, _)| l)
             .collect()
@@ -167,6 +207,40 @@ mod tests {
     }
 
     #[test]
+    fn a_running_app_can_be_quit_and_an_installed_one_uninstalled() {
+        let steam = Item::app(&app("Steam"));
+        let state = AppState {
+            running: true,
+            admin: true,
+            uninstall: Some(Uninstall::Program {
+                name: "Steam 2".into(),
+                file: "u.exe".into(),
+                arguments: String::new(),
+            }),
+        };
+        let actions = for_item(&steam, &Frecency::default(), Shortcuts::NONE, &state);
+        let labels: Vec<&str> = actions.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(
+            labels[..5],
+            [
+                "Open",
+                "Run as administrator",
+                "Quit completely",
+                "Restart",
+                "Force quit"
+            ]
+        );
+        assert_eq!(labels.last(), Some(&"Uninstall Steam 2…"));
+        // Only what can't be taken back asks first.
+        let asking: Vec<&str> = actions
+            .iter()
+            .filter(|(_, action)| action.warning().is_some())
+            .map(|(label, _)| label.as_str())
+            .collect();
+        assert_eq!(asking, ["Force quit", "Uninstall Steam 2…"]);
+    }
+
+    #[test]
     fn shortcuts_can_be_changed_once_set() {
         let set = |text: &str| std::collections::BTreeMap::from([("steam".into(), text.into())]);
         let (hotkeys, names) = (set("Ctrl+Alt+S"), set("st"));
@@ -174,11 +248,12 @@ mod tests {
             hotkeys: &hotkeys,
             names: &names,
         };
-        let labels: Vec<String> =
-            for_item(&Item::app(&app("Steam")), &Frecency::default(), shortcuts)
-                .into_iter()
-                .map(|(label, _)| label)
-                .collect();
+        let steam = Item::app(&app("Steam"));
+        let state = AppState::default();
+        let labels: Vec<String> = for_item(&steam, &Frecency::default(), shortcuts, &state)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect();
         assert_eq!(
             labels[4..],
             [

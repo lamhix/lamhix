@@ -12,6 +12,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod app_control;
 mod assets;
 mod autostart;
 mod bench;
@@ -26,6 +27,8 @@ mod fix_layout;
 mod hotkey;
 mod ipc;
 mod launcher;
+#[cfg(target_os = "macos")]
+mod mac_apps;
 #[cfg(target_os = "macos")]
 mod mac_windows;
 mod native;
@@ -44,6 +47,8 @@ mod timers;
 mod tray;
 mod updater;
 mod welcome_view;
+#[cfg(target_os = "windows")]
+mod win_apps;
 #[cfg(target_os = "windows")]
 mod win_workspace;
 mod workspace;

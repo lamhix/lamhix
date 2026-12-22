@@ -49,6 +49,14 @@ pub enum Action {
     Script(crate::script_commands::Run),
     /// End these processes (all of one program, or what listens on a port).
     Kill(Vec<u32>),
+    /// Close an app and what it keeps running in the background.
+    Quit(Box<AppEntry>),
+    /// Quit it and open it again.
+    Relaunch(Box<AppEntry>),
+    /// End it at once, without asking it.
+    ForceQuit(Box<AppEntry>),
+    RunAsAdmin(Box<AppEntry>),
+    Uninstall(Box<AppEntry>, crate::uninstall::Uninstall),
     /// Ask a running extension to do one of its actions.
     Plugin {
         plugin: String,
@@ -79,6 +87,21 @@ impl Action {
             Self::RemoveHotkey(_) => "remove",
             Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
             Self::Kill(_) => "end",
+            Self::Quit(_) => "quit",
+            Self::Relaunch(_) => "restart",
+            Self::ForceQuit(_) => "force quit",
+            Self::RunAsAdmin(_) => "run as administrator",
+            Self::Uninstall(..) => "uninstall",
+        }
+    }
+
+    /// What the action panel says before it does this, on a second Enter; `None` for what
+    /// it does right away.
+    pub fn warning(&self) -> Option<&'static str> {
+        match self {
+            Self::ForceQuit(_) => Some("Unsaved work is lost. Enter again"),
+            Self::Uninstall(..) => Some("Enter again to uninstall"),
+            _ => None,
         }
     }
 }

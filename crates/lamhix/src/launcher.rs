@@ -28,6 +28,7 @@ use lamhix_core::transfer::{self, Bundle, Computer};
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
+use crate::app_control::Then;
 use crate::catalog::{self, Catalog};
 use crate::hotkey::Recorded;
 use crate::native;
@@ -134,6 +135,8 @@ struct ActionPanel {
     /// Why the last key press or name was turned down.
     error: Option<String>,
     selected: usize,
+    /// The selected action asks first, and got its first Enter.
+    armed: bool,
     /// Where it was right-clicked (window coordinates); `None` for Ctrl+K / Cmd+K, which
     /// opens it at the bottom right.
     at: Option<Point<Pixels>>,
@@ -1059,6 +1062,7 @@ impl Launcher {
             mode: PanelMode::Hotkey(recording, None),
             error: None,
             selected: 0,
+            armed: false,
             at: None,
         });
         cx.notify();
@@ -1116,6 +1120,7 @@ impl Launcher {
             mode: PanelMode::Name(name),
             error: None,
             selected: 0,
+            armed: false,
             at: None,
         });
         cx.notify();
@@ -1204,6 +1209,7 @@ impl Launcher {
             mode: PanelMode::Rename(name),
             error: None,
             selected: 0,
+            armed: false,
             at: None,
         });
         cx.notify();
@@ -1377,6 +1383,7 @@ impl Launcher {
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
             panel.selected = (panel.selected + 1) % panel.actions.len().max(1);
+            panel.armed = false;
             cx.notify();
         } else if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
@@ -1391,6 +1398,7 @@ impl Launcher {
         if let Some(panel) = &mut self.panel {
             let count = panel.actions.len().max(1);
             panel.selected = (panel.selected + count - 1) % count;
+            panel.armed = false;
             cx.notify();
         } else if self.row_count() > 0 {
             self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
@@ -1408,6 +1416,17 @@ impl Launcher {
         }
         if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Rename(_))) {
             self.rename_workspace(window, cx);
+            return;
+        }
+        if let Some(panel) = &mut self.panel
+            && !panel.armed
+            && panel
+                .actions
+                .get(panel.selected)
+                .is_some_and(|(_, action)| action.warning().is_some())
+        {
+            panel.armed = true;
+            cx.notify();
             return;
         }
         if let Some(panel) = self.panel.take() {
@@ -1502,13 +1521,18 @@ impl Launcher {
             names: &settings.short_names,
         };
         let frecency = &self.catalog.read(cx).frecency;
-        let actions = lamhix_core::actions::for_item(&item, frecency, shortcuts);
+        let state = match &item.action {
+            Action::Launch(app) => crate::app_control::state(app),
+            _ => Default::default(),
+        };
+        let actions = lamhix_core::actions::for_item(&item, frecency, shortcuts, &state);
         self.panel = Some(ActionPanel {
             item,
             actions,
             mode: PanelMode::Actions,
             error: None,
             selected: 0,
+            armed: false,
             at,
         });
         cx.notify();
@@ -1622,6 +1646,26 @@ impl Launcher {
                 self.processes = None;
                 self.refresh(cx);
                 return;
+            }
+            Action::Quit(app) => {
+                crate::app_control::quit((**app).clone(), Then::Nothing, cx);
+                Ok(())
+            }
+            Action::Relaunch(app) => {
+                crate::app_control::quit((**app).clone(), Then::Launch, cx);
+                Ok(())
+            }
+            Action::ForceQuit(app) => {
+                crate::app_control::force_quit(app);
+                Ok(())
+            }
+            Action::RunAsAdmin(app) => {
+                crate::app_control::run_as_admin((**app).clone());
+                Ok(())
+            }
+            Action::Uninstall(app, how) => {
+                crate::app_control::uninstall((**app).clone(), how.clone(), cx);
+                Ok(())
             }
             Action::Launch(app) => lamhix_core::launch(app),
             Action::Open(target) => lamhix_core::open_target(target),
@@ -2263,29 +2307,49 @@ impl Launcher {
                 "enter",
             )),
         };
-        let rows = panel.actions.iter().enumerate().map(|(ix, (label, _))| {
-            div()
-                .id(("action", ix))
-                .h(px(34.))
-                .px_3()
-                .flex()
-                .items_center()
-                .justify_between()
-                .rounded(px(8.))
-                .cursor_pointer()
-                .hover(|row| row.bg(rgba(theme::get().hover)))
-                .when(ix == panel.selected, |row| {
-                    row.bg(rgba(theme::get().selected))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(panel) = &mut this.panel {
-                        panel.selected = ix;
-                    }
-                    this.confirm(&Confirm, window, cx);
-                }))
-                .child(label.clone())
-                .when(ix == 0, |row| row.child(keycap("enter")))
-        });
+        // A long list still has to fit the window.
+        let row_height = if panel.actions.len() > 9 { 28. } else { 34. };
+        let rows = panel
+            .actions
+            .iter()
+            .enumerate()
+            .map(|(ix, (label, action))| {
+                let asking = action
+                    .warning()
+                    .filter(|_| panel.armed && ix == panel.selected);
+                div()
+                    .id(("action", ix))
+                    .h(px(row_height))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(rgba(theme::get().hover)))
+                    .when(ix == panel.selected, |row| {
+                        row.bg(rgba(theme::get().selected))
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(panel) = &mut this.panel
+                            && panel.selected != ix
+                        {
+                            panel.selected = ix;
+                            panel.armed = false;
+                        }
+                        this.confirm(&Confirm, window, cx);
+                    }))
+                    .when(asking.is_some(), |row| {
+                        row.text_color(rgb(theme::get().warn))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(asking.map_or(label.clone(), str::to_string)),
+                    )
+                    .when(ix == 0, |row| row.child(keycap("enter")))
+            });
         let card = div()
             .id("action-panel")
             // Clicks and hovering stay in it, and don't reach the row below.
@@ -2308,7 +2372,8 @@ impl Launcher {
                     .text_color(rgb(theme::get().muted))
                     .child(panel.item.title.clone()),
             )
-            .children(rows)
+            // The editor takes the place of the list.
+            .when(setting.is_none(), |card| card.children(rows))
             .children(setting)
             // A click outside closes it, and only closes it (like a menu).
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {

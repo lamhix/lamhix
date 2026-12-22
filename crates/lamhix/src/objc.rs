@@ -66,6 +66,19 @@ pub unsafe fn send2(to: Id, name: &CStr, a: usize, b: usize) -> Id {
     }
 }
 
+/// [`send`] with three arguments.
+///
+/// # Safety
+/// As for [`send`].
+pub unsafe fn send3(to: Id, name: &CStr, a: usize, b: usize, c: usize) -> Id {
+    // SAFETY: up to the caller.
+    unsafe {
+        let send: unsafe extern "C" fn(Id, Id, usize, usize, usize) -> Id =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        send(to, sel_registerName(name.as_ptr()), a, b, c)
+    }
+}
+
 /// `[to name]` for a method that returns an NSRect: x, y, width, height.
 ///
 /// # Safety

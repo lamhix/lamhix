@@ -177,12 +177,12 @@ fn own_pid() -> i32 {
     std::process::id() as i32
 }
 
-fn workspace() -> Id {
+pub fn workspace() -> Id {
     // SAFETY: a class method without arguments.
     unsafe { send(class(c"NSWorkspace"), c"sharedWorkspace", 0) }
 }
 
-fn pid_of(app: Id) -> i32 {
+pub fn pid_of(app: Id) -> i32 {
     // SAFETY: `app` is an NSRunningApplication or null; a pid_t comes back in the low bits.
     unsafe { send(app, c"processIdentifier", 0) as usize as i32 }
 }
@@ -391,7 +391,7 @@ fn put(app: &Element, window: &Element, to: Rect) -> bool {
 }
 
 /// The `.app` folder of a running app.
-fn bundle_of(pid: i32) -> Option<String> {
+pub fn bundle_of(pid: i32) -> Option<String> {
     // SAFETY: null, which answers null to everything, for a pid that is gone.
     let path = unsafe {
         let app = send(
