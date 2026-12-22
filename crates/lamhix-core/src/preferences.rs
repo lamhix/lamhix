@@ -376,7 +376,7 @@ pub fn get_str(doc: &DocumentMut, key: &str) -> Option<String> {
 }
 
 /// Put a value in, keeping the comment that was beside the old one.
-fn put(table: &mut Table, key: &str, mut new: toml_edit::Value) {
+pub(crate) fn put(table: &mut Table, key: &str, mut new: toml_edit::Value) {
     if let Some(old) = table.get(key).and_then(Item::as_value) {
         *new.decor_mut() = old.decor().clone();
     }

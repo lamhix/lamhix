@@ -66,6 +66,10 @@ impl Frecency {
         self.pinned.iter().any(|p| p == id)
     }
 
+    pub fn pinned(&self) -> &[String] {
+        &self.pinned
+    }
+
     /// Pin or unpin; returns whether it is now pinned.
     pub fn toggle_pin(&mut self, id: &str) -> bool {
         if self.is_pinned(id) {

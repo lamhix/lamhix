@@ -27,6 +27,12 @@ pub enum Command {
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
+    /// Save everything you set up in one file, for another computer.
+    ExportSettings,
+    /// Pick such a file and show what is in it.
+    ImportSettings,
+    /// Bring in the file shown last.
+    ApplyImport,
     /// Fix the text selected in the app in front, typed with the wrong keyboard layout on.
     FixLayout,
     ScreenText,
@@ -354,6 +360,31 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["welcome", "tour", "help", "getting started"],
         glyph: "👋",
         target: Target::Run(Command::WelcomeTour),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:exportsettings",
+        title: "Export Settings",
+        subtitle: "Everything you set up, in one file for another computer",
+        keywords: &[
+            "export settings",
+            "share settings",
+            "share config",
+            "backup settings",
+            "move to another computer",
+            "sync",
+        ],
+        glyph: "⇧",
+        target: Target::Run(Command::ExportSettings),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:importsettings",
+        title: "Import Settings",
+        subtitle: "From a file that Export Settings made",
+        keywords: &["import settings", "import config", "restore settings"],
+        glyph: "⇩",
+        target: Target::Run(Command::ImportSettings),
         confirm: false,
     },
     Spec {

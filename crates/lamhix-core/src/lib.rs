@@ -35,6 +35,7 @@ pub mod system_settings;
 pub mod text_tools;
 pub mod timers;
 pub mod tools;
+pub mod transfer;
 pub mod update;
 pub mod web;
 pub mod welcome;

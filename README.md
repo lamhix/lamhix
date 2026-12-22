@@ -145,6 +145,19 @@ comments.
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
 
+## On another computer
+
+Type `export settings` (or `نقل الإعدادات`) and save the file: your settings, snippets,
+quicklinks, hotkeys, pins, scripts and extensions are in it, and your clipboard history is
+not. On the other computer type `import settings`, pick the file, look at what is in it and
+press Enter. It works between Windows, macOS and Linux: apps are found again by their name.
+What that computer already had and the file doesn't stays, and what was replaced is kept in
+a `backups` folder beside its settings.
+
+The file is plain text, snippets included, so mind who you send it to. And a file from
+someone else can bring scripts and extensions, which are programs: only import one from
+someone you trust.
+
 ## Building from source
 
 ```sh

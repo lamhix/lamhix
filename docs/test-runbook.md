@@ -32,6 +32,7 @@ Scripts live in `scripts/test/`:
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
 | `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken; text typed in the wrong layout fixed in place (`-Part hotkeys` or `-Part fix` for one half) |
 | `windows/run-screentext.ps1` | Copy text from the screen: drags over a window with English, Arabic and both in one line, checks what was copied, and that Esc cancels |
+| `windows/run-transfer.ps1` | Export Settings, then Import Settings on a copy with other settings: what comes along, what stays, and the backup |
 | `windows/run-clipboard.ps1` | Clipboard history with an image and files: kept, previewed, put back, pinned, deleted from the disk too |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |

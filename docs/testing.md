@@ -135,6 +135,11 @@ Mark each one ✅ or ❌, with a note if ❌.
     a window in full screen (a notification says to leave it first). On Linux the log says
     it is not available yet.
 
+44a. `export settings`, save the file, take it to another computer (a Mac's file to Windows
+    and back too) and `import settings` there: it lists what is in the file, Enter brings
+    it in. Snippets, colours, scripts and the hotkeys of apps both computers have work at
+    once; the last row says where what was replaced is kept.
+
 **Batch 4**
 
 45. Find an app, Ctrl+K / Cmd+K, **Set hotkey…**, press Ctrl+Alt+Y (Control+Option+Y). Close
