@@ -36,6 +36,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-apps.ps1` | Quit completely, Restart, Force quit and Uninstall, on an app it makes: one that stays in the background and one that asks about unsaved work. Needs a normal terminal, as it adds a Start menu entry for a minute |
 | `windows/run-workspace.ps1` | Workspaces: saves the open windows, brings back two folders and Calculator after closing, moving and minimising them, then renames and deletes the workspace |
 | `windows/run-clipboard.ps1` | Clipboard history with an image and files: kept, previewed, put back, pinned, deleted from the disk too |
+| `windows/run-devices.ps1` | Copying between computers, with two copies on this one that talk over 127.0.0.1: a wrong and a right code, text arriving in its own list, pasting it with the clipboard left alone, what must not be sent, delivery after a restart, pausing and removing |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
 
@@ -51,6 +52,7 @@ instead.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p lamhix-core
+cargo test -p lamhix-link
 cargo test -p lamhix
 ```
 

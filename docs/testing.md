@@ -170,6 +170,18 @@ Mark each one ✅ or ❌, with a note if ❌.
     chat or document, and the file into a folder. Ctrl+K / Cmd+K: **Pin to top** keeps one
     first, even after **Clear Clipboard History**; **Delete from history** removes it.
     `clip image` lists only pictures.
+49. Two computers on one network, best a Windows PC and a Mac. On one, **Connect Another
+    Computer** and Enter shows a code; type it on the other (**Type a code**). Allow what
+    Windows and macOS ask about the network. Both show the other with a green dot.
+    - Copy text on each: `clip ` and Tab shows it on the other within a second or two, and
+      Ctrl+V there still pastes that computer's own last copy.
+    - **Paste from Other Computer** with a hotkey pastes in an editor; the clipboard is as
+      before.
+    - Copy a password from a password manager: it does not arrive. Nor does anything from an
+      app named in **Never from these apps**, or while sharing is paused.
+    - Put one to sleep, copy on the other, wake it: the text arrives. Move both to another
+      network: they find each other again.
+    - **Remove** on one: it is gone on both, with its copies.
 
 **Resources**
 
