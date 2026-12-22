@@ -29,6 +29,8 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
   timers, colour and text tools. No store to browse first.
 - **Your whole desk in a word.** Save the windows you work with as a workspace, and one
   word or hotkey opens them all again, each in its place.
+- **Copy here, paste there.** Text, images, files and whole folders you copy on one computer
+  can be pasted on the other, straight over your own network and encrypted.
 - **Goes where you go.** One file takes your settings, snippets, hotkeys, workspaces and
   scripts to another computer, also from Windows to a Mac.
 - **Yours to extend.** Any script becomes a command. Extensions talk to Lamhix over plain
@@ -106,8 +108,8 @@ update it shows what is new.
 
 | Type | Get |
 |---|---|
-| `clip `, then Tab | What you copied on your [other computer](#copying-between-computers) (Windows, macOS, Linux) |
-| `clip ` (or `حافظة `) | Clipboard history: the text, images and files you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
+| `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Windows, macOS, Linux) |
+| `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
 | `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
@@ -118,8 +120,8 @@ update it shows what is new.
 | Type | Get |
 |---|---|
 | `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (Windows, macOS) |
-| `w ` | Switch to an open window (Windows, macOS) |
-| `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows, macOS) |
+| `w `, `w report` | Switch to an [open window](#moving-and-switching-windows) (Windows, macOS) |
+| `left half`, `center third`, `نص يمين`, `تكبير` | [Move the window](#moving-and-switching-windows) you were in (Windows, macOS) |
 
 ### Your computer
 
@@ -199,11 +201,37 @@ Settings > Hotkeys lists them all.
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
 
+## Moving and switching windows
+
+**Move a window.** Click the window you want to move, open Lamhix, type where it should go
+and press Enter. Two windows side by side: `left half` in one, `right half` in the other.
+
+| Type | The window goes |
+|---|---|
+| `left half`, `right half`, `top half`, `bottom half` | To that half of the screen |
+| `left third`, `center third`, `right third` | To a third of it, for wide screens |
+| `left two thirds`, `right two thirds` | To two thirds, beside a window in the third left |
+| `maximize`, `almost maximize`, `center` | Over the whole screen, nearly all of it, or to the middle |
+| `next display` | To your other screen |
+
+Give the ones you use a hotkey (Ctrl+K, **Set hotkey…**) and you don't need to open Lamhix.
+
+**Switch to a window.** Type `w` and a space for a list of the open windows, then a part of
+the title or the app's name, and Enter brings it to the front.
+
+On macOS both need the Accessibility permission. Linux doesn't have them yet.
+
 ## Workspaces
 
-Put your windows where you like them, type `ws work` (or `جلسة شغل`) and press Enter: that
-is your workspace. Type `work` any time later, or give it a hotkey, and Lamhix starts what
-isn't open and puts every window back in its place. Save another one for games or studying.
+A workspace is a set of windows that you open together, each in its place:
+
+1. Open the apps you work with and put their windows where you like them.
+2. Type `ws work` (or `جلسة شغل`) and press Enter. That saves them under the name “work”.
+3. Any time later, after a restart too, type `work` and press Enter: Lamhix starts what isn't
+   open and puts every window back in its place.
+
+Make another one for games or studying, with any name. `ws` and a space lists them all, and
+each can have a hotkey.
 
 It remembers each window's app, display, place and size, the folder a File Explorer window
 shows (its first tab), and the project open in VS Code, Cursor, VSCodium, Windsurf or Zed.
@@ -217,8 +245,8 @@ another resolution and come along to another computer.
 
 ## Copying between computers
 
-Copy text, an image or files on one computer, paste them on the other. They talk to each other directly over your
-network, encrypted: no account and no server.
+Copy text, an image, a file or a whole folder on one computer, and paste it on the other. They
+talk to each other directly over your network, encrypted: no account and no server.
 
 **Connect them once.** On one, type `connect another computer`, press Enter, and Enter again
 on **Connect another computer**: it shows a code of six digits. On the other, open the same
@@ -236,7 +264,7 @@ what you copied there last, and is worth a hotkey (Ctrl+K, **Set hotkey…**).
 What is sent, and what isn't:
 
 - Text, up to 100,000 characters, and images, up to 40 MB.
-- Files and folders of any size. Only their names are sent when you copy them; the files come
+- Files, and folders with everything in them, of any size. Only their names are sent when you copy them; the files come
   over when you paste them, so the computer they are on has to be on then. If that takes more
   than three seconds, Lamhix tells you when they are here and Ctrl+V (Cmd+V) pastes them. The
   list shows how far they are, Enter there stops it, and a connection that breaks for a moment
