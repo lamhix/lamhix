@@ -1,0 +1,61 @@
+#!/bin/bash
+# Builds Lamhix.app on a Mac, without GitHub Actions.
+#
+#   packaging/macos/build.sh             dist/lamhix-<version>-macos-universal.dmg, for a release
+#   packaging/macos/build.sh --install   for this Mac only: puts it in Applications and starts it
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "This builds the macOS app, so it has to run on a Mac." >&2
+  exit 1
+fi
+case "${1:-}" in
+  "") install=false ;;
+  --install) install=true ;;
+  *) sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+target=${CARGO_TARGET_DIR:-target}
+stage=$target/macos-app
+app=$stage/Lamhix.app
+rm -rf "$stage"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+if $install; then
+  cargo build --release -p lamhix --locked
+  cp "$target/release/lamhix" "$app/Contents/MacOS/lamhix"
+else
+  rustup target add aarch64-apple-darwin x86_64-apple-darwin
+  cargo build --release -p lamhix --locked --target aarch64-apple-darwin
+  cargo build --release -p lamhix --locked --target x86_64-apple-darwin
+  lipo -create -output "$app/Contents/MacOS/lamhix" \
+    "$target/aarch64-apple-darwin/release/lamhix" "$target/x86_64-apple-darwin/release/lamhix"
+fi
+sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+cp assets/lamhix.icns "$app/Contents/Resources/lamhix.icns"
+codesign --force --deep --sign - "$app"
+
+if $install; then
+  apps=/Applications
+  pkill -x lamhix || true
+  # The copy it replaces stays here until the next install.
+  previous=$target/macos-previous
+  if [ -e "$apps/Lamhix.app" ]; then
+    rm -rf "$previous"
+    mkdir -p "$previous"
+    mv "$apps/Lamhix.app" "$previous/"
+  fi
+  mv "$app" "$apps/"
+  open "$apps/Lamhix.app"
+  echo "Lamhix $version is in Applications."
+  echo "If pasting or moving windows stopped working: in System Settings > Privacy & Security >"
+  echo "Accessibility, remove Lamhix with the minus button and add it again."
+else
+  mkdir -p dist
+  ln -s /Applications "$stage/Applications"
+  dmg=dist/lamhix-$version-macos-universal.dmg
+  hdiutil create -volname Lamhix -srcfolder "$stage" -ov -format UDZO "$dmg"
+  echo "Built $dmg"
+fi

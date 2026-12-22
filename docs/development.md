@@ -73,6 +73,15 @@ CI runs the same bench on every system on each push and shows it in the run's su
    tag matches the version, and drafts the release with `SHA256SUMS`.
 3. Write the notes, then publish the draft: that is what makes it an update.
 
+Without Actions (no minutes left, for one), each file is built on its own system:
+`packaging/macos/build.sh` makes the disk image on a Mac, and the steps for Windows and
+Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, then
+`gh release create vX.Y.Z --draft` with the files. The tag must be new, and all three
+systems should be there: an installed copy only updates to a file made for its system.
+
+`packaging/macos/build.sh --install` builds for the Mac it runs on and replaces Lamhix in
+Applications, to try the newest code there without a release.
+
 After an update, Lamhix shows the "What's new" part of the notes, so write them like this,
 one line per change with its gist in bold:
 
