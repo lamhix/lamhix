@@ -24,6 +24,11 @@ pub struct Sources<'a> {
     pub windows: &'a [crate::open_windows::OpenWindow],
     /// Folders recently opened in code editors.
     pub projects: &'a [crate::projects::Project],
+    /// Saved workspaces, by name.
+    pub workspaces: &'a std::collections::BTreeMap<String, Vec<crate::workspaces::Spot>>,
+    /// The windows open now, as a workspace; looked at only when
+    /// [`crate::workspaces::is_mode`].
+    pub arrangement: &'a [crate::workspaces::Spot],
     /// Running programs and ports; taken only when [`crate::processes::is_mode`].
     pub processes: Option<&'a crate::processes::Snapshot>,
     /// The user's aliases from settings.
@@ -50,6 +55,9 @@ pub struct Sources<'a> {
 
 static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
 
+static NO_WORKSPACES: std::collections::BTreeMap<String, Vec<crate::workspaces::Spot>> =
+    std::collections::BTreeMap::new();
+
 impl<'a> Sources<'a> {
     /// Apps and frecency only; every other source empty, Google for web searches.
     pub fn new(apps: &'a [AppEntry], frecency: &'a Frecency, now: u64) -> Self {
@@ -62,6 +70,8 @@ impl<'a> Sources<'a> {
             windows: &[],
             processes: None,
             projects: &[],
+            workspaces: &NO_WORKSPACES,
+            arrangement: &[],
             aliases: &NO_ALIASES,
             names: &NO_ALIASES,
             hotkeys: &NO_ALIASES,
@@ -92,6 +102,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::emoji::PREFIX,
         crate::clipboard::PREFIX,
         crate::open_windows::PREFIX,
+        crate::workspaces::PREFIX,
         crate::snippets::PREFIX,
         crate::files::PREFIX,
         crate::files::FOLDERS_PREFIX,
@@ -129,6 +140,18 @@ fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<It
         return items;
     }
     if let Some(items) = crate::open_windows::search(searcher, query, sources.windows) {
+        return items;
+    }
+    if crate::workspaces::is_mode(query)
+        && let Some(items) = crate::workspaces::search(
+            searcher,
+            query,
+            sources.workspaces,
+            sources.arrangement,
+            sources.frecency,
+            sources.now,
+        )
+    {
         return items;
     }
     if let Some(items) = crate::processes::search(searcher, query, sources.processes) {
@@ -228,6 +251,13 @@ fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<It
             sources.frecency,
             sources.now,
         ));
+        ranked.extend(crate::workspaces::matching(
+            searcher,
+            query,
+            sources.workspaces,
+            sources.frecency,
+            sources.now,
+        ));
         ranked.extend(crate::script_commands::matching(
             searcher,
             query,
@@ -279,6 +309,7 @@ pub(crate) mod tests {
             launch: Launch::Open(PathBuf::from(name)),
             icon: None,
             packaged: false,
+            program: None,
         }
     }
 

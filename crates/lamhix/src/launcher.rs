@@ -25,6 +25,7 @@ use lamhix_core::plugins::{self, Plugin};
 use lamhix_core::preferences as prefs;
 use lamhix_core::shortcuts::{self, Shortcuts};
 use lamhix_core::transfer::{self, Bundle, Computer};
+use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
 use crate::catalog::{self, Catalog};
@@ -121,6 +122,8 @@ enum PanelMode {
     Hotkey(Subscription, Option<String>),
     /// Typing a short name.
     Name(Entity<TextInput>),
+    /// Typing another name for a workspace.
+    Rename(Entity<TextInput>),
 }
 
 /// The open action panel: what it is for and what it offers.
@@ -261,6 +264,7 @@ fn sources<'a>(
         files: crate::file_index::get(cx),
         bookmarks: crate::bookmarks::get(cx),
         projects: crate::projects::get(cx),
+        workspaces: &settings.workspaces,
         scripts: crate::script_runner::list(cx),
         plugins: crate::plugin_host::list(cx),
         ..results::Sources::new(&catalog.apps, &catalog.frecency, now_secs())
@@ -350,6 +354,10 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
                 launcher.perform(item, action, window, cx)
             });
             return;
+        }
+        Action::OpenWorkspace(name) => {
+            hide(cx);
+            crate::workspace::open(name, cx)
         }
         Action::Launch(app) => {
             hide(cx);
@@ -676,6 +684,8 @@ pub struct Launcher {
     panel: Option<ActionPanel>,
     /// Open windows, listed when the query asks for them.
     windows: Vec<lamhix_core::open_windows::OpenWindow>,
+    /// The windows open now, as a workspace to save, when the query asks for workspaces.
+    arrangement: Vec<Spot>,
     /// Running programs and ports, taken when the query asks for them.
     processes: Option<lamhix_core::processes::Snapshot>,
     scroll: UniformListScrollHandle,
@@ -769,6 +779,7 @@ impl Launcher {
             armed: None,
             panel: None,
             windows: Vec::new(),
+            arrangement: Vec::new(),
             processes: None,
             scroll: UniformListScrollHandle::new(),
             visible: show,
@@ -948,6 +959,13 @@ impl Launcher {
         } else {
             self.windows.clear();
         }
+        if workspaces::is_mode(&query) {
+            if self.arrangement.is_empty() {
+                self.arrangement = crate::workspace::capture(cx);
+            }
+        } else {
+            self.arrangement.clear();
+        }
         if lamhix_core::processes::is_mode(&query) {
             // Also once per entry: the list is a moment's picture, not live.
             if self.processes.is_none() {
@@ -959,10 +977,14 @@ impl Launcher {
         let catalog = self.catalog.read(cx);
         self.apps = catalog.apps.clone();
         self.icons = catalog.icons.clone();
-        let sources = sources(catalog, &self.windows, self.processes.as_ref(), cx);
+        let sources = results::Sources {
+            arrangement: &self.arrangement,
+            ..sources(catalog, &self.windows, self.processes.as_ref(), cx)
+        };
         self.items = results::build(&mut self.searcher, &query, &sources);
         if self.windows.is_empty()
-            && lamhix_core::open_windows::is_mode(&query)
+            && self.arrangement.is_empty()
+            && (lamhix_core::open_windows::is_mode(&query) || workspaces::is_mode(&query))
             && !native::accessibility_allowed()
         {
             self.items = vec![
@@ -1016,7 +1038,9 @@ impl Launcher {
                 drop(recording);
                 crate::hotkey::apply(cx);
             }
-            PanelMode::Name(_) => window.focus(&self.input.focus_handle(cx), cx),
+            PanelMode::Name(_) | PanelMode::Rename(_) => {
+                window.focus(&self.input.focus_handle(cx), cx)
+            }
         }
         cx.notify();
         true
@@ -1132,6 +1156,96 @@ impl Launcher {
             return;
         }
         log::info!("short name for {id}: {name:?}");
+        self.close_panel(window, cx);
+        self.refresh_in_place(cx);
+    }
+
+    /// Keep the windows open now as the workspace `name`, then show it in the list.
+    fn save_workspace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let spots = if self.arrangement.is_empty() {
+            crate::workspace::capture(cx)
+        } else {
+            self.arrangement.clone()
+        };
+        if spots.is_empty() {
+            log::warn!("no windows to save");
+            return;
+        }
+        if let Err(err) = crate::config::change(cx, |doc| prefs::set_workspace(doc, name, &spots)) {
+            log::error!("could not save the workspace {name}: {err:#}");
+            native::notify("Could not save the workspace".into(), format!("{err:#}"));
+            return;
+        }
+        log::info!("workspace {name} saved: {}", workspaces::summary(&spots));
+        self.input
+            .update(cx, |input, cx| input.set_text(workspaces::PREFIX, cx));
+        let id = format!("workspace:{name}");
+        // After the refresh that follows the changed search.
+        cx.defer_in(window, move |this, _, cx| {
+            this.refresh(cx);
+            if let Some(ix) = this.items.iter().position(|item| item.id == id) {
+                this.selected = ix;
+                this.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            }
+        });
+    }
+
+    /// Type another name for a workspace in the action panel.
+    fn edit_workspace_name(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+        let name = cx.new(|cx| {
+            let mut input = TextInput::new("for example: work", input_colours, cx);
+            input.set_text(&item.title, cx);
+            input
+        });
+        window.focus(&name.focus_handle(cx), cx);
+        self.panel = Some(ActionPanel {
+            item,
+            actions: Vec::new(),
+            mode: PanelMode::Rename(name),
+            error: None,
+            selected: 0,
+            at: None,
+        });
+        cx.notify();
+    }
+
+    fn rename_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.panel else {
+            return;
+        };
+        let PanelMode::Rename(input) = &panel.mode else {
+            return;
+        };
+        let old = panel.item.title.clone();
+        let new = input.read(cx).text().trim().to_string();
+        let taken = workspaces::called(&new, &crate::config::get(cx).workspaces)
+            .filter(|other| *other != old);
+        let error = if new.is_empty() {
+            Some("Type a name first.".to_string())
+        } else if let Some(other) = taken {
+            Some(format!("There is a workspace called {other} already."))
+        } else if new == old {
+            None
+        } else {
+            crate::config::change(cx, |doc| prefs::rename_workspace(doc, &old, &new))
+                .err()
+                .map(|err| format!("Could not save: {err:#}"))
+        };
+        if error.is_some() {
+            panel.error = error;
+            cx.notify();
+            return;
+        }
+        log::info!("workspace {old} is now {new}");
+        let (old, new) = (format!("workspace:{old}"), format!("workspace:{new}"));
+        self.catalog.update(cx, |catalog, _| {
+            if old != new && catalog.frecency.is_pinned(&old) {
+                catalog.change_frecency(|frecency| {
+                    frecency.toggle_pin(&old);
+                    frecency.toggle_pin(&new);
+                });
+            }
+        });
         self.close_panel(window, cx);
         self.refresh_in_place(cx);
     }
@@ -1290,6 +1404,10 @@ impl Launcher {
     fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Name(_))) {
             self.save_name(window, cx);
+            return;
+        }
+        if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Rename(_))) {
+            self.rename_workspace(window, cx);
             return;
         }
         if let Some(panel) = self.panel.take() {
@@ -1452,6 +1570,23 @@ impl Launcher {
                 self.edit_name(item, window, cx);
                 return;
             }
+            Action::OpenWorkspace(name) => crate::workspace::open(name, cx),
+            Action::SaveWorkspace(name) => {
+                self.save_workspace(name, window, cx);
+                return;
+            }
+            Action::RenameWorkspace(_) => {
+                self.edit_workspace_name(item, window, cx);
+                return;
+            }
+            Action::DeleteWorkspace(name) => {
+                match crate::config::change(cx, |doc| prefs::remove_workspace(doc, name)) {
+                    Ok(()) => log::info!("workspace {name} deleted"),
+                    Err(err) => log::error!("could not save settings: {err:#}"),
+                }
+                self.refresh_in_place(cx);
+                return;
+            }
             Action::CloseWindow(id) => {
                 native::close_window(*id);
                 self.windows.retain(|w| w.id != *id);
@@ -1553,7 +1688,10 @@ impl Launcher {
                 let remember = action == item.action
                     && matches!(
                         item.action,
-                        Action::Launch(_) | Action::Open(_) | Action::Run(_)
+                        Action::Launch(_)
+                            | Action::Open(_)
+                            | Action::Run(_)
+                            | Action::OpenWorkspace(_)
                     )
                     || item.id.starts_with("emoji:")
                     || item.id.starts_with("snippet:");
@@ -2109,6 +2247,13 @@ impl Launcher {
                 panel.error.clone(),
                 "Cancel",
                 "esc",
+            )),
+            PanelMode::Rename(input) => Some(panel_editor(
+                input.clone().into_any_element(),
+                "Its hotkey and short name stay with it.",
+                panel.error.clone(),
+                "Save",
+                "enter",
             )),
             PanelMode::Name(input) => Some(panel_editor(
                 input.clone().into_any_element(),

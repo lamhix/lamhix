@@ -32,6 +32,30 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
     }
 }
 
+/// Start an app on a folder: an editor on a project.
+pub fn launch_on(app: &AppEntry, folder: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg("-a").arg(&app.id);
+        command
+    };
+    // Without its program known, the app alone is the best there is.
+    #[cfg(not(target_os = "macos"))]
+    let mut command = match &app.program {
+        Some(program) => Command::new(program),
+        None => return launch(app),
+    };
+    command
+        .arg(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("starting {} on {folder}", app.name))?;
+    Ok(())
+}
+
 /// Open a URL, file or folder with the system's default handler.
 pub fn open_target(target: &str) -> anyhow::Result<()> {
     // On Windows the shell call the `open` crate makes for a folder can succeed without

@@ -23,6 +23,9 @@ pub struct AppEntry {
     pub icon: Option<String>,
     /// A packaged (Store/MSIX) app on Windows.
     pub packaged: bool,
+    /// The program's file on Windows, to know its windows by; `None` where it isn't told.
+    #[serde(default)]
+    pub program: Option<String>,
 }
 
 /// How to start an [`AppEntry`].
@@ -102,6 +105,7 @@ fn start_menu_shortcuts() -> Vec<AppEntry> {
                     launch: Launch::Open(path.to_path_buf()),
                     icon: None,
                     packaged: false,
+                    program: None,
                 });
             }
             false
@@ -139,6 +143,7 @@ fn platform_discover() -> Vec<AppEntry> {
                         launch: Launch::Open(path.to_path_buf()),
                         icon: None,
                         packaged: false,
+                        program: None,
                     });
                 }
                 return true; // don't descend into the bundle
@@ -229,6 +234,7 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
         launch: Launch::Exec { command, terminal },
         icon,
         packaged: false,
+        program: None,
     })
 }
 
@@ -335,6 +341,7 @@ mod tests {
             },
             icon: Some("alpha".into()),
             packaged: false,
+            program: None,
         }];
         save_cache(&path, &apps).unwrap();
         assert_eq!(load_cache(&path), Some(apps));
@@ -349,6 +356,7 @@ mod tests {
             launch: Launch::Open(PathBuf::from(id)),
             icon: None,
             packaged: false,
+            program: None,
         };
         let mut apps = vec![
             mk("user", "Zed"),

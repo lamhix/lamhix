@@ -61,6 +61,58 @@ pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
     Vec::new()
 }
 
+/// Those windows with whose they are and where, for workspaces.
+pub fn seen_windows(
+    apps: &[lamhix_core::AppEntry],
+    projects: &[lamhix_core::projects::Project],
+) -> Vec<lamhix_core::workspaces::Seen> {
+    #[cfg(target_os = "windows")]
+    return crate::win_workspace::seen(apps, projects);
+    #[cfg(target_os = "macos")]
+    return crate::mac_windows::seen(apps, projects);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = (apps, projects);
+        Vec::new()
+    }
+}
+
+/// Every display, from left to right. Empty where windows can't be moved.
+pub fn displays() -> Vec<lamhix_core::workspaces::Display> {
+    #[cfg(target_os = "windows")]
+    return crate::win_workspace::displays();
+    #[cfg(target_os = "macos")]
+    return crate::mac_windows::displays();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    Vec::new()
+}
+
+/// Bring a window one step nearer to its place; true once it is there.
+pub fn settle_window(id: u64, goal: &lamhix_core::workspaces::Goal) -> bool {
+    #[cfg(target_os = "windows")]
+    return crate::win_workspace::settle(id, goal);
+    #[cfg(target_os = "macos")]
+    return crate::mac_windows::settle(id, goal);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = (id, goal);
+        true
+    }
+}
+
+/// Put windows above all others, the last one front-most and in use.
+pub fn raise_windows(ids: &[u64]) {
+    #[cfg(target_os = "windows")]
+    crate::win_workspace::raise(ids);
+    #[cfg(target_os = "macos")]
+    crate::mac_windows::raise(ids);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = ids;
+}
+
+#[cfg(target_os = "windows")]
+pub use windows_impl::program_of;
+
 /// Bring a window from [`list_windows`] to the front, restoring it if minimised.
 pub fn focus_window(id: u64) {
     #[cfg(target_os = "windows")]
@@ -824,6 +876,19 @@ mod windows_impl {
 
     /// The executable's name without extension ("Code", "firefox").
     fn process_name(pid: u32) -> Option<String> {
+        let path = program_of(pid)?;
+        let stem = std::path::Path::new(&path)
+            .file_stem()?
+            .to_string_lossy()
+            .into_owned();
+        Some(match stem.as_str() {
+            "ApplicationFrameHost" => "App".into(),
+            _ => stem,
+        })
+    }
+
+    /// The file a process runs.
+    pub fn program_of(pid: u32) -> Option<String> {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{
             OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -842,15 +907,7 @@ mod windows_impl {
             );
             let _ = CloseHandle(process);
             ok.ok()?;
-            let path = String::from_utf16_lossy(&buffer[..size as usize]);
-            let stem = std::path::Path::new(&path)
-                .file_stem()?
-                .to_string_lossy()
-                .into_owned();
-            Some(match stem.as_str() {
-                "ApplicationFrameHost" => "App".into(),
-                _ => stem,
-            })
+            Some(String::from_utf16_lossy(&buffer[..size as usize]))
         }
     }
 

@@ -231,6 +231,12 @@ impl Bundle {
         add(snippets.len(), "snippet", "snippets", &snippets);
         let aliases = names("aliases");
         add(aliases.len(), "quicklink", "quicklinks", &aliases);
+        let workspaces: Vec<String> = doc
+            .get("workspaces")
+            .and_then(Item::as_table)
+            .map(|table| table.iter().map(|(name, _)| name.to_string()).collect())
+            .unwrap_or_default();
+        add(workspaces.len(), "workspace", "workspaces", &workspaces);
         let hotkeys: Vec<String> = preferences::entries(&doc, "hotkeys")
             .into_iter()
             .map(|(_, keys)| keys)
@@ -478,6 +484,7 @@ mod tests {
             launch: crate::apps::Launch::Open(id.into()),
             icon: None,
             packaged: false,
+            program: None,
         }
     }
 

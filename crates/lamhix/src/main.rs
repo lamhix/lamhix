@@ -44,6 +44,9 @@ mod timers;
 mod tray;
 mod updater;
 mod welcome_view;
+#[cfg(target_os = "windows")]
+mod win_workspace;
+mod workspace;
 
 use std::time::Instant;
 

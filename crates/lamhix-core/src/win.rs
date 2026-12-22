@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::SIZE;
+use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
     DeleteObject, GetDIBits, GetObjectW, HBITMAP, HGDIOBJ,
@@ -12,11 +12,11 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItemImageFactory,
-    KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY,
-    SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
+    IShellItemImageFactory, KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderItem,
+    SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{GUID, HSTRING, Interface as _, PWSTR};
 
 use crate::apps::{AppEntry, Launch, is_noise_shortcut};
 use crate::icons::Icon;
@@ -108,7 +108,35 @@ fn app_from_item(item: &IShellItem) -> Option<AppEntry> {
         icon: None,
         // Store/packaged apps have an AUMID like `Publisher.App_hash!App`.
         packaged: parsing.contains('!'),
+        program: program_of(item),
     })
+}
+
+/// The program a shortcut starts, from the target and arguments the shell keeps of it.
+fn program_of(item: &IShellItem) -> Option<String> {
+    // System.Link.TargetParsingPath and System.Link.Arguments.
+    const TARGET: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
+        pid: 2,
+    };
+    const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674),
+        pid: 100,
+    };
+    let item: IShellItem2 = item.cast().ok()?;
+    let target = property(&item, &TARGET)?;
+    let arguments = property(&item, &ARGUMENTS).unwrap_or_default();
+    crate::workspaces::started_by(&target, &arguments)
+}
+
+fn property(item: &IShellItem2, key: &PROPERTYKEY) -> Option<String> {
+    // SAFETY: the text it gives is ours to free.
+    unsafe {
+        let raw = item.GetString(key).ok()?;
+        let text = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        text
+    }
 }
 
 fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {

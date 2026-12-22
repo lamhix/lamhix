@@ -35,7 +35,7 @@ pub const SUGGESTED: &[&str] = if cfg!(any(windows, target_os = "macos")) {
 /// Whether `item` is something you come back to, not a one-off answer (a sum, a clip).
 pub fn allowed(item: &Item) -> bool {
     match &item.action {
-        Action::Launch(_) | Action::Script(_) | Action::Run(_) => true,
+        Action::Launch(_) | Action::Script(_) | Action::Run(_) | Action::OpenWorkspace(_) => true,
         Action::Paste(_) => item.id.starts_with("snippet:"),
         Action::SetQuery(_) => ["mode:", "alias:", "script:"]
             .iter()
@@ -64,6 +64,7 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
         }
         "alias" => crate::settings::alias(rest, sources.aliases),
         "settings" => crate::system_settings::find(rest),
+        "workspace" => crate::workspaces::find(rest, sources.workspaces),
         "script" => sources
             .scripts
             .iter()

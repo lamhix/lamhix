@@ -421,6 +421,72 @@ pub fn set_entry(doc: &mut DocumentMut, name: &str, old: Option<&str>, key: &str
     put(table, key, text.into());
 }
 
+/// Keep a workspace under `name`, one window on a line.
+pub fn set_workspace(doc: &mut DocumentMut, name: &str, spots: &[crate::workspaces::Spot]) {
+    let mut windows = toml_edit::Array::new();
+    for spot in spots {
+        let mut window = toml_edit::InlineTable::new();
+        window.insert("app", spot.app.as_str().into());
+        for (key, text) in [("folder", &spot.folder), ("program", &spot.program)] {
+            if let Some(text) = text {
+                window.insert(key, text.as_str().into());
+            }
+        }
+        window.insert("display", (spot.display as i64).into());
+        if spot.maximized {
+            window.insert("maximized", true.into());
+        } else {
+            let at = spot.at.iter().map(|part| -> toml_edit::Value {
+                if part.fract() == 0. {
+                    (*part as i64).into()
+                } else {
+                    (*part).into()
+                }
+            });
+            window.insert(
+                "at",
+                toml_edit::Value::Array(at.collect::<toml_edit::Array>()),
+            );
+        }
+        let mut window = toml_edit::Value::InlineTable(window);
+        window.decor_mut().set_prefix("\n  ");
+        windows.push_formatted(window);
+    }
+    windows.set_trailing_comma(true);
+    windows.set_trailing("\n");
+    put(
+        table_mut(doc, &["workspaces"]),
+        name,
+        toml_edit::Value::Array(windows),
+    );
+}
+
+/// Call a workspace something else; its hotkey and short name stay with it.
+pub fn rename_workspace(doc: &mut DocumentMut, old: &str, new: &str) {
+    let table = table_mut(doc, &["workspaces"]);
+    if let Some(windows) = table.remove(old) {
+        table.insert(new, windows);
+    }
+    let (old, new) = (format!("workspace:{old}"), format!("workspace:{new}"));
+    for table in ["hotkeys", "short_names"] {
+        let kept = entries(doc, table).into_iter().find(|(id, _)| *id == old);
+        if let Some((_, value)) = kept {
+            set_entry(doc, table, Some(&old), &new, &value);
+        }
+    }
+}
+
+/// Forget a workspace, with its hotkey and short name.
+pub fn remove_workspace(doc: &mut DocumentMut, name: &str) {
+    remove_entry(doc, "workspaces", name);
+    let id = format!("workspace:{name}");
+    for table in ["hotkeys", "short_names"] {
+        if entries(doc, table).iter().any(|(other, _)| *other == id) {
+            remove_entry(doc, table, &id);
+        }
+    }
+}
+
 pub fn remove_entry(doc: &mut DocumentMut, name: &str, key: &str) {
     table_mut(doc, &[name]).remove(key);
 }
@@ -428,6 +494,48 @@ pub fn remove_entry(doc: &mut DocumentMut, name: &str, key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspaces_are_kept_renamed_and_removed() {
+        use crate::settings::Settings;
+        use crate::workspaces::Spot;
+        let spots = vec![
+            Spot {
+                app: "Zed".into(),
+                folder: Some("~/code/lamhix".into()),
+                at: [0., 0., 33.33, 100.],
+                ..Spot::default()
+            },
+            Spot {
+                app: "Brave".into(),
+                display: 2,
+                maximized: true,
+                ..Spot::default()
+            },
+        ];
+        let mut doc: DocumentMut = "# mine\nhotkey = \"Alt+Space\"\n".parse().unwrap();
+        set_workspace(&mut doc, "work", &spots);
+        set_entry(&mut doc, "hotkeys", None, "workspace:work", "Ctrl+Alt+W");
+        let read = |doc: &DocumentMut| match Settings::parse(&doc.to_string()) {
+            (settings, None) => settings,
+            (_, error) => panic!("{error:?}\n{doc}"),
+        };
+        assert_eq!(read(&doc).workspaces["work"], spots);
+        assert!(doc.to_string().contains(
+            "\n  { app = \"Zed\", folder = \"~/code/lamhix\", display = 1, at = [0, 0, 33.33, 100] },\n"
+        ), "{doc}");
+
+        rename_workspace(&mut doc, "work", "شغل");
+        let settings = read(&doc);
+        assert_eq!(settings.workspaces["شغل"], spots);
+        assert_eq!(settings.workspaces.len(), 1);
+        assert_eq!(settings.hotkeys["workspace:شغل"], "Ctrl+Alt+W");
+
+        remove_workspace(&mut doc, "شغل");
+        let settings = read(&doc);
+        assert!(settings.workspaces.is_empty() && settings.hotkeys.is_empty());
+        assert!(doc.to_string().starts_with("# mine"));
+    }
 
     const FILE: &str = r#"# My settings
 hotkey = "Alt+Space" # the usual

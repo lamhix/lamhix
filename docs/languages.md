@@ -79,6 +79,7 @@ clipboard = ["portapapeles"]        # then a space: clipboard history
 image = ["imagen", "imágenes"]      # after it: only images ("portapapeles imágenes")
 file = ["archivo", "archivos"]      # after it: only files
 folder = ["carpeta"]                # then a space: search folders ("carpeta fotos")
+workspace = ["espacio"]             # "espacio trabajo": save or open a workspace
 translate = ["traducir"]            # "traducir hola"
 password = ["contraseña"]
 

@@ -41,6 +41,14 @@ pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(
             }
         }
         Action::Copy(text) => actions.push(("Paste".into(), Action::Paste(text.clone()))),
+        Action::OpenWorkspace(name) => {
+            actions.push((
+                "Save the windows open now".into(),
+                Action::SaveWorkspace(name.clone()),
+            ));
+            actions.push(("Rename…".into(), Action::RenameWorkspace(name.clone())));
+            actions.push(("Delete".into(), Action::DeleteWorkspace(name.clone())));
+        }
         Action::Focus(id) => actions.push(("Close window".into(), Action::CloseWindow(*id))),
         _ => {}
     }
@@ -55,7 +63,11 @@ pub fn for_item(item: &Item, frecency: &Frecency, shortcuts: Shortcuts) -> Vec<(
     // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
         item.action,
-        Action::Launch(_) | Action::Open(_) | Action::Run(_) | Action::Script(_)
+        Action::Launch(_)
+            | Action::Open(_)
+            | Action::Run(_)
+            | Action::Script(_)
+            | Action::OpenWorkspace(_)
     ) {
         let pin = if frecency.is_pinned(&item.id) {
             "Unpin"

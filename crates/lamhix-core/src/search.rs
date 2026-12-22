@@ -208,6 +208,7 @@ mod tests {
                 launch: Launch::Open(PathBuf::from(n)),
                 icon: None,
                 packaged: false,
+                program: None,
             })
             .collect()
     }

@@ -39,6 +39,12 @@ pub enum Action {
     DeleteClip(String),
     /// Pin (true) or unpin the clip with this id.
     PinClip(String, bool),
+    /// Bring this workspace's windows back (see `workspaces`).
+    OpenWorkspace(String),
+    /// Keep the windows open now under this name.
+    SaveWorkspace(String),
+    RenameWorkspace(String),
+    DeleteWorkspace(String),
     /// Run a script command.
     Script(crate::script_commands::Run),
     /// End these processes (all of one program, or what listens on a port).
@@ -54,7 +60,9 @@ impl Action {
     /// Verb for the Enter hint.
     pub fn verb(&self) -> &'static str {
         match self {
-            Self::Launch(_) | Self::Open(_) => "open",
+            Self::Launch(_) | Self::Open(_) | Self::OpenWorkspace(_) => "open",
+            Self::SaveWorkspace(_) => "save",
+            Self::RenameWorkspace(_) => "rename",
             Self::Copy(_) | Self::CopyClip(_) => "copy",
             Self::SetQuery(_) => "go",
             Self::Run(_) | Self::Script(_) | Self::Plugin { .. } => "run",
@@ -69,7 +77,7 @@ impl Action {
             Self::CloseWindow(_) => "close",
             Self::SetHotkey(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) => "remove",
-            Self::DeleteClip(_) => "delete",
+            Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
             Self::Kill(_) => "end",
         }
     }

@@ -5,8 +5,11 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 
+use lamhix_core::AppEntry;
 use lamhix_core::open_windows::OpenWindow;
 use lamhix_core::placement::{Placement, Rect, display_of, place};
+use lamhix_core::projects::Project;
+use lamhix_core::workspaces::{self, Display, Goal, Seen};
 
 use crate::objc::{self, Id, class, items, send, text};
 
@@ -340,9 +343,9 @@ pub fn remember_front() {
 
 /// Each display and the part of it the menu bar and dock leave, from the top left of the
 /// main one, from left to right.
-fn displays() -> Vec<(Rect, Rect)> {
+pub fn displays() -> Vec<Display> {
     // SAFETY: an NSArray of NSScreen, whose methods return an NSRect.
-    let mut displays: Vec<_> = unsafe {
+    let mut displays: Vec<Display> = unsafe {
         let screens = items(send(class(c"NSScreen"), c"screens", 0));
         // AppKit counts from the bottom of the main display, the first; windows from its top.
         let main = screens
@@ -358,16 +361,122 @@ fn displays() -> Vec<(Rect, Rect)> {
         };
         screens
             .into_iter()
-            .map(|screen| {
-                (
-                    turned(objc::send_rect(screen, c"frame")),
-                    turned(objc::send_rect(screen, c"visibleFrame")),
-                )
+            .map(|screen| Display {
+                whole: turned(objc::send_rect(screen, c"frame")),
+                work: turned(objc::send_rect(screen, c"visibleFrame")),
             })
             .collect()
     };
-    displays.sort_by_key(|(whole, _)| (whole.x, whole.y));
+    displays.sort_by_key(|display| (display.whole.x, display.whole.y));
     displays
+}
+
+/// Move a window of `app` and give it its size. Whether it took the place.
+fn put(app: &Element, window: &Element, to: Rect) -> bool {
+    // With this on (screen readers set it, and some tools), windows glide to their place
+    // and the size that follows is lost.
+    let glides = app.is("AXEnhancedUserInterface");
+    if glides {
+        app.set_flag("AXEnhancedUserInterface", false);
+    }
+    // The size twice: before the move the old display limits it, after it the new one.
+    let size = [to.width, to.height];
+    window.set_pair("AXSize", SIZE, size);
+    let moved = window.set_pair("AXPosition", POINT, [to.x, to.y]);
+    window.set_pair("AXSize", SIZE, size);
+    if glides {
+        app.set_flag("AXEnhancedUserInterface", true);
+    }
+    moved
+}
+
+/// The `.app` folder of a running app.
+fn bundle_of(pid: i32) -> Option<String> {
+    // SAFETY: null, which answers null to everything, for a pid that is gone.
+    let path = unsafe {
+        let app = send(
+            class(c"NSRunningApplication"),
+            c"runningApplicationWithProcessIdentifier:",
+            pid as usize,
+        );
+        text(send(send(app, c"bundleURL", 0), c"path", 0))
+    };
+    (!path.is_empty()).then_some(path)
+}
+
+/// Windows of other apps with whose they are and where, for workspaces.
+pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
+    let windows = list();
+    let _pool = objc::Pool::new();
+    STATE.with_borrow(|state| {
+        windows
+            .into_iter()
+            .filter_map(|window| {
+                let known = state.known.iter().find(|known| known.id == window.id)?;
+                let program = bundle_of(known.pid);
+                let app = workspaces::owner(None, program.as_deref(), apps);
+                let name = app.map_or(window.app, |app| app.name.clone());
+                // Finder tells the folder where it tells anything, and an editor its file.
+                let document = known.window.text("AXDocument");
+                let folder = workspaces::path_of_url(&document)
+                    .filter(|path| std::path::Path::new(path).is_dir())
+                    .or_else(|| {
+                        workspaces::project_in(&name, &window.title, projects)
+                            .map(|project| project.path.clone())
+                    });
+                Some(Seen {
+                    id: window.id,
+                    title: window.title,
+                    program: if app.is_none() { program } else { None },
+                    app: name,
+                    folder,
+                    frame: known.window.frame()?,
+                    // macOS has no such state: a full screen window is a Space of its own.
+                    maximized: known.window.is("AXFullScreen"),
+                    minimized: known.window.is("AXMinimized"),
+                })
+            })
+            .collect()
+    })
+}
+
+/// Bring a window one step nearer to its place; true once it is there.
+pub fn settle(id: u64, goal: &Goal) -> bool {
+    let mut settled = false;
+    with_known(id, |known| {
+        if known.window.is("AXFullScreen") {
+            // In a Space of its own, where it can't be moved.
+            settled = true;
+            return;
+        }
+        if known.window.is("AXMinimized") {
+            known.window.set_flag("AXMinimized", false);
+            return;
+        }
+        let Some(frame) = known.window.frame() else {
+            return;
+        };
+        let to = goal.frame;
+        let near = |a: i32, b: i32| (a - b).abs() <= 2;
+        settled = near(frame.x, to.x)
+            && near(frame.y, to.y)
+            && near(frame.width, to.width)
+            && near(frame.height, to.height);
+        if !settled && let Some(app) = Element::app(known.pid) {
+            put(&app, &known.window, to);
+        }
+    });
+    settled
+}
+
+/// Put windows above all others, the last one front-most and in use.
+pub fn raise(ids: &[u64]) {
+    for id in ids {
+        with_known(*id, |known| known.window.perform("AXRaise"));
+    }
+    if let Some(last) = ids.last() {
+        focus(*last);
+    }
 }
 
 /// Move the window that was in front before Lamhix showed.
@@ -403,7 +512,7 @@ pub fn place_previous(placement: Placement) {
         return;
     }
     let displays = displays();
-    let whole: Vec<Rect> = displays.iter().map(|(whole, _)| *whole).collect();
+    let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
     let Some(mut display) = display_of(current, &whole) else {
         return;
     };
@@ -413,22 +522,9 @@ pub fn place_previous(placement: Placement) {
         }
         display = (display + 1) % displays.len();
     }
-    let to = place(placement, displays[display].1, current);
+    let to = place(placement, displays[display].work, current);
 
-    // With this on (screen readers set it, and some tools), windows glide to their place
-    // and the size that follows is lost.
-    let glides = app.is("AXEnhancedUserInterface");
-    if glides {
-        app.set_flag("AXEnhancedUserInterface", false);
-    }
-    // The size twice: before the move the old display limits it, after it the new one.
-    let size = [to.width, to.height];
-    window.set_pair("AXSize", SIZE, size);
-    let moved = window.set_pair("AXPosition", POINT, [to.x, to.y]);
-    window.set_pair("AXSize", SIZE, size);
-    if glides {
-        app.set_flag("AXEnhancedUserInterface", true);
-    }
+    let moved = put(&app, &window, to);
     // The test script reads this line.
     log::info!(
         "window moved: {moved}, wanted {to:?}, is {:?}",

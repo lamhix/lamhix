@@ -56,6 +56,8 @@ pub struct Words {
     pub file: Vec<String>,
     /// Then a space: folders only ("fo ").
     pub folder: Vec<String>,
+    /// Then a space: workspaces ("ws ").
+    pub workspace: Vec<String>,
     /// "tr hello".
     pub translate: Vec<String>,
     /// "password 24".
@@ -63,7 +65,7 @@ pub struct Words {
 }
 
 impl Words {
-    fn fields(&mut self) -> [&mut Vec<String>; 14] {
+    fn fields(&mut self) -> [&mut Vec<String>; 15] {
         [
             &mut self.to,
             &mut self.to_prefix,
@@ -77,6 +79,7 @@ impl Words {
             &mut self.image,
             &mut self.file,
             &mut self.folder,
+            &mut self.workspace,
             &mut self.translate,
             &mut self.password,
         ]

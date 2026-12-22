@@ -41,6 +41,7 @@ pub mod web;
 pub mod welcome;
 #[cfg(target_os = "windows")]
 mod win;
+pub mod workspaces;
 
 pub use apps::{AppEntry, Launch, discover};
 
@@ -61,5 +62,5 @@ pub mod app_cache {
 pub use frecency::{Frecency, now_secs};
 pub use icons::{Icon, load_icons};
 pub use items::{Action, Glyph, Item};
-pub use launch::{launch, open_target, reveal};
+pub use launch::{launch, launch_on, open_target, reveal};
 pub use search::Searcher;

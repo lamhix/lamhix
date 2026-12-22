@@ -34,6 +34,8 @@ pub struct Settings {
     pub snippets: BTreeMap<String, String>,
     /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
     pub snippet_expansion: Option<bool>,
+    /// Windows kept together under a name (see `workspaces`).
+    pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
     /// Location and method for prayer times and the Qibla.
     pub prayer: crate::prayer::PrayerSettings,
     /// Which extensions are on, e.g. `prayer = true`. All are off until turned on.
@@ -55,6 +57,7 @@ impl Default for Settings {
             short_names: BTreeMap::new(),
             snippets: BTreeMap::new(),
             snippet_expansion: None,
+            workspaces: BTreeMap::new(),
             prayer: Default::default(),
             extensions: BTreeMap::new(),
             auto_update: None,
@@ -114,6 +117,14 @@ accent = "olive"
 # sig = "Best regards,\nYour Name"
 # addr = "Your address"
 # stamp = "Checked on {datetime}"
+
+# Windows that open together, each in its place. Type "ws " and a name in Lamhix to save the
+# windows open now; "at" is x, y, width and height in percent of the display.
+# [workspaces]
+# work = [
+#   { app = "Visual Studio Code", folder = "~/code/site", display = 1, at = [0, 0, 60, 100] },
+#   { app = "Firefox", display = 1, at = [60, 0, 40, 100] },
+# ]
 
 # Extensions add features you may not want in every search. Turn them on here or in
 # Lamhix's settings screen.
@@ -263,10 +274,19 @@ fn fill(target: &str, text: &str) -> String {
 }
 
 /// `~/x` to the home folder.
-fn expand_home(target: &str) -> String {
+pub(crate) fn expand_home(target: &str) -> String {
     match (target.strip_prefix("~/"), dirs::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
         _ => target.to_string(),
+    }
+}
+
+/// A path in the home folder as `~/…`, the same on every computer; others as they are.
+pub(crate) fn shorten_home(path: &str) -> String {
+    let home = dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
+    match home.and_then(|home| path.strip_prefix(home.as_str())) {
+        Some(rest) if rest.starts_with(['/', '\\']) => format!("~{}", rest.replace('\\', "/")),
+        _ => path.to_string(),
     }
 }
 

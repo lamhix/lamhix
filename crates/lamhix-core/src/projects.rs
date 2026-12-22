@@ -33,6 +33,18 @@ impl Editor {
         }
     }
 
+    /// The editor whose app is called this.
+    pub fn of_app(app: &str) -> Option<Self> {
+        Some(match app {
+            "Visual Studio Code" => Self::VsCode,
+            "Cursor" => Self::Cursor,
+            "VSCodium" => Self::VsCodium,
+            "Windsurf" => Self::Windsurf,
+            "Zed" => Self::Zed,
+            _ => return None,
+        })
+    }
+
     /// The URL scheme each registers: `<scheme>://file/<path>` opens the folder.
     fn scheme(self) -> &'static str {
         match self {
@@ -53,7 +65,7 @@ pub struct Project {
 }
 
 impl Project {
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         self.path
             .trim_end_matches(['/', '\\'])
             .rsplit(['/', '\\'])

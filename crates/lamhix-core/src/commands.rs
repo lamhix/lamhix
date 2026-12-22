@@ -114,7 +114,11 @@ const fn layout(
 /// Whether this system can do it.
 pub fn available(spec: &Spec) -> bool {
     let linux = cfg!(all(unix, not(target_os = "macos")));
-    !(linux && matches!(spec.target, Target::Run(Command::ScreenText)))
+    !(linux
+        && matches!(
+            spec.target,
+            Target::Run(Command::ScreenText) | Target::Mode(crate::workspaces::PREFIX)
+        ))
 }
 
 use crate::placement::Placement as P;
@@ -394,6 +398,20 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["windows", "switch", "alt tab"],
         glyph: "▣",
         target: Target::Mode(crate::open_windows::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: "mode:workspaces",
+        title: "Workspaces",
+        subtitle: "Save the open windows, or bring them back. Or type ws and a space",
+        keywords: &[
+            "save workspace",
+            "save windows",
+            "session",
+            "window arrangement",
+        ],
+        glyph: "▦",
+        target: Target::Mode(crate::workspaces::PREFIX),
         confirm: false,
     },
     Spec {

@@ -139,6 +139,12 @@ Mark each one ✅ or ❌, with a note if ❌.
     and back too) and `import settings` there: it lists what is in the file, Enter brings
     it in. Snippets, colours, scripts and the hotkeys of apps both computers have work at
     once; the last row says where what was replaced is kept.
+44b. Windows and macOS: put a browser, an editor with a project and a folder side by side,
+    type `ws work`, Enter. Close one, move another, minimise the third, then type `work`,
+    Enter: all three come back in their places, and windows that aren't in it stay as they
+    were. Open Lamhix right after: it stays in front. With two displays, each window returns
+    to its own. Ctrl+K / Cmd+K on it: rename it, give it a hotkey, delete it. On a Mac
+    without the Accessibility permission, `ws ` offers to open that page of the settings.
 
 **Batch 4**
 

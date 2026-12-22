@@ -68,3 +68,6 @@ kill	kill lamhix	Processes chip; the Lamhix you use with its memory (Enter twice
 port	port 1	Ports chip; programs listening on ports starting with 1	
 extension	hi Sam	The example extension (from target/extensions/hello) greets: "Hello, Sam!", then "Say it louder"	Hello, Sam!
 extension-entry	hel	The Hello extension among the results (Enter types hi and a space)	
+workspace	ws play	Save these windows as “play”, with the apps that are open under it	Save these windows as
+workspace-ar	جلسة شغل	The same in Arabic: save as “شغل”	Save these windows as
+workspaces	save workspace	Workspaces first (Enter types ws and a space)	Workspaces

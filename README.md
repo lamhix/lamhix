@@ -6,8 +6,8 @@
 
 **A launcher that opens before you finish pressing the key.**
 
-Apps, files, maths, currencies, emoji, clipboard history, snippets, window layouts and your
-own commands, in one box. Native on Windows, macOS and Linux, written in Rust.
+Apps, files, maths, currencies, emoji, clipboard history, snippets, window layouts,
+workspaces and your own commands, in one box. Native on Windows, macOS and Linux, written in Rust.
 
 [![Latest release](https://img.shields.io/github/v/release/lamhix/lamhix?label=download&color=6b7a3a)](https://github.com/lamhix/lamhix/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
@@ -90,6 +90,7 @@ update it shows what is new.
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed |
 | `w ` | Switch to an open window (Windows, macOS) |
+| `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (Windows, macOS) |
 | `left half`, `center third`, `نص يمين`, `تكبير` | Move the window you were in (Windows, macOS) |
 | `timer 25m tea`, `مؤقت ١٠ دقائق` | A timer with a notification; `timer` lists and cancels them |
 | `kill chrome`, `port 3000` | End a program, or whatever listens on a port |
@@ -145,11 +146,27 @@ comments.
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
 
+## Workspaces
+
+Put your windows where you like them, type `ws work` (or `جلسة شغل`) and press Enter: that
+is your workspace. Type `work` any time later, or give it a hotkey, and Lamhix starts what
+isn't open and puts every window back in its place. Save another one for games or studying.
+
+It remembers each window's app, display, place and size, the folder a File Explorer window
+shows (its first tab), and the project open in VS Code, Cursor, VSCodium, Windsurf or Zed.
+A browser opens, with the tabs it brings back itself. Minimised windows are left out, and
+windows that aren't in the workspace stay as they are. Ctrl+K (Cmd+K) on a workspace saves
+it again with the windows open now, renames or deletes it. On macOS, Lamhix needs the
+Accessibility permission for this.
+
+They are in `settings.toml` under `[workspaces]`, in percent of the display, so they fit
+another resolution and come along to another computer.
+
 ## On another computer
 
 Type `export settings` (or `نقل الإعدادات`) and save the file: your settings, snippets,
-quicklinks, hotkeys, pins, scripts and extensions are in it, and your clipboard history is
-not. On the other computer type `import settings`, pick the file, look at what is in it and
+quicklinks, workspaces, hotkeys, pins, scripts and extensions are in it, and your clipboard
+history is not. On the other computer type `import settings`, pick the file, look at what is in it and
 press Enter. It works between Windows, macOS and Linux: apps are found again by their name.
 What that computer already had and the file doesn't stays, and what was replaced is kept in
 a `backups` folder beside its settings.
