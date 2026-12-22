@@ -27,7 +27,7 @@ $desk = @{ Exe = (Resolve-Path $Exe).Path; Name = "Desk"; Instance = "test"; Key
 $laptop = @{ Exe = $secondExe; Name = "Laptop"; Instance = "test2"; Keys = "^%+{F10}"; Settings = "$Root\target\test-settings-2.toml"; Log = "$Out\lamhix-laptop.log" }
 foreach ($one in $desk, $laptop) {
     $one.Data = "$env:APPDATA\lamhix-$($one.Instance)"
-    Remove-Item "$($one.Data)\devices.json", "$($one.Data)\clipboard*.json", "$($one.Data)\shared-files.json", "$($one.Data)\received" -Recurse -ErrorAction SilentlyContinue
+    Remove-Item "$($one.Data)\devices.json", "$($one.Data)\clipboard*.json", "$($one.Data)\shared-files.json", "$($one.Data)\received", "$($one.Data)\clipboard" -Recurse -ErrorAction SilentlyContinue
 }
 $base = [IO.File]::ReadAllText("$Root\scripts\test\settings.toml")
 [IO.File]::WriteAllText($desk.Settings, $base)
@@ -165,6 +165,7 @@ try {
     $script:pasted = $null
     $box.Add_KeyDown({
         if ($_.Control -and $_.KeyCode -eq "V") {
+            $script:found = try { $Clip::GetDataObject().GetFormats() -join "," } catch { "$_" }
             if ($Clip::ContainsImage()) { $script:pasted = $Clip::GetImage() }
             elseif ($Clip::ContainsFileDropList()) { $script:pasted = @($Clip::GetFileDropList()) }
             # A text box shows neither, so say what came.
@@ -175,7 +176,9 @@ try {
         for ($i = 0; $i -lt $Seconds * 10 -and $null -eq $script:pasted; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
         for ($i = 0; $i -lt 20; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
     }
-    function Front { $script:pasted = $null; $form.Activate(); [void]$box.Focus(); [System.Windows.Forms.Application]::DoEvents() }
+    # For a paste that failed: whether the key press came, and what was on the clipboard then.
+    function Why { if ($null -eq $script:found) { "no key press came" } else { "found: $script:found" }; "text box: $($box.Text)"; In-Front }
+    function Front { $script:pasted = $script:found = $null; $box.Clear(); $form.Activate(); [void]$box.Focus(); [System.Windows.Forms.Application]::DoEvents() }
 
     $picture = New-Object System.Drawing.Bitmap 1600, 900
     $draw = [System.Drawing.Graphics]::FromImage($picture); $draw.Clear("OliveDrab"); $draw.FillEllipse([System.Drawing.Brushes]::White, 500, 150, 600, 600); $draw.Dispose()
@@ -188,7 +191,7 @@ try {
     Send-LamhixKeys "{DOWN}"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\devices-image.png"
     Send-LamhixKeys "{ENTER}"; Wait-Paste
     $same = $script:pasted -is [System.Drawing.Bitmap] -and $script:pasted.Width -eq 1600 -and $script:pasted.GetPixel(5, 5).ToArgb() -eq $picture.GetPixel(5, 5).ToArgb() -and $script:pasted.GetPixel(800, 450).ToArgb() -eq $picture.GetPixel(800, 450).ToArgb()
-    Result "image pasted" ($same -and $Clip::GetText() -eq "copied on this one") "$($script:pasted.Width) x $($script:pasted.Height); clipboard: $($Clip::GetText()); $(In-Front)"
+    Result "image pasted" ($same -and $Clip::GetText() -eq "copied on this one") "$($script:pasted.Width) x $($script:pasted.Height); clipboard: $($Clip::GetText()); $((Why) -join '; ')"
 
     $bytes = New-Object byte[] 30000000; (New-Object Random 1).NextBytes($bytes)
     [IO.File]::WriteAllBytes("$work\project\inner\big.bin", $bytes)
@@ -207,7 +210,7 @@ try {
     $whole = $got.Count -eq 2 -and (Get-FileHash "$($got[0])\inner\big.bin").Hash -eq (Get-FileHash "$work\project\inner\big.bin").Hash -and
         (Test-Path "$($got[0])\inner\empty") -and [IO.File]::ReadAllText("$($got[0])\50.txt") -eq "file 50" -and
         [IO.Path]::GetFileName($got[1]) -eq [IO.Path]::GetFileName($note) -and [IO.File]::ReadAllText($got[1]) -eq "a note"
-    Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::GetText() -eq "copied on this one") "$($got.Count) copied; clipboard: $($Clip::GetText())"
+    Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::GetText() -eq "copied on this one") "$($got.Count) copied; clipboard: $($Clip::GetText()); $((Why) -join '; ')"
 
     # Files that take long: how far they are, Enter stops them, and they end on the clipboard.
     $from = (Read-Log $laptop).Length

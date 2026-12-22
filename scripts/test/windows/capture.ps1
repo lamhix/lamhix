@@ -42,8 +42,14 @@ function Start-Lamhix([string]$Exe, [string]$Log) {
     Copy-Item "$Root\crates\lamhix-core\src\plugins\hello\*" "$extensions\hello"
     $env:LAMHIX_SETTINGS = $script:TestSettings
     $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
-    Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden
-    Start-Sleep 6   # apps, icons, rates, bookmarks and the file index load
+    foreach ($try in 1..3) {
+        $started = Start-Process -FilePath $Exe -ArgumentList "--hidden" -RedirectStandardError $Log -WindowStyle Hidden -PassThru
+        Start-Sleep 2
+        if (-not $started.HasExited) { break }
+        # The one before it was still on its way out.
+        Write-Warning "Lamhix ended at once; starting it again"
+    }
+    Start-Sleep 4   # apps, icons, rates, bookmarks and the file index load
 }
 function Save-LamhixWindow([string]$Out) {
     $h = (Get-TestLamhix | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).MainWindowHandle
