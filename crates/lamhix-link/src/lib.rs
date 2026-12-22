@@ -977,15 +977,22 @@ mod tests {
     fn a_device_that_was_away_gets_what_it_missed() {
         let (a, b) = paired();
         let id = b.link.devices()[0].0.id.clone();
-        // B goes: its connections end, and nothing answers where it was.
+        // B goes: nothing answers where it was, and its connections end. In this order, or
+        // it would still tell A that it no longer knows it.
         let Side { link, dir, .. } = b;
-        link.state().connections.clear();
         if let Some(listening) = &link.state().listening {
             listening.stop.store(true, Ordering::Relaxed);
         }
         let port = link.state().listening.as_ref().unwrap().port;
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
-        link.state().store.devices.clear();
+        while TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok() {}
+        while link.state().opening > 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        {
+            let mut state = link.state();
+            state.store.devices.clear();
+            state.connections.clear();
+        }
         a.until("alone", |link| link.devices().iter().all(|(_, here)| !here));
         a.link.send("one");
         a.link.send("two");

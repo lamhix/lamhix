@@ -72,13 +72,13 @@ pub enum Message {
 }
 
 pub struct Sender {
-    stream: TcpStream,
+    stream: Arc<TcpStream>,
     noise: Arc<StatelessTransportState>,
     nonce: u64,
 }
 
 pub struct Receiver {
-    stream: TcpStream,
+    stream: Arc<TcpStream>,
     noise: Arc<StatelessTransportState>,
     nonce: u64,
 }
@@ -170,9 +170,12 @@ fn finish(stream: TcpStream, noise: snow::HandshakeState, purpose: Purpose) -> R
         .context("no key")?;
     let hash = noise.get_handshake_hash().to_vec();
     let noise = Arc::new(noise.into_stateless_transport_mode()?);
+    // One for both, not `try_clone`: on Windows a clone sometimes doesn't know that it is
+    // connected, and then can't end the connection.
+    let stream = Arc::new(stream);
     Ok(Channel {
         sender: Sender {
-            stream: stream.try_clone()?,
+            stream: stream.clone(),
             noise: noise.clone(),
             nonce: 0,
         },
