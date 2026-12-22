@@ -86,7 +86,10 @@ Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, then
 systems should be there: an installed copy only updates to a file made for its system.
 
 `packaging/macos/build.sh --install` builds for the Mac it runs on and replaces Lamhix in
-Applications, to try the newest code there without a release.
+Applications, to try the newest code there without a release. Run
+`packaging/macos/signing.sh` once before it: it makes a certificate for that Mac, so macOS
+sees every build as the same app. Without it, each build asks again for the Desktop,
+Documents and Downloads folders (the file search looks in them) and for Accessibility.
 
 After an update, Lamhix shows the "What's new" part of the notes, so write them like this,
 one line per change with its gist in bold:
@@ -111,5 +114,6 @@ points it at a stand-in server for tests.
 - Only Windows has a tray icon so far. Icons: shell on Windows, the bundle's `.icns` on
   macOS, the icon theme on Linux.
 - Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
-- The macOS build is signed ad hoc, not notarized: each update is a new identity to macOS,
-  which may then ask for Accessibility again: remove Lamhix there and add it back.
+- The macOS release is signed ad hoc, not notarized: each update is a new identity to macOS,
+  which then asks for the folders again, and maybe for Accessibility: remove Lamhix there and
+  add it back.

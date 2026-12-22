@@ -43,7 +43,18 @@ else
 fi
 sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 cp assets/lamhix.icns "$app/Contents/Resources/lamhix.icns"
-codesign --force --deep --sign - "$app"
+# With a certificate of this Mac (signing.sh), a new build is the same app to macOS and what
+# you allowed stays allowed. Releases don't use it: it means nothing on another Mac.
+certificate="Lamhix Local Signing"
+signed=false
+if $install && security find-certificate -c "$certificate" >/dev/null 2>&1; then
+  if codesign --force --deep --sign "$certificate" "$app"; then
+    signed=true
+  else
+    echo "Could not sign with \"$certificate\"; signing without a certificate."
+  fi
+fi
+$signed || codesign --force --deep --sign - "$app"
 
 if $install; then
   apps=/Applications
@@ -71,6 +82,10 @@ if $install; then
     sleep 1
   done
   $opened || echo "It did not start by itself: open Lamhix from Applications."
+  if ! $signed; then
+    echo "macOS asks for your folders again after every build like this one. To be asked only"
+    echo "once more, run packaging/macos/signing.sh and then this again."
+  fi
   echo "If pasting or moving windows stopped working: in System Settings > Privacy & Security >"
   echo "Accessibility, remove Lamhix with the minus button and add it again."
 else
