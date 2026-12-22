@@ -264,6 +264,11 @@ pub fn apply(cx: &mut App) {
     registration.failed = failed;
 }
 
+/// Whether hotkeys work here at all: Wayland leaves them to the desktop's own settings.
+pub fn supported() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
 /// Whether the hotkey of the result `id` could not be registered.
 pub fn failed(id: &str, cx: &App) -> bool {
     cx.try_global::<Registration>()

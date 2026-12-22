@@ -6,13 +6,16 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Global, KeyBinding, Stateful, Task, Window, actions, div, prelude::*,
-    px, rgb, rgba,
+    Focusable, FontWeight, Global, KeyBinding, Stateful, Subscription, Task, Window, actions, div,
+    prelude::*, px, rgb, rgba,
 };
+use lamhix_core::preferences as prefs;
+use lamhix_core::shortcuts::SUGGESTED;
 use lamhix_core::welcome::{self, Intro, Note, Seen};
 
+use crate::hotkey::Recorded;
 use crate::launcher::{keycap, mark};
-use crate::settings_view::hotkey_caps;
+use crate::settings_view::{hotkey_caps, press_the_keys};
 use crate::theme;
 
 actions!(welcome, [Next, Back, Skip]);
@@ -135,6 +138,8 @@ enum Step {
     Hotkey,
     /// macOS only: the permission to send keys.
     Access,
+    /// Hotkeys for what is used most.
+    Keys,
     Search,
     Answers,
     Clipboard,
@@ -151,6 +156,9 @@ fn steps() -> Vec<Step> {
     let mut steps = vec![Step::Hotkey];
     if cfg!(target_os = "macos") {
         steps.push(Step::Access);
+    }
+    if crate::hotkey::supported() {
+        steps.push(Step::Keys);
     }
     steps.extend([Step::Search, Step::Answers, Step::Clipboard, Step::Snippets]);
     if MOVES_WINDOWS {
@@ -196,11 +204,17 @@ pub enum Event {
     Done,
     /// Type `query` into the search to try it, with the tour paused at `step`.
     Try { query: String, step: usize },
-    /// Open settings (at a section), with the tour paused at `step`.
-    Settings {
-        at: Option<&'static str>,
-        step: usize,
-    },
+    /// Open settings at a section, with the tour paused at `step`.
+    Settings { at: &'static str, step: usize },
+}
+
+/// Waiting for the keys of a new hotkey.
+struct Recording {
+    /// The result it is for; `None` for the one that opens Lamhix.
+    id: Option<&'static str>,
+    /// The first step, when the second is next.
+    first: Option<String>,
+    _keys: Subscription,
 }
 
 pub struct WelcomeView {
@@ -208,6 +222,9 @@ pub struct WelcomeView {
     page: Page,
     /// Accessibility, which macOS can grant while the tour waits.
     allowed: bool,
+    recording: Option<Recording>,
+    /// Why the keys just pressed can't be used.
+    problem: Option<String>,
     _watch: Option<Task<()>>,
 }
 
@@ -245,6 +262,8 @@ impl WelcomeView {
             focus,
             page,
             allowed: crate::native::accessibility_allowed(),
+            recording: None,
+            problem: None,
             _watch: watch,
         }
     }
@@ -253,7 +272,63 @@ impl WelcomeView {
         self.page.clone()
     }
 
+    /// Take the next key press as the hotkey of `id` (`None`: the one that opens Lamhix).
+    fn record(&mut self, id: Option<&'static str>, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
+        let keys = crate::hotkey::record(id.map(Into::into), None, cx, move |pressed, cx| {
+            this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
+                .ok();
+        });
+        self.problem = None;
+        self.recording = Some(Recording {
+            id,
+            first: None,
+            _keys: keys,
+        });
+        cx.notify();
+    }
+
+    /// Stop listening for a new hotkey and take the current ones back.
+    pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
+        self.problem = None;
+        if self.recording.take().is_some() {
+            crate::hotkey::apply(cx);
+            cx.notify();
+        }
+    }
+
+    fn hotkey_pressed(&mut self, pressed: Recorded, cx: &mut Context<Self>) {
+        let Some(recording) = &mut self.recording else {
+            return;
+        };
+        cx.notify();
+        let spec = match pressed {
+            Recorded::Cancel => return self.stop_recording(cx),
+            Recorded::First(spec) => {
+                recording.first = Some(spec);
+                self.problem = None;
+                return;
+            }
+            Recorded::Problem(problem) => {
+                self.problem = Some(problem);
+                return;
+            }
+            Recorded::Spec(spec) => spec,
+        };
+        let id = recording.id;
+        let saved = crate::config::change(cx, |doc| match id {
+            Some(id) => prefs::set_entry(doc, "hotkeys", None, id, &spec),
+            None => prefs::set_str(doc, "hotkey", &spec),
+        });
+        self.stop_recording(cx);
+        match saved {
+            Ok(()) => log::info!("hotkey for {} set to {spec}", id.unwrap_or("Lamhix")),
+            Err(err) => self.problem = Some(format!("Could not save: {err:#}")),
+        }
+    }
+
     fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
         match &mut self.page {
             Page::Tour(step) if *step + 1 < tour_len() => {
                 *step += 1;
@@ -264,6 +339,7 @@ impl WelcomeView {
     }
 
     fn back(&mut self, _: &Back, _: &mut Window, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
         if let Page::Tour(step) = &mut self.page
             && *step > 0
         {
@@ -278,6 +354,7 @@ impl WelcomeView {
 
     /// Done with it, for good: it does not come back on its own.
     fn finish(&mut self, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
         match &self.page {
             Page::Tour(step) => {
                 log::info!("welcome tour done at step {}", step + 1);
@@ -300,13 +377,17 @@ impl WelcomeView {
                 "One box for your apps, files, windows, clipboard, sums and more. Open it \
                  from anywhere with:",
             )
-            .child(div().flex().child(hotkey_caps(&hotkey)))
-            .child(hint(HOTKEY_NOTE))
-            .child(div().flex().child(
-                button("change-hotkey", "Change the shortcut", false).on_click(
-                    cx.listener(move |_, _, _, cx| cx.emit(Event::Settings { at: None, step })),
-                ),
-            )),
+            .child(self.keys_control(None, Some(&hotkey), cx))
+            .child(self.keys_hint(HOTKEY_NOTE)),
+            Step::Keys => page(
+                "One key for what you use most",
+                "These work in any app, without opening Lamhix first. Set the ones you want \
+                 now, or later in the settings.",
+            )
+            .child(self.keys_list(cx))
+            .child(self.keys_hint(&format!(
+                "Any app, folder or command can have one too: {ACTIONS_KEY} on it, then Set hotkey."
+            ))),
             Step::Access => {
                 let t = theme::get();
                 let status = if self.allowed {
@@ -396,7 +477,7 @@ impl WelcomeView {
                         button("add-snippet", "Add a snippet", false).on_click(cx.listener(
                             move |_, _, _, cx| {
                                 cx.emit(Event::Settings {
-                                    at: Some("snippets"),
+                                    at: "snippets",
                                     step,
                                 })
                             },
@@ -479,6 +560,75 @@ impl WelcomeView {
         }
     }
 
+    /// The hotkey of `id` and a button to set it, or what is being pressed.
+    fn keys_control(
+        &self,
+        id: Option<&'static str>,
+        keys: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let row = div().flex_none().flex().items_center().gap_3();
+        if let Some(recording) = self.recording.as_ref().filter(|r| r.id == id) {
+            let cancel = button("cancel-keys", "Cancel", false)
+                .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx)));
+            return row
+                .child(press_the_keys(recording.first.as_deref()))
+                .child(cancel);
+        }
+        let label = if keys.is_some() {
+            "Change"
+        } else {
+            "Set a hotkey"
+        };
+        row.children(keys.map(hotkey_caps)).child(
+            button(id.unwrap_or("change-hotkey"), label, false)
+                .on_click(cx.listener(move |this, _, _, cx| this.record(id, cx))),
+        )
+    }
+
+    /// The commands that are best with a hotkey, each with its own.
+    fn keys_list(&self, cx: &mut Context<Self>) -> Div {
+        let t = theme::get();
+        let hotkeys = crate::config::get(cx).hotkeys.clone();
+        div()
+            .flex()
+            .flex_col()
+            .children(SUGGESTED.iter().enumerate().map(|(ix, id)| {
+                let title = crate::launcher::item_title(id, cx);
+                div()
+                    .h(px(58.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .when(ix > 0, |row| row.border_t_1().border_color(rgba(t.divider)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(div().text_color(rgb(t.text)).child(title))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(t.muted))
+                                    .child(what_it_does(id)),
+                            ),
+                    )
+                    .child(self.keys_control(Some(id), hotkeys.get(*id).map(String::as_str), cx))
+            }))
+    }
+
+    /// Under a hotkey: why the keys pressed can't be used, what to press, or `text`.
+    fn keys_hint(&self, text: &str) -> Div {
+        match (&self.problem, &self.recording) {
+            (Some(problem), _) => hint(problem).text_color(rgb(theme::get().warn)),
+            (None, Some(_)) => hint(
+                "Press them together, like Ctrl+Alt+V. If nothing happens, another app already \
+                 uses them. Esc cancels.",
+            ),
+            (None, None) => hint(text),
+        }
+    }
+
     /// Examples to try: a click types one into the search.
     fn chips(&self, step: usize, chips: &[(&str, &str)], cx: &mut Context<Self>) -> Div {
         let t = theme::get();
@@ -551,6 +701,16 @@ impl WelcomeView {
                         )
                 })),
         )
+    }
+}
+
+/// What a command of [`SUGGESTED`] is for, in a few words.
+fn what_it_does(id: &str) -> &'static str {
+    match id {
+        "mode:clipboard" => "Everything you copied, to paste again",
+        "cmd:screentext" => "Drag over a picture, a video or an error message",
+        "cmd:fixlayout" => "Select what you typed on the wrong keyboard, then press it",
+        _ => "",
     }
 }
 
@@ -778,6 +938,11 @@ mod tests {
         assert_eq!(steps.first(), Some(&Step::Hotkey));
         assert_eq!(steps.last(), Some(&Step::Ready));
         assert_eq!(steps.contains(&Step::Access), cfg!(target_os = "macos"));
+    }
+
+    #[test]
+    fn every_suggested_hotkey_says_what_it_is_for() {
+        assert!(SUGGESTED.iter().all(|id| !what_it_does(id).is_empty()));
     }
 
     #[test]

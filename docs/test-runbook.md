@@ -315,6 +315,11 @@ Memory after a few minutes: about 100 MB.
       arrow keys move through it, Esc skips it; a click on an example types it into the
       search and the footer offers "Back to the tour · n of m" (× ends it). Hiding the
       launcher half way brings the tour back at the same step on the next open.
+    - The first page changes the hotkey that opens Lamhix, and the next one (after the
+      permission on macOS; not on Wayland) sets those of the clipboard history, text from
+      the screen and the wrong keyboard. A combination is saved as soon as it is pressed,
+      and holding it down doesn't set it off. One already used says by what. Esc, Next and
+      hiding the launcher stop listening, and the hotkeys work again.
     - Started again after it: no tour. A data folder without `welcome.json` (someone who
       used Lamhix before): no tour either.
     - With `welcome.json` saying an older version, start with `--hidden --updated` and

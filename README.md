@@ -57,7 +57,8 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
 Download the file for your system from the
 [latest release](https://github.com/lamhix/lamhix/releases/latest), then press
 **Alt+Space** (**Option+Space** on macOS) anywhere. The first open walks you through the
-rest in a short tour; **Welcome Tour** in Lamhix shows it again.
+rest in a short tour, and lets you give the clipboard history, text from the screen and the
+wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 
 - **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
   administrator rights) and starts Lamhix when you sign in, unless you untick that.

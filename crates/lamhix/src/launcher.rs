@@ -234,7 +234,8 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
     show(requested_at, cx);
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
         handle
-            .update(cx, |launcher, _, cx| {
+            .update(cx, |launcher, window, cx| {
+                launcher.uncover_search(window, cx);
                 launcher
                     .input
                     .update(cx, |input, cx| input.set_text(&text, cx));
@@ -935,6 +936,9 @@ impl Launcher {
             settings.update(cx, |settings, cx| settings.stop_recording(cx));
         }
         self.close_panel(window, cx);
+        if let Some((intro, _)) = &self.intro {
+            intro.update(cx, |intro, cx| intro.stop_recording(cx));
+        }
         // A tour or "What's new" the user clicked away from waits for the next open.
         if let Some((intro, _)) = self.intro.take() {
             welcome_view::put_back(intro.read(cx).page(), cx);
@@ -1557,6 +1561,23 @@ impl Launcher {
         }
     }
 
+    /// Bring the search back from under the settings, the tour or "What's new", for a
+    /// hotkey that shows something in it. The tour can be gone back to.
+    fn uncover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((settings, _)) = self.settings.take() {
+            settings.update(cx, |settings, cx| settings.stop_recording(cx));
+        }
+        if let Some((intro, _)) = self.intro.take() {
+            intro.update(cx, |intro, cx| intro.stop_recording(cx));
+            match intro.read(cx).page() {
+                Page::Tour(step) => self.tour_paused = Some(step),
+                news => welcome_view::put_back(news, cx),
+            }
+        }
+        window.focus(&self.input.focus_handle(cx), cx);
+        cx.notify();
+    }
+
     fn open_intro(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.panel = None;
         self.armed = None;
@@ -1576,7 +1597,7 @@ impl Launcher {
                     }
                     WelcomeEvent::Settings { at, step } => {
                         this.tour_paused = Some(*step);
-                        this.open_settings(*at, window, cx);
+                        this.open_settings(Some(at), window, cx);
                         cx.notify();
                         return;
                     }
