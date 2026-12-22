@@ -123,7 +123,7 @@ const MAX_PREVIEW_FILES: usize = 8;
 enum PanelMode {
     Actions,
     /// Waiting for the keys of a new hotkey.
-    /// With the first step, once pressed, while a second may follow.
+    /// With the first step, when the second is next.
     Hotkey(Subscription, Option<String>),
     /// Typing a short name.
     Name(Entity<TextInput>),
@@ -1096,17 +1096,22 @@ impl Launcher {
         true
     }
 
-    /// Record a hotkey for `item` in the action panel.
-    fn record_hotkey(&mut self, item: Item, cx: &mut Context<Self>) {
+    /// Record a hotkey for `item` in the action panel, or the second step after `first`.
+    fn record_hotkey(&mut self, item: Item, first: Option<String>, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let recording = crate::hotkey::record(Some(item.id.clone()), cx, move |pressed, cx| {
-            this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
-                .ok();
-        });
+        let recording = crate::hotkey::record(
+            Some(item.id.clone()),
+            first.clone(),
+            cx,
+            move |pressed, cx| {
+                this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
+                    .ok();
+            },
+        );
         self.panel = Some(ActionPanel {
             item,
             actions: Vec::new(),
-            mode: PanelMode::Hotkey(recording, None),
+            mode: PanelMode::Hotkey(recording, first),
             error: None,
             selected: 0,
             armed: false,
@@ -1121,7 +1126,6 @@ impl Launcher {
         };
         let id = panel.item.id.clone();
         if let PanelMode::Hotkey(_, first) = &mut panel.mode {
-            *first = None;
             match &pressed {
                 Recorded::First(spec) => {
                     *first = Some(spec.clone());
@@ -1667,7 +1671,12 @@ impl Launcher {
                 return;
             }
             Action::SetHotkey(_) => {
-                self.record_hotkey(item, cx);
+                self.record_hotkey(item, None, cx);
+                return;
+            }
+            Action::AddHotkeyStep(id) => {
+                let first = crate::config::get(cx).hotkeys.get(id).cloned();
+                self.record_hotkey(item, first, cx);
                 return;
             }
             Action::RemoveHotkey(id) => {
@@ -2405,7 +2414,7 @@ impl Launcher {
             PanelMode::Hotkey(_, Some(first)) => Some(panel_editor(
                 first_step(first).into_any_element(),
                 SECOND_STEP_HELP,
-                None,
+                panel.error.clone(),
                 "Cancel",
                 "esc",
             )),

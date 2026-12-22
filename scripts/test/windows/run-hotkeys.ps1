@@ -45,8 +45,8 @@ if ($Part -ne "fix") {
 # The last two actions are "Set hotkey..." and "Set short name...".
 Send-Lamhix $Exe "sig" "^k{UP}{UP}{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-record.png"
-# A second step may follow for a moment.
-Send-LamhixKeys "^%+{F10}"; Start-Sleep -Milliseconds 1800
+# Saved at once.
+Send-LamhixKeys "^%+{F10}"
 Result "set a hotkey" (Settings-Have '"snippet:sig" = "Ctrl+Alt+Shift+F10"') "from Ctrl+K on a snippet"
 Save-LamhixWindow "$Out\hotkeys-row.png"
 & $Exe hide; Focus-Form
@@ -62,6 +62,9 @@ Result "taken by another" (-not (Settings-Have '"snippet:stamp" = "Ctrl+Alt+Shif
 # Two steps: the combination, let go, then a plain letter, which stays free otherwise.
 Send-Lamhix $Exe "stamp" "^k{UP}{UP}{ENTER}"
 Send-LamhixKeys "^%+{F5}"
+Result "saved with one step" (Settings-Have '"snippet:stamp" = "Ctrl+Alt+Shift+F5"') "before a second is added"
+# The menu is now: change, add a second key, remove, short name.
+Send-LamhixKeys "^k{UP}{UP}{UP}{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-first-step.png"
 Send-LamhixKeys "w"
 Save-LamhixWindow "$Out\hotkeys-two-steps.png"

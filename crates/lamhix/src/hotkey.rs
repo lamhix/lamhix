@@ -13,14 +13,14 @@ use std::time::{Duration, Instant};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{App, Global, Keystroke, Subscription, Task};
+pub use lamhix_core::shortcuts::THEN;
 
 const DEFAULT: &str = "Alt+Space";
-/// Between the steps of a hotkey in settings.toml.
-pub const THEN: &str = " then ";
 /// How long after its first step a hotkey waits for the second.
 const SECOND_STEP: Duration = Duration::from_secs(2);
-/// The same while recording; then the first step is the whole hotkey.
-const RECORD_SECOND_STEP: Duration = Duration::from_millis(1500);
+/// A hotkey just recorded is often still held down, and would act by repeating: hotkeys
+/// do nothing until none came for this long.
+const SETTLE: Duration = Duration::from_millis(700);
 
 /// A hotkey from settings.toml.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +79,8 @@ struct Registration {
     /// Results whose hotkey another app holds, or that isn't valid.
     failed: Vec<String>,
     waiting: Option<Waiting>,
+    /// Until when hotkeys do nothing, after one was recorded.
+    quiet_until: Option<Instant>,
 }
 impl Global for Registration {}
 
@@ -111,6 +113,7 @@ pub fn init(cx: &mut App) {
         bound: Vec::new(),
         failed: Vec::new(),
         waiting: None,
+        quiet_until: None,
     });
     apply(cx);
 
@@ -124,6 +127,10 @@ pub fn init(cx: &mut App) {
 
 fn pressed(id: u32, pressed_at: Instant, cx: &mut App) {
     let registration = cx.global_mut::<Registration>();
+    if registration.quiet_until.is_some_and(|end| pressed_at < end) {
+        registration.quiet_until = Some(pressed_at + SETTLE);
+        return;
+    }
     let second = registration.waiting.as_ref().and_then(|waiting| {
         let step = waiting.steps.iter().find(|(hotkey, _)| hotkey.id() == id);
         step.map(|(_, item)| Target::Item(item.clone()))
@@ -344,9 +351,9 @@ pub enum Recorded {
     Cancel,
     /// The hotkey, as settings.toml writes it. It can be used.
     Spec(String),
-    /// A first step; a second may follow.
+    /// The first step of a hotkey in two; the key after it is next.
     First(String),
-    /// Why the keys can't be used. Still recording.
+    /// Why the keys can't be used. Still recording, after the first step if there is one.
     Problem(String),
 }
 
@@ -356,28 +363,28 @@ type OnPress = Rc<dyn Fn(Recorded, &mut App)>;
 struct Recorder {
     /// The result it is for; `None` for the launcher's own, which has one step.
     id: Option<String>,
-    first: Option<(String, Keystroke)>,
-    /// Ends the wait for a second step.
-    timeout: Option<Task<()>>,
+    /// The first step, when the next key is the second.
+    first: Option<String>,
     on_press: OnPress,
 }
 
 impl Recorder {
     /// `spec` is all of it: hand it over if it can be used.
     fn finish(this: &RefCell<Self>, spec: String, cx: &mut App) {
-        let mut recorder = this.borrow_mut();
-        recorder.first = None;
-        recorder.timeout = None;
+        let recorder = this.borrow();
         let recorded = match problem(&spec, recorder.id.as_deref(), cx) {
             Some(problem) => Recorded::Problem(problem),
             None => Recorded::Spec(spec),
         };
         let on_press = recorder.on_press.clone();
         drop(recorder);
+        if matches!(recorded, Recorded::Spec(_)) && cx.has_global::<Registration>() {
+            cx.global_mut::<Registration>().quiet_until = Some(Instant::now() + SETTLE);
+        }
         on_press(recorded, cx);
     }
 
-    fn press(this: &Rc<RefCell<Self>>, keystroke: &Keystroke, cx: &mut App) {
+    fn press(this: &RefCell<Self>, keystroke: &Keystroke, cx: &mut App) {
         let (first, id, on_press) = {
             let recorder = this.borrow();
             let id = recorder.id.clone();
@@ -388,75 +395,67 @@ impl Recorder {
             on_press(Recorded::Cancel, cx);
             return;
         }
-        if let Some((spec, first)) = first {
-            if keystroke.key == "enter" && plain {
-                Self::finish(this, spec, cx);
-            } else if (&keystroke.key, keystroke.modifiers) != (&first.key, first.modifiers)
-                && let Some(second) = second_step(keystroke, &first)
-            {
-                Self::finish(this, format!("{spec}{THEN}{second}"), cx);
+        if let Some(first) = first {
+            if let Some(second) = second_step(keystroke, &first) {
+                Self::finish(this, format!("{first}{THEN}{second}"), cx);
             }
-            // Else the first step, repeated because it is still held down.
             return;
         }
         let Some(spec) = spec(keystroke) else { return };
-        if id.is_none() || !can_start(&spec, id.as_deref(), cx) {
+        let settings = crate::config::get(cx);
+        if id.is_some() && starts_others(&spec, id.as_deref(), &settings.hotkey, &settings.hotkeys)
+        {
+            this.borrow_mut().first = Some(spec.clone());
+            on_press(Recorded::First(spec), cx);
+        } else {
             Self::finish(this, spec, cx);
-            return;
         }
-        // Weak, or the wait would keep itself alive after the recording ends.
-        let weak = Rc::downgrade(this);
-        let single = spec.clone();
-        let timeout = cx.spawn(async move |cx| {
-            cx.background_executor().timer(RECORD_SECOND_STEP).await;
-            cx.update(|cx| {
-                if let Some(this) = weak.upgrade() {
-                    Self::finish(&this, single, cx);
-                }
-            });
-        });
-        let mut recorder = this.borrow_mut();
-        recorder.first = Some((spec.clone(), keystroke.clone()));
-        recorder.timeout = Some(timeout);
-        drop(recorder);
-        on_press(Recorded::First(spec), cx);
     }
 }
 
-/// Whether a second step after `spec` could make a hotkey: it is free, or only used as the
-/// first step of others.
-fn can_start(spec: &str, id: Option<&str>, cx: &App) -> bool {
-    let settings = crate::config::get(cx);
-    match conflict(spec, id, &settings.hotkey, &settings.hotkeys) {
-        Some(Conflict::Item(other)) => settings.hotkeys[&other].contains(THEN),
-        Some(_) => false,
-        None => problem(spec, id, cx).is_none(),
-    }
+/// Whether `spec` is already the first step of other hotkeys, so that it can only be the
+/// first step of this one too.
+fn starts_others(
+    spec: &str,
+    id: Option<&str>,
+    launcher: &str,
+    hotkeys: &BTreeMap<String, String>,
+) -> bool {
+    matches!(
+        conflict(spec, id, launcher, hotkeys),
+        Some(Conflict::Item(other)) if hotkeys[&other].contains(THEN)
+    )
 }
 
-/// The key after a first step: any key will do, as it is only waited for a moment.
-fn second_step(keystroke: &Keystroke, first: &Keystroke) -> Option<String> {
-    let mut keystroke = keystroke.clone();
-    if keystroke.modifiers == first.modifiers {
-        // The first step's Alt was still held; without it works as well (`wait_for`).
-        keystroke.modifiers = Default::default();
+/// The key after `first`: any key will do, as it is only waited for a moment. `None` for
+/// `first` itself, which repeats while it is held down.
+fn second_step(keystroke: &Keystroke, first: &str) -> Option<String> {
+    let spec = key_spec(keystroke)?;
+    let (step, first) = (spec.parse::<HotKey>().ok()?, first.parse::<HotKey>().ok()?);
+    if step.id() == first.id() {
+        return None;
     }
-    key_spec(&keystroke)
+    if step.mods != first.mods {
+        return Some(spec);
+    }
+    // The first step's Alt was still held; without it works as well (`wait_for`).
+    spec.rsplit('+').next().map(Into::into)
 }
 
-/// Take the next key presses for a new hotkey, before anything else in the window sees
-/// them. `id` is the result it is for (`None`: the launcher itself). Records until the
-/// subscription is dropped; call [`apply`] then.
+/// Take the next key press as a new hotkey, before anything else in the window sees it.
+/// `id` is the result it is for (`None`: the launcher itself). With `first`, the hotkey it
+/// has, the next key becomes its second step. Records until the subscription is dropped;
+/// call [`apply`] then.
 pub fn record(
     id: Option<String>,
+    first: Option<String>,
     cx: &mut App,
     on_press: impl Fn(Recorded, &mut App) + 'static,
 ) -> Subscription {
     suspend(cx);
     let recorder = Rc::new(RefCell::new(Recorder {
         id,
-        first: None,
-        timeout: None,
+        first,
         on_press: Rc::new(on_press),
     }));
     cx.intercept_keystrokes(move |event, _, cx| {
@@ -619,10 +618,18 @@ mod tests {
             alt: true,
             ..Default::default()
         };
-        let first = key("o", alt);
-        let second = |k: &str, modifiers| second_step(&key(k, modifiers), &first);
+        // Pressing it for another result: only a second step can follow.
+        let starts = |spec: &str, id: &str| starts_others(spec, Some(id), "Alt+Space", &hotkeys);
+        assert!(starts("Alt+O", "x"));
+        assert!(!starts("Alt+O", "steam"));
+        assert!(!starts("Alt+B", "x"));
+        assert!(!starts("Alt+N", "x"));
+
+        let second = |k: &str, modifiers| second_step(&key(k, modifiers), "Alt+O");
         assert_eq!(second("w", Modifiers::default()).as_deref(), Some("W"));
         assert_eq!(second("w", alt).as_deref(), Some("W"), "Alt still held");
+        assert_eq!(second("o", Modifiers::default()).as_deref(), Some("O"));
+        assert_eq!(second("o", alt), None, "still held down");
         assert_eq!(second("shift", Modifiers::default()), None);
     }
 }

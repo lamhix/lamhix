@@ -183,8 +183,9 @@ comments.
 
 To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):
 **Set hotkey…** gives it a key that works in any app (Ctrl+Alt+V for the clipboard history,
-say). A hotkey can have two steps: press Alt+O, let go, then press W, so one combination
-opens many things. **Set short name…** puts it first when you type that name.
+say), as soon as you press it. A hotkey can also have two steps: Alt+O, let go, then W, so
+one combination opens many things. For that, set Alt+O and then choose **Add a second
+key…** (in the settings, **+ second key**). **Set short name…** puts it first when you type that name.
 Settings > Hotkeys lists them all.
 
 ## Make it yours

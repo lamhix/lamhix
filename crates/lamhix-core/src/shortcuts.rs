@@ -25,6 +25,9 @@ impl Shortcuts<'_> {
     };
 }
 
+/// Between the steps of a hotkey in settings.toml: "Alt+O then W".
+pub const THEN: &str = " then ";
+
 /// Commands the settings screen offers a hotkey for before you have set any.
 pub const SUGGESTED: &[&str] = if cfg!(any(windows, target_os = "macos")) {
     &["mode:clipboard", "cmd:screentext", "cmd:fixlayout"]

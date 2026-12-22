@@ -32,6 +32,8 @@ pub enum Action {
     CloseWindow(u64),
     /// Record a hotkey for the item with this id, or take its hotkey away.
     SetHotkey(String),
+    /// Make the hotkey one of two steps: the next key follows it.
+    AddHotkeyStep(String),
     RemoveHotkey(String),
     /// Give the item with this id a short name (the editor opens with the current one).
     SetName(String),
@@ -83,7 +85,7 @@ impl Action {
             Self::PinClip(_, false) => "unpin",
             Self::Forget(_) => "reset",
             Self::CloseWindow(_) => "close",
-            Self::SetHotkey(_) | Self::SetName(_) => "set",
+            Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) => "remove",
             Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
             Self::Kill(_) => "end",

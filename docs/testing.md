@@ -156,7 +156,8 @@ Mark each one ✅ or ❌, with a note if ❌.
 
 45. Find an app, Ctrl+K / Cmd+K, **Set hotkey…**, press Ctrl+Alt+Y (Control+Option+Y). Close
     Lamhix and press it: the app opens. Settings > Hotkeys lists it; remove it there.
-    Set another one in two steps: press Ctrl+Alt+O, let go, press W. In another app
+    Set Ctrl+Alt+O on another one: it is saved at once. Ctrl+K / Cmd+K, **Add a second
+    key…**, press W. Setting Ctrl+Alt+O on a third app now asks for its second key at once. In another app
     Ctrl+Alt+O then W opens it, and W alone still types w, also two seconds after
     Ctrl+Alt+O.
 46. **Set short name…** on another app: type `zz`, Enter. Typing `zz` puts it first.

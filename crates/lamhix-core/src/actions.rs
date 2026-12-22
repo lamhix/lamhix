@@ -121,6 +121,12 @@ pub fn for_item(
                     format!("Change hotkey ({keys})…"),
                     Action::SetHotkey(id.clone()),
                 ));
+                if !keys.contains(shortcuts::THEN) {
+                    actions.push((
+                        format!("Add a second key ({keys} then…)"),
+                        Action::AddHotkeyStep(id.clone()),
+                    ));
+                }
                 actions.push(("Remove hotkey".into(), Action::RemoveHotkey(id.clone())));
             }
             None => actions.push(("Set hotkey…".into(), Action::SetHotkey(id.clone()))),
@@ -261,6 +267,7 @@ mod tests {
             labels[4..],
             [
                 "Change hotkey (Ctrl+Alt+S)…",
+                "Add a second key (Ctrl+Alt+S then…)",
                 "Remove hotkey",
                 "Change short name (st)…"
             ]

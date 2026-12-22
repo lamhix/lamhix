@@ -86,7 +86,7 @@ struct Shortcut {
 struct Recording {
     /// The result it is for; `None` for the launcher's own.
     id: Option<String>,
-    /// The first step, once pressed, while a second may follow.
+    /// The first step, when the second is next.
     first: Option<String>,
     _keys: Subscription,
 }
@@ -467,9 +467,9 @@ impl SettingsView {
                     });
                     cx.notify();
                 }
-                Kind::Hotkey { .. } => self.record(None, cx),
+                Kind::Hotkey { .. } => self.record(None, None, cx),
             },
-            Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), cx),
+            Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
             Row::Shortcut(_) => {}
             Row::Extension(ext) => {
                 let on = self.extension_on(ext.id);
@@ -697,17 +697,18 @@ impl SettingsView {
         matches!(&self.recording, Some(recording) if recording.id.as_deref() == id)
     }
 
-    /// Take the next key press as the hotkey of `id` (`None`: the launcher's own).
-    fn record(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    /// Take the next key press as the hotkey of `id` (`None`: the launcher's own), or as the
+    /// second step after `first`.
+    fn record(&mut self, id: Option<String>, first: Option<String>, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let keys = crate::hotkey::record(id.clone(), cx, move |pressed, cx| {
+        let keys = crate::hotkey::record(id.clone(), first.clone(), cx, move |pressed, cx| {
             this.update(cx, |this, cx| this.hotkey_pressed(pressed, cx))
                 .ok();
         });
         self.notice = None;
         self.recording = Some(Recording {
             id,
-            first: None,
+            first,
             _keys: keys,
         });
         cx.notify();
@@ -726,7 +727,6 @@ impl SettingsView {
             return;
         };
         let id = recording.id.clone();
-        recording.first = None;
         match &pressed {
             Recorded::First(spec) => {
                 recording.first = Some(spec.clone());
@@ -824,6 +824,23 @@ fn switch(on: bool) -> impl IntoElement {
         })))
 }
 
+/// Makes a hotkey one of two steps ("Alt+O then W").
+fn second_key_button(ix: usize) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(("second-key", ix))
+        .flex_none()
+        .px_2()
+        .py_0p5()
+        .rounded(px(6.))
+        .text_xs()
+        .text_color(rgb(theme::get().faint))
+        .hover(|b| {
+            b.bg(rgba(theme::get().hover))
+                .text_color(rgb(theme::get().text))
+        })
+        .child("+ second key")
+}
+
 fn remove_button(ix: usize) -> gpui::Stateful<gpui::Div> {
     div()
         .id(("remove", ix))
@@ -842,7 +859,7 @@ fn remove_button(ix: usize) -> gpui::Stateful<gpui::Div> {
 
 /// Shown after the first step of a hotkey while recording.
 pub(crate) const SECOND_STEP_HELP: &str =
-    "Let go and press one more key for a hotkey in two steps. Or Enter to keep just this.";
+    "Now press the key that comes after it: a plain letter will do. Esc cancels.";
 
 /// "Alt O then…"
 pub(crate) fn first_step(spec: &str) -> impl IntoElement {
@@ -854,7 +871,7 @@ pub(crate) fn first_step(spec: &str) -> impl IntoElement {
         .child("then…")
 }
 
-fn press_the_keys(first: Option<&str>) -> impl IntoElement {
+pub(crate) fn press_the_keys(first: Option<&str>) -> impl IntoElement {
     div()
         .flex_none()
         .px_2p5()
@@ -1145,6 +1162,9 @@ impl SettingsView {
                     "No hotkey yet. Press Enter to give it one.".to_string()
                 };
                 let id = shortcut.id.clone();
+                let first_id = id.clone();
+                let one_step = (shortcut.hotkey.clone())
+                    .filter(|keys| !keys.contains(crate::hotkey::THEN) && !failed);
                 base.when(armed || failed, |row| {
                     row.bg(rgba(theme::get().warn_soft))
                         .border_color(rgba(theme::get().warn_border))
@@ -1158,6 +1178,12 @@ impl SettingsView {
                             .as_deref()
                             .map(|keys| div().flex_none().child(hotkey_caps(keys))),
                     )
+                    .children(one_step.map(|keys| {
+                        second_key_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.record(Some(first_id.clone()), Some(keys.clone()), cx);
+                        }))
+                    }))
                     .when(set, |row| {
                         row.child(
                             remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
