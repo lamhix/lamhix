@@ -456,9 +456,9 @@ impl WelcomeView {
             Step::Yours => page(
                 "Make it yours",
                 &format!(
-                    "Press {ACTIONS_KEY} or right-click any result to give it a hotkey or a short \
-                     name, or to pin it. Any script becomes a command, extensions add more, and \
-                     your settings move to another computer in one file."
+                    "Press {ACTIONS_KEY} or right-click a result for more: quit or uninstall an app, \
+                     pin what you use, give it a hotkey or a short name. Any script becomes a \
+                     command, extensions add more, and your settings move to another computer in one file."
                 ),
             )
             .child(self.chips(
