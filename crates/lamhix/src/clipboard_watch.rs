@@ -1,8 +1,8 @@
 //! Keeps clipboard history: checks the clipboard twice a second and records new text,
 //! images and files (stored and searched by `lamhix_core::clipboard`).
 //!
-//! Copies that apps mark as private (password managers) are skipped on Windows. macOS and
-//! Linux have no such check yet, so history is off there unless turned on in settings.
+//! Copies that apps mark as private (password managers) are skipped on Windows and macOS.
+//! Linux has no such check yet. History is off outside Windows unless turned on in settings.
 
 use std::time::Duration;
 

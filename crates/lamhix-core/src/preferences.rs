@@ -238,8 +238,8 @@ pub const FIELDS: &[Field] = &[
         section: Section::Clipboard,
         key: "clipboard_history",
         label: "Clipboard history",
-        help: "Keep your last 200 copies, on this computer only. What password managers copy \
-               is skipped on Windows.",
+        help: "Keep your last 200 copies, on this computer only. What password managers mark \
+               as secret is skipped on Windows and macOS.",
         kind: Kind::Toggle {
             default: cfg!(windows),
         },
