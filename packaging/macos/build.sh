@@ -48,6 +48,11 @@ codesign --force --deep --sign - "$app"
 if $install; then
   apps=/Applications
   pkill -x lamhix || true
+  # Opening the new copy while the old one is still closing fails (error -600).
+  for _ in $(seq 50); do
+    pgrep -x lamhix >/dev/null || break
+    sleep 0.1
+  done
   # The copy it replaces stays here until the next install.
   previous=$target/macos-previous
   if [ -e "$apps/Lamhix.app" ]; then
@@ -56,8 +61,16 @@ if $install; then
     mv "$apps/Lamhix.app" "$previous/"
   fi
   mv "$app" "$apps/"
-  open "$apps/Lamhix.app"
   echo "Lamhix $version is in Applications."
+  opened=false
+  for _ in 1 2 3 4 5; do
+    if open "$apps/Lamhix.app" 2>/dev/null; then
+      opened=true
+      break
+    fi
+    sleep 1
+  done
+  $opened || echo "It did not start by itself: open Lamhix from Applications."
   echo "If pasting or moving windows stopped working: in System Settings > Privacy & Security >"
   echo "Accessibility, remove Lamhix with the minus button and add it again."
 else
