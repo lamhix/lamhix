@@ -90,6 +90,7 @@ try {
     $code = if ((Read-Log $desk) -match "code (\d{6}) at") { $Matches[1] }
     $wrong = if ($code -eq "111111") { "222222" } else { "111111" }
     Open-Copy $laptop "connect another computer" "{ENTER}{DOWN}{ENTER}"
+    Save-LamhixWindow "$Out\devices-type.png"
     Send-LamhixKeys "$wrong 127.0.0.1{ENTER}"
     Result "wrong code" (Wait-Log $laptop "not paired: ") $(if ((Read-Log $laptop) -match "not paired: .*") { $Matches[0].Trim() })
     Save-LamhixWindow "$Out\devices-wrong.png"

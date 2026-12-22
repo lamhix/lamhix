@@ -222,9 +222,11 @@ network, encrypted: no account and no server.
 
 **Connect them once.** On one, type `connect another computer`, press Enter, and Enter again
 on **Connect another computer**: it shows a code of six digits. On the other, open the same
-place, choose **Type a code** and type it. Both need Lamhix and the same network. Windows may
-ask whether Lamhix may use your network, and macOS asks once: allow it. If it finds nothing,
-type the address shown under the code after it (`482 913 192.168.1.20`).
+place, choose **Type a code** and type the six digits: that is all. Both need Lamhix and the
+same network. Windows may ask whether Lamhix may use your network, and macOS asks once: allow
+it. If it finds nothing, do it the other way round, with the code on the other computer. On a
+network that keeps computers from finding each other, type the address of the one with the
+code after it (`482 913 192.168.1.20`; typing `ip` in Lamhix there shows it).
 
 **Then just copy.** The other computer's copies have a list of their own: type `clip ` and
 press Tab. Ctrl+V always pastes what you copied on the computer you are at; nothing from the

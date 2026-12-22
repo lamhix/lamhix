@@ -33,6 +33,8 @@ pub use pair::WrongCode;
 pub const PORT: u16 = 25816;
 /// Longer texts stay where they were copied.
 pub const MAX_CHARS: usize = 100_000;
+/// How long to look for the device whose code was typed.
+const LOOK_FOR: Duration = Duration::from_secs(20);
 /// A code is good for this long, and this many tries.
 pub const CODE_LASTS: Duration = Duration::from_secs(5 * 60);
 const CODE_TRIES: u32 = 5;
@@ -95,8 +97,8 @@ impl std::fmt::Display for JoinError {
         match self {
             Self::NotACode => f.write_str("Type the six digits the other computer shows."),
             Self::NobodyThere => f.write_str(
-                "No computer that shows a code was found. Both must be on the same network. You \
-                 can also type the address it shows after the code.",
+                "No computer that shows a code was found. Check that both are on the same \
+                 network, or do it the other way round: show the code here and type it there.",
             ),
             Self::WrongCode => f.write_str("That isn't the code the other computer shows."),
             Self::Other(err) => write!(f, "Could not connect: {err:#}"),
@@ -318,12 +320,22 @@ impl Link {
         }
     }
 
-    /// Pair with the device that shows the code in `typed`. Takes a few seconds.
-    pub fn join(&self, typed: &str) -> Result<Device, JoinError> {
+    /// Pair with the device that shows the code in `typed`. Looks for it for up to
+    /// [`LOOK_FOR`], or until `stop` is set.
+    pub fn join(&self, typed: &str, stop: &AtomicBool) -> Result<Device, JoinError> {
         let (digits, address) = read_code(typed).ok_or(JoinError::NotACode)?;
         // Listening first, so the other device can call back from the start.
         let port = self.listen().map_err(JoinError::Other)?;
-        let result = self.join_at(&digits, address, port);
+        let until = Instant::now() + LOOK_FOR;
+        let result = loop {
+            let result = self.join_at(&digits, address, port, stop);
+            // The code may not be shown yet, or the system still asks the user whether this
+            // app may use the network.
+            let again = matches!(result, Err(JoinError::NobodyThere));
+            if !again || stop.load(Ordering::Relaxed) || Instant::now() >= until {
+                break result;
+            }
+        };
         self.listen_if_needed();
         result
     }
@@ -333,6 +345,7 @@ impl Link {
         digits: &str,
         address: Option<SocketAddr>,
         port: u16,
+        stop: &AtomicBool,
     ) -> Result<Device, JoinError> {
         let found = match address {
             Some(address) => vec![address],
@@ -346,6 +359,9 @@ impl Link {
         };
         let mut problem = JoinError::NobodyThere;
         for at in found {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
             match self.join_one(digits, at, port) {
                 Ok(device) => return Ok(device),
                 Err(err) if err.is::<WrongCode>() => problem = JoinError::WrongCode,
@@ -920,7 +936,7 @@ mod tests {
     fn paired() -> (Side, Side) {
         let (a, b) = (side("A"), side("B\nx"));
         let code = a.link.show_code().unwrap();
-        let device = b.link.join(&typed(&code)).unwrap();
+        let device = b.link.join(&typed(&code), &AtomicBool::new(false)).unwrap();
         assert_eq!(device.name, "A");
         let device = a.wait("pairing", |event| match event {
             Event::Paired(device) => Some(device),
@@ -933,6 +949,15 @@ mod tests {
         a.connected();
         b.connected();
         (a, b)
+    }
+
+    #[test]
+    fn looking_for_a_code_can_be_stopped() {
+        let a = side("a");
+        let began = Instant::now();
+        let result = a.link.join("482 913", &AtomicBool::new(true));
+        assert!(matches!(result, Err(JoinError::NobodyThere)));
+        assert!(began.elapsed() < LOOK_FOR / 2);
     }
 
     #[test]
@@ -981,11 +1006,13 @@ mod tests {
             _ => "000000",
         };
         for _ in 0..CODE_TRIES {
-            let result = b.link.join(&format!("{wrong} {address}"));
+            let result = b
+                .link
+                .join(&format!("{wrong} {address}"), &AtomicBool::new(false));
             assert!(matches!(result, Err(JoinError::WrongCode)), "{result:?}");
         }
         // Now not even the right one.
-        let result = b.link.join(&typed(&code));
+        let result = b.link.join(&typed(&code), &AtomicBool::new(false));
         assert!(matches!(result, Err(JoinError::WrongCode)), "{result:?}");
         assert!(a.link.devices().is_empty() && b.link.devices().is_empty());
         assert!(!b.dir.path().join("devices.json").exists());
@@ -1034,7 +1061,7 @@ mod tests {
     fn its_own_code_is_no_other_device() {
         let a = side("A");
         let code = a.link.show_code().unwrap();
-        assert!(a.link.join(&typed(&code)).is_err());
+        assert!(a.link.join(&typed(&code), &AtomicBool::new(false)).is_err());
         assert!(a.link.devices().is_empty());
     }
 

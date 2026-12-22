@@ -5,6 +5,8 @@
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, Global, Task};
 use lamhix_core::clipboard::{Clip, History};
@@ -190,14 +192,26 @@ pub fn hide_code(cx: &App) {
     }
 }
 
+/// Looking for the computer whose code was typed; dropping it stops that.
+pub struct Joining(Arc<AtomicBool>);
+
+impl Drop for Joining {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Pair with the computer that shows the code in `typed`; gives its name.
-pub fn join(typed: String, cx: &App) -> Task<Result<String, JoinError>> {
+pub fn join(typed: String, cx: &App) -> (Joining, Task<Result<String, JoinError>>) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let joining = Joining(stop.clone());
     let Some(link) = link(cx).cloned() else {
-        return Task::ready(Err(JoinError::Other(anyhow::anyhow!(
-            "see the log for why it can't"
-        ))));
+        let err = anyhow::anyhow!("see the log for why it can't");
+        return (joining, Task::ready(Err(JoinError::Other(err))));
     };
-    cx.background_spawn(async move { link.join(&typed).map(|device| device.name) })
+    let task =
+        cx.background_spawn(async move { link.join(&typed, &stop).map(|device| device.name) });
+    (joining, task)
 }
 
 pub fn remove(id: &str, cx: &App) {

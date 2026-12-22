@@ -125,7 +125,7 @@ struct LineEditor {
     input: Entity<TextInput>,
     error: Option<String>,
     /// Looking for the computer that shows the code.
-    busy: Option<Task<()>>,
+    busy: Option<(crate::devices::Joining, Task<()>)>,
 }
 
 pub struct SettingsView {
@@ -617,9 +617,9 @@ impl SettingsView {
             }
             LineFor::Code => {
                 line.error = None;
-                let joining = crate::devices::join(text, cx);
-                line.busy = Some(cx.spawn_in(window, async move |this, cx| {
-                    let joined = joining.await;
+                let (joining, joined) = crate::devices::join(text, cx);
+                let task = cx.spawn_in(window, async move |this, cx| {
+                    let joined = joined.await;
                     this.update_in(cx, |this, window, cx| {
                         match joined {
                             Ok(name) => {
@@ -643,7 +643,8 @@ impl SettingsView {
                         cx.notify();
                     })
                     .ok();
-                }));
+                });
+                line.busy = Some((joining, task));
                 cx.notify();
             }
         }
@@ -1288,17 +1289,14 @@ impl SettingsView {
                 )
                 .into_any_element(),
             Row::ShowCode(Some(code)) => {
-                let help = match &code.address {
-                    Some(address) => format!(
-                        "On the other computer: Settings > Clipboard > Type a code. If it finds \
-                         nothing, type this after the code: {address}"
-                    ),
-                    None => "On the other computer: Settings > Clipboard > Type a code.".into(),
-                };
                 let (first, second) = code.digits.split_at(code.digits.len() / 2);
                 base.bg(rgba(theme::get().selected))
                     .border_color(rgba(theme::get().selected_border))
-                    .child(label_block("Waiting for the other computer", help))
+                    .child(label_block(
+                        "Type this on the other computer",
+                        "There: Settings > Clipboard > Type a code. The two find each other by \
+                         themselves.",
+                    ))
                     .child(
                         div()
                             .flex_none()
@@ -1312,7 +1310,7 @@ impl SettingsView {
             Row::TypeCode => base
                 .child(label_block(
                     "Type a code",
-                    "The code another computer shows after Connect another computer.",
+                    "If the other computer already shows six digits, type them here.",
                 ))
                 .child(
                     div()
@@ -1445,11 +1443,16 @@ impl SettingsView {
         let (title, label, hint, save) = match line.what {
             LineFor::Code => (
                 "Type a code",
-                "Code",
-                "On the other computer: Settings > Clipboard > Connect another computer. Both \
-                 must be on the same network.",
+                "Six digits",
                 if line.busy.is_some() {
-                    "Connecting…"
+                    "Looking for the computer that shows this code. If your system asks whether \
+                     Lamhix may use the network, allow it."
+                } else {
+                    "Only the six digits the other computer shows. Both must be on the same \
+                     network."
+                },
+                if line.busy.is_some() {
+                    "Looking…"
                 } else {
                     "Connect"
                 },
