@@ -1776,10 +1776,10 @@ impl Launcher {
                 }
                 return;
             }
-            Action::Kill(pids) => {
-                match lamhix_core::processes::kill(pids) {
+            Action::Kill(pids, name) => {
+                match lamhix_core::processes::kill_listed(pids, name) {
                     Ok(()) => log::info!("ended {} ({pids:?})", item.title),
-                    Err(err) => log::error!("could not end {}: {err:#}", item.title),
+                    Err(err) => failed(format!("Could not end {}", item.title), &err),
                 }
                 // Look again, so what was ended leaves the list.
                 self.processes = None;

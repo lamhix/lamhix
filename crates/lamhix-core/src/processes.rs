@@ -16,6 +16,9 @@ pub struct Process {
     pub memory: u64,
 }
 
+/// The name of one that isn't in the list, such as another user's.
+const UNKNOWN: &str = "unknown program";
+
 /// A TCP port something is listening on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listener {
@@ -34,7 +37,7 @@ impl Snapshot {
         self.processes
             .iter()
             .find(|p| p.pid == pid)
-            .map_or("unknown program", |p| p.name.as_str())
+            .map_or(UNKNOWN, |p| p.name.as_str())
     }
 }
 
@@ -135,6 +138,7 @@ fn kill_rows(searcher: &mut Searcher, rest: &str, snapshot: &Snapshot) -> Vec<It
                 group.name.to_string(),
                 subtitle,
                 group.pids.clone(),
+                group.name,
             )
         })
         .collect()
@@ -152,6 +156,7 @@ fn port_rows(rest: &str, snapshot: &Snapshot) -> Vec<Item> {
                 format!("{name} on port {}", l.port),
                 format!("PID {}, Enter twice to end it", l.pid),
                 vec![l.pid],
+                name,
             )
         })
         .collect();
@@ -174,8 +179,8 @@ fn port_rows(rest: &str, snapshot: &Snapshot) -> Vec<Item> {
     rows
 }
 
-fn kill_item(id: String, title: String, subtitle: String, pids: Vec<u32>) -> Item {
-    let mut item = Item::new(id, title, Action::Kill(pids))
+fn kill_item(id: String, title: String, subtitle: String, pids: Vec<u32>, name: &str) -> Item {
+    let mut item = Item::new(id, title, Action::Kill(pids, name.into()))
         .subtitle(subtitle)
         .kind("Process")
         .glyph(Glyph::Text("✕".into()));
@@ -193,7 +198,23 @@ fn size(bytes: u64) -> String {
     }
 }
 
-/// End the processes. Ones that are already gone are not an error.
+/// Those of `pids` that are still the program `name`. The list may have been on screen for a
+/// while, and the system gives the numbers of programs that ended to new ones.
+fn still(pids: &[u32], name: &str, now: &[Process]) -> Vec<u32> {
+    let is_it = |pid: &u32| match now.iter().find(|p| p.pid == *pid) {
+        Some(process) => process.name == name,
+        None => name == UNKNOWN,
+    };
+    pids.iter().copied().filter(is_it).collect()
+}
+
+/// End the processes of the program `name` that were in a [`snapshot`]. Ones that are
+/// already gone are not an error.
+pub fn kill_listed(pids: &[u32], name: &str) -> anyhow::Result<()> {
+    kill(&still(pids, name, &platform::processes()))
+}
+
+/// End the processes.
 pub fn kill(pids: &[u32]) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     for &pid in pids {
@@ -241,7 +262,7 @@ mod platform {
         }
     }
 
-    fn processes() -> Vec<Process> {
+    pub fn processes() -> Vec<Process> {
         let mut out = Vec::new();
         let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
             return out;
@@ -432,7 +453,7 @@ mod platform {
         Some(kb * 1024)
     }
 
-    fn processes() -> Vec<Process> {
+    pub fn processes() -> Vec<Process> {
         // `comm` is the full path on macOS, the short name on Linux.
         let text = output("ps", &["-A", "-o", "pid=,rss=,comm="]).unwrap_or_default();
         super::parse_ps(&text)
@@ -567,10 +588,21 @@ mod tests {
         let rows = search(&mut Searcher::default(), "kill chro", Some(&snapshot())).unwrap();
         assert_eq!(rows[0].title, "chrome.exe");
         assert_eq!(rows[0].subtitle.as_deref(), Some("2 processes, 500 MB"));
-        assert_eq!(rows[0].action, Action::Kill(vec![10, 11]));
+        assert_eq!(
+            rows[0].action,
+            Action::Kill(vec![10, 11], "chrome.exe".into())
+        );
         assert!(rows[0].confirm);
         // Browsing lists the biggest first.
         assert_eq!(titles("kill ")[0], "chrome.exe");
+    }
+
+    #[test]
+    fn a_number_that_is_another_program_now_is_left_alone() {
+        let now = snapshot().processes;
+        // 11 is Chrome's, 20 went to Node, and 77 is gone.
+        assert_eq!(still(&[11, 20, 77], "chrome.exe", &now), [11]);
+        assert_eq!(still(&[20, 99], UNKNOWN, &now), [99]);
     }
 
     #[test]

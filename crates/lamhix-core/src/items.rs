@@ -50,7 +50,7 @@ pub enum Action {
     /// Run a script command.
     Script(crate::script_commands::Run),
     /// End these processes (all of one program, or what listens on a port).
-    Kill(Vec<u32>),
+    Kill(Vec<u32>, String),
     /// Close an app and what it keeps running in the background.
     Quit(Box<AppEntry>),
     /// Quit it and open it again.
@@ -88,7 +88,7 @@ impl Action {
             Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) => "remove",
             Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
-            Self::Kill(_) => "end",
+            Self::Kill(..) => "end",
             Self::Quit(_) => "quit",
             Self::Relaunch(_) => "restart",
             Self::ForceQuit(_) => "force quit",
