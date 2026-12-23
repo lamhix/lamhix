@@ -1305,6 +1305,7 @@ mod windows_impl {
         let Some(_open) = Open::new() else {
             return RawClipboard::default();
         };
+        let marks = private_marks();
         let mut format = 0;
         // SAFETY: the clipboard is open; each handle is memory for the formats kept here,
         // and is only read, within its size, while locked.
@@ -1317,6 +1318,11 @@ mod windows_impl {
                 // Handles to drawing objects (bitmap, metafiles, palette, an app's own),
                 // which Windows makes again from the other formats.
                 if matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF) {
+                    continue;
+                }
+                // May have no content, but must be there again: the copy is still a secret.
+                if marks.contains(&format) {
+                    saved.push((format, Vec::new()));
                     continue;
                 }
                 let Ok(handle) = GetClipboardData(format) else {
@@ -1464,45 +1470,70 @@ mod windows_impl {
             IsClipboardFormatAvailable, RegisterClipboardFormatW,
         };
         use windows::core::w;
-        // Set by password managers and other apps for secrets.
-        let formats = [
-            w!("ExcludeClipboardContentFromMonitorProcessing"),
-            w!("Clipboard Viewer Ignore"),
-        ];
-        formats.into_iter().any(|name| unsafe {
-            let format = RegisterClipboardFormatW(name);
-            format != 0 && IsClipboardFormatAvailable(format).is_ok()
-        })
+        let has = |format| unsafe { IsClipboardFormatAvailable(format).is_ok() };
+        if private_marks().into_iter().any(has) {
+            return true;
+        }
+        // Set to 0 by browsers for passwords and private windows. Not known: then it is.
+        let kept = unsafe { RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")) };
+        has(kept) && Open::new().is_none_or(|_open| unsafe { number(kept) } == Some(0))
+    }
+
+    /// Formats that are only there to say so: set by password managers and other apps for
+    /// secrets.
+    fn private_marks() -> [u32; 2] {
+        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+        use windows::core::w;
+        // SAFETY: names that end in a zero.
+        unsafe {
+            [
+                RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")),
+                RegisterClipboardFormatW(w!("Clipboard Viewer Ignore")),
+            ]
+        }
+    }
+
+    /// The bytes of one format, copied; `None` when it isn't there or isn't memory.
+    ///
+    /// # Safety
+    /// The clipboard is open, and the format is one that is kept in memory.
+    unsafe fn bytes(format: u32) -> Option<Vec<u8>> {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::GetClipboardData;
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        // SAFETY: read within its size while locked.
+        unsafe {
+            let memory = HGLOBAL(GetClipboardData(format).ok()?.0);
+            let size = GlobalSize(memory);
+            let data = GlobalLock(memory);
+            if data.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(data as *const u8, size).to_vec();
+            let _ = GlobalUnlock(memory);
+            Some(bytes)
+        }
+    }
+
+    /// The number a format holds.
+    ///
+    /// # Safety
+    /// As for [`bytes`].
+    unsafe fn number(format: u32) -> Option<u32> {
+        let bytes = unsafe { bytes(format) }?;
+        Some(u32::from_le_bytes(*bytes.first_chunk()?))
     }
 
     /// Set to 0 by apps whose copies Windows shouldn't send to your other computers either.
     pub fn clipboard_stays_here() -> bool {
-        use windows::Win32::Foundation::HGLOBAL;
-        use windows::Win32::System::DataExchange::{GetClipboardData, RegisterClipboardFormatW};
-        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
         use windows::core::w;
         // Not known: then it stays.
         let Some(_open) = Open::new() else {
             return true;
         };
-        // SAFETY: the clipboard is open, and the memory is read within its size while locked.
-        unsafe {
-            let format = RegisterClipboardFormatW(w!("CanUploadToCloudClipboard"));
-            let Ok(handle) = GetClipboardData(format) else {
-                return false;
-            };
-            let memory = HGLOBAL(handle.0);
-            if GlobalSize(memory) < 4 {
-                return false;
-            }
-            let data = GlobalLock(memory) as *const u32;
-            if data.is_null() {
-                return false;
-            }
-            let allowed = data.read_unaligned();
-            let _ = GlobalUnlock(memory);
-            allowed == 0
-        }
+        // SAFETY: the clipboard is open, and the format holds a number.
+        unsafe { number(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard"))) == Some(0) }
     }
 
     /// The program that owns the clipboard, or is in front when it didn't say.
