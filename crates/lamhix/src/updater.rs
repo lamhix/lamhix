@@ -207,18 +207,35 @@ fn token() -> Option<String> {
         })
 }
 
+/// Ask GitHub. The user's login there is only looked for when it says there is no such
+/// thing, as it does of a private repository; a public one never needs it.
 fn get(url: &str, accept: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
-    let mut request = crate::net::agent().get(url)
+    match get_with(url, accept, None) {
+        Err(ureq::Error::StatusCode(401 | 403 | 404))
+            if url.starts_with("https://api.github.com/")
+                && let Some(token) = token() =>
+        {
+            Ok(get_with(url, accept, Some(&token))?)
+        }
+        answer => Ok(answer?),
+    }
+}
+
+fn get_with(
+    url: &str,
+    accept: &str,
+    token: Option<&str>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let mut request = crate::net::agent()
+        .get(url)
         .header("User-Agent", concat!("lamhix/", env!("CARGO_PKG_VERSION")))
         .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28");
-    // Only to GitHub itself; ureq drops it when the download redirects elsewhere.
-    if url.starts_with("https://api.github.com/")
-        && let Some(token) = token()
-    {
+    // ureq drops it when the download redirects elsewhere.
+    if let Some(token) = token {
         request = request.header("Authorization", format!("Bearer {token}"));
     }
-    Ok(request.call()?)
+    request.call()
 }
 
 /// The latest published release, or `None` when there is none this machine can see (none
