@@ -417,7 +417,7 @@ impl Link {
         self.tell(Event::Image {
             device: device.into(),
             png,
-            age: age + began.elapsed().as_secs(),
+            age: age.saturating_add(began.elapsed().as_secs()),
         });
     }
 }

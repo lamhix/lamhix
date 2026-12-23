@@ -17,7 +17,7 @@ pub mod keys;
 pub mod pair;
 pub mod transfer;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -229,6 +229,8 @@ struct State {
     fetches: HashMap<u64, transfer::Fetch>,
     /// Images that arrived, as one may be offered twice.
     taken: VecDeque<u64>,
+    /// Images on their way here.
+    arriving: HashSet<u64>,
     code: Option<Shown>,
     listening: Option<Listening>,
     opening: usize,
@@ -256,6 +258,11 @@ fn clean(name: &str) -> String {
         "" => "Computer".into(),
         name => name.into(),
     }
+}
+
+/// The name of a file on another computer, to show: one line, as long as a name can be.
+fn shown_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(255).collect()
 }
 
 /// "482 913 192.168.1.20" → the digits and the address. The port may be left out.
@@ -314,6 +321,7 @@ impl Link {
                 listed: transfer::Listed::default(),
                 fetches: HashMap::new(),
                 taken: VecDeque::new(),
+                arriving: HashSet::new(),
                 code: None,
                 listening: None,
                 opening: 0,
@@ -931,17 +939,22 @@ impl Link {
                     token,
                     bytes,
                 } => {
-                    let (taken, coming) = {
-                        let state = self.state();
+                    let (taken, start) = {
+                        let mut state = self.state();
                         let taken = state.taken.contains(&token) || bytes > MAX_IMAGE as u64;
-                        (taken, state.fetches.contains_key(&token))
+                        // No device has more to offer than this.
+                        let start = !taken
+                            && state.arriving.len() < WAITING
+                            && state.arriving.insert(token);
+                        (taken, start)
                     };
                     if taken {
                         self.answer(serial, Message::Got { id });
-                    } else if !coming {
+                    } else if start {
                         let (link, device) = (self.clone(), device.to_string());
                         std::thread::spawn(move || {
                             link.take_image(&device, id, age, token, bytes);
+                            link.state().arriving.remove(&token);
                         });
                     }
                 }
@@ -956,7 +969,11 @@ impl Link {
                     self.tell(Event::Files {
                         device: device.into(),
                         token,
-                        names,
+                        names: names
+                            .iter()
+                            .take(NAMES)
+                            .map(|name| shown_name(name))
+                            .collect(),
                         count,
                         bytes,
                         age,
@@ -1380,21 +1397,6 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_device_removes_it_there_too() {
-        let (a, b) = paired();
-        let id = a.link.devices()[0].0.id.clone();
-        a.link.remove(&id);
-        b.wait("removal", |event| match event {
-            Event::Removed(device) => Some(device),
-            _ => None,
-        });
-        assert!(a.link.devices().is_empty() && b.link.devices().is_empty());
-        // With no devices nothing listens.
-        assert!(a.link.state().listening.is_none());
-        assert!(b.link.state().listening.is_none());
-    }
-
-    #[test]
     fn not_everyone_who_answers_gets_a_guess_at_a_typed_code() {
         // Someone on the network who answers from many ports, with another guess on each.
         let calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1425,6 +1427,21 @@ mod tests {
     fn names_from_other_computers_are_one_line() {
         assert_eq!(shown_name("a\nb\u{1b}[2J.txt"), "ab[2J.txt");
         assert_eq!(shown_name(&"x".repeat(5000)).len(), 255);
+    }
+
+    #[test]
+    fn removing_a_device_removes_it_there_too() {
+        let (a, b) = paired();
+        let id = a.link.devices()[0].0.id.clone();
+        a.link.remove(&id);
+        b.wait("removal", |event| match event {
+            Event::Removed(device) => Some(device),
+            _ => None,
+        });
+        assert!(a.link.devices().is_empty() && b.link.devices().is_empty());
+        // With no devices nothing listens.
+        assert!(a.link.state().listening.is_none());
+        assert!(b.link.state().listening.is_none());
     }
 
     #[test]
