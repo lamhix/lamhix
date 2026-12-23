@@ -4,7 +4,7 @@
 //! single-instance and lets anything trigger it: a Wayland compositor binding (no global
 //! hotkeys there), a Stream Deck button, a script.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Instant;
 
 use gpui::App;
@@ -13,6 +13,9 @@ use interprocess::local_socket::{
 };
 
 use crate::launcher;
+
+/// Longer than any search somebody types or pastes.
+const MAX_LINE: u64 = 1 << 20;
 
 /// What a client can ask for. One per line on the socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,13 +112,17 @@ pub fn serve(cx: &mut App) {
         .name("lamhix-ipc".into())
         .spawn(move || {
             for connection in listener.incoming().flatten() {
-                let mut line = String::new();
-                if BufReader::new(connection).read_line(&mut line).is_ok()
-                    && let Some(command) = Command::parse(&line)
-                    && tx.send_blocking((command, Instant::now())).is_err()
-                {
-                    break;
-                }
+                let tx = tx.clone();
+                // Each on its own: one that connects and says nothing keeps nobody waiting.
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let mut line = String::new();
+                    let mut connection = BufReader::new(connection.take(MAX_LINE));
+                    if connection.read_line(&mut line).is_ok()
+                        && let Some(command) = Command::parse(&line)
+                    {
+                        let _ = tx.send_blocking((command, Instant::now()));
+                    }
+                });
             }
         })
         .expect("spawn IPC thread");
