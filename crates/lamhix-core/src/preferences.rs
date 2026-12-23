@@ -348,7 +348,7 @@ pub fn save(path: &Path, doc: &DocumentMut) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, doc.to_string())?;
+    crate::replace_file(path, doc.to_string().as_bytes())?;
     Ok(())
 }
 

@@ -56,6 +56,31 @@ pub fn data_dir() -> Option<std::path::PathBuf> {
     };
     dirs::data_dir().map(|d| d.join(name))
 }
+/// Write `path` so that it is never half written, whatever happens meanwhile: the old file
+/// stays until the new one is complete.
+pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    // Of a link (settings kept with other dotfiles) the file it leads to is replaced.
+    let path = &path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    let new = path.with_file_name(name);
+    let written = (|| {
+        let mut file = std::fs::File::create(&new)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Ok(old) = std::fs::metadata(path) {
+            std::fs::set_permissions(&new, old.permissions())?;
+        }
+        std::fs::rename(&new, path)
+    })();
+    written.or_else(|_| {
+        let _ = std::fs::remove_file(&new);
+        // A folder that takes no new files, or an editor that has this one open.
+        std::fs::write(path, bytes)
+    })
+}
+
 pub mod app_cache {
     //! Saving the app list between runs.
     pub use crate::apps::{default_cache_path, load_cache, save_cache};
@@ -65,3 +90,24 @@ pub use icons::{Icon, load_icons};
 pub use items::{Action, Glyph, Item};
 pub use launch::{launch, launch_on, open_target, reveal};
 pub use search::Searcher;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_file_is_replaced_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        super::replace_file(&path, b"one").unwrap();
+        super::replace_file(&path, b"two").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            super::replace_file(&link, b"three").unwrap();
+            assert!(link.is_symlink());
+            assert_eq!(std::fs::read(&path).unwrap(), b"three");
+        }
+    }
+}

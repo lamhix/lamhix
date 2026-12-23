@@ -463,7 +463,7 @@ fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, bytes)?;
+    crate::replace_file(path, bytes)?;
     // A script that starts with #! is run directly.
     #[cfg(unix)]
     if bytes.starts_with(b"#!") {
