@@ -105,6 +105,12 @@ fn main() {
         lamhix_core::welcome::Intro::Nothing
     };
 
+    if let Some(dir) = lamhix_core::data_dir()
+        && let Err(err) = lamhix_core::make_private(&dir)
+    {
+        log::warn!("{} may be open to others: {err}", dir.display());
+    }
+
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit)

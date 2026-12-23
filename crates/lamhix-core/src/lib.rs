@@ -56,6 +56,18 @@ pub fn data_dir() -> Option<std::path::PathBuf> {
     };
     dirs::data_dir().map(|d| d.join(name))
 }
+/// Keep others who use this computer out of the folder `dir`: what you copied is in it. On
+/// Windows folders in your profile are only yours already.
+pub fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// Write `path` so that it is never half written, whatever happens meanwhile: the old file
 /// stays until the new one is complete.
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
