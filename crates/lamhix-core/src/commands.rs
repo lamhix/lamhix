@@ -653,6 +653,7 @@ mod platform {
     use windows::core::{PCWSTR, w};
 
     use super::Command;
+    use crate::Start as _;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -660,7 +661,7 @@ mod platform {
         Process::new("shutdown")
             .args([arg, "/t", "0"])
             .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
+            .start()
             .context("running shutdown.exe")?;
         Ok(())
     }
@@ -680,7 +681,7 @@ mod platform {
                 Process::new("shutdown")
                     .arg("/l")
                     .creation_flags(CREATE_NO_WINDOW)
-                    .spawn()
+                    .start()
                     .context("running shutdown.exe")?;
                 Ok(())
             }
@@ -779,11 +780,12 @@ mod platform {
     use anyhow::Context as _;
 
     use super::Command;
+    use crate::Start as _;
 
     fn osascript(script: &str) -> anyhow::Result<()> {
         std::process::Command::new("osascript")
             .args(["-e", script])
-            .spawn()
+            .start()
             .context("running osascript")?;
         Ok(())
     }
@@ -794,7 +796,7 @@ mod platform {
             Command::Lock => {
                 std::process::Command::new("pmset")
                     .arg("displaysleepnow")
-                    .spawn()
+                    .start()
                     .context("running pmset")?;
                 Ok(())
             }
@@ -825,11 +827,12 @@ mod platform {
     use anyhow::Context as _;
 
     use super::Command;
+    use crate::Start as _;
 
     fn spawn(program: &str, args: &[&str]) -> anyhow::Result<()> {
         std::process::Command::new(program)
             .args(args)
-            .spawn()
+            .start()
             .with_context(|| format!("running {program}"))?;
         Ok(())
     }

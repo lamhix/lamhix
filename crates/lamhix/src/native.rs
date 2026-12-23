@@ -496,7 +496,8 @@ pub fn paste_keystroke() {
         } else {
             ("xdotool", &["key", "--clearmodifiers", "ctrl+v"])
         };
-        if let Err(err) = std::process::Command::new(program).args(args).spawn() {
+        use lamhix_core::Start as _;
+        if let Err(err) = std::process::Command::new(program).args(args).start() {
             log::warn!("could not paste ({program} missing?): {err}");
         }
     }
@@ -693,11 +694,14 @@ pub const ACCESSIBILITY_SETTINGS: &str =
 /// Open System Settings at Privacy & Security > Accessibility (macOS only).
 pub fn open_accessibility_settings() {
     #[cfg(target_os = "macos")]
-    if let Err(err) = std::process::Command::new("open")
-        .arg(ACCESSIBILITY_SETTINGS)
-        .spawn()
     {
-        log::warn!("could not open Accessibility settings: {err}");
+        use lamhix_core::Start as _;
+        let settings = std::process::Command::new("open")
+            .arg(ACCESSIBILITY_SETTINGS)
+            .start();
+        if let Err(err) = settings {
+            log::warn!("could not open Accessibility settings: {err}");
+        }
     }
 }
 

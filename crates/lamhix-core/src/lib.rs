@@ -93,6 +93,28 @@ pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
     })
 }
 
+pub trait Start {
+    /// Start a program that goes on by itself.
+    fn start(&mut self) -> std::io::Result<()>;
+}
+
+impl Start for std::process::Command {
+    fn start(&mut self) -> std::io::Result<()> {
+        let child = self.spawn()?;
+        // Nobody asks how it ended, but Unix keeps it in the list of processes until then.
+        #[cfg(unix)]
+        {
+            let mut child = child;
+            std::thread::Builder::new()
+                .name("wait for a program".into())
+                .spawn(move || child.wait())?;
+        }
+        #[cfg(not(unix))]
+        drop(child);
+        Ok(())
+    }
+}
+
 pub mod app_cache {
     //! Saving the app list between runs.
     pub use crate::apps::{default_cache_path, load_cache, save_cache};

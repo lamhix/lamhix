@@ -109,11 +109,12 @@ pub fn open_in_editor(cx: &App) -> anyhow::Result<()> {
     Settings::ensure_file(&path)?;
     #[cfg(target_os = "macos")]
     {
+        use lamhix_core::Start as _;
         // `-t`: the default text editor, whatever handles .toml.
         std::process::Command::new("open")
             .arg("-t")
             .arg(&path)
-            .spawn()?;
+            .start()?;
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
@@ -122,7 +123,8 @@ pub fn open_in_editor(cx: &App) -> anyhow::Result<()> {
         // Windows has no editor for .toml out of the box.
         #[cfg(target_os = "windows")]
         if opened.is_err() {
-            std::process::Command::new("notepad").arg(&path).spawn()?;
+            use lamhix_core::Start as _;
+            std::process::Command::new("notepad").arg(&path).start()?;
             return Ok(());
         }
         opened

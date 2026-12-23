@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::Context as _;
 
+use crate::Start as _;
 use crate::apps::{AppEntry, Launch};
 
 pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
@@ -25,7 +26,7 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .spawn()
+                .start()
                 .with_context(|| format!("running `{line}`"))?;
             Ok(())
         }
@@ -51,7 +52,7 @@ pub fn launch_on(app: &AppEntry, folder: &str) -> anyhow::Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
+        .start()
         .with_context(|| format!("starting {} on {folder}", app.name))?;
     Ok(())
 }
@@ -64,7 +65,7 @@ pub fn open_target(target: &str) -> anyhow::Result<()> {
     if std::path::Path::new(target).is_dir() {
         Command::new("explorer")
             .arg(target)
-            .spawn()
+            .start()
             .with_context(|| format!("running explorer {target}"))?;
         return Ok(());
     }
@@ -79,7 +80,7 @@ pub fn open_target(target: &str) -> anyhow::Result<()> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
+            .start()
             .with_context(|| format!("running {}", browser.display()))?;
         return Ok(());
     }
@@ -117,7 +118,7 @@ pub fn reveal(path: &str) -> anyhow::Result<()> {
     {
         std::process::Command::new("explorer")
             .arg(format!("/select,{path}"))
-            .spawn()
+            .start()
             .context("running explorer")?;
         Ok(())
     }
@@ -125,7 +126,7 @@ pub fn reveal(path: &str) -> anyhow::Result<()> {
     {
         Command::new("open")
             .args(["-R", path])
-            .spawn()
+            .start()
             .context("running open -R")?;
         Ok(())
     }
