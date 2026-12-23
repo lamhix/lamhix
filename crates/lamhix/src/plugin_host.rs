@@ -3,7 +3,8 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, Stdio};
+use std::sync::mpsc;
 use std::time::SystemTime;
 
 use gpui::{App, Global};
@@ -104,7 +105,9 @@ pub enum Event {
 pub struct Session {
     pub plugin: Plugin,
     child: Child,
-    stdin: ChildStdin,
+    /// Lines for it, written on a thread of their own: one that is slow to read them must
+    /// not hold up the launcher.
+    requests: mpsc::Sender<String>,
     next: u64,
     /// The id of the latest request: older replies are out of date.
     pub latest: u64,
@@ -132,9 +135,20 @@ impl Session {
         let mut child = command
             .spawn()
             .map_err(|err| anyhow::anyhow!("could not start {}: {err}", plugin.run[0]))?;
-        let stdin = child.stdin.take().expect("piped stdin");
+        let mut stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
+        let (requests, to_write) = mpsc::channel::<String>();
+        std::thread::Builder::new()
+            .name(format!("extension {} stdin", plugin.id))
+            .spawn(move || {
+                for line in to_write {
+                    let written = stdin.write_all(line.as_bytes());
+                    if written.and_then(|()| stdin.flush()).is_err() {
+                        break;
+                    }
+                }
+            })?;
         let (sender, receiver) = async_channel::unbounded();
         let last_error = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let id = plugin.id.clone();
@@ -175,7 +189,7 @@ impl Session {
             Self {
                 plugin: plugin.clone(),
                 child,
-                stdin,
+                requests,
                 next: 0,
                 latest: 0,
             },
@@ -209,15 +223,14 @@ impl Session {
     }
 
     fn send(&mut self, request: &Request) -> anyhow::Result<()> {
-        self.stdin.write_all(plugins::encode(request).as_bytes())?;
-        self.stdin.flush()?;
-        Ok(())
+        self.requests
+            .send(plugins::encode(request))
+            .map_err(|_| anyhow::anyhow!("it has stopped"))
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // Closing stdin lets a well-behaved one finish; then make sure.
         self.child.kill().ok();
         self.child.wait().ok();
         log::info!("stopped extension {}", self.plugin.id);
