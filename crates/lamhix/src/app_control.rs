@@ -48,7 +48,8 @@ pub enum Then {
     Trash(String),
 }
 
-fn failed(what: String, err: &anyhow::Error) {
+/// Say that something didn't work: nobody sees the log.
+pub fn failed(what: String, err: &anyhow::Error) {
     log::error!("{what}: {err:#}");
     native::notify(what, format!("{err:#}"));
 }

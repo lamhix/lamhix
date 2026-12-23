@@ -28,7 +28,7 @@ use lamhix_core::transfer::{self, Bundle, Computer};
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{Action, AppEntry, Glyph, Item, Searcher, now_secs, results};
 
-use crate::app_control::Then;
+use crate::app_control::{Then, failed};
 use crate::catalog::{self, Catalog};
 use crate::hotkey::Recorded;
 use crate::native;
@@ -407,7 +407,10 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
     };
     match result {
         Ok(()) => catalog::get(cx).update(cx, |catalog, _| catalog.record_launch(id)),
-        Err(err) => log::error!("could not {} {id}: {err:#}", item.action.verb()),
+        Err(err) => failed(
+            format!("Could not {} {}", item.action.verb(), item.title),
+            &err,
+        ),
     }
 }
 
@@ -480,8 +483,7 @@ fn copy_clip(clip: &Clip, paste: bool, cx: &mut App) {
                 }
             }),
             Err(err) => {
-                log::error!("could not read the copied image: {err:#}");
-                native::notify("Could not paste the image".into(), format!("{err:#}"));
+                failed("Could not paste the image".into(), &err);
             }
         })
         .detach();
@@ -1708,7 +1710,7 @@ impl Launcher {
             Action::RemoveHotkey(id) => {
                 match crate::config::change(cx, |doc| prefs::remove_entry(doc, "hotkeys", id)) {
                     Ok(()) => log::info!("hotkey for {id} removed"),
-                    Err(err) => log::error!("could not save settings: {err:#}"),
+                    Err(err) => failed("Could not save the settings".into(), &err),
                 }
                 self.refresh_in_place(cx);
                 return;
@@ -1729,7 +1731,7 @@ impl Launcher {
             Action::DeleteWorkspace(name) => {
                 match crate::config::change(cx, |doc| prefs::remove_workspace(doc, name)) {
                     Ok(()) => log::info!("workspace {name} deleted"),
-                    Err(err) => log::error!("could not save settings: {err:#}"),
+                    Err(err) => failed("Could not save the settings".into(), &err),
                 }
                 self.refresh_in_place(cx);
                 return;
@@ -1895,7 +1897,7 @@ impl Launcher {
                         .update(cx, |catalog, _| catalog.record_launch(&item.id));
                 }
             }
-            Err(err) => log::error!("could not {} {}: {err:#}", action.verb(), item.title),
+            Err(err) => failed(format!("Could not {} {}", action.verb(), item.title), &err),
         }
         self.hide(window, cx);
     }
@@ -2170,7 +2172,7 @@ impl Launcher {
                 let enable = !crate::autostart::is_enabled();
                 match crate::autostart::set_enabled(enable) {
                     Ok(()) => log::info!("start at login: {enable}"),
-                    Err(err) => log::error!("could not change start at login: {err:#}"),
+                    Err(err) => failed("Could not change start at login".into(), &err),
                 }
                 crate::tray::sync(cx);
                 self.hide(window, cx);
@@ -2178,13 +2180,13 @@ impl Launcher {
             Command::OpenSettings(at) => self.open_settings(at, window, cx),
             Command::OpenScriptsFolder => {
                 if let Err(err) = crate::script_runner::open_dir(cx) {
-                    log::error!("could not open the scripts folder: {err:#}");
+                    failed("Could not open the scripts folder".into(), &err);
                 }
                 self.hide(window, cx);
             }
             Command::OpenExtensionsFolder => {
                 if let Err(err) = crate::plugin_host::open_dir(cx) {
-                    log::error!("could not open the extensions folder: {err:#}");
+                    failed("Could not open the extensions folder".into(), &err);
                 }
                 self.hide(window, cx);
             }
