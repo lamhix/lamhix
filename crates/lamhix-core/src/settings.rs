@@ -175,12 +175,23 @@ impl Settings {
         }
     }
 
-    /// Load `path`; a missing file is defaults without an error.
+    /// Load `path`; a missing file is defaults without an error. With an error it is
+    /// defaults too, except that copies are neither kept nor shared: the file may say so.
     pub fn load(path: &Path) -> (Self, Option<String>) {
-        match std::fs::read_to_string(path) {
+        let (settings, error) = match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text),
-            Err(_) => (Self::default(), None),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Self::default(), None),
+            Err(err) => (Self::default(), Some(err.to_string())),
+        };
+        if error.is_none() {
+            return (settings, None);
         }
+        let careful = Self {
+            clipboard_history: Some(false),
+            share_copies: Some(false),
+            ..Self::default()
+        };
+        (careful, error)
     }
 
     /// Create `path` from [`TEMPLATE`] if it doesn't exist yet.
@@ -305,6 +316,21 @@ pub(crate) fn shorten_home(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mistake_in_the_file_does_not_turn_on_what_it_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        assert_eq!(Settings::load(&path).1, None);
+        assert_eq!(Settings::load(&path).0.share_copies, None);
+        for text in [&b"share_copies = false\ntheme = dark\n"[..], b"\xff\xfe"] {
+            std::fs::write(&path, text).unwrap();
+            let (settings, error) = Settings::load(&path);
+            assert!(error.is_some());
+            assert_eq!(settings.share_copies, Some(false));
+            assert_eq!(settings.clipboard_history, Some(false));
+        }
+    }
 
     #[test]
     fn template_parses_to_the_defaults() {

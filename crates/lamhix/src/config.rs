@@ -16,7 +16,13 @@ impl Global for Config {}
 
 pub fn init(cx: &mut App) {
     let path = Settings::default_path();
-    let (settings, modified) = load(path.as_deref());
+    let (settings, error, modified) = load(path.as_deref());
+    if let Some(error) = error {
+        tell(
+            &error,
+            "the defaults apply, and what you copy is neither kept nor shared",
+        );
+    }
     cx.set_global(Config {
         settings,
         path,
@@ -24,15 +30,22 @@ pub fn init(cx: &mut App) {
     });
 }
 
-fn load(path: Option<&std::path::Path>) -> (Settings, Option<SystemTime>) {
+fn load(path: Option<&std::path::Path>) -> (Settings, Option<String>, Option<SystemTime>) {
     let Some(path) = path else {
-        return (Settings::default(), None);
+        return (Settings::default(), None, None);
     };
     let (settings, error) = Settings::load(path);
-    if let Some(error) = error {
-        log::error!("{}: {error}; using defaults", path.display());
-    }
-    (settings, settings::modified(path))
+    (settings, error, settings::modified(path))
+}
+
+/// Say that the file has a mistake, where, and what applies until it is fixed.
+fn tell(error: &str, until: &str) {
+    log::error!("settings.toml: {error}");
+    let place = error.lines().next().unwrap_or_default();
+    crate::native::notify(
+        "settings.toml has a mistake".into(),
+        format!("{place}. Until it is fixed, {until}."),
+    );
 }
 
 pub fn get(cx: &App) -> &Settings {
@@ -60,7 +73,12 @@ pub fn reload(cx: &mut App) {
     let Some(path) = cx.global::<Config>().path.clone() else {
         return;
     };
-    let (settings, modified) = load(Some(&path));
+    let (settings, error, modified) = load(Some(&path));
+    if let Some(error) = error {
+        cx.global_mut::<Config>().modified = modified;
+        tell(&error, "the settings from before stay");
+        return;
+    }
     let old = std::mem::replace(&mut cx.global_mut::<Config>().settings, settings.clone());
     cx.global_mut::<Config>().modified = modified;
     log::info!("settings reloaded");
