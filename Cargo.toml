@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lamhix-core", "crates/lamhix-link", "crates/lamhix"]
+members = ["crates/lamhix-core", "crates/lamhix-link", "crates/lamhix", "tools/sign-release"]
 
 [workspace.package]
 version = "0.1.1"

@@ -49,6 +49,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p lamhix-core
 cargo test -p lamhix-link
 cargo test -p lamhix
+cargo test -p sign-release
 ```
 
 CI runs them on Windows, macOS and Linux, so code for one system only must be behind
@@ -78,12 +79,30 @@ CI runs the same bench on every system on each push and shows it in the run's su
 2. Push, then tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds the
    Windows installer and zip, the macOS disk image and the Linux archive, checks that the
    tag matches the version, and drafts the release with `SHA256SUMS`.
-3. Write the notes, then publish the draft: that is what makes it an update.
+3. Sign the draft: `cargo run -p sign-release -- X.Y.Z` downloads its files, checks them
+   against `SHA256SUMS`, asks for the key's password and adds `SHA256SUMS.minisig`.
+4. Write the notes, then publish the draft: that is what makes it an update.
+
+Installed copies take only signed releases. The key is on the computer of whoever makes
+releases (`~/.lamhix-signing/lamhix.key`, or where `LAMHIX_SIGNING_KEY` says) and never on
+GitHub, so getting into the account there is not enough to make an update. Its public part
+is `crates/lamhix-core/src/update.pub`, built into Lamhix.
+
+- **Make the key once**, before the first signed release: `cargo run -p sign-release --
+  new-key`, then commit `update.pub`. Keep a copy of the key and its password in a safe
+  place: without them no installed copy can be updated, and everyone has to download Lamhix
+  again.
+- **Another key**: make it with `LAMHIX_SIGNING_KEY` set to a new place and `update.pub`
+  empty, then put both public keys in `update.pub`. Sign the release that brings the new
+  one with the old one.
+- The files and signatures are [minisign](https://jedisct1.github.io/minisign/)'s, so its
+  own program can check a download too.
 
 Without Actions (no minutes left, for one), each file is built on its own system:
 `packaging/macos/build.sh` makes the disk image on a Mac, and the steps for Windows and
-Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, then
-`gh release create vX.Y.Z --draft` with the files. The tag must be new, and all three
+Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, sign it
+(`cargo run -p sign-release -- FOLDER`), then `gh release create vX.Y.Z --draft` with the
+files. The tag must be new, and all three
 systems should be there: an installed copy only updates to a file made for its system.
 
 `packaging/macos/build.sh --install` builds for the Mac it runs on and replaces Lamhix in
