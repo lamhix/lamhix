@@ -5,7 +5,10 @@
 //! `clipboard` folder beside it (the app writes those, see [`ClipImage`]). What is copied on
 //! a paired computer has a history of its own ([`History::of_device`]).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -231,8 +234,13 @@ pub struct History {
     prefix: String,
 }
 
+/// The number of the snapshot each file holds, and the images in it.
+static SAVED: Mutex<BTreeMap<PathBuf, (u64, Vec<String>)>> = Mutex::new(BTreeMap::new());
+
 /// What [`History::snapshot`] hands over to be written off the UI thread.
 pub struct Snapshot {
+    /// Later ones have a higher number.
+    number: u64,
     path: Option<PathBuf>,
     clips: Vec<Clip>,
     left: Vec<ClipImage>,
@@ -243,13 +251,21 @@ impl History {
         crate::data_dir().map(|d| d.join("clipboard.json"))
     }
 
-    /// Load from `path`; a missing or unreadable file starts empty.
+    /// Load from `path`; a missing file starts empty. So does a damaged one, which is kept
+    /// under another name: the next copy would write over it, and what was pinned.
     pub fn load(path: Option<PathBuf>) -> Self {
-        let clips: Vec<Clip> = path
-            .as_deref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let mut clips: Vec<Clip> = Vec::new();
+        if let Some(path) = path.as_deref()
+            && let Ok(json) = std::fs::read(path)
+        {
+            match serde_json::from_slice(&json) {
+                Ok(read) => clips = read,
+                Err(err) => {
+                    log::warn!("{} is damaged: {err}", path.display());
+                    let _ = std::fs::rename(path, path.with_extension("damaged.json"));
+                }
+            }
+        }
         Self {
             clips: clips.into_iter().map(Clip::with_id).collect(),
             path,
@@ -353,7 +369,9 @@ impl History {
 
     /// What there is to write now.
     pub fn snapshot(&mut self) -> Snapshot {
+        static NUMBER: AtomicU64 = AtomicU64::new(1);
         Snapshot {
+            number: NUMBER.fetch_add(1, Ordering::Relaxed),
             path: self.path.clone(),
             clips: self.clips.clone(),
             left: std::mem::take(&mut self.left),
@@ -362,26 +380,43 @@ impl History {
 }
 
 impl Snapshot {
-    /// Write the history, and delete the images that left it.
+    /// Write the history, and delete the images that left it. Snapshots are saved on several
+    /// threads: one that is late doesn't bring back what a later one no longer has.
     pub fn save(&self) -> anyhow::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
+        let mut saved = SAVED.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some((number, images)) = saved.get(path)
+            && *number > self.number
+        {
+            self.delete_left(images);
+            return Ok(());
+        }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, serde_json::to_vec(&self.clips)?)?;
         std::fs::rename(&tmp, path)?;
+        let images = self.clips.iter().filter_map(|clip| clip.image.as_ref());
+        let images: Vec<String> = images.map(|image| image.name.clone()).collect();
+        self.delete_left(&images);
+        saved.insert(path.clone(), (self.number, images));
+        Ok(())
+    }
+
+    /// Delete the images that left, unless they are back in the history (`kept`).
+    fn delete_left(&self, kept: &[String]) {
         for file in self
             .left
             .iter()
-            .flat_map(|i| [i.full(), i.preview(), i.tile()])
+            .filter(|image| !kept.contains(&image.name))
+            .flat_map(|image| [image.full(), image.preview(), image.tile()])
             .flatten()
         {
             let _ = std::fs::remove_file(file);
         }
-        Ok(())
     }
 
     /// Delete images in `dir` that no clip has: Lamhix was stopped before it could.
@@ -553,6 +588,32 @@ mod tests {
             bytes,
             ..ClipImage::default()
         }
+    }
+
+    #[test]
+    fn a_late_save_does_not_bring_back_what_was_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.json");
+        let mut history = History::load(Some(path.clone()));
+        history.push(Clip::text("secret", 1));
+        let late = history.snapshot();
+        history.clear();
+        history.snapshot().save().unwrap();
+        late.save().unwrap();
+        assert!(History::load(Some(path)).clips().is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.json");
+        std::fs::write(&path, r#"[{"text":"half"#).unwrap();
+        let mut history = History::load(Some(path.clone()));
+        history.push(Clip::text("new", 1));
+        history.snapshot().save().unwrap();
+        let kept = std::fs::read_to_string(dir.path().join("clipboard.damaged.json")).unwrap();
+        assert!(kept.contains("half"));
+        assert_eq!(History::load(Some(path)).clips().len(), 1);
     }
 
     #[test]
