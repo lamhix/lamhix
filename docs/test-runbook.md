@@ -309,6 +309,11 @@ Memory after a few minutes: about 100 MB.
     copy's variables. A wrong checksum left the app as it was, and the next automatic
     check did not install the same version again.
 
+    The signature was tried the same way on Windows, with a key made for the test and a
+    small program in place of the installer. `lamhix update` ran it only from the signed
+    release: not without `SHA256SUMS.minisig`, not with other checksums beside the old
+    signature, and not with another file beside the signed checksums.
+
 23. Welcome tour and "What's new". Test copies skip both unless `LAMHIX_WELCOME=1`; give
     the copy a new `LAMHIX_INSTANCE` so its data folder doesn't exist yet:
     - A new install opens on the tour even when started with `--hidden`. Enter and the
