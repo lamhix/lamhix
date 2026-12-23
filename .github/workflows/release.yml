@@ -1,7 +1,9 @@
 name: Release
 
 # A tag like v0.1.0 builds the Windows installer, the macOS app and the Linux archive, and
-# drafts a GitHub release with them. Run it by hand to build the files without a release.
+# drafts a GitHub release with them. The draft is signed by hand before it is published
+# (tools/sign-release), with a key that is never on GitHub. Run it by hand to build the
+# files without a release.
 on:
   push:
     tags: ["v*"]
@@ -119,6 +121,10 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          if ! grep -qv '^untrusted comment:' crates/lamhix-core/src/update.pub; then
+            echo "::error::no key in update.pub: these copies could never update (docs/development.md)"
             exit 1
           fi
           (cd artifacts && sha256sum * > SHA256SUMS)
