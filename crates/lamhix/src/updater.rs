@@ -208,7 +208,7 @@ fn token() -> Option<String> {
 }
 
 fn get(url: &str, accept: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
-    let mut request = ureq::get(url)
+    let mut request = crate::net::agent().get(url)
         .header("User-Agent", concat!("lamhix/", env!("CARGO_PKG_VERSION")))
         .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28");

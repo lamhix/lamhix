@@ -33,6 +33,7 @@ mod mac_apps;
 #[cfg(target_os = "macos")]
 mod mac_windows;
 mod native;
+mod net;
 #[cfg(target_os = "macos")]
 mod objc;
 mod ocr;

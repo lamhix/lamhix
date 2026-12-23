@@ -25,7 +25,11 @@ pub fn init(cx: &mut App) {
             if stale {
                 let fetched = cx
                     .background_spawn(async {
-                        let body = ureq::get(FEED).call()?.body_mut().read_to_string()?;
+                        let body = crate::net::agent()
+                            .get(FEED)
+                            .call()?
+                            .body_mut()
+                            .read_to_string()?;
                         let rates = Rates::from_feed(&body)?;
                         if let Some(path) = Rates::cache_path() {
                             rates.save(&path)?;
