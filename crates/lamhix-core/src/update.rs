@@ -1,5 +1,5 @@
 //! Updates from GitHub releases: which release is newer, which of its files fits this
-//! system, its checksum, and whether this copy of Lamhix can replace itself. No network or
+//! system, its checksum and signature, and whether this copy of Lamhix can replace itself. No network or
 //! files here; the app fetches, downloads and installs.
 
 use std::path::{Path, PathBuf};
@@ -8,6 +8,43 @@ use serde::Deserialize;
 
 /// The repository whose releases Lamhix updates from.
 pub const REPO: &str = "lamhix/lamhix";
+
+/// The release file with the checksum of every other one, and the signature of that file.
+pub const SUMS: &str = "SHA256SUMS";
+pub const SIGNATURE: &str = "SHA256SUMS.minisig";
+
+/// The public key of releases, as `tools/sign-release` writes it. More than one may be
+/// there, to move from one key to the next.
+const KEYS: &str = include_str!("update.pub");
+
+/// Whether the checksums `sums` are signed with the key of Lamhix's releases. GitHub alone
+/// is not enough: whoever gets into the account could change the files and their checksums.
+/// The names of the files have the version in them, so an old release can't pass for a new
+/// one either.
+pub fn verify(sums: &str, signature: &str) -> anyhow::Result<()> {
+    verify_with(KEYS, sums, signature)
+}
+
+/// [`verify`] with other keys, for tests.
+pub fn verify_with(keys: &str, sums: &str, signature: &str) -> anyhow::Result<()> {
+    let keys = self::keys(keys);
+    anyhow::ensure!(!keys.is_empty(), "this copy was built without a key");
+    let signature = minisign_verify::Signature::decode(signature)
+        .map_err(|err| anyhow::anyhow!("the release's signature is damaged: {err}"))?;
+    anyhow::ensure!(
+        keys.iter()
+            .any(|key| key.verify(sums.as_bytes(), &signature, false).is_ok()),
+        "the release is not signed by the people who make Lamhix"
+    );
+    Ok(())
+}
+
+/// The keys in a public key file.
+pub fn keys(text: &str) -> Vec<minisign_verify::PublicKey> {
+    text.lines()
+        .filter_map(|line| minisign_verify::PublicKey::from_base64(line.trim()).ok())
+        .collect()
+}
 
 /// `https://api.github.com`, or `LAMHIX_UPDATE_API` (a test server standing in for it).
 pub fn api_base() -> String {
@@ -232,6 +269,29 @@ mod tests {
         assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
         assert_eq!(parse_version("1.2"), None);
         assert_eq!(parse_version("1.2.3.4"), None);
+    }
+
+    #[test]
+    fn takes_only_what_is_signed() {
+        // The example of minisign-verify.
+        let key = "untrusted comment: a key\n\
+                   RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n";
+        let signature = "untrusted comment: signature from minisign secret key\n\
+            RUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\n\
+            trusted comment: timestamp:1633700835\tfile:test\tprehashed\n\
+            wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJAgAooBQ==";
+        assert!(verify_with(key, "test", signature).is_ok());
+        assert!(verify_with(key, "Test", signature).is_err());
+        assert!(verify_with(key, "test", "").is_err());
+        // No key: nothing is taken, rather than everything.
+        assert!(verify_with("untrusted comment: none\n", "test", signature).is_err());
+    }
+
+    #[test]
+    fn the_key_file_can_be_read() {
+        // Each line is a comment or a key: a damaged key must not go unnoticed.
+        let comments = |line: &&str| !line.starts_with("untrusted comment:");
+        assert_eq!(KEYS.lines().filter(comments).count(), keys(KEYS).len());
     }
 
     #[test]

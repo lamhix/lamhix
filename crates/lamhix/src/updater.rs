@@ -1,7 +1,8 @@
 //! Updates from GitHub releases. A minute after start and every six hours Lamhix asks for
 //! the latest release. A copy installed from a release (the macOS disk image, the Windows
 //! installer, the Linux archive's `install.sh`) downloads the new one, checks it against
-//! the release's `SHA256SUMS` and, once the launcher is hidden and no timer is running,
+//! the release's `SHA256SUMS` and that against its signature (made with
+//! `tools/sign-release`) and, once the launcher is hidden and no timer is running,
 //! puts it in place and starts again. A copy built from source only says a new version is
 //! out. `auto_update = false` in settings turns the automatic part off; "Check for
 //! Updates" and `lamhix update` work either way.
@@ -273,22 +274,35 @@ fn update_dir() -> anyhow::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Download this system's file from `release` and check it against `SHA256SUMS`.
+/// Download this system's file from `release` and check that it is one of Lamhix's.
 pub fn download(release: &Release, os: Os) -> anyhow::Result<PathBuf> {
+    download_to(&update_dir()?, release, os, update::verify)
+}
+
+/// `verify` is given the checksums and their signature.
+fn download_to(
+    dir: &Path,
+    release: &Release,
+    os: Os,
+    verify: impl Fn(&str, &str) -> anyhow::Result<()>,
+) -> anyhow::Result<PathBuf> {
     let name = update::asset_name(os, release.version());
     let asset = release
         .asset(&name)
         .with_context(|| format!("the release has no {name}"))?;
-    let sums = release
-        .asset("SHA256SUMS")
-        .context("the release has no SHA256SUMS")?;
-    let sums = get(&sums.url, "application/octet-stream")?
-        .body_mut()
-        .read_to_string()?;
+    let text = |name: &str| {
+        let asset = release
+            .asset(name)
+            .with_context(|| format!("the release has no {name}"))?;
+        let mut response = get(&asset.url, "application/octet-stream")?;
+        anyhow::Ok(response.body_mut().read_to_string()?)
+    };
+    let sums = text(update::SUMS)?;
+    verify(&sums, &text(update::SIGNATURE)?)?;
     let expected = update::checksum_for(&sums, &name)
         .with_context(|| format!("SHA256SUMS does not list {name}"))?;
 
-    let path = update_dir()?.join(&name);
+    let path = dir.join(&name);
     if update::sha256_file(&path).is_ok_and(|hash| hash == expected) {
         return Ok(path);
     }
@@ -526,5 +540,77 @@ pub fn command_line() -> i32 {
             eprintln!("Could not update Lamhix: {err:#}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::io::{BufRead as _, BufReader, Write as _};
+
+    /// Serve `files` by name on this computer, and the release that has them.
+    fn release(files: &[(&str, &str)]) -> Release {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let assets = files.iter().map(|(name, _)| update::Asset {
+            name: name.to_string(),
+            url: format!("{base}/{name}"),
+            size: 0,
+        });
+        let release = Release {
+            tag_name: "v9.0.0".into(),
+            html_url: String::new(),
+            body: None,
+            assets: assets.collect(),
+        };
+        let files: HashMap<String, String> = files
+            .iter()
+            .map(|(name, text)| (format!("/{name}"), text.to_string()))
+            .collect();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
+                let first = lines.next().unwrap_or_default();
+                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                let path = first.split(' ').nth(1).unwrap_or_default();
+                let body = &files[path];
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = (&stream).write_all((head + body).as_bytes());
+            }
+        });
+        release
+    }
+
+    #[test]
+    fn installs_only_what_is_signed() {
+        const FILE: &str = "lamhix-9.0.0-linux-x86_64.tar.gz";
+        // SHA-256 of "abc".
+        const SUMS: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  \
+                            lamhix-9.0.0-linux-x86_64.tar.gz\n";
+        // Stands in for the real check, which has tests of its own.
+        let verify = |sums: &str, signature: &str| {
+            anyhow::ensure!(signature == format!("signed {sums}"), "not signed");
+            Ok(())
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let get =
+            |files: &[(&str, &str)]| download_to(dir.path(), &release(files), Os::Linux, verify);
+        let signed = format!("signed {SUMS}");
+        let sums = (update::SUMS, SUMS);
+
+        // No signature, somebody else's, and a file that isn't the signed one.
+        assert!(get(&[(FILE, "abc"), sums]).is_err());
+        assert!(get(&[(FILE, "abc"), sums, (update::SIGNATURE, "signed")]).is_err());
+        assert!(get(&[(FILE, "abd"), sums, (update::SIGNATURE, &signed)]).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        let path = get(&[(FILE, "abc"), sums, (update::SIGNATURE, &signed)]).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"abc");
+        // Downloaded before: the signature is looked at all the same.
+        assert!(get(&[(FILE, "abc"), sums]).is_err());
     }
 }
