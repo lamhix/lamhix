@@ -91,7 +91,8 @@ Mark each one ✅ or ❌, with a note if ❌.
 26. `restart` → Enter once shows "press enter again" in orange; Esc cancels. Don't press twice
     unless you want to restart.
 27. `قفل` and `إطفاء` find Lock Screen and Shut Down.
-28. `yt lofi` opens YouTube search. `github.com` opens the site. `rust gpui` ends with
+28. Copy a few lines, type `tr ` and paste: Lamhix shows them as one line, and Google
+    Translate gets them as they were, also a whole page. `yt lofi` opens YouTube search. `github.com` opens the site. `rust gpui` ends with
     "Search Google for …".
 29. `#ff8800` shows three colour rows with an orange swatch. `uuid`, `password 24`, `ip` copy.
 30. `b64 hello` → `aGVsbG8=`; `time in tokyo`; `1700000000` shows a date.

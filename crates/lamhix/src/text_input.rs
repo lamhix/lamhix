@@ -2,7 +2,7 @@
 //!
 //! Adapted from GPUI's `examples/input.rs` (Apache-2.0, Zed Industries). Changes: it emits
 //! [`InputEdited`] when the text changes, takes its colours from the surrounding text style,
-//! and exposes `text()`.
+//! exposes `text()`, and can keep the lines of pasted text while showing them as one.
 
 use std::ops::Range;
 
@@ -77,6 +77,8 @@ pub struct TextInput {
     placeholder: SharedString,
     /// Placeholder, cursor and selection colours, read when drawing so a theme change shows.
     colors: Colors,
+    /// What a line break in pasted text becomes.
+    line_break: &'static str,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -98,6 +100,7 @@ impl TextInput {
             content: SharedString::default(),
             placeholder: placeholder.into(),
             colors,
+            line_break: " ",
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -105,6 +108,12 @@ impl TextInput {
             last_bounds: None,
             is_selecting: false,
         }
+    }
+
+    /// Turn the line breaks of pasted text into `with` instead of a space. A real one is
+    /// kept in the text and drawn as a space.
+    pub fn set_line_break(&mut self, with: &'static str) {
+        self.line_break = with;
     }
 
     pub fn text(&self) -> &str {
@@ -224,7 +233,7 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            self.replace_text_in_range(None, &pasted(&text, self.line_break), window, cx);
         }
     }
 
@@ -469,7 +478,7 @@ impl EntityInputHandler for TextInput {
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let last_layout = self.last_layout.as_ref()?;
-        if last_layout.text != self.content {
+        if last_layout.text.as_ref() != one_line(&self.content) {
             return None;
         }
         let range = self.range_from_utf16(&range_utf16);
@@ -505,12 +514,26 @@ impl EntityInputHandler for TextInput {
     ) -> Option<usize> {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
-        if last_layout.text != self.content {
+        if last_layout.text.as_ref() != one_line(&self.content) {
             return None;
         }
         let utf8_index = last_layout.closest_index_for_x(line_point.x);
         Some(self.offset_to_utf16(utf8_index))
     }
+}
+
+/// Copied text for a field where a line break is `line_break`. Those around it are left
+/// out: a line copied with its end is still that line.
+fn pasted(text: &str, line_break: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .trim_matches('\n')
+        .replace('\n', line_break)
+}
+
+/// The text as it is drawn: every line on one, with each character where it was.
+fn one_line(text: &str) -> String {
+    text.replace(['\n', '\r'], " ")
 }
 
 struct TextElement {
@@ -567,7 +590,7 @@ impl Element for TextElement {
         let (display_text, text_color) = if content.is_empty() {
             (input.placeholder.clone(), placeholder_color)
         } else {
-            (content, style.color)
+            (one_line(&content).into(), style.color)
         };
 
         let run = TextRun {
@@ -722,5 +745,22 @@ impl Render for TextInput {
 impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasted_lines_are_kept_and_drawn_as_one() {
+        let copied = "First line\r\n\r\n  second\nالثالث\r\n";
+        let text = pasted(copied, "\n");
+        assert_eq!(text, "First line\n\n  second\nالثالث");
+        let drawn = one_line(&text);
+        assert_eq!(drawn, "First line    second الثالث");
+        assert_eq!(drawn.len(), text.len(), "the cursor stays in place");
+        assert_eq!(pasted("one\ntwo\n", " "), "one two");
+        assert_eq!(pasted("one\ntwo", "\\n"), "one\\ntwo");
     }
 }

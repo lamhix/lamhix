@@ -756,7 +756,12 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Self {
         native::prepare(window);
-        let input = cx.new(|cx| TextInput::new("Search apps, files, commands…", input_colours, cx));
+        let input = cx.new(|cx| {
+            let mut input = TextInput::new("Search apps, files, commands…", input_colours, cx);
+            // Pasted text arrives as it was copied, in a translation for one.
+            input.set_line_break("\n");
+            input
+        });
         let catalog = catalog::get(cx);
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, _: &InputEdited, cx| {

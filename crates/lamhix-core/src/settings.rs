@@ -278,7 +278,7 @@ fn fill(target: &str, text: &str) -> String {
     let text = if web {
         crate::web::encode(text)
     } else {
-        text.to_string()
+        text.replace('\n', " ")
     };
     PLACEHOLDERS
         .iter()

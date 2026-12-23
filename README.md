@@ -101,7 +101,7 @@ update it shows what is new.
 | `now`, `1700000000`, `time in tokyo`, `الوقت في دبي`, `days until 2027-01-01` | Time answers |
 | `:fire`, `:thumbsup`, `:قلب` | Emoji, Enter pastes it where you were typing |
 | `#ff8800`, `rgb(…)`, `hsl(…)` | The colour in every format, with a swatch |
-| `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English |
+| `tr hello`, `ترجم مرحبا` | Google Translate into Arabic / English; pasted text keeps its lines |
 | `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
 | `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
 

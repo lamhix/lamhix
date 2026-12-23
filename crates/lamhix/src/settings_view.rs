@@ -569,6 +569,7 @@ impl SettingsView {
         };
         let name = new_input(name_hint, old.as_deref().unwrap_or_default(), cx);
         let text = new_input(text_hint, &to_one_line(&text), cx);
+        text.update(cx, |text, _| text.set_line_break("\\n"));
         window.focus(&name.focus_handle(cx), cx);
         self.editor = Some(Editor {
             table,

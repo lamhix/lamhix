@@ -128,13 +128,20 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         items.splice(0..0, named);
     }
     for item in &mut items {
+        // A row is one line; what Enter does with the text keeps its lines.
+        if item.title.contains('\n') {
+            item.title = item.title.replace('\n', " ");
+        }
         item.pinned |= sources.frecency.is_pinned(&item.id);
         item.hotkey = sources.hotkeys.get(&item.id).cloned();
     }
     items
 }
 
-fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
+fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<Item> {
+    // Pasted text keeps its lines for what works on it as a text (a translation, a
+    // quicklink, a script, the text tools). For everything else it is one line.
+    let query = &typed.replace('\n', " ");
     // Modes: a prefix that shows one kind of result only.
     if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
         return items;
@@ -189,17 +196,19 @@ fn build_rows(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<It
     // An explicit site prefix ("yt lofi") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
-        .chain(web::translate(query))
-        .chain(crate::settings::alias_items(query, sources.aliases))
+        .chain(web::translate(typed))
+        .chain(crate::settings::alias_items(typed, sources.aliases))
         .chain(crate::plugins::entries(query, sources.plugins))
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))
         .chain(crate::script_commands::with_argument(
-            query,
+            typed,
             sources.scripts,
         ))
         .collect();
     items.extend(answers(query));
-    items.extend(crate::text_tools::answers(query, latest_clip));
+    items.extend(crate::tools::answers(typed));
+    items.extend(web::address(query));
+    items.extend(crate::text_tools::answers(typed, latest_clip));
     match sources.prayer {
         Some(prayer) => items.extend(crate::prayer::answers(query, prayer)),
         None => items.extend(crate::extensions::hint(query, |id| {
@@ -295,8 +304,6 @@ fn answers(query: &str) -> Vec<Item> {
                 .large(),
         );
     }
-    items.extend(crate::tools::answers(query));
-    items.extend(web::address(query));
     items
 }
 
@@ -335,6 +342,33 @@ pub(crate) mod tests {
             titles("youtube", &apps),
             vec!["YouTube Music", "Search Google for “youtube”"]
         );
+    }
+
+    #[test]
+    fn pasted_text_keeps_its_lines_where_it_is_used_and_shows_as_one() {
+        let frecency = Frecency::default();
+        let aliases = [("ask", "https://a.example/?q={query}")];
+        let aliases = aliases.map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let sources = Sources {
+            aliases: &aliases,
+            ..Sources::new(&[], &frecency, 0)
+        };
+        let first = |query: &str| build(&mut Searcher::default(), query, &sources).remove(0);
+        let item = first("tr Dear Sam,\n\nHello.");
+        assert_eq!(item.title, "Translate “Dear Sam,  Hello.”");
+        assert!(
+            matches!(&item.action, Action::Open(url) if url.ends_with("text=Dear%20Sam%2C%0A%0AHello."))
+        );
+        let item = first("ask one\ntwo");
+        assert!(!item.title.contains('\n'));
+        assert!(matches!(&item.action, Action::Open(url) if url.ends_with("q=one%0Atwo")));
+        assert_eq!(
+            first("count one\ntwo").title,
+            "7 characters, 2 words, 2 lines"
+        );
+        // Elsewhere it is one line.
+        assert_eq!(first("yt one\ntwo").title, "Search YouTube for “one two”");
+        assert_eq!(first("2 +\n2").title, "4");
     }
 
     #[test]
