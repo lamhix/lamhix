@@ -89,7 +89,7 @@ mod windows_impl {
     use windows::Win32::Foundation::{HANDLE, HGLOBAL, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD,
@@ -317,8 +317,10 @@ mod windows_impl {
                     if ptr.is_null() {
                         return None;
                     }
-                    let len = (0..).take_while(|&i| *ptr.add(i) != 0).count();
-                    let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+                    // An app may have left out the zero at the end.
+                    let units = std::slice::from_raw_parts(ptr, GlobalSize(global) / 2);
+                    let text = units.split(|&unit| unit == 0).next().unwrap_or_default();
+                    let text = String::from_utf16_lossy(text);
                     let _ = GlobalUnlock(global);
                     Some(text)
                 });
