@@ -1942,7 +1942,8 @@ impl Launcher {
                             .kind("Output")
                     })
                     .collect();
-                log::info!(
+                // It may be anything, a password too: only for the test runners.
+                log::debug!(
                     "script output: {}",
                     items.first().map_or("(none)", |item| item.title.as_str())
                 );
