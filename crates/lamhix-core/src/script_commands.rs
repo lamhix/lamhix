@@ -164,7 +164,7 @@ pub fn signature(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
 pub fn load(dir: &Path) -> Vec<ScriptCommand> {
     let mut commands: Vec<ScriptCommand> = signature(dir)
         .into_iter()
-        .filter(|(path, _)| runner(path).is_some())
+        .filter(|(path, _)| runner(path, None).is_some())
         .filter_map(|(path, _)| {
             // Only the start is needed; a big binary is skipped by the size check.
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -179,9 +179,12 @@ pub fn load(dir: &Path) -> Vec<ScriptCommand> {
     commands
 }
 
-/// The program that runs a script and the arguments before the user's, by its extension.
-/// `None` for files this system can't run.
-pub fn runner(path: &Path) -> Option<(String, Vec<String>)> {
+/// Set to the user's text for a script that takes one.
+pub const ARGUMENT: &str = "LAMHIX_ARGUMENT";
+
+/// The program that runs a script, by its extension, and all its arguments: the user's text
+/// comes last, and is never read as code. `None` for files this system can't run.
+pub fn runner(path: &Path, argument: Option<&str>) -> Option<(String, Vec<String>)> {
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -190,11 +193,14 @@ pub fn runner(path: &Path) -> Option<(String, Vec<String>)> {
     let with = |program: &str, before: &[&str]| {
         let mut args: Vec<String> = before.iter().map(|a| a.to_string()).collect();
         args.push(file.clone());
+        args.extend(argument.map(Into::into));
         Some((program.to_string(), args))
     };
     match ext.as_str() {
         "ps1" if cfg!(windows) => {
-            // Print UTF-8, so Arabic and emoji come through, then run the file.
+            // Print UTF-8, so Arabic and emoji come through, then run the file. PowerShell
+            // would run what follows `-Command` as code, so the text comes from the variable.
+            let text = argument.map(|_| format!(" $env:{ARGUMENT}"));
             Some((
                 "powershell".into(),
                 vec![
@@ -203,21 +209,29 @@ pub fn runner(path: &Path) -> Option<(String, Vec<String>)> {
                     "Bypass".into(),
                     "-Command".into(),
                     format!(
-                        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '{}' @args",
-                        file.replace('\'', "''")
+                        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; & '{}'{}",
+                        file.replace('\'', "''"),
+                        text.unwrap_or_default()
                     ),
                 ],
             ))
         }
         "ps1" => with("pwsh", &["-NoProfile", "-File"]),
-        "bat" | "cmd" if cfg!(windows) => with("cmd", &["/D", "/C"]),
+        // Started by itself, so that the standard library quotes the text for cmd. It can't
+        // have lines there.
+        "bat" | "cmd" if cfg!(windows) => {
+            let text = argument.map(|text| text.replace(['\r', '\n'], " "));
+            Some((file, text.into_iter().collect()))
+        }
         "py" => with(if cfg!(windows) { "python" } else { "python3" }, &[]),
         "js" | "mjs" => with("node", &[]),
         "rb" => with("ruby", &[]),
         "sh" | "bash" if cfg!(unix) => with("bash", &[]),
         "zsh" if cfg!(unix) => with("zsh", &[]),
-        "exe" if cfg!(windows) => Some((file, Vec::new())),
-        "" if cfg!(unix) && is_executable(path) => Some((file, Vec::new())),
+        "exe" if cfg!(windows) => Some((file, argument.map(Into::into).into_iter().collect())),
+        "" if cfg!(unix) && is_executable(path) => {
+            Some((file, argument.map(Into::into).into_iter().collect()))
+        }
         _ => None,
     }
 }
@@ -443,6 +457,34 @@ mod tests {
         );
         assert_eq!(rows[0].0.title, "Say Hello");
         assert_eq!(rows[0].0.action, Action::SetQuery("greet ".into()));
+    }
+
+    /// Text with quotes, several lines and what a shell would run reaches the script whole,
+    /// and nothing in it runs.
+    #[test]
+    fn the_text_is_never_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = |name: &str, script: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, script).unwrap();
+            let (program, args) = runner(&path, Some(text)).unwrap();
+            let output = std::process::Command::new(program)
+                .args(args)
+                .env(ARGUMENT, text)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+        };
+        let text = "Sam's list; echo one\necho two & echo three $(echo four)";
+        if cfg!(windows) {
+            let ps1 = "param([string]$Name)\n[Console]::Out.Write(\"<$Name>\")";
+            assert_eq!(run("a b's.ps1", ps1, text), format!("<{text}>"));
+            let bat = run("c d.bat", "@echo off\r\necho ^<%1^>\r\n", text);
+            assert_eq!(bat.lines().count(), 1, "{bat}");
+        } else {
+            let sh = "printf '<%s>' \"$1\"";
+            assert_eq!(run("a b's.sh", sh, text), format!("<{text}>"));
+        }
     }
 
     #[test]

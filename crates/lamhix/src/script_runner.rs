@@ -106,17 +106,14 @@ pub fn run(run: &Run, cx: &App) -> Task<Finished> {
             stdout: String::new(),
             stderr,
         };
-        let Some((program, mut args)) = script_commands::runner(&run.path) else {
+        let argument = run.argument.as_deref();
+        let Some((program, args)) = script_commands::runner(&run.path, argument) else {
             return failed(format!("{} can't be run here", run.path.display()));
         };
-        let argument = run.argument.clone().unwrap_or_default();
-        if run.argument.is_some() {
-            args.push(argument.clone());
-        }
         let mut command = std::process::Command::new(&program);
         command
             .args(&args)
-            .env("LAMHIX_ARGUMENT", &argument)
+            .env(script_commands::ARGUMENT, argument.unwrap_or_default())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
