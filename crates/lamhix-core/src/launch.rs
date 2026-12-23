@@ -68,7 +68,47 @@ pub fn open_target(target: &str) -> anyhow::Result<()> {
             .with_context(|| format!("running explorer {target}"))?;
         return Ok(());
     }
+    // Nor does that call take an address this long, like a page of text to translate.
+    #[cfg(target_os = "windows")]
+    if target.len() > 2000
+        && target.starts_with("http")
+        && let Some(browser) = browser()
+    {
+        Command::new(&browser)
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("running {}", browser.display()))?;
+        return Ok(());
+    }
     open::that_detached(target).with_context(|| format!("opening {target}"))
+}
+
+/// The program of the default browser.
+#[cfg(target_os = "windows")]
+fn browser() -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+    use windows::core::{PWSTR, w};
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    // SAFETY: `path` and `len` outlive the call, which writes at most `len` characters.
+    unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_EXECUTABLE,
+            w!("https"),
+            w!("open"),
+            Some(PWSTR(path.as_mut_ptr())),
+            &mut len,
+        )
+        .ok()
+        .ok()?;
+    }
+    // The length counts the closing zero.
+    let path = String::from_utf16_lossy(&path[..(len as usize).saturating_sub(1)]);
+    Some(std::path::PathBuf::from(path)).filter(|path| path.is_file())
 }
 
 /// Show `path` selected in the file manager (its folder, where selecting isn't possible).
@@ -95,5 +135,14 @@ pub fn reveal(path: &str) -> anyhow::Result<()> {
             .parent()
             .map_or(path.into(), |p| p.to_string_lossy().into_owned());
         open_target(&folder)
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    #[test]
+    fn finds_the_default_browser() {
+        let browser = super::browser().expect("Windows comes with one");
+        assert_eq!(browser.extension().unwrap().to_ascii_lowercase(), "exe");
     }
 }
