@@ -7,7 +7,7 @@
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,9 @@ const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
 /// Both sides must agree on it, so an incompatible version doesn't connect at all.
 const PROLOGUE: &[u8] = b"lamhix link 1";
 const HANDSHAKE: Duration = Duration::from_secs(8);
+/// And for all of it, pairing too: a stranger who sends a byte now and then would hold a
+/// place forever.
+const OPEN_BY: Duration = Duration::from_secs(30);
 /// Noise's limit for one part, and the bytes its proof takes of it.
 const PART: usize = 65535;
 const TAG: usize = 16;
@@ -133,6 +136,8 @@ pub struct Receiver {
     stream: Arc<TcpStream>,
     noise: Arc<StatelessTransportState>,
     nonce: u64,
+    /// While it is not known whether to talk to the other side at all.
+    until: Option<Instant>,
 }
 
 /// An open connection; `remote` has proven to hold that key, nothing more.
@@ -153,11 +158,29 @@ fn write_part(mut stream: &TcpStream, part: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn read_part(mut stream: &TcpStream) -> Result<Vec<u8>> {
+/// Fill `buffer`, by `until` if there is such a time.
+fn read_all(mut stream: &TcpStream, mut buffer: &mut [u8], until: Option<Instant>) -> Result<()> {
+    while !buffer.is_empty() {
+        if let Some(until) = until {
+            let left = until.saturating_duration_since(Instant::now());
+            ensure!(!left.is_zero(), "it took too long");
+            stream.set_read_timeout(Some(left.min(HANDSHAKE)))?;
+        }
+        match stream.read(buffer) {
+            Ok(0) => bail!("it hung up"),
+            Ok(n) => buffer = &mut buffer[n..],
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
+fn read_part(stream: &TcpStream, until: Option<Instant>) -> Result<Vec<u8>> {
     let mut length = [0; 2];
-    stream.read_exact(&mut length)?;
+    read_all(stream, &mut length, until)?;
     let mut part = vec![0; u16::from_be_bytes(length) as usize];
-    stream.read_exact(&mut part)?;
+    read_all(stream, &mut part, until)?;
     Ok(part)
 }
 
@@ -169,8 +192,8 @@ pub fn connect(
     purpose: Purpose,
     expected: Option<&Key>,
 ) -> Result<Channel> {
+    let until = Instant::now() + OPEN_BY;
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(HANDSHAKE))?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
     let mut noise = snow::Builder::new(PATTERN.parse()?)
         .prologue(PROLOGUE)?
@@ -179,7 +202,7 @@ pub fn connect(
     let mut buffer = vec![0; PART];
     let n = noise.write_message(&[], &mut buffer)?;
     write_part(&stream, &buffer[..n])?;
-    noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    noise.read_message(&read_part(&stream, Some(until))?, &mut buffer)?;
     let remote = noise.get_remote_static().context("no key")?;
     if let Some(expected) = expected {
         ensure!(remote == expected, "another device answered");
@@ -190,32 +213,40 @@ pub fn connect(
     };
     let n = noise.write_message(say, &mut buffer)?;
     write_part(&stream, &buffer[..n])?;
-    finish(stream, noise, purpose)
+    finish(stream, noise, purpose, until)
 }
 
 /// Open a connection someone else made.
 pub fn accept(stream: TcpStream, private: &Key) -> Result<Channel> {
+    accept_by(stream, private, Instant::now() + OPEN_BY)
+}
+
+fn accept_by(stream: TcpStream, private: &Key, until: Instant) -> Result<Channel> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(HANDSHAKE))?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
     let mut noise = snow::Builder::new(PATTERN.parse()?)
         .prologue(PROLOGUE)?
         .local_private_key(private)?
         .build_responder()?;
     let mut buffer = vec![0; PART];
-    noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    noise.read_message(&read_part(&stream, Some(until))?, &mut buffer)?;
     let n = noise.write_message(&[], &mut buffer)?;
     write_part(&stream, &buffer[..n])?;
-    let n = noise.read_message(&read_part(&stream)?, &mut buffer)?;
+    let n = noise.read_message(&read_part(&stream, Some(until))?, &mut buffer)?;
     let purpose = match &buffer[..n] {
         b"talk" => Purpose::Talk,
         b"pair" => Purpose::Pair,
         _ => bail!("it asked for something this version doesn't know"),
     };
-    finish(stream, noise, purpose)
+    finish(stream, noise, purpose, until)
 }
 
-fn finish(stream: TcpStream, noise: snow::HandshakeState, purpose: Purpose) -> Result<Channel> {
+fn finish(
+    stream: TcpStream,
+    noise: snow::HandshakeState,
+    purpose: Purpose,
+    until: Instant,
+) -> Result<Channel> {
     let remote = noise
         .get_remote_static()
         .and_then(|key| key.try_into().ok())
@@ -235,6 +266,7 @@ fn finish(stream: TcpStream, noise: snow::HandshakeState, purpose: Purpose) -> R
             stream,
             noise,
             nonce: 0,
+            until: Some(until),
         },
         remote,
         hash,
@@ -280,13 +312,15 @@ impl Sender {
 }
 
 impl Receiver {
-    pub fn set_timeout(&self, timeout: Duration) -> Result<()> {
+    /// From now on it may take as long as it likes, but not be quiet for longer than this.
+    pub fn set_timeout(&mut self, timeout: Duration) -> Result<()> {
+        self.until = None;
         self.stream.set_read_timeout(Some(timeout))?;
         Ok(())
     }
 
     fn part(&mut self) -> Result<Vec<u8>> {
-        let part = read_part(&self.stream)?;
+        let part = read_part(&self.stream, self.until)?;
         let mut buffer = vec![0; part.len()];
         let n = self.noise.read_message(self.nonce, &part, &mut buffer)?;
         self.nonce += 1;
@@ -385,6 +419,21 @@ pub(crate) mod tests {
         let called = std::thread::spawn(move || accept(here, &b).is_err());
         assert!(connect(there, &a, Purpose::Talk, Some(&other)).is_err());
         assert!(called.join().unwrap());
+    }
+
+    #[test]
+    fn a_stranger_cannot_hold_a_place_by_being_slow() {
+        let (b, _) = keypair();
+        let (mut there, here) = streams();
+        // A long part, a byte at a time: never quiet, never done.
+        std::thread::spawn(move || {
+            while there.write_all(&[1]).is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let began = Instant::now();
+        assert!(accept_by(here, &b, began + Duration::from_millis(300)).is_err());
+        assert!(began.elapsed() < Duration::from_secs(3));
     }
 
     #[test]
