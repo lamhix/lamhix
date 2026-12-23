@@ -49,6 +49,15 @@ Send-Lamhix $Exe "clip " ""
 Result "pin to top" ((Last-Results) -match '"clip ": fn main') (Last-Results)
 Save-LamhixWindow "$Out\clipboard-pinned.png"
 
+# A password copied in a browser: it says so with a zero.
+$secret = New-Object System.Windows.Forms.DataObject
+$secret.SetText("hunter2 from a browser")
+$secret.SetData("CanIncludeInClipboardHistory", (New-Object IO.MemoryStream (,[byte[]](0, 0, 0, 0))))
+$Clip::SetDataObject($secret, $true, 20, 50); Start-Sleep -Milliseconds 900
+Send-Lamhix $Exe "clip " ""
+$kept = [IO.File]::ReadAllText("$data\clipboard.json")
+Result "password not kept" ($kept -notmatch "hunter2" -and $kept -match "fn main") (Last-Results)
+
 # The second action is "Copy without pasting".
 $Clip::SetText("something else"); Start-Sleep -Milliseconds 900
 Send-Lamhix $Exe "clip image" "^k{DOWN}{ENTER}"; Start-Sleep 1
@@ -76,6 +85,14 @@ Send-Lamhix $Exe "clear clipboard history" "{ENTER}{ENTER}"; Start-Sleep 1
 $after = [IO.File]::ReadAllText("$data\clipboard.json")
 Result "clear while off" ($before -match "something else" -and $after -notmatch "something else|README" -and $after -match "fn main") "$($before.Length), then $($after.Length) characters"
 & $Exe hide
+
+# A mistake in the file while Lamhix runs: what it turned off stays off.
+[IO.File]::WriteAllText($script:TestSettings, "clipboard_history = false`ntheme = dark`n"); Start-Sleep 1
+Send-Lamhix $Exe "clip " ""; & $Exe hide; Start-Sleep 1
+$Clip::SetText("copied after the mistake"); Start-Sleep -Milliseconds 900
+$kept = [IO.File]::ReadAllText("$data\clipboard.json")
+$told = Select-String -Path $log -Pattern "settings.toml: " -Quiet
+Result "mistake in settings" ($told -and $kept -notmatch "after the mistake") "said so: $told"
 
 if ($copiedBefore) { $Clip::SetText($copiedBefore) }
 Get-TestLamhix | Stop-Process -Force
