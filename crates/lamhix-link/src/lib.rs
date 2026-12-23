@@ -45,7 +45,8 @@ pub const MAX_IMAGE: usize = 40 << 20;
 const NAMES: usize = 50;
 /// How long to look for the device whose code was typed.
 const LOOK_FOR: Duration = Duration::from_secs(20);
-/// A code is good for this long, and this many tries.
+/// A code is good for this long, and this many tries. The same where it is typed: everyone
+/// who says they show one gets a guess at what was typed.
 pub const CODE_LASTS: Duration = Duration::from_secs(5 * 60);
 const CODE_TRIES: u32 = 5;
 /// Copies kept for a device that isn't there, and for how long.
@@ -455,8 +456,18 @@ impl Link {
             )
             .map_err(|err| JoinError::Other(err.into()))?,
         };
+        self.join_any(digits, found, port, stop)
+    }
+
+    fn join_any(
+        &self,
+        digits: &str,
+        found: Vec<SocketAddr>,
+        port: u16,
+        stop: &AtomicBool,
+    ) -> Result<Device, JoinError> {
         let mut problem = JoinError::NobodyThere;
-        for at in found {
+        for at in found.into_iter().take(CODE_TRIES as usize) {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
@@ -1381,6 +1392,39 @@ mod tests {
         // With no devices nothing listens.
         assert!(a.link.state().listening.is_none());
         assert!(b.link.state().listening.is_none());
+    }
+
+    #[test]
+    fn not_everyone_who_answers_gets_a_guess_at_a_typed_code() {
+        // Someone on the network who answers from many ports, with another guess on each.
+        let calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let mut found = Vec::new();
+        for _ in 0..CODE_TRIES * 2 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            found.push(listener.local_addr().unwrap());
+            let calls = calls.clone();
+            std::thread::spawn(move || {
+                let (key, _) = channel::tests::keypair();
+                let mut channel = channel::accept(listener.accept().unwrap().0, &key).unwrap();
+                calls.fetch_add(1, Ordering::Relaxed);
+                let about = About {
+                    name: "guess".into(),
+                    os: "linux".into(),
+                    port: 1,
+                };
+                let _ = pair::shown(&mut channel, "000000", &about);
+            });
+        }
+        let a = side("a");
+        let joined = a.link.join_any("482913", found, 1, &AtomicBool::new(false));
+        assert!(matches!(joined, Err(JoinError::WrongCode)));
+        assert_eq!(calls.load(Ordering::Relaxed), CODE_TRIES);
+    }
+
+    #[test]
+    fn names_from_other_computers_are_one_line() {
+        assert_eq!(shown_name("a\nb\u{1b}[2J.txt"), "ab[2J.txt");
+        assert_eq!(shown_name(&"x".repeat(5000)).len(), 255);
     }
 
     #[test]
