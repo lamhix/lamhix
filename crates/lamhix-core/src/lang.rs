@@ -26,7 +26,6 @@ struct File {
     commands: HashMap<String, Vec<String>>,
     settings: HashMap<String, Vec<String>>,
     emoji: HashMap<String, Vec<String>>,
-    extensions: HashMap<String, Vec<String>>,
     currencies: HashMap<String, Vec<String>>,
     cities: HashMap<String, Vec<String>>,
     words: Words,
@@ -117,7 +116,6 @@ pub struct Languages {
     settings: HashMap<String, Vec<String>>,
     /// Word to the English words of emoji names.
     emoji: HashMap<String, String>,
-    extensions: HashMap<String, Vec<String>>,
     /// Word to ISO code.
     currencies: HashMap<String, String>,
     /// Word to time zone.
@@ -238,7 +236,6 @@ impl Languages {
         for (map, from) in [
             (&mut self.commands, file.commands),
             (&mut self.settings, file.settings),
-            (&mut self.extensions, file.extensions),
         ] {
             for (key, words) in from {
                 for word in words {
@@ -274,11 +271,6 @@ impl Languages {
     /// More words for a page of the system's settings, by its title ("Wi-Fi").
     pub fn settings_page(&self, title: &str) -> &[String] {
         self.settings.get(title).map_or(&[], Vec::as_slice)
-    }
-
-    /// Words that offer to turn on a built-in extension, by its id ("prayer").
-    pub fn extension(&self, id: &str) -> &[String] {
-        self.extensions.get(id).map_or(&[], Vec::as_slice)
     }
 
     /// The English words of emoji names that `word` means ("قلب" → "heart").
@@ -418,9 +410,6 @@ mod tests {
                     .any(|p| p.title == title),
                 "[settings] {title}"
             );
-        }
-        for id in languages.extensions.keys() {
-            assert!(crate::extensions::get(id).is_some(), "[extensions] {id}");
         }
         for zone in languages.cities.values() {
             assert!(jiff::tz::TimeZone::get(zone).is_ok(), "[cities] {zone}");

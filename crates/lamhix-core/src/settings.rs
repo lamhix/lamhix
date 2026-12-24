@@ -41,10 +41,6 @@ pub struct Settings {
     pub snippet_expansion: Option<bool>,
     /// Windows kept together under a name (see `workspaces`).
     pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
-    /// Location and method for prayer times and the Qibla.
-    pub prayer: crate::prayer::PrayerSettings,
-    /// Which extensions are on, e.g. `prayer = true`. All are off until turned on.
-    pub extensions: BTreeMap<String, bool>,
     /// Look for new releases and install them while Lamhix is hidden. Unset: on.
     pub auto_update: Option<bool>,
 }
@@ -65,8 +61,6 @@ impl Default for Settings {
             snippets: BTreeMap::new(),
             snippet_expansion: None,
             workspaces: BTreeMap::new(),
-            prayer: Default::default(),
-            extensions: BTreeMap::new(),
             auto_update: None,
         }
     }
@@ -137,26 +131,9 @@ accent = "olive"
 #   { app = "Visual Studio Code", folder = "~/code/site", display = 1, at = [0, 0, 60, 100] },
 #   { app = "Firefox", display = 1, at = [60, 0, 40, 100] },
 # ]
-
-# Extensions add features you may not want in every search. Turn them on here or in
-# Lamhix's settings screen.
-[extensions]
-# prayer = true   # prayer times, Qibla and the Hijri date
-
-# Prayer times and Qibla ("prayer", "مواعيد الصلاة", "qibla"). Without a location, the
-# city of your time zone is used.
-[prayer]
-# latitude = 31.9539
-# longitude = 35.9106
-# city = "Amman"
-# method = "jordan"   # jordan, makkah, egypt, isna, mwl, karachi
-# asr = "hanafi"      # for the later Asr time
 "#;
 
 impl Settings {
-    pub fn extension_on(&self, id: &str) -> bool {
-        self.extensions.get(id).copied().unwrap_or(false)
-    }
     /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
     /// `LAMHIX_SETTINGS` if set (tests use their own file), else
     /// `<config dir>/lamhix/settings.toml`.

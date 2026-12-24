@@ -194,11 +194,9 @@ Settings > Hotkeys lists them all.
 - **Script commands:** any script (PowerShell, Python, shell, Node…) in Lamhix's `scripts`
   folder becomes a command. Type `scripts` to open the folder. See
   [Script commands](docs/script-commands.md).
-- **Built-in extensions:** features only some people want, off until you turn them on in
-  Settings > Extensions. The first is Prayer Times (times, the Qibla and the Hijri date).
 - **The store:** type `store` and a space for extensions to add with one Enter: the weather,
-  notes, Wikipedia, Rust crates. Each says which websites it goes to, and none can reach
-  your files. Type `weather amman` before you have it, and Lamhix offers it.
+  notes, prayer times, Wikipedia, Rust crates. Each says which websites it goes to, and none
+  can reach your files. Type `weather amman` before you have it, and Lamhix offers it.
 - **Your own extensions:** a folder with a small `extension.toml` and a few lines of
   JavaScript or TypeScript. Type its keyword and a space, and the results come from your
   code as you type. Lamhix runs it itself, the same on every system, and keeps it away from

@@ -37,10 +37,6 @@ time-city	time in tokyo	Current time in Tokyo
 time-city-ar	الوقت في دبي	Current time in Dubai	
 unix-time	1700000000	The date in your time zone (14 or 15 November 2023) and 2023-11-14T22:13:20Z in UTC	2023
 days	days until 2027-01-01	Number of days	days
-prayer	prayer	Six prayer times for your city, the next one says "Next, in …"	Fajr
-prayer-ar	مواعيد الصلاة	Same six prayer times	Fajr
-qibla	qibla	Qibla bearing in degrees	Qibla
-hijri	hijri	Today's Hijri date with the Arabic month	هـ
 timer	timer 25m tea	"Start a 25:00 timer", subtitle "tea · you'll get a notification"	Start a 25:00 timer
 timer-ar	مؤقت ١٠ دقائق	"Start a 10:00 timer"	Start a 10:00 timer
 emoji	:fire	🔥 first, Enter pastes	Fire

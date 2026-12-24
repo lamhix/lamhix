@@ -98,14 +98,12 @@ pub enum Kind {
 
 pub struct Field {
     pub section: Section,
-    /// Dotted path in settings.toml, e.g. "prayer.method". Keys starting with "@" are not
+    /// Dotted path in settings.toml, e.g. "search_engine". Keys starting with "@" are not
     /// in the file; the app handles them (e.g. "@autostart").
     pub key: &'static str,
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
-    /// Shown only while this extension is on.
-    pub extension: Option<&'static str>,
 }
 
 fn engines() -> Vec<(String, String)> {
@@ -147,33 +145,6 @@ pub const ACCENTS: &[(&str, &str)] = &[
     ("amber", "Amber"),
 ];
 
-fn prayer_cities() -> Vec<(String, String)> {
-    let mut options = vec![(String::new(), "Automatic".to_string())];
-    options.extend(
-        crate::prayer::cities()
-            .into_iter()
-            .map(|city| (city.to_string(), city.to_string())),
-    );
-    options
-}
-
-fn prayer_methods() -> Vec<(String, String)> {
-    let mut options = vec![(String::new(), "Automatic".to_string())];
-    options.extend(
-        crate::prayer::methods()
-            .into_iter()
-            .map(|(key, name)| (key.to_string(), name.to_string())),
-    );
-    options
-}
-
-fn asr_options() -> Vec<(String, String)> {
-    vec![
-        (String::new(), "Standard".into()),
-        ("hanafi".into(), "Hanafi".into()),
-    ]
-}
-
 pub const FIELDS: &[Field] = &[
     Field {
         section: Section::General,
@@ -183,7 +154,6 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Hotkey {
             default: "Alt+Space",
         },
-        extension: None,
     },
     Field {
         section: Section::General,
@@ -191,7 +161,6 @@ pub const FIELDS: &[Field] = &[
         label: "Start at login",
         help: "Open Lamhix in the background when you sign in.",
         kind: Kind::Toggle { default: false },
-        extension: None,
     },
     Field {
         section: Section::General,
@@ -202,7 +171,6 @@ pub const FIELDS: &[Field] = &[
             options: engines,
             default: "google",
         },
-        extension: None,
     },
     Field {
         section: Section::General,
@@ -213,7 +181,6 @@ pub const FIELDS: &[Field] = &[
             options: themes,
             default: "system",
         },
-        extension: None,
     },
     Field {
         section: Section::General,
@@ -224,7 +191,6 @@ pub const FIELDS: &[Field] = &[
             options: accents,
             default: "olive",
         },
-        extension: None,
     },
     Field {
         section: Section::General,
@@ -233,7 +199,6 @@ pub const FIELDS: &[Field] = &[
         help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
                either way.",
         kind: Kind::Toggle { default: true },
-        extension: None,
     },
     Field {
         section: Section::Clipboard,
@@ -244,7 +209,6 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Toggle {
             default: cfg!(windows),
         },
-        extension: None,
     },
     Field {
         section: Section::Clipboard,
@@ -255,7 +219,6 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),
         },
-        extension: None,
     },
     Field {
         section: Section::Snippets,
@@ -266,40 +229,6 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),
         },
-        extension: None,
-    },
-    Field {
-        section: Section::Extensions,
-        key: "prayer.city",
-        label: "City",
-        help: "Where the times are for. Automatic uses the city of your time zone.",
-        kind: Kind::Choice {
-            options: prayer_cities,
-            default: "",
-        },
-        extension: Some("prayer"),
-    },
-    Field {
-        section: Section::Extensions,
-        key: "prayer.method",
-        label: "Calculation method",
-        help: "How Fajr and Isha are worked out. Automatic picks your country's.",
-        kind: Kind::Choice {
-            options: prayer_methods,
-            default: "",
-        },
-        extension: Some("prayer"),
-    },
-    Field {
-        section: Section::Extensions,
-        key: "prayer.asr",
-        label: "Asr",
-        help: "Standard (Shafi'i, Maliki, Hanbali) or Hanafi, which is later.",
-        kind: Kind::Choice {
-            options: asr_options,
-            default: "",
-        },
-        extension: Some("prayer"),
     },
 ];
 
@@ -562,19 +491,22 @@ sig = "Best,\nSam"
         let mut doc: DocumentMut = FILE.parse().unwrap();
         set_str(&mut doc, "hotkey", "Ctrl+Shift+K");
         set_bool(&mut doc, "clipboard_history", false);
-        set_str(&mut doc, "prayer.method", "jordan");
+        set_str(&mut doc, "snippets.closing", "See you");
         set_entry(&mut doc, "snippets", None, "addr", "Amman");
         let text = doc.to_string();
         assert!(text.starts_with("# My settings\nhotkey = \"Ctrl+Shift+K\" # the usual"));
         assert!(text.contains("# my signature\nsig = "));
-        assert_eq!(get_str(&doc, "prayer.method").as_deref(), Some("jordan"));
+        assert_eq!(
+            get_str(&doc, "snippets.closing").as_deref(),
+            Some("See you")
+        );
         assert_eq!(get_bool(&doc, "clipboard_history"), Some(false));
         // It is still valid settings.
         let (settings, error) = crate::settings::Settings::parse(&text);
         assert!(error.is_none(), "{error:?}");
         assert_eq!(settings.hotkey, "Ctrl+Shift+K");
         assert_eq!(settings.snippets["addr"], "Amman");
-        assert_eq!(settings.prayer.method.as_deref(), Some("jordan"));
+        assert_eq!(settings.snippets["closing"], "See you");
     }
 
     #[test]
@@ -589,9 +521,9 @@ sig = "Best,\nSam"
     #[test]
     fn empty_text_removes_and_entries_rename() {
         let mut doc: DocumentMut = FILE.parse().unwrap();
-        set_str(&mut doc, "prayer.method", "egypt");
-        set_str(&mut doc, "prayer.method", "");
-        assert_eq!(get_str(&doc, "prayer.method"), None);
+        set_str(&mut doc, "theme", "dark");
+        set_str(&mut doc, "theme", "");
+        assert_eq!(get_str(&doc, "theme"), None);
 
         set_entry(&mut doc, "snippets", Some("sig"), "signature", "Best,\nSam");
         assert_eq!(
@@ -614,7 +546,7 @@ sig = "Best,\nSam"
         let doc: DocumentMut = FILE.parse().unwrap();
         let engine = FIELDS.iter().find(|f| f.key == "search_engine").unwrap();
         assert_eq!(current_label(&doc, engine), "Google");
-        let method = FIELDS.iter().find(|f| f.key == "prayer.method").unwrap();
-        assert_eq!(current_label(&doc, method), "Automatic");
+        let theme = FIELDS.iter().find(|f| f.key == "theme").unwrap();
+        assert_eq!(current_label(&doc, theme), "System");
     }
 }

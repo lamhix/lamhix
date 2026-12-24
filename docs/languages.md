@@ -52,10 +52,6 @@ settings = ["configuración", "ajustes"]
 heart = ["corazón"]
 fire = ["fuego"]
 
-# Built-in extensions, by id: these words offer to turn one on while it's off.
-[extensions]
-prayer = ["oración"]
-
 # Currency names, by ISO code.
 [currencies]
 EUR = ["euro", "euros"]
@@ -96,7 +92,7 @@ password = ["contraseña"]
 ## Checking it
 
 `cargo test -p lamhix-core` checks every built-in file: that it reads, and that each
-command id, settings page, extension, time zone, currency code and emoji word names
+command id, settings page, time zone, currency code and emoji word names
 something real (a typo would otherwise quietly do nothing). Then open Lamhix and type a
 few of your words.
 

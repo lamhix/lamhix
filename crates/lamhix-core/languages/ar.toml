@@ -161,10 +161,6 @@ computer = ["كمبيوتر"]
 "flag palestinian" = ["علم فلسطين"]
 palestinian = ["فلسطين"]
 
-# Words that show "turn it on" for a built-in extension while it is off, by its id.
-[extensions]
-prayer = ["صلاة", "الصلاة", "مواعيد الصلاة", "أوقات الصلاة", "أذان", "قبلة", "القبلة", "هجري"]
-
 # Currency names, by ISO code: "١٠٠ دولار إلى دينار".
 [currencies]
 USD = ["دولار", "دولارات"]

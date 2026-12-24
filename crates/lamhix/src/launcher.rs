@@ -266,9 +266,6 @@ fn sources<'a>(
         aliases: &settings.aliases,
         names: &settings.short_names,
         hotkeys: &settings.hotkeys,
-        prayer: settings
-            .extension_on(lamhix_core::extensions::PRAYER)
-            .then_some(&settings.prayer),
         snippets: &settings.snippets,
         rates: crate::rates::get(cx),
         timers: crate::timers::running(cx),

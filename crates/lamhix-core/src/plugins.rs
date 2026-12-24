@@ -1,7 +1,6 @@
 //! Extensions you install: a folder with an `extension.toml` and either JavaScript that
 //! Lamhix runs itself or a program in any language, which it runs while you use it and
-//! talks to in JSON lines. (The built-in ones you only switch on, like prayer times, are in
-//! [`crate::extensions`].) `docs/extensions.md` is the guide for people writing one.
+//! talks to in JSON lines. `docs/extensions.md` is the guide for people writing one.
 //!
 //! ```toml
 //! name = "Hello"                     # shown in Lamhix

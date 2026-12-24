@@ -39,8 +39,6 @@ pub struct Sources<'a> {
     pub names: &'a std::collections::BTreeMap<String, String>,
     /// Hotkeys by result id, shown on their rows.
     pub hotkeys: &'a std::collections::BTreeMap<String, String>,
-    /// Prayer settings while the prayer extension is on.
-    pub prayer: Option<&'a crate::prayer::PrayerSettings>,
     pub snippets: &'a std::collections::BTreeMap<String, String>,
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
@@ -78,7 +76,6 @@ impl<'a> Sources<'a> {
             aliases: &NO_ALIASES,
             names: &NO_ALIASES,
             hotkeys: &NO_ALIASES,
-            prayer: None,
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
@@ -214,12 +211,6 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items.extend(crate::tools::answers(typed));
     items.extend(web::address(query));
     items.extend(crate::text_tools::answers(typed, latest_clip));
-    match sources.prayer {
-        Some(prayer) => items.extend(crate::prayer::answers(query, prayer)),
-        None => items.extend(crate::extensions::hint(query, |id| {
-            id != crate::extensions::PRAYER
-        })),
-    }
     items.extend(crate::currency::answer(query, sources.rates));
     items.extend(crate::timers::answers(query, sources.timers, sources.now));
 

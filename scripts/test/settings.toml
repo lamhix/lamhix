@@ -11,6 +11,3 @@ docsrs = "https://docs.rs/{query}"
 [snippets]
 sig = "Best regards,\nSam"
 stamp = "Checked on {datetime}"
-
-[extensions]
-prayer = true

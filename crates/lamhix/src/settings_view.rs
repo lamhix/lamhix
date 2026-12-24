@@ -11,7 +11,6 @@ use gpui::{
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
     actions, div, prelude::*, px, rgb, rgba, svg,
 };
-use lamhix_core::extensions::{self, Extension};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
@@ -49,7 +48,6 @@ pub struct Close(pub Option<&'static str>);
 #[derive(Clone)]
 enum Row {
     Field(&'static Field),
-    Extension(&'static Extension),
     /// "Add a snippet / alias" at the top of a list.
     Add,
     /// A snippet or alias: name and text.
@@ -187,8 +185,8 @@ fn new_input(placeholder: &str, value: &str, cx: &mut Context<SettingsView>) -> 
 }
 
 impl SettingsView {
-    /// `at`: an extension to show (from "Turn on Prayer Times"), "snippets" for the
-    /// snippets (from the welcome tour), or "devices" for the paired computers.
+    /// `at`: "snippets" for the snippets (from the welcome tour), or "devices" for the
+    /// paired computers.
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let path = crate::config::path(cx);
         let doc = match &path {
@@ -222,13 +220,6 @@ impl SettingsView {
                 .position(|row| matches!(row, Row::Device(_) | Row::ShowCode(_)))
                 .unwrap_or(0);
             this.scroll.scroll_to_item(this.selected);
-        } else if let Some(id) = at {
-            this.section = Section::Extensions;
-            this.selected = this
-                .rows(cx)
-                .iter()
-                .position(|row| matches!(row, Row::Extension(e) if e.id == id))
-                .unwrap_or(0);
         }
         this
     }
@@ -274,32 +265,9 @@ impl SettingsView {
                     .collect()
             }
             Section::Extensions => {
-                let mut rows = Vec::new();
-                for ext in extensions::ALL {
-                    rows.push(Row::Extension(ext));
-                    if self.extension_on(ext.id) {
-                        rows.extend(
-                            prefs::FIELDS
-                                .iter()
-                                .filter(|f| f.extension == Some(ext.id))
-                                .map(Row::Field),
-                        );
-                    }
-                }
-                rows.push(Row::Store);
-                rows.push(Row::Installed);
-                rows.push(Row::Scripts);
-                rows
+                vec![Row::Store, Row::Installed, Row::Scripts]
             }
         }
-    }
-
-    fn extension_on(&self, id: &str) -> bool {
-        self.doc
-            .as_ref()
-            .ok()
-            .and_then(|doc| prefs::get_bool(doc, &format!("extensions.{id}")))
-            .unwrap_or(false)
     }
 
     /// Change the document, save it and apply it.
@@ -474,12 +442,6 @@ impl SettingsView {
             },
             Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
             Row::Shortcut(_) => {}
-            Row::Extension(ext) => {
-                let on = self.extension_on(ext.id);
-                let key = format!("extensions.{}", ext.id);
-                self.write(cx, |doc| prefs::set_bool(doc, &key, !on));
-                log::info!("extension {}: {}", ext.id, !on);
-            }
             Row::Add => self.open_editor(None, String::new(), window, cx),
             Row::Entry(name, text) => self.open_editor(Some(name), text, window, cx),
             Row::OpenFile => {
@@ -1047,33 +1009,9 @@ impl SettingsView {
                 } else {
                     field.help
                 };
-                base.when(field.extension.is_some(), |row| row.pl(px(56.)))
-                    .child(label_block(field.label, help))
+                base.child(label_block(field.label, help))
                     .child(control)
                     .into_any_element()
-            }
-            Row::Extension(ext) => {
-                let on = self.extension_on(ext.id);
-                let help = if on {
-                    format!("{} Try: {}", ext.description, ext.try_it)
-                } else {
-                    ext.description.to_string()
-                };
-                base.child(
-                    div()
-                        .size(px(32.))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.))
-                        .bg(rgb(theme::get().tile))
-                        .text_size(px(17.))
-                        .child(ext.glyph),
-                )
-                .child(label_block(ext.title, help))
-                .child(switch(on))
-                .into_any_element()
             }
             Row::Add => {
                 let what = if self.section == Section::Snippets {

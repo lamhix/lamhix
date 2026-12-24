@@ -554,7 +554,7 @@ impl WelcomeView {
             Step::Ready => page(
                 "You're all set",
                 "Type \u{201c}welcome tour\u{201d} to see this again, or \u{201c}settings\u{201d} \
-                 for colours, hotkeys, snippets and prayer times. Open Lamhix any time with:",
+                 for colours, hotkeys and snippets. Open Lamhix any time with:",
             )
             .child(div().flex().child(hotkey_caps(&hotkey))),
         }
