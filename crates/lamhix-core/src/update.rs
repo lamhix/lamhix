@@ -30,11 +30,11 @@ pub fn verify_with(keys: &str, sums: &str, signature: &str) -> anyhow::Result<()
     let keys = self::keys(keys);
     anyhow::ensure!(!keys.is_empty(), "this copy was built without a key");
     let signature = minisign_verify::Signature::decode(signature)
-        .map_err(|err| anyhow::anyhow!("the release's signature is damaged: {err}"))?;
+        .map_err(|err| anyhow::anyhow!("the signature is damaged: {err}"))?;
     anyhow::ensure!(
         keys.iter()
             .any(|key| key.verify(sums.as_bytes(), &signature, false).is_ok()),
-        "the release is not signed by the people who make Lamhix"
+        "it is not signed by the people who make Lamhix"
     );
     Ok(())
 }

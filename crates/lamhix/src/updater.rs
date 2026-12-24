@@ -210,7 +210,7 @@ fn token() -> Option<String> {
 
 /// Ask GitHub. The user's login there is only looked for when it says there is no such
 /// thing, as it does of a private repository; a public one never needs it.
-fn get(url: &str, accept: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
+pub fn get(url: &str, accept: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
     match get_with(url, accept, None) {
         Err(ureq::Error::StatusCode(401 | 403 | 404))
             if url.starts_with("https://api.github.com/")

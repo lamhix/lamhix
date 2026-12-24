@@ -135,6 +135,18 @@ While the repository is private, Lamhix needs a token to see its releases: `GITH
 or `GH_TOKEN`, or the GitHub CLI's login, which it finds on its own. `LAMHIX_UPDATE_API`
 points it at a stand-in server for tests.
 
+### The list of the store
+
+Lamhix shows the newest of three lists: the one it was built with, the last one it fetched,
+and the one on GitHub, which it asks for every six hours. A list from GitHub is taken only
+with a signature of the key above, and only if its number is higher. To send out a new one:
+
+1. In a checkout of [lamhix/extensions](https://github.com/lamhix/extensions) beside this
+   one, `npm run store` makes `store.json`.
+2. Here, `cargo run -p sign-release -- ../extensions/store.json` shows what is in it, asks
+   for the password of the key and writes `store.json.minisig` beside it.
+3. Commit both there and push.
+
 ## Platform notes
 
 - The window is kept alive and hidden on Windows and macOS. Linux still recreates it on

@@ -39,6 +39,8 @@ pub struct Store {
     /// Counted up with each new list, so that an old one can't pass for a new one.
     pub number: u64,
     offers: Vec<Offer>,
+    /// What was left out, and why: one for a newer Lamhix, or a mistake.
+    pub left_out: Vec<String>,
 }
 
 /// An extension the store has.
@@ -65,6 +67,7 @@ static STORE: LazyLock<RwLock<Arc<Store>>> = LazyLock::new(|| {
         Store {
             number: 0,
             offers: Vec::new(),
+            left_out: Vec::new(),
         }
     });
     RwLock::new(Arc::new(built_in))
@@ -77,11 +80,23 @@ pub fn current() -> Arc<Store> {
 
 /// Go on with this list if it is newer than the one there is. Says whether it was.
 pub fn take(list: &str, signature: &str) -> anyhow::Result<bool> {
-    crate::update::verify(list, signature).context("the list of the store")?;
+    take_with(crate::update::verify, list, signature)
+}
+
+/// [`take`] with another check of the signature, for tests.
+pub fn take_with(
+    verify: impl Fn(&str, &str) -> anyhow::Result<()>,
+    list: &str,
+    signature: &str,
+) -> anyhow::Result<bool> {
+    verify(list, signature).context("the list of the store")?;
     let store = Store::parse(list)?;
     let mut current = STORE.write().unwrap_or_else(|err| err.into_inner());
     let newer = store.number > current.number;
     if newer {
+        for extension in &store.left_out {
+            log::warn!("store: left out {extension}");
+        }
         *current = Arc::new(store);
     }
     Ok(newer)
@@ -107,17 +122,19 @@ impl Store {
     pub fn parse(list: &str) -> anyhow::Result<Self> {
         let list: List = serde_json::from_str(list)?;
         let mut offers = Vec::new();
+        let mut left_out = Vec::new();
         for Listed { id, files } in list.extensions {
             match Offer::new(&id, files) {
                 Ok(offer) => offers.push(offer),
-                // One for a newer Lamhix, maybe. The others are still good.
-                Err(err) => log::warn!("store: {id}: {err:#}"),
+                // The others are still good.
+                Err(err) => left_out.push(format!("{id}: {err:#}")),
             }
         }
         offers.sort_by_key(|offer: &Offer| offer.plugin.name.to_lowercase());
         Ok(Self {
             number: list.number,
             offers,
+            left_out,
         })
     }
 
@@ -375,6 +392,7 @@ mod tests {
     fn everything_built_in_can_be_trusted_and_found() {
         let store = Store::parse(include_str!("store.json")).unwrap();
         let list: List = serde_json::from_str(include_str!("store.json")).unwrap();
+        assert_eq!(store.left_out, [""; 0]);
         assert_eq!(store.offers.len(), list.extensions.len());
         let mut words = std::collections::HashSet::new();
         for Offer { plugin, .. } in &store.offers {

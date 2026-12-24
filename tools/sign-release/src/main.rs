@@ -1,4 +1,4 @@
-//! Signs a release, so that installed copies of Lamhix take it as an update. The key stays
+//! Signs a release, or the list of the store, so that installed copies of Lamhix take it as an update. The key stays
 //! on the computer of whoever makes releases, never on GitHub: somebody who gets into the
 //! account there still can't make an update.
 //!
@@ -6,6 +6,7 @@
 //! cargo run -p sign-release -- new-key    # once
 //! cargo run -p sign-release -- 0.2.0      # a drafted release, then publish it
 //! cargo run -p sign-release -- dist       # or a folder with the files and SHA256SUMS
+//! cargo run -p sign-release -- ../extensions/store.json    # the list of the store
 //! ```
 
 use std::io::Write as _;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, bail, ensure};
+use lamhix_core::store::{self, Store};
 use lamhix_core::update::{self, REPO, SIGNATURE, SUMS};
 use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKey, SecretKeyBox};
 
@@ -22,9 +24,13 @@ fn main() {
     let result = match args[..] {
         ["new-key"] => new_key(&key_path(), &public_path()),
         [folder] if Path::new(folder).is_dir() => sign_folder(Path::new(folder), None),
+        [list] if Path::new(list).ends_with(store::LIST) => sign_list(Path::new(list)),
         [version] if update::parse_version(version).is_some() => sign_release(version),
         _ => {
-            eprintln!("usage: sign-release new-key | <version> | <folder with {SUMS}>");
+            eprintln!(
+                "usage: sign-release new-key | <version> | <folder with {SUMS}> | <{}>",
+                store::LIST
+            );
             std::process::exit(2);
         }
     };
@@ -159,27 +165,65 @@ fn sign_folder(folder: &Path, version: Option<&str>) -> anyhow::Result<()> {
     for file in files {
         println!("  {file}");
     }
+    std::fs::write(folder.join(SIGNATURE), sign_text(&sums, "Lamhix release")?)?;
+    println!("Signed.");
+    Ok(())
+}
+
+/// Sign the list of the store, `store.json`, after showing what is in it.
+fn sign_list(path: &Path) -> anyhow::Result<()> {
+    let list = std::fs::read_to_string(path)
+        .with_context(|| format!("could not read {}", path.display()))?;
+    let store = check_list(&list)?;
+    println!("List {} of the store, to sign:", store.number);
+    for offer in store.offers() {
+        let sites = match offer.sites() {
+            [] => "never goes online".into(),
+            sites => sites.join(", "),
+        };
+        println!("  {} {}: {sites}", offer.plugin.name, offer.plugin.version);
+    }
+    let signature = sign_text(&list, "Lamhix store")?;
+    std::fs::write(path.with_file_name(store::SIGNATURE), signature)?;
+    println!("Signed. Commit {} and {}.", store::LIST, store::SIGNATURE);
+    Ok(())
+}
+
+/// The list, when an installed copy takes all of it.
+fn check_list(list: &str) -> anyhow::Result<Store> {
+    // GitHub has it without them, so the signature would not fit.
+    ensure!(!list.contains('\r'), "the list has Windows line endings");
+    let store = Store::parse(list)?;
+    ensure!(
+        store.left_out.is_empty(),
+        "Lamhix would leave out:\n{}",
+        store.left_out.join("\n")
+    );
+    ensure!(!store.offers().is_empty(), "the list is empty");
+    Ok(store)
+}
+
+/// Ask for the key's password and sign `text`.
+fn sign_text(text: &str, what: &str) -> anyhow::Result<String> {
     let path = key_path();
-    let text = std::fs::read_to_string(&path).with_context(|| {
+    let key = std::fs::read_to_string(&path).with_context(|| {
         format!(
             "no key at {} (make one with `new-key`, or bring it here)",
             path.display()
         )
     })?;
-    let key = SecretKeyBox::from_string(&text)?.into_secret_key(None)?;
-    let signature = sign(&key, &sums)?;
+    let key = SecretKeyBox::from_string(&key)?.into_secret_key(None)?;
+    let signature = sign(&key, text, what)?;
     // What an installed copy will do.
-    update::verify(&sums, &signature).context(
+    update::verify(text, &signature).context(
         "This is not the key Lamhix is built with (crates/lamhix-core/src/update.pub), so \
          nothing was signed",
     )?;
-    std::fs::write(folder.join(SIGNATURE), signature)?;
-    println!("Signed.");
-    Ok(())
+    Ok(signature)
 }
 
-fn sign(key: &SecretKey, sums: &str) -> anyhow::Result<String> {
-    let signature = minisign::sign(None, key, sums.as_bytes(), None, Some("Lamhix release"))?;
+fn sign(key: &SecretKey, text: &str, what: &str) -> anyhow::Result<String> {
+    let signature = minisign::sign(None, key, text.as_bytes(), None, Some(what))?;
     Ok(signature.into_string())
 }
 
@@ -224,15 +268,54 @@ mod tests {
         let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
         let public = public_text(&mine.pk).unwrap();
         let sums = "aa  lamhix.exe\n";
-        let signature = sign(&mine.sk, sums).unwrap();
+        let signature = sign(&mine.sk, sums, "test").unwrap();
         assert!(update::verify_with(&public, sums, &signature).is_ok());
         assert!(update::verify_with(&public, "bb  lamhix.exe\n", &signature).is_err());
-        let forged = sign(&other.sk, sums).unwrap();
+        let forged = sign(&other.sk, sums, "test").unwrap();
         assert!(update::verify_with(&public, sums, &forged).is_err());
         // Two keys, while moving from one to the next.
         let both = public + &public_text(&other.pk).unwrap();
         assert!(update::verify_with(&both, sums, &forged).is_ok());
         assert!(update::verify_with(&both, sums, &signature).is_ok());
+    }
+
+    #[test]
+    fn a_signed_list_is_taken_once_and_never_an_older_one() {
+        let mine = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
+        let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
+        let public = public_text(&mine.pk).unwrap();
+        let verify = |list: &str, signature: &str| update::verify_with(&public, list, signature);
+        let list = |number: u64| {
+            let manifest = "name = \"One\"\nkeyword = \"one\"\nmain = \"main.js\"";
+            let files = serde_json::json!({ "extension.toml": manifest, "main.js": "" });
+            let extensions = serde_json::json!([{ "id": "one", "files": files }]);
+            serde_json::json!({ "number": number, "extensions": extensions }).to_string()
+        };
+        let built_in = store::current().number;
+        let new = list(built_in + 2);
+        check_list(&new).unwrap();
+        let forged = sign(&other.sk, &new, "test").unwrap();
+        assert!(store::take_with(verify, &new, &forged).is_err());
+        assert_eq!(store::current().number, built_in);
+
+        let signature = sign(&mine.sk, &new, "test").unwrap();
+        assert!(store::take_with(verify, &new, &signature).unwrap());
+        assert_eq!(store::current().offers()[0].plugin.id, "one");
+        assert!(!store::take_with(verify, &new, &signature).unwrap());
+
+        let old = list(built_in + 1);
+        let signature = sign(&mine.sk, &old, "test").unwrap();
+        assert!(!store::take_with(verify, &old, &signature).unwrap());
+        assert_eq!(store::current().number, built_in + 2);
+    }
+
+    #[test]
+    fn only_signs_a_list_that_is_taken_whole() {
+        assert!(check_list(r#"{"number": 1, "extensions": []}"#).is_err());
+        let bad = r#"{"number": 1, "extensions": [{"id": "one", "files": {}}]}"#;
+        let err = check_list(bad).err().unwrap().to_string();
+        assert!(err.contains("one: no extension.toml"), "{err}");
+        assert!(check_list("{\r\n}").is_err());
     }
 
     #[test]

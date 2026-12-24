@@ -33,6 +33,12 @@ pub fn init(cx: &mut App) {
         problems: Vec::new(),
     });
     reload_if_changed(cx);
+    update_from_store(cx);
+}
+
+/// Bring the installed extensions that the store has newer versions of up to date, except
+/// those the user has to agree to again.
+pub fn update_from_store(cx: &mut App) {
     for id in store::updates(list(cx)) {
         match install(&id, cx) {
             Ok(()) => log::info!("extension {id} is up to date again"),

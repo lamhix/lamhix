@@ -97,8 +97,8 @@ accent = "olive"
 # share_copies = true
 # share_not_from = "KeePassXC, Signal"
 
-# Look for new versions of Lamhix and install them while it is hidden (on unless set to
-# false). "Check for Updates" in Lamhix and `lamhix update` work either way.
+# Look for new versions of Lamhix and of extensions from the store, and install them while
+# it is hidden (on unless set to false). "Check for Updates" in Lamhix and `lamhix update` work either way.
 # auto_update = true
 
 # Typing ; and a snippet's name in any app (;sig) turns it into the snippet.

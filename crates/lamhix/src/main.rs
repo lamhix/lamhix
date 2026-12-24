@@ -43,6 +43,7 @@ mod rates;
 mod screen_text;
 mod script_runner;
 mod settings_view;
+mod store_list;
 mod text_input;
 mod theme;
 mod timers;
@@ -158,6 +159,7 @@ fn main() {
             ipc::serve(cx);
             tray::init(cx);
             updater::init(cx);
+            store_list::init(cx);
             if updated {
                 updater::announce_updated();
             }

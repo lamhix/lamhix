@@ -26,7 +26,7 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
 - **Light.** Under 2 MB of memory while it waits in the background on Windows.
 - **Everything built in.** Calculator, units, currencies, emoji, clipboard history,
   snippets that expand in any app, text copied straight off the screen, window layouts,
-  timers, colour and text tools. No store to browse first.
+  timers, colour and text tools, with nothing to add first.
 - **Your whole desk in a word.** Save the windows you work with as a workspace, and one
   word or hotkey opens them all again, each in its place.
 - **Copy here, paste there.** Text, images, files and whole folders you copy on one computer
