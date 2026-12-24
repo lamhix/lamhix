@@ -226,6 +226,8 @@ pub fn show(requested_at: Instant, cx: &mut App) {
     {
         return;
     }
+    // Its window was closed, which is how it hides on Linux: nothing may be sent there.
+    cx.default_global::<LauncherWindow>().handle = None;
     open(requested_at, true, cx);
 }
 
