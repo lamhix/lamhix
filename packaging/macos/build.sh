@@ -64,12 +64,13 @@ if $install; then
     pgrep -x lamhix >/dev/null || break
     sleep 0.1
   done
-  # The copy it replaces stays here until the next install.
+  # The copy it replaces stays here until the next install, without ".app" in its name, or
+  # Spotlight and Launchpad would show two Lamhix.
   previous=$target/macos-previous
   if [ -e "$apps/Lamhix.app" ]; then
     rm -rf "$previous"
     mkdir -p "$previous"
-    mv "$apps/Lamhix.app" "$previous/"
+    mv "$apps/Lamhix.app" "$previous/Lamhix-previous"
   fi
   mv "$app" "$apps/"
   echo "Lamhix $version is in Applications."
