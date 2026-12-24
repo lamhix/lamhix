@@ -106,6 +106,10 @@ def write_a_note(extension):
 
 
 def pray(extension):
+    # One of its own list needs no connection, any other is looked up.
+    extension.search("Stockholm")
+    if not any("City: Stockholm" in row["title"] for row in extension.enter("Stockholm")):
+        raise RuntimeError("Stockholm did not become the city")
     extension.search("Amman")
     rows = [row["title"] for row in extension.enter("Amman")]
     times = [title.split("  ")[1] for title in rows[:6]]
