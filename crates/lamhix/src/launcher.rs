@@ -594,6 +594,19 @@ pub fn app_count(cx: &mut App) -> usize {
         .unwrap_or(0)
 }
 
+/// Say where the window is, in logical pixels from the top left of the main display: the
+/// screenshot scripts in scripts/test read it.
+fn log_place(bounds: Bounds<Pixels>, (x, y): (f32, f32), window: &Window) {
+    log::info!(
+        "window at {} {} {} {} scale {}",
+        x + f32::from(bounds.origin.x),
+        y + f32::from(bounds.origin.y),
+        f32::from(bounds.size.width),
+        f32::from(bounds.size.height),
+        window.scale_factor()
+    );
+}
+
 /// For `lamhix bench`: type `query` and time building its results.
 pub fn timed_search(query: &str, cx: &mut App) -> Option<Duration> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
@@ -934,20 +947,10 @@ impl Launcher {
                     return;
                 }
             }
-            // Once in place, so the scale is the new display's. Logical pixels from the
-            // top left of the main display; the screenshot scripts in scripts/test read it.
-            let (x, y) = native::display_origin(display);
-            this.update_in(cx, |_, window, _| {
-                log::info!(
-                    "window at {} {} {} {} scale {}",
-                    x + f32::from(home.origin.x),
-                    y + f32::from(home.origin.y),
-                    f32::from(home.size.width),
-                    f32::from(home.size.height),
-                    window.scale_factor()
-                );
-            })
-            .ok();
+            // Once in place, so the scale is the new display's.
+            let origin = native::display_origin(display);
+            this.update_in(cx, |_, window, _| log_place(home, origin, window))
+                .ok();
         }));
     }
 
@@ -992,8 +995,12 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let this = cx.entity().downgrade();
-        window.on_next_frame(move |_, cx| {
+        window.on_next_frame(move |window, cx| {
             let elapsed = requested_at.elapsed();
+            // Where it can't hide it is a new window each time and doesn't rise.
+            if !native::CAN_HIDE {
+                log_place(window.bounds(), (0., 0.), window);
+            }
             log::info!("request -> first frame: {elapsed:?}");
             this.update(cx, |this, cx| {
                 this.measured = Some(elapsed);
