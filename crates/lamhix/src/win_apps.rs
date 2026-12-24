@@ -230,7 +230,9 @@ pub fn start_uninstaller(file: &str, arguments: &str) -> anyhow::Result<()> {
 /// thread.
 pub fn remove_package(full_name: &str) -> anyhow::Result<()> {
     use windows::Management::Deployment::PackageManager;
-    let _com = Com::new();
+    // No `Com` here: Windows still works on this in threads of its own when the answer is
+    // there, and closing COM then takes the code away from under them. The library opens it
+    // by itself, for as long as Lamhix runs.
     let result = PackageManager::new()?
         .RemovePackageAsync(&HSTRING::from(full_name))?
         .join()?;
