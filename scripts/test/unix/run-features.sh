@@ -11,7 +11,6 @@ set -uo pipefail
 source "$(dirname "$0")/common.sh"
 one_run_at_a_time
 wayland=false; [ "$(uname)" != Darwin ] && [ -n "${WAYLAND_DISPLAY:-}" ] && wayland=true
-if [ "$(uname)" = Darwin ]; then data="$HOME/Library/Application Support"; else data="${XDG_DATA_HOME:-$HOME/.local/share}"; fi
 copied_before=$(clipboard)
 log="$out/lamhix-features.log"
 rm -f "$data/lamhix-test/clipboard.json"
@@ -68,16 +67,21 @@ else
         || result FAIL "open, then close" "opened $((opened - before)) times; on screen: $on, then $off"
     open_with "f downloads"; press ctrl+k Up Up Return; sleep 0.5; chord F10; sleep 0.8
     capture "$out/features-hotkey.png" "$log"; press Escape; "$exe" hide
-    open_with "stamp"; press ctrl+k Up Up Return; sleep 0.5; chord F9; sleep 0.8; press Escape; "$exe" hide
-    grep -qE '^"snippet:stamp" = ".*F9"' "$test_settings" && result OK "set a hotkey" "from the actions, saved at once" \
-        || result FAIL "set a hotkey" "no snippet:stamp in $test_settings"
+    # One that only opens Lamhix: a snippet would land in the terminal.
+    open_with "search files"; press ctrl+k Up Up Return; sleep 0.5; chord F9; sleep 0.8; press Escape; "$exe" hide
+    grep -qE '^"mode:files" = ".*F9"' "$test_settings" && result OK "set a hotkey" "from the actions, saved at once" \
+        || result FAIL "set a hotkey" "no mode:files in $test_settings"
     chord F9; sleep 1
-    grep -q "hotkey for snippet:stamp$" "$log" && result OK "use it" "it works with Lamhix closed" || result FAIL "use it" "no 'hotkey for snippet:stamp' in the log"
+    grep -q "hotkey for mode:files$" "$log" && result OK "use it" "it works with Lamhix closed" || result FAIL "use it" "no 'hotkey for mode:files' in the log"
+    "$exe" hide
 fi
 
 port=18765
-python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1 & server=$!
-sleep 1.5
+python3 -c "import socket, time; s = socket.create_server(('127.0.0.1', $port)); time.sleep(120)" & server=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    python3 -c "import socket; socket.create_connection(('127.0.0.1', $port), 1)" 2>/dev/null && break
+    sleep 0.5
+done
 open_with "port $port"; sleep 0.5; capture "$out/features-port.png" "$log"
 press Return; sleep 0.4; kill -0 $server 2>/dev/null; asked=$?
 press Return; sleep 1.5
@@ -93,8 +97,10 @@ wait $server 2>/dev/null
     export LAMHIX_INSTANCE=test-welcome LAMHIX_WELCOME=1
     rm -rf "$data/lamhix-test-welcome"
     log="$out/lamhix-welcome.log"; start_lamhix "$log"
-    "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # It opens by itself. Opened again it goes on where it was, and the log says where it is.
+    "$exe" hide; sleep 0.5; "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
+    # Twelve steps on macOS, fewer elsewhere.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
         grep -q "welcome tour done" "$log" && break
         press Return; sleep 0.6
     done

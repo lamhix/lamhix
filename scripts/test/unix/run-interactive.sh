@@ -19,13 +19,21 @@ if [ "$(uname)" = Darwin ] && ! osascript -e 'tell application "System Events" t
     exit 1
 fi
 log="$out/lamhix-interactive.log"
+# Pins and rankings of an earlier run would move the actions of the panel.
+rm -f "$data/lamhix-test/frecency.json"
 start_lamhix "$log"
 # Not empty: Linux has no app to open an empty file with.
 paste="$out/paste-here.txt"; echo "Click below this line." >"$paste"
 if [ "$(uname)" = Darwin ]; then open -e "$paste"; else xdg-open "$paste" >/dev/null 2>&1 & fi
 echo "Click into the text file that opened, below its line; pasting in 8 seconds…"
 sleep 8
-"$exe" search "sig"; sleep 0.7; press Return; sleep 1.5
+"$exe" search "sig"
+# The first time it opens takes longest: wait until it is drawn, or Enter comes too early.
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    grep -q "first frame" "$log" && break
+    sleep 0.25
+done
+sleep 0.7; press Return; sleep 1.5
 # Save it, to see what arrived.
 if [ "$(uname)" = Darwin ]; then
     osascript -e 'tell application "System Events" to keystroke "s" using command down' >/dev/null 2>&1

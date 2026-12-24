@@ -8,6 +8,8 @@ mkdir -p "$out"
 # The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
 # settings, and only it is stopped.
 export LAMHIX_INSTANCE=test
+# Where the data folders of Lamhix are: lamhix-test there is the test copy's.
+if [ "$(uname)" = Darwin ]; then data="$HOME/Library/Application Support"; else data="${XDG_DATA_HOME:-$HOME/.local/share}"; fi
 
 # Two runs at once stop each other's copy and mix up their results: only one goes on. The
 # scripts that run-all.sh starts are part of its run.
