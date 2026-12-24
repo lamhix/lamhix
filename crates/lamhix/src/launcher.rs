@@ -735,6 +735,8 @@ pub struct Launcher {
     script: Option<Task<()>>,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
+    /// Icons of extensions, drawn at this many pixels; `None` for one that is no SVG.
+    drawn: HashMap<(std::sync::Arc<str>, i32), Option<ImageSource>>,
     /// The previews in it, oldest first: only a few stay.
     previews: std::collections::VecDeque<PathBuf>,
     /// The extension whose keyword starts the search, while it does, and the task that
@@ -842,6 +844,7 @@ impl Launcher {
             import: None,
             script: None,
             pictures: gpui::RetainAllImageCache::new(cx),
+            drawn: HashMap::new(),
             previews: Default::default(),
             plugin: None,
             _subscriptions: subscriptions,
@@ -1355,7 +1358,7 @@ impl Launcher {
                             Action::Copy(String::new())
                         })
                         .kind("Extension")
-                        .glyph(Glyph::Text(plugin.icon.clone().unwrap_or("◆".into()))),
+                        .glyph(plugin.glyph()),
                     ];
                 }
                 Err(err) => {
@@ -2273,7 +2276,40 @@ impl Launcher {
         self.catalog.update(cx, |_, cx| Catalog::rescan(cx));
     }
 
-    fn render_row(&mut self, ix: usize, query: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// An SVG icon with as many pixels as it takes on this screen, so that it is sharp.
+    fn draw_icon(
+        &mut self,
+        svg: &std::sync::Arc<str>,
+        scale: f32,
+        cx: &App,
+    ) -> Option<ImageSource> {
+        let width = (ICON_SIZE * scale).round() as i32;
+        self.drawn
+            .entry((svg.clone(), width))
+            .or_insert_with(|| {
+                let renderer = cx.svg_renderer();
+                let pixels = size(gpui::DevicePixels(width), gpui::DevicePixels(width));
+                renderer
+                    .parse_svg(svg.as_bytes())
+                    .and_then(|svg| renderer.render_parsed(&svg, gpui::SvgSize::Size(pixels)))
+                    .inspect_err(|err| log::warn!("the icon of an extension: {err}"))
+                    .ok()
+                    .map(ImageSource::Render)
+            })
+            .clone()
+    }
+
+    fn render_row(
+        &mut self,
+        ix: usize,
+        query: &str,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let drawn = match self.items.get(ix).map(|item| &item.glyph) {
+            Some(Glyph::Svg(svg)) => self.draw_icon(&svg.clone(), scale, cx),
+            _ => None,
+        };
         let Some(item) = self.items.get(ix) else {
             return div().into_any_element();
         };
@@ -2307,6 +2343,13 @@ impl Launcher {
                 None => letter_tile(&title).into_any_element(),
             },
             Glyph::Text(text) => glyph_tile(text.clone()).into_any_element(),
+            Glyph::Svg(_) => match drawn {
+                Some(source) => img(source)
+                    .size(px(ICON_SIZE))
+                    .flex_none()
+                    .into_any_element(),
+                None => glyph_tile("◆".into()).into_any_element(),
+            },
             Glyph::Image(path) => img(path.clone())
                 .size(px(ICON_SIZE))
                 .flex_none()
@@ -2998,10 +3041,10 @@ impl Render for Launcher {
             uniform_list(
                 "results",
                 count,
-                cx.processor(|this, range: Range<usize>, _window, cx| {
+                cx.processor(|this, range: Range<usize>, window, cx| {
                     let query = this.input.read(cx).text().to_owned();
                     range
-                        .map(|ix| this.render_row(ix, &query, cx))
+                        .map(|ix| this.render_row(ix, &query, window.scale_factor(), cx))
                         .collect::<Vec<_>>()
                 }),
             )

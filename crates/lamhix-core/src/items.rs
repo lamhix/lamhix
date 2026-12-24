@@ -119,6 +119,8 @@ pub enum Glyph {
     App(String),
     /// A symbol or emoji drawn as text.
     Text(String),
+    /// A picture as the text of an SVG file.
+    Svg(std::sync::Arc<str>),
     /// A small picture from a file.
     Image(std::path::PathBuf),
     /// A colour swatch, 0xRRGGBB.

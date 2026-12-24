@@ -154,7 +154,8 @@ impl Offer {
             ensure!(is_file_name(name), "a bad file name: {name}");
         }
         let manifest = files.get(MANIFEST).context("no extension.toml")?;
-        let plugin = plugins::parse(Path::new(id), manifest)?;
+        let mut plugin = plugins::parse(Path::new(id), manifest)?;
+        plugin.picture = files.get(plugins::ICON).map(|text| text.as_str().into());
         let Program::Script(script) = &plugin.run else {
             anyhow::bail!("not in JavaScript");
         };
@@ -415,7 +416,10 @@ mod tests {
         let mut words = std::collections::HashSet::new();
         for Offer { plugin, .. } in &store.offers {
             let id = &plugin.id;
-            assert!(plugin.version > 0 && plugin.icon.is_some(), "{id}");
+            assert!(
+                plugin.version > 0 && plugin.glyph() != Glyph::Text("◆".into()),
+                "{id}"
+            );
             assert!(plugin.description.is_some(), "{id}");
             for word in std::iter::once(&plugin.keyword).chain(&plugin.also) {
                 assert!(words.insert(plugins::word(word)), "{id}: {word} twice");

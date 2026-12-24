@@ -71,13 +71,13 @@ fn reload(cx: &mut App) {
     reload_if_changed(cx);
 }
 
-/// Each extension's manifest and when it changed.
+/// Each extension's manifest and icon and when they changed.
 fn signature(dir: &std::path::Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     let mut found: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| entry.path().join("extension.toml"))
+        .flat_map(|entry| ["extension.toml", plugins::ICON].map(|name| entry.path().join(name)))
         .map(|path| {
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             (path, modified)

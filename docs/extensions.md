@@ -27,6 +27,7 @@ extensions/
   hello/
     extension.toml
     main.js
+    icon.svg         # optional: its icon
     lamhix.d.ts      # optional: lets your editor complete and check the code
 ```
 
@@ -37,11 +38,14 @@ name = "Hello"                       # shown in Lamhix
 description = "Greets you"           # optional, shown under the name
 keyword = "hi"                       # one word: typing "hi " opens it
 also = ["hello", "مرحبا"]            # optional, other words that open it
-icon = "👋"                           # optional, an emoji
+icon = "👋"                           # optional, an emoji while there is no icon.svg
 main = "main.js"
 sites = ["api.example.com"]          # optional: where it may fetch from
 delay_ms = 250                       # optional: ask only when typing pauses this long
 ```
+
+`icon.svg` is a square picture, drawn as it is, so give it a background of its own; 64 by
+64 is a good size to draw it in. Rows show it too, unless they have an `icon`.
 
 A keyword that another extension or one of Lamhix's own searches (`f`, `b`, `p`, `w`,
 `clip`, `kill`, `port`, `timer`) already uses isn't loaded.

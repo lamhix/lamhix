@@ -8,7 +8,7 @@
 //! description = "Greets you"         # optional
 //! keyword = "hi"                     # typing "hi " opens it
 //! also = ["مرحبا"]                   # optional: other words that open it
-//! icon = "👋"                         # optional emoji
+//! icon = "👋"                         # optional emoji; an `icon.svg` beside it goes first
 //!
 //! main = "main.js"                   # JavaScript, kept away from the computer
 //! sites = ["api.example.com"]        # optional: where it may fetch from
@@ -32,11 +32,17 @@
 //! or the launcher hides, so an extension costs no memory while it isn't being used.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::items::{Action, Glyph, Item};
+
+/// The picture of an extension, in its folder.
+pub const ICON: &str = "icon.svg";
+/// No icon needs more, and a huge one would only slow the list down.
+const MOST_ICON: u64 = 64 * 1024;
 
 /// An installed extension, from its folder's `extension.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +55,10 @@ pub struct Plugin {
     pub keyword: String,
     /// Other words that open it, such as the keyword in another language.
     pub also: Vec<String>,
+    /// An emoji.
     pub icon: Option<String>,
+    /// The text of its [`ICON`], shown instead of the emoji.
+    pub picture: Option<Arc<str>>,
     /// Who made it.
     pub author: Option<String>,
     /// Counted up with each change to one in the store; 0 when it doesn't say.
@@ -70,8 +79,12 @@ impl Plugin {
         self.keyword == typed || self.also.iter().any(|also| word(also) == typed)
     }
 
-    pub(crate) fn glyph(&self) -> Glyph {
-        Glyph::Text(self.icon.clone().unwrap_or_else(|| "◆".into()))
+    pub fn glyph(&self) -> Glyph {
+        match (&self.picture, &self.icon) {
+            (Some(picture), _) => Glyph::Svg(picture.clone()),
+            (None, Some(emoji)) => Glyph::Text(emoji.clone()),
+            (None, None) => Glyph::Text("◆".into()),
+        }
     }
 }
 
@@ -182,10 +195,15 @@ pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
 /// Read one extension's folder.
 pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
     let text = std::fs::read_to_string(dir.join("extension.toml"))?;
-    parse(dir, &text)
+    let mut plugin = parse(dir, &text)?;
+    let icon = dir.join(ICON);
+    if std::fs::metadata(&icon).is_ok_and(|file| file.is_file() && file.len() <= MOST_ICON) {
+        plugin.picture = std::fs::read_to_string(&icon).ok().map(Arc::from);
+    }
+    Ok(plugin)
 }
 
-/// The extension in `dir` whose `extension.toml` is `text`.
+/// The extension in `dir` whose `extension.toml` is `text`, still without its picture.
 pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
     let manifest: Manifest = toml::from_str(text)?;
     if let Some(needed) = &manifest.lamhix {
@@ -230,6 +248,7 @@ pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
         keyword,
         also: manifest.also,
         icon: manifest.icon,
+        picture: None,
         author: manifest.author,
         version: manifest.version,
         from_store: crate::store::brought(dir),
@@ -419,11 +438,7 @@ pub fn to_item(plugin: &Plugin, index: usize, item: PluginItem) -> Item {
     };
     let mut row = Item::new(format!("plugin:{}:{index}", plugin.id), &item.title, action)
         .kind("Extension")
-        .glyph(Glyph::Text(
-            item.icon
-                .or_else(|| plugin.icon.clone())
-                .unwrap_or_else(|| "◆".into()),
-        ));
+        .glyph(item.icon.map_or_else(|| plugin.glyph(), Glyph::Text));
     if let Some(subtitle) = item.subtitle {
         row = row.subtitle(subtitle);
     }
@@ -533,6 +548,33 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
     }
 
     #[test]
+    fn a_picture_goes_before_the_emoji() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = "name = \"One\"\nkeyword = \"one\"\nicon = \"1\"\nrun = [\"x\"]";
+        write(dir.path(), "one", manifest);
+        let folder = dir.path().join("one");
+        assert_eq!(read(&folder).unwrap().glyph(), Glyph::Text("1".into()));
+
+        std::fs::write(folder.join(ICON), "<svg/>").unwrap();
+        let plugin = read(&folder).unwrap();
+        assert_eq!(plugin.glyph(), Glyph::Svg("<svg/>".into()));
+        let row = |icon: Option<&str>| {
+            let item = PluginItem {
+                title: "A".into(),
+                subtitle: None,
+                icon: icon.map(Into::into),
+                action: None,
+            };
+            to_item(&plugin, 0, item).glyph
+        };
+        assert_eq!(row(None), Glyph::Svg("<svg/>".into()));
+        assert_eq!(row(Some("🔎")), Glyph::Text("🔎".into()));
+
+        std::fs::write(folder.join(ICON), " ".repeat(MOST_ICON as usize + 1)).unwrap();
+        assert_eq!(read(&folder).unwrap().glyph(), Glyph::Text("1".into()));
+    }
+
+    #[test]
     fn a_script_says_what_it_needs() {
         let dir = tempfile::tempdir().unwrap();
         let read_with = |lines: &str| {
@@ -576,6 +618,7 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             keyword: "x".into(),
             also: Vec::new(),
             icon: None,
+            picture: None,
             author: None,
             version: 0,
             from_store: false,
@@ -659,6 +702,7 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             keyword: "hi".into(),
             also: Vec::new(),
             icon: None,
+            picture: None,
             author: None,
             version: 0,
             from_store: false,

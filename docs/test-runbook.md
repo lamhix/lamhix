@@ -294,6 +294,7 @@ Memory after a few minutes: about 100 MB.
     `store ` lists what there is to add: Enter on Weather installs it, `weather amman`
     shows the weather, Ctrl+K on its row in the store removes it. `weather amman` without
     it offers **Get Weather**, and Enter there shows the weather at once.
+    All of them show the drawing in their `icon.svg`, sharp at any scale of the screen.
 
     With Lamhix running and then without it, `start lamhix://store/weather` (Windows),
     `open …` (macOS) and `xdg-open …` (Linux) show Weather in the store, in front of the
