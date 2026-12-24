@@ -9,6 +9,7 @@
 # Linux: xdotool (X11) or wtype (Wayland).
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
+one_run_at_a_time
 # Without Accessibility every key press fails and each check reports a confusing FAIL.
 # Shift on its own changes nothing in the front app, so it is a safe probe. (An empty
 # keystroke is not: it succeeds even without the permission.)

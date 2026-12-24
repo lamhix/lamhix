@@ -15,6 +15,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/common.sh"
 cd "$root"
+one_run_at_a_time
 report="$root/target/test-report.md"
 steps=()
 failed=0

@@ -9,6 +9,7 @@
 # on Linux xclip, xsel or wl-clipboard.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
+one_run_at_a_time
 wayland=false; [ "$(uname)" != Darwin ] && [ -n "${WAYLAND_DISPLAY:-}" ] && wayland=true
 if [ "$(uname)" = Darwin ]; then data="$HOME/Library/Application Support"; else data="${XDG_DATA_HOME:-$HOME/.local/share}"; fi
 copied_before=$(clipboard)

@@ -8,6 +8,7 @@
 # macOS: allow Screen Recording for your terminal. Linux X11: maim or imagemagick.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
+one_run_at_a_time
 log="$out/lamhix.log"
 start_lamhix "$log"
 : >"$out/expectations.txt"

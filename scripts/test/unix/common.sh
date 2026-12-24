@@ -8,6 +8,22 @@ mkdir -p "$out"
 # The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
 # settings, and only it is stopped.
 export LAMHIX_INSTANCE=test
+
+# Two runs at once stop each other's copy and mix up their results: only one goes on. The
+# scripts that run-all.sh starts are part of its run.
+one_run_at_a_time() {
+    [ -z "${LAMHIX_TEST_RUN:-}" ] || return 0
+    local lock="$root/target/test-run.pid" other
+    other=$(cat "$lock" 2>/dev/null)
+    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
+        echo "Another run of the tests is still going (process $other). Wait for it, or stop it"
+        echo "with Ctrl+C in its terminal, and run this again."
+        exit 1
+    fi
+    echo $$ >"$lock"
+    export LAMHIX_TEST_RUN=$$
+    trap 'rm -f "$root/target/test-run.pid"' EXIT
+}
 start_lamhix() { # $1 = log file, $2 = more extensions
     pkill -f -- "$exe --hidden" 2>/dev/null || true
     # Let the old one release its single-instance socket, or the new one just hands over.
