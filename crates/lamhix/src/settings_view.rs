@@ -1255,7 +1255,8 @@ impl SettingsView {
                     "Extension store",
                     format!(
                         "{} to add with one Enter. Or type {} and a space.",
-                        lamhix_core::store::offers()
+                        lamhix_core::store::current()
+                            .offers()
                             .iter()
                             .map(|offer| offer.plugin.name.as_str())
                             .collect::<Vec<_>>()

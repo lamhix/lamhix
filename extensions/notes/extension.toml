@@ -1,7 +1,0 @@
-name = "Notes"
-description = "Write something down and find it again"
-keyword = "note"
-also = ["notes", "todo", "ملاحظة", "ملاحظات", "مهام", "заметка", "заметки"]
-icon = "📝"
-version = 1
-main = "main.js"

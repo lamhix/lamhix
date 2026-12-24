@@ -200,22 +200,12 @@ for line in sys.stdin:
 once; Ctrl+K (Cmd+K) removes it, and what it saved is kept in case it comes back. Before
 you install one, its row says which sites it goes to.
 
-They live in the [`extensions`](../extensions) folder of this repository and come with
-Lamhix. All are TypeScript that Lamhix runs itself, kept away from your files, and each is
-read before it is taken in. To offer yours:
+They are made in [lamhix/extensions](https://github.com/lamhix/extensions). All are
+JavaScript or TypeScript that Lamhix runs itself, kept away from your files, and each is
+read before it is taken in. That repository says how to offer yours.
 
-1. Make a folder in `extensions` with `extension.toml` and `main.ts`. The folder's name is
-   its id. `description` is short and without a full stop, and `version` starts at 1 and
-   goes up with every change.
-2. In `extensions`, run `npm install` once, then `npm run build`: it checks the types and
-   makes `main.js`. Don't change `main.js` by hand.
-3. Add the id to the list in `crates/lamhix-core/src/store.rs`, run
-   `cargo test -p lamhix-core store`, and open a pull request.
-
-What is taken in needs no account, key or tracking, names only the sites it needs, and
-leaves out code that can't be read. When a new version of Lamhix brings a new version of
-one you have, it is updated by itself, unless it goes to a site that the one you agreed to
-didn't: then the store shows **Update** and waits for you.
+When there is a new version of one you have, it is updated by itself, unless it goes to a
+site that the one you agreed to didn't: then the store shows **Update** and waits for you.
 
 ## When it runs
 

@@ -34,7 +34,7 @@ pub fn init(cx: &mut App) {
     });
     reload_if_changed(cx);
     for id in store::updates(list(cx)) {
-        match install(id, cx) {
+        match install(&id, cx) {
             Ok(()) => log::info!("extension {id} is up to date again"),
             Err(err) => log::warn!("could not update extension {id}: {err:#}"),
         }

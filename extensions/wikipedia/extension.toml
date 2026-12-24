@@ -1,9 +1,0 @@
-name = "Wikipedia"
-description = "The start of an article without opening it"
-keyword = "wp"
-also = ["wikipedia", "ويكي", "ويكيبيديا", "вики", "википедия"]
-icon = "📚"
-version = 1
-main = "main.js"
-sites = ["en.wikipedia.org", "ar.wikipedia.org", "ru.wikipedia.org", "el.wikipedia.org"]
-delay_ms = 300

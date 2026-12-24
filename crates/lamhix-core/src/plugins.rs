@@ -129,6 +129,8 @@ struct Manifest {
     icon: Option<String>,
     #[serde(default)]
     version: u32,
+    /// The oldest Lamhix it works with.
+    lamhix: Option<String>,
     run: Option<Vec<String>>,
     run_windows: Option<Vec<String>>,
     run_macos: Option<Vec<String>>,
@@ -183,6 +185,17 @@ pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
 /// The extension in `dir` whose `extension.toml` is `text`.
 pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
     let manifest: Manifest = toml::from_str(text)?;
+    if let Some(needed) = &manifest.lamhix {
+        let running = env!("CARGO_PKG_VERSION");
+        anyhow::ensure!(
+            crate::update::parse_version(needed).is_some(),
+            "lamhix = \"{needed}\" is not a version like {running}"
+        );
+        anyhow::ensure!(
+            !crate::update::is_newer(needed, running),
+            "it needs Lamhix {needed} or newer"
+        );
+    }
     let specific = if cfg!(windows) {
         manifest.run_windows
     } else if cfg!(target_os = "macos") {

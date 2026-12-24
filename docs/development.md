@@ -41,8 +41,9 @@ Starting Lamhix again shows the copy that is already running.
   (`engine.rs`), in a process of their own that `lamhix --extension <folder>` starts. What
   they can reach is all here: `fetch.rs` (only the sites in their manifest), `store.rs` and
   `glue.js`, which makes `fetch`, `console` and `lamhix.storage` out of them.
-- `extensions`: what the store has (`store.rs` in `lamhix-core` brings it along). Each is
-  TypeScript; `npm run build` there makes the `main.js` that is built into Lamhix.
+- `crates/lamhix-core/src/store.json`: what the store has when Lamhix is built. It is made
+  in [lamhix/extensions](https://github.com/lamhix/extensions), where the extensions are:
+  copy it from there before a release.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
   socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI
   doesn't expose yet (`native.rs`).
