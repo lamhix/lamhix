@@ -1,0 +1,9 @@
+name = "Rust Crates"
+description = "Search crates.io and open the documentation"
+keyword = "crate"
+also = ["crates"]
+icon = "📦"
+version = 1
+main = "main.js"
+sites = ["crates.io"]
+delay_ms = 500

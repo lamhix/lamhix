@@ -32,6 +32,18 @@ jobs:
       - name: Test core
         run: cargo test -p lamhix-core -p lamhix-link -p lamhix-js -p sign-release
 
+  extensions:
+    name: extensions of the store
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # What Lamhix brings along must be what the TypeScript makes.
+      - run: npm ci && npm run check
+        working-directory: extensions
+
   app:
     name: app build (${{ matrix.os }})
     strategy:

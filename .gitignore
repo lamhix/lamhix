@@ -1,3 +1,4 @@
 /target
 /tools/make-icons/target
 /dist
+node_modules
