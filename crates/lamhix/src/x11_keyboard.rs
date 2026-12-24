@@ -1,0 +1,85 @@
+//! The keyboard for the launcher on X11.
+//!
+//! Its window is one that window managers leave alone (override-redirect): it stays on top
+//! and comes and goes at once, but nobody gives it the keyboard either, and what you type
+//! goes on to the app behind it. So Lamhix takes the keyboard itself, and gives it back to
+//! the window that had it, which is also where a paste has to land. On Wayland the
+//! compositor does all of this.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use gpui::Window;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{ConnectionExt, InputFocus, MapState};
+
+/// The window that had the keyboard before.
+static BEFORE: Mutex<Option<u32>> = Mutex::new(None);
+
+/// Take the keyboard for `window`, as soon as it is on the screen.
+pub fn take(window: &Window) {
+    if let Some(ours) = id(window) {
+        std::thread::spawn(move || {
+            if let Err(err) = take_for(ours) {
+                log::warn!("could not take the keyboard: {err:#}");
+            }
+        });
+    }
+}
+
+/// Before `window` closes: give the keyboard back, unless you have gone elsewhere already.
+pub fn give_back(window: &Window) {
+    let before = BEFORE.lock().unwrap_or_else(|err| err.into_inner()).take();
+    if let (Some(ours), Some(before)) = (id(window), before)
+        && let Err(err) = give_to(before, ours)
+    {
+        // The app may have closed meanwhile.
+        log::info!("could not give the keyboard back: {err:#}");
+    }
+}
+
+/// Whether `window` still has the keyboard. It is told that it lost it when a hotkey is
+/// pressed too, while X hands that key to whoever asked for it.
+pub fn still_ours(window: &Window) -> bool {
+    let focus = || -> anyhow::Result<u32> {
+        let (x, _) = x11rb::connect(None)?;
+        Ok(x.get_input_focus()?.reply()?.focus)
+    };
+    id(window).is_some_and(|ours| focus().is_ok_and(|focus| focus == ours))
+}
+
+fn id(window: &Window) -> Option<u32> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
+fn take_for(ours: u32) -> anyhow::Result<()> {
+    let (x, _) = x11rb::connect(None)?;
+    // X refuses it for a window that isn't there yet.
+    for _ in 0..50 {
+        if x.get_window_attributes(ours)?.reply()?.map_state == MapState::VIEWABLE {
+            let before = x.get_input_focus()?.reply()?.focus;
+            // 0 and 1 are no windows but "none" and "whatever is under the pointer".
+            *BEFORE.lock().unwrap_or_else(|err| err.into_inner()) =
+                (before > 1 && before != ours).then_some(before);
+            x.set_input_focus(InputFocus::POINTER_ROOT, ours, x11rb::CURRENT_TIME)?
+                .check()?;
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    anyhow::bail!("the window did not appear")
+}
+
+fn give_to(before: u32, ours: u32) -> anyhow::Result<()> {
+    let (x, _) = x11rb::connect(None)?;
+    if x.get_input_focus()?.reply()?.focus == ours {
+        x.set_input_focus(InputFocus::PARENT, before, x11rb::CURRENT_TIME)?
+            .check()?;
+        x.flush()?;
+    }
+    Ok(())
+}

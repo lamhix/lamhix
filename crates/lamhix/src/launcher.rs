@@ -681,6 +681,10 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                     }
                     if show {
                         cx.activate(true);
+                        #[cfg(all(unix, not(target_os = "macos")))]
+                        handle
+                            .update(cx, |_, window, _| crate::x11_keyboard::take(window))
+                            .ok();
                     }
                 }
                 Err(err) => log::error!("could not open launcher window: {err:#}"),
@@ -808,6 +812,10 @@ impl Launcher {
                 if window.is_window_active() {
                     this.was_active = true;
                 } else if this.was_active && this.visible {
+                    #[cfg(all(unix, not(target_os = "macos")))]
+                    if crate::x11_keyboard::still_ours(window) {
+                        return;
+                    }
                     this.hide(window, cx);
                 }
             }),
@@ -968,6 +976,8 @@ impl Launcher {
         if native::CAN_HIDE {
             native::set_visible(window, false, cx);
         } else {
+            #[cfg(all(unix, not(target_os = "macos")))]
+            crate::x11_keyboard::give_back(window);
             window.remove_window();
         }
     }

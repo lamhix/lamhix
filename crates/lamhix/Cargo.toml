@@ -64,5 +64,8 @@ windows = { workspace = true, features = [
 ] }
 tray-icon = "0.21"
 
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = "0.13"
+
 [build-dependencies]
 embed-resource = "3.0.12"

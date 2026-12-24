@@ -3610,6 +3610,7 @@ dependencies = [
  "unicode-segmentation",
  "ureq",
  "windows",
+ "x11rb",
 ]
 
 [[package]]
