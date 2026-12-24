@@ -1,0 +1,2 @@
+# GitHub counts the languages of Lamhix itself, not those of its test scripts.
+scripts/test/** linguist-vendored
