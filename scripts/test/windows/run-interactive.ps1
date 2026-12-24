@@ -4,7 +4,8 @@
 # link. Uses its own test window, and refuses to press any key unless that window is really
 # in front (keys must not land in your apps).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-interactive.ps1
-param([string]$Exe = "", [string]$Out = "")
+# -StoreOnly checks just the store and its links.
+param([string]$Exe = "", [string]$Out = "", [switch]$StoreOnly)
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
 if (-not $Out) { $Out = "$Root\target\test-shots" }
@@ -12,63 +13,66 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $log = "$Out\lamhix-interactive.log"
 $state = "$Out\testform.txt"
 Remove-Item $state -ErrorAction SilentlyContinue
+# Pins and rankings of an earlier run would move the actions of the panel.
+Remove-Item "$env:APPDATA\lamhix-test\frecency.json" -ErrorAction SilentlyContinue
 Start-Lamhix $Exe $log
-
-$form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
-for ($i = 0; $i -lt 20 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 500 }
-$handle = (Get-Process -Id $form.Id).MainWindowHandle
-[LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 300
-if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
 $script:fails = 0
 function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     if (-not $Ok) { $script:fails++ }
     "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
 }
 
-Send-Lamhix $Exe "sig" "{ENTER}"; Start-Sleep 1
-$text = (Get-Content $state | Select-Object -Skip 1) -join " "
-Result "snippet paste" ($text -like "Best regards,*Sam*") $text
+if (-not $StoreOnly) {
+    $form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
+    for ($i = 0; $i -lt 20 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 500 }
+    $handle = (Get-Process -Id $form.Id).MainWindowHandle
+    [LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 300
+    if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
+    Send-Lamhix $Exe "sig" "{ENTER}"; Start-Sleep 1
+    $text = (Get-Content $state | Select-Object -Skip 1) -join " "
+    Result "snippet paste" ($text -like "Best regards,*Sam*") $text
 
-$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-Send-Lamhix $Exe "left half" "{ENTER}"; Start-Sleep 1
-$b = (Get-Content $state -TotalCount 1) -split ","
-# The visible frame lands on the work area; the window rect includes ~7 px invisible borders.
-$left = [int]$b[0]; $width = [int]$b[2]
-Result "left half" ([math]::Abs(($left + $width) - ($wa.X + $wa.Width / 2)) -le 10) "rect $($b -join ',') work area $($wa.Width)x$($wa.Height)"
-Send-Lamhix $Exe "center third" "{ENTER}"; Start-Sleep 1
-$b = (Get-Content $state -TotalCount 1) -split ","
-Result "center third" ([math]::Abs([int]$b[0] - $wa.Width / 3) -le 10) "rect $($b -join ',')"
+    $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    Send-Lamhix $Exe "left half" "{ENTER}"; Start-Sleep 1
+    $b = (Get-Content $state -TotalCount 1) -split ","
+    # The visible frame lands on the work area; the window rect includes ~7 px invisible borders.
+    $left = [int]$b[0]; $width = [int]$b[2]
+    Result "left half" ([math]::Abs(($left + $width) - ($wa.X + $wa.Width / 2)) -le 10) "rect $($b -join ',') work area $($wa.Width)x$($wa.Height)"
+    Send-Lamhix $Exe "center third" "{ENTER}"; Start-Sleep 1
+    $b = (Get-Content $state -TotalCount 1) -split ","
+    Result "center third" ([math]::Abs([int]$b[0] - $wa.Width / 3) -le 10) "rect $($b -join ',')"
 
-Send-Lamhix $Exe "w lamhix test" "^k"
-Save-LamhixWindow "$Out\interactive-panel.png"
-Send-LamhixKeys "{DOWN}{ENTER}"; Start-Sleep 1.5
-Result "close from panel" (-not (Get-Process -Id $form.Id -ErrorAction SilentlyContinue)) "Ctrl+K, Close window"
-& $Exe hide
+    Send-Lamhix $Exe "w lamhix test" "^k"
+    Save-LamhixWindow "$Out\interactive-panel.png"
+    Send-LamhixKeys "{DOWN}{ENTER}"; Start-Sleep 1.5
+    Result "close from panel" (-not (Get-Process -Id $form.Id -ErrorAction SilentlyContinue)) "Ctrl+K, Close window"
+    & $Exe hide
 
-Send-Lamhix $Exe "timer 3s" "{ENTER}"; Start-Sleep 5
-Result "timer" ([bool](Select-String -Path $log -Pattern "timer \d+ done" -Quiet)) "a notification should have appeared"
+    Send-Lamhix $Exe "timer 3s" "{ENTER}"; Start-Sleep 5
+    Result "timer" ([bool](Select-String -Path $log -Pattern "timer \d+ done" -Quiet)) "a notification should have appeared"
 
-# Pin is the fourth action from the end: before Set hotkey, Set short name and Uninstall.
-Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
-Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide
-Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide
-$pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
-Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
-# Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,
-# Tab, text, Enter.
-Send-Lamhix $Exe "" "^,{RIGHT}{RIGHT}{RIGHT}{DOWN}{ENTER}"
-Send-LamhixKeys "tst{TAB}Hello from settings{ENTER}"; Start-Sleep -Milliseconds 600
-Save-LamhixWindow "$Out\interactive-settings.png"
-Send-LamhixKeys "{ESC}"; & $Exe hide
-$saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
-Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
-# A script command that shows its output: Enter on "greet Sam" runs the test script.
-Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
-Save-LamhixWindow "$Out\interactive-script.png"
-Send-LamhixKeys "{ESC}"; & $Exe hide
-$line = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
-$said = if ($line) { $line.Matches[0].Groups[1].Value } else { "nothing" }
-Result "script command" ($said -eq "Hello, Sam!") "output: $said; interactive-script.png shows it and مرحبا"
+    # Pin is the fourth action from the end: before Set hotkey, Set short name and Uninstall.
+    Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
+    Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide
+    Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide
+    $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
+    # Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,
+    # Tab, text, Enter.
+    Send-Lamhix $Exe "" "^,{RIGHT}{RIGHT}{RIGHT}{DOWN}{ENTER}"
+    Send-LamhixKeys "tst{TAB}Hello from settings{ENTER}"; Start-Sleep -Milliseconds 600
+    Save-LamhixWindow "$Out\interactive-settings.png"
+    Send-LamhixKeys "{ESC}"; & $Exe hide
+    $saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
+    Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+    # A script command that shows its output: Enter on "greet Sam" runs the test script.
+    Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
+    Save-LamhixWindow "$Out\interactive-script.png"
+    Send-LamhixKeys "{ESC}"; & $Exe hide
+    $line = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
+    $said = if ($line) { $line.Matches[0].Groups[1].Value } else { "nothing" }
+    Result "script command" ($said -eq "Hello, Sam!") "output: $said; interactive-script.png shows it and مرحبا"
+}
 # The store: Enter installs Notes, it works at once, and Ctrl+K, Remove takes it away again
 # but leaves what was written.
 $notes = "$Root\target\extensions\notes"

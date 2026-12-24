@@ -5,21 +5,24 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-visual.ps1
 # Output: target\test-shots\<id>.png, expectations.txt, results.tsv (the automatic checks)
 # and lamhix.log. Runs its own copy beside yours. Exit code 1 if a check failed.
-param([string]$Exe = "", [string]$Out = "")
+# -StoreOnly types only the cases of the store.
+param([string]$Exe = "", [string]$Out = "", [switch]$StoreOnly)
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
 if (-not $Out) { $Out = "$Root\target\test-shots" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = "$Out\lamhix.log"
-Start-Lamhix $Exe $log
 $expect = @()
 $results = @("id`tstatus`twant`tgot")
 $failed = 0
 # What to type, how often to look for its results (0.3 s apart), and the log to look in.
-$runs = @(@{ Cases = "$Root\scripts\test\cases.tsv"; Tries = 10; Log = $log })
+$runs = @()
+if (-not $StoreOnly) { $runs += @{ Cases = "$Root\scripts\test\cases.tsv"; Tries = 10; Log = $log } }
 if (Test-Path "$Out\store") { $runs += @{ Cases = "$Root\scripts\test\cases-store.tsv"; Tries = 35; Log = "$Out\lamhix-store.log" } }
+elseif ($StoreOnly) { throw "No $Out\store: run scripts\test\unix\store.py first." }
 foreach ($run in $runs) {
-if ($run.Log -ne $log) { Start-Lamhix $Exe $run.Log "$Out\store" }
+$more = if ($run.Log -ne $log) { "$Out\store" } else { "" }
+Start-Lamhix $Exe $run.Log $more
 foreach ($line in Get-Content -Encoding utf8 $run.Cases) {
     if (-not $line -or $line.StartsWith("#")) { continue }
     $id, $query, $want, $check = $line -split "`t", 4
@@ -49,6 +52,6 @@ $expect | Set-Content -Encoding utf8 "$Out\expectations.txt"
 $results | Set-Content -Encoding utf8 "$Out\results.tsv"
 $checked = ($results | Select-Object -Skip 1 | Where-Object { $_ -notmatch "`tLOOK`t" }).Count
 Write-Output "Checks: $($checked - $failed) of $checked passed. Screenshots in $Out; compare each with expectations.txt."
-Select-String -Path $log -Pattern "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" | Select-Object -Last 12 | ForEach-Object { $_.Line }
+Select-String -Path $runs[0].Log -Pattern "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" | Select-Object -Last 12 | ForEach-Object { $_.Line }
 Get-TestLamhix | Stop-Process -Force
 if ($failed) { exit 1 }
