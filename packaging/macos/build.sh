@@ -73,6 +73,9 @@ if $install; then
   fi
   mv "$app" "$apps/"
   echo "Lamhix $version is in Applications."
+  # `open` hands our variables on. Those of a test copy would make this one start with the
+  # test copy's data: no paired computers, no pins.
+  unset LAMHIX_INSTANCE LAMHIX_SETTINGS LAMHIX_NAME LAMHIX_BIND LAMHIX_WELCOME
   opened=false
   for _ in 1 2 3 4 5; do
     if open "$apps/Lamhix.app" 2>/dev/null; then
