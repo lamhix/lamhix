@@ -13,7 +13,9 @@ There are two kinds:
 - **[A program in any language](#a-program-in-any-language)**, which can do whatever you
   can. For something of your own that needs your files or other programs.
 
-Type `extensions` in Lamhix and press Enter: this opens the extensions folder (on
+To add one that is already there, type `store` and a space: [the store](#the-store).
+
+Type `extensions folder` in Lamhix and press Enter: this opens the extensions folder (on
 Windows `%APPDATA%\lamhix\extensions`), with an example in it the first time. Each
 folder in it is one extension. Settings › Extensions lists the ones Lamhix found and
 any it couldn't load, and why.
@@ -34,6 +36,7 @@ extensions/
 name = "Hello"                       # shown in Lamhix
 description = "Greets you"           # optional, shown under the name
 keyword = "hi"                       # one word: typing "hi " opens it
+also = ["hello", "مرحبا"]            # optional, other words that open it
 icon = "👋"                           # optional, an emoji
 main = "main.js"
 sites = ["api.example.com"]          # optional: where it may fetch from
@@ -190,6 +193,29 @@ for line in sys.stdin:
     ]
     print(json.dumps({"type": "items", "id": request["id"], "items": items}), flush=True)
 ```
+
+## The store
+
+`store` and a space in Lamhix lists extensions to add. Enter installs one, and it works at
+once; Ctrl+K (Cmd+K) removes it, and what it saved is kept in case it comes back. Before
+you install one, its row says which sites it goes to.
+
+They live in the [`extensions`](../extensions) folder of this repository and come with
+Lamhix. All are TypeScript that Lamhix runs itself, kept away from your files, and each is
+read before it is taken in. To offer yours:
+
+1. Make a folder in `extensions` with `extension.toml` and `main.ts`. The folder's name is
+   its id. `description` is short and without a full stop, and `version` starts at 1 and
+   goes up with every change.
+2. In `extensions`, run `npm install` once, then `npm run build`: it checks the types and
+   makes `main.js`. Don't change `main.js` by hand.
+3. Add the id to the list in `crates/lamhix-core/src/store.rs`, run
+   `cargo test -p lamhix-core store`, and open a pull request.
+
+What is taken in needs no account, key or tracking, names only the sites it needs, and
+leaves out code that can't be read. When a new version of Lamhix brings a new version of
+one you have, it is updated by itself, unless it goes to a site that the one you agreed to
+didn't: then the store shows **Update** and waits for you.
 
 ## When it runs
 

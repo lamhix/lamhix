@@ -196,12 +196,15 @@ Settings > Hotkeys lists them all.
   [Script commands](docs/script-commands.md).
 - **Built-in extensions:** features only some people want, off until you turn them on in
   Settings > Extensions. The first is Prayer Times (times, the Qibla and the Hijri date).
+- **The store:** type `store` and a space for extensions to add with one Enter: the weather,
+  notes, Wikipedia, Rust crates. Each says which websites it goes to, and none can reach
+  your files. Type `weather amman` before you have it, and Lamhix offers it.
 - **Your own extensions:** a folder with a small `extension.toml` and a few lines of
   JavaScript or TypeScript. Type its keyword and a space, and the results come from your
   code as you type. Lamhix runs it itself, the same on every system, and keeps it away from
   your files: it can reach only the websites it names. A program in any other language works
-  too, without those limits. Type `extensions` to open the folder, which has an example to
-  start from. See [Writing an extension](docs/extensions.md).
+  too, without those limits. Type `extensions folder` for the place they go, with an
+  example to start from. See [Writing an extension](docs/extensions.md).
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
 

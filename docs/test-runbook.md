@@ -286,10 +286,14 @@ Memory after a few minutes: about 100 MB.
     at once; with System, switching the system between light and dark (or typing `dark
     mode` in Lamhix) changes them too, while the launcher is open. Every accent colour
     tints the selected row, the cursor, matched letters and the logo.
-21. `extensions` and Enter opens the extensions folder with `hello` in it; `hi Sam`
+21. `extensions folder` and Enter opens the extensions folder with `hello` in it; `hi Sam`
     lists "Hello, Sam!", "Say it louder" changes it to capitals, and the second `lamhix`
     process that runs it is gone from the task manager once Lamhix closes. Change its
     keyword in `extension.toml`: the new one works on the next open.
+
+    `store ` lists what there is to add: Enter on Weather installs it, `weather amman`
+    shows the weather, Ctrl+K on its row in the store removes it. `weather amman` without
+    it offers **Get Weather**, and Enter there shows the weather at once.
 
 22. Updates, with a published release newer than the installed one (bump `version` in
     `Cargo.toml`, tag, publish the draft):
