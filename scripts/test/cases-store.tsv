@@ -14,3 +14,7 @@ store-mdn	mdn flexbox	Flexbox first, with how the page starts	Flexbox
 store-tldr	tldr tar	Commands with tar, each with what it does	tar c
 store-quran	quran 2:255	The verse with its marks in one line, its meaning, and a row that opens it	اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ
 store-quran-words	آية مع العسر يسرا	Two verses of Ash-Sharh, 5 and 6	مَعَ الْعُسْرِ يُسْرًا
+store-prayer	prayer 	Today's six times in Amman, the next one says "Next, in …", then the Hijri date and the Qibla	Fajr
+store-prayer-ar	صلاة العشاء	Only Isha	Isha
+store-qibla	prayer qibla	Qibla  161° S	Qibla
+store-hijri	hijri 2024-07-08	1 محرم 1446 هـ	1446

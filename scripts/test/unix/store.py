@@ -105,6 +105,28 @@ def write_a_note(extension):
     return "written, ticked, deleted"
 
 
+def pray(extension):
+    extension.search("Amman")
+    rows = [row["title"] for row in extension.enter("Amman")]
+    times = [title.split("  ")[1] for title in rows[:6]]
+    # Far from Amman, midnight on this computer's clock may fall once among them.
+    back = sum(before > after for before, after in zip(times, times[1:]))
+    if len(rows) != 11 or back > 1 or not all(re.fullmatch(r"\d\d:\d\d", time) for time in times):
+        raise RuntimeError(f"not today's six times: {rows}")
+    extension.enter("Asr: Standard")
+    extension.enter("Asr: Hanafi")
+    extension.enter("Method: Jordan")
+    extension.enter("Umm al-Qura")
+    extension.enter("Method: Umm al-Qura")
+    extension.enter("Automatic")
+    if "Method: Jordan" not in [row["title"] for row in extension.search("")]:
+        raise RuntimeError("it did not go back to the method of Amman")
+    for query, answer in (("qibla", "161° S"), ("2024-07-08", "1 محرم 1446"), ("2024-02-31", "no such date")):
+        if answer not in first(extension, query):
+            raise RuntimeError(f"{query} gives {first(extension, query)!r}")
+    return f"Fajr {times[0]}, Isha {times[5]}"
+
+
 for entry in listed["extensions"]:
     home = folder / entry["id"]
     shutil.rmtree(home, ignore_errors=True)
@@ -119,9 +141,12 @@ for entry in listed["extensions"]:
         check(f"{entry['id']} {query}".strip(), lambda: first(extension, query))
     if entry["id"] == "notes":
         check("notes, all of it", lambda: write_a_note(extension))
+    if entry["id"] == "prayer":
+        check("prayer, all of it", lambda: pray(extension))
     extension.process.stdin.close()
     check(f"{entry['id']} closes", lambda: f"exit code {extension.process.wait(5)}")
     extension.process.kill()
-    # What it saved, so that the pictures start empty.
-    (home / "storage.json").unlink(missing_ok=True)
+    # What it saved, so that the pictures start empty; the prayer times need their city.
+    if entry["id"] != "prayer":
+        (home / "storage.json").unlink(missing_ok=True)
 sys.exit(failed > 0)

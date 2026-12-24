@@ -381,7 +381,9 @@ pub fn hint(query: &str, installed: &[Plugin]) -> Option<Item> {
     let offer = store.offers.iter().find(|offer| {
         let plugin = &offer.plugin;
         offer.installed(installed).is_none()
-            && (plugin.answers_to(first) || plugins::word(&plugin.name) == typed)
+            && (plugin.answers_to(first)
+                || plugin.answers_to(&typed)
+                || plugins::word(&plugin.name) == typed)
     })?;
     let mut item = row(offer, None);
     item.title = format!("Get {}", offer.plugin.name);
@@ -607,6 +609,9 @@ mod tests {
     #[test]
     fn is_offered_when_it_fits() {
         let title = |query: &str| hint(query, &[]).map(|item| item.title);
+        // Of more than one word.
+        let prayer = title("مواعيد الصلاة");
+        assert_eq!(prayer.as_deref(), Some("Get Prayer Times"));
         assert_eq!(title("weather").as_deref(), Some("Get Weather"));
         assert_eq!(title("weather amman").as_deref(), Some("Get Weather"));
         assert_eq!(title("طقس عمان").as_deref(), Some("Get Weather"));
