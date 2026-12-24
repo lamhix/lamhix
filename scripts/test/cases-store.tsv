@@ -6,3 +6,11 @@ store-weather-ar	طقس عمان	The same, asked in Arabic	عم
 store-wikipedia	wp ada lovelace	Ada Lovelace first, each row with the book icon	Ada Lovelace
 store-crates	crate serde	serde with its version first, with the crate icon	serde
 store-notes	note buy milk	An offer to write it down	Write down
+store-dictionary	def serendipity	What it means in English, then a row that opens it in Wiktionary	fortunate discovery
+store-dictionary-ar	معنى كتاب	The meanings of the Arabic word, "book" among them	kataba
+store-github	repo terminal emulator	Repositories with their stars, and a row to copy git clone of the first	/
+store-npm	npm typescript	typescript with its version first, then npm install typescript	typescript
+store-mdn	mdn flexbox	Flexbox first, with how the page starts	Flexbox
+store-tldr	tldr tar	Commands with tar, each with what it does	tar c
+store-quran	quran 2:255	The verse with its marks in one line, its meaning, and a row that opens it	اللَّهُ لَا إِلَٰهَ إِلَّا هُوَ
+store-quran-words	آية مع العسر يسرا	Two verses of Ash-Sharh, 5 and 6	مَعَ الْعُسْرِ يُسْرًا
