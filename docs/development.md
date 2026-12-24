@@ -6,7 +6,9 @@ You need Rust (stable) and, per system:
 
 - **Windows:** the MSVC build tools and the Windows SDK. A deep checkout path can exceed
   MAX_PATH during the build: set `CARGO_TARGET_DIR` to a short path.
-- **macOS:** Xcode's command line tools.
+- **macOS:** Xcode, selected (`sudo xcode-select -s /Applications/Xcode.app`) and with its
+  licence accepted. With only its command line tools, add
+  `--features gpui_platform/runtime_shaders` to the build.
 - **Linux:** the X11/Wayland and Vulkan development packages (see `.github/workflows/ci.yml`
   for the list CI installs).
 
@@ -61,8 +63,8 @@ cargo test -p sign-release
 ```
 
 CI runs them on Windows, macOS and Linux, so code for one system only must be behind
-`#[cfg(...)]`. Trying a build by hand: [testing.md](testing.md); the full scripted and
-by-hand runs: [test-runbook.md](test-runbook.md).
+`#[cfg(...)]`. The same checks with screenshots and key presses on top, in one command:
+[testing.md](testing.md).
 
 ## Speed and memory
 

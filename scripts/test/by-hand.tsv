@@ -30,3 +30,12 @@ files	all	Type "f downloads".	Your Downloads folder is first; Enter opens it.
 devices	all	Type "connect another computer" here, and the code on another computer with Lamhix. Copy a text, a picture and a folder there.	"clip", a space and Tab shows them here, and Enter pastes each. (Text only to and from Linux.)
 autostart	all	Turn on "Start at login" in the settings, log out and in again.	Lamhix is running.
 memory	all	After using it for a while, look at its memory in Activity Monitor or the system monitor. Write the number as a note.	About 100 MB, and no processor time while it is closed.
+hide	all	Open Lamhix and click on another window.	It hides.
+right-click	all	Right-click a result.	Its actions open next to the pointer, and a click outside closes them without opening anything.
+power	all	Type "restart" and press Enter once, then Esc.	It asks for a second Enter, and Esc cancels.
+two-keys	all	{key}+K on an app, Set hotkey, press Ctrl+Alt+O (Control+Option+O on a Mac). {key}+K again, Add a second key, press W. (Not on Wayland.)	Ctrl+Alt+O and then W opens the app from anywhere, and W alone still types.
+app-actions	all	Open an app, find it in Lamhix, {key}+K, Quit completely. Then Restart on it.	It ends completely; Restart opens it again. With unsaved work it asks first.
+scripts	all	Type "open script commands folder" and press Enter, then type: hello Sam	The folder opens with two examples, and the search shows Hello, Sam!
+editor-folders	all	Type "p" and a space (with VS Code or Zed).	The folders you opened there; Enter opens one in that editor.
+new-hotkey	all	In the settings, change the hotkey that opens Lamhix. Change it back after. (Not on Wayland.)	The new one works at once from another app, and the old one no longer does.
+other-language	all	Type "2+2" in the numerals of your keyboard, such as ٢+٢.	4

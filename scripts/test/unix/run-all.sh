@@ -139,7 +139,7 @@ fi
         "$out/lamhix.log" 2>/dev/null | sed 's/^\[[^]]*\] //' | tail -12
     echo '```'
     echo
-    echo "Compare with the Windows numbers in docs/test-runbook.md. Screenshots: target/test-shots/"
+    echo "Screenshots: target/test-shots/"
     [ -d "$out/sheet" ] && echo "(all of them on target/test-shots/sheet/page*.png)."
 } >"$report"
 

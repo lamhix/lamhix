@@ -1,211 +1,86 @@
-# Testing a build by hand
+# Testing Lamhix
 
-For the full scripted run (screenshots of every case, key-press checks and the numbers to
-compare with), see [test-runbook.md](test-runbook.md).
-
-A checklist for macOS and Linux. Run all of it in one go and write down what you see in the
-report at the end: what worked, what didn't, the log, and a screenshot of the window.
-
-## 1. Build
+One command runs the checks and writes a report to `target/test-report.md`:
 
 ```sh
-git clone https://github.com/lamhix/lamhix.git && cd lamhix
-cargo test --workspace                   # all should pass
-cargo build --release -p lamhix
+bash scripts/test/unix/run-all.sh --all   # macOS, Linux
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-all.ps1
 ```
 
-Linux (Debian/Ubuntu) needs these first:
+It formats, lints, runs the tests, builds a release, runs every extension of the store, types
+the cases of `cases.tsv` into Lamhix with a screenshot of each, then presses keys. On macOS
+and Linux it first says what the computer still needs, and `--all` ends with questions about
+what only a person can judge. To have no keys pressed, leave out `--all` there and add
+`-SkipInteractive` on Windows.
 
-```sh
-sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
-  libxcb1-dev libfontconfig-dev libvulkan-dev libgtk-3-dev libxdo-dev
-```
+In the report, look at the ❌ lines first, then the 👀 ones: their results depend on the
+computer, so compare the screenshot with what the case says.
 
-Fedora: `sudo dnf install libxkbcommon-x11-devel wayland-devel libxcb-devel fontconfig-devel vulkan-loader-devel gtk3-devel libxdo-devel`.
-Arch: `sudo pacman -S libxkbcommon-x11 wayland libxcb fontconfig vulkan-icd-loader gtk3 xdotool`.
+The runs start a copy of Lamhix of their own, with its own settings and data, so the one you
+use keeps running and nothing of yours changes. Leave the keyboard and mouse alone while keys
+are pressed.
 
-## 2. Run with logs
+## What it needs
 
-```sh
-RUST_LOG=lamhix=info,lamhix_core=info ./target/release/lamhix --hidden 2> lamhix.log &
-sleep 3
-./target/release/lamhix show
-```
+- **macOS:** Screen Recording and Accessibility for the app the terminal runs in (System
+  Settings, Privacy & Security).
+- **Linux on X11:** `xdotool`, `xclip`, and `maim` or ImageMagick.
+- **Linux on Wayland:** `wtype`, `wl-clipboard`, and `grim` or `gnome-screenshot`. Apps can't
+  have hotkeys there, so those checks are skipped.
+- `python3` for the extensions and some of the key presses.
 
-Keep `lamhix.log`: it has the app count, timings, and every error.
+## A new feature comes with its check
 
-## 3. What to try
+In the same pull request, add what fits:
 
-Mark each one ✅ or ❌, with a note if ❌.
+- a unit test beside the code;
+- a line in `cases.tsv` (`cases-store.tsv` for extensions of the store): what to type, what
+  the window should show, and what the first result must contain;
+- a key-press check, for Windows and for macOS and Linux;
+- a line in `by-hand.tsv` when only a person can judge.
 
-**Start and show**
+## The scripts
 
-1. `lamhix.log` says `N apps from cache` or `scanned N apps`. Write down N and the times.
-2. The window appears centred, with rounded corners and a blurred or dark background.
-3. Hotkey: Option+Space (macOS) or Alt+Space (Linux X11). On Wayland the hotkey can't work;
-   instead bind `lamhix toggle` in your compositor (sway: `bindsym Mod4+space exec /path/to/lamhix toggle`;
-   GNOME: Settings → Keyboard → Custom Shortcuts; Hyprland: `bind = SUPER, SPACE, exec, /path/to/lamhix toggle`).
-4. Press the hotkey (or run `lamhix toggle`) ten times quickly. Does it open and close every
-   time? Write down the `request -> first frame` lines from the log (fastest and slowest).
-5. When it opens, can you type right away, without clicking?
-6. Click another window: does Lamhix hide?
-7. After hiding, does focus go back to the app you were in?
+Everything is in `scripts/test/`. Each script says at its top what it does and can be run by
+itself.
 
-**Apps**
+| macOS and Linux | |
+|---|---|
+| `unix/check-tools.sh` | What the computer still needs |
+| `unix/run-visual.sh` | The cases, with screenshots in `target/test-shots/` |
+| `unix/run-interactive.sh` | Pasting, the action panel, settings, script commands, the store, links, timers |
+| `unix/run-features.sh` | Clipboard history, hotkeys, short names, ending a program, imports, the welcome tour, copying between two computers |
+| `unix/run-by-hand.sh` | Asks through `by-hand.tsv` and goes on where you stopped |
+| `unix/store.py` | Every extension of the store, without the window (on Windows too) |
 
-8. Are the apps you have installed there? Name any that are missing.
-   `cargo run -p lamhix-core --example list_apps -- --all` lists everything it found.
-9. Do the apps show real icons? How many show only a letter?
-10. Enter opens the selected app. Alt+1 … Alt+9 open the first nine.
-11. Open the same app three times, then open Lamhix with nothing typed: is that app on top?
-12. Cmd+R / Ctrl+R rescans. Install or remove an app and check it appears/disappears.
+| Windows | |
+|---|---|
+| `windows/run-visual.ps1` | The cases, with screenshots |
+| `windows/run-interactive.ps1` | Pasting, window layouts, the action panel, settings, script commands, the store, links, timers |
+| `windows/run-clipboard.ps1` | Clipboard history with images and files |
+| `windows/run-hotkeys.ps1` | Hotkeys, short names, and text typed in the wrong layout |
+| `windows/run-devices.ps1` | Copying between computers, with two copies on this one |
+| `windows/run-transfer.ps1` | Export and import of the settings |
+| `windows/run-welcome.ps1` | The welcome tour |
+| `windows/run-workspace.ps1` | Workspaces |
+| `windows/run-screentext.ps1` | Text from the screen |
+| `windows/run-expand.ps1` | Snippet keywords typed in another window |
+| `windows/run-apps.ps1` | Quit, restart, force quit and uninstall, on an app it makes |
 
-**Search**
+## Writing key-press checks
 
-13. Type part of a name with letters missing (`vsc`, `frfx`): the right app is first and the
-    matched letters are highlighted.
-14. Wrong keyboard layout: switch to the Arabic layout and type `chrome` (or `firefox`, `brave`,
-    any installed app) as if on English keys. It should still find it. Try Russian too if you have it.
-15. Arabic words: `إعدادات`, `حاسبة`, `طرفية` (with the Arabic layout).
+- Never send keys to whatever window is in front: check first that it is the one you mean.
+  The helpers in `common.sh` and `capture.ps1` do, and stop the run otherwise.
+- After stopping Lamhix, wait a second before starting it again, or the new copy finds the
+  old one still there and hands over to it.
+- On Windows, `SendKeys` types letters without a key code, so a shortcut with a letter has to
+  be sent with `keybd_event`.
+- On macOS, send several keys in one `osascript`; one for each key arrives late.
 
-**Calculator**
+## The updater
 
-16. `(2^10 + 24) * 3` shows `3,144` on top; Enter copies it. Paste somewhere to check.
-17. `5 km to mi`, `100 c to f`, `1.5 gb to mb`, `90 min to h`.
-18. `٣ × ٤` (Arabic digits) gives 12.
-19. Typing an app name never shows a calculator row.
-
-**Commands**
-
-20. `./target/release/lamhix search "2+2"` opens with `2+2` typed.
-21. `./target/release/lamhix autostart on`, log out and back in: is Lamhix running
-    (`pgrep lamhix`)? Then `autostart off`. The file is
-    `~/Library/LaunchAgents/com.lamhix.launcher.plist` on macOS, `~/.config/autostart/lamhix.desktop` on Linux.
-22. Starting `./target/release/lamhix` a second time shows the running one instead of a second copy.
-23. Cmd+Q / Ctrl+Q quits. `pgrep lamhix` shows nothing after.
-
-**Commands, web and tools**
-
-25. `lock` → Lock Screen first. Enter locks the screen. (macOS: turns the display off, which locks
-    when a password is required after sleep.)
-26. `restart` → Enter once shows "press enter again" in orange; Esc cancels. Don't press twice
-    unless you want to restart.
-27. `قفل` and `إطفاء` find Lock Screen and Shut Down.
-28. Copy a few lines, type `tr ` and paste: Lamhix shows them as one line, and Google
-    Translate gets them as they were, also a whole page. `yt lofi` opens YouTube search. `github.com` opens the site. `rust gpui` ends with
-    "Search Google for …".
-29. `#ff8800` shows three colour rows with an orange swatch. `uuid`, `password 24`, `ip` copy.
-30. `b64 hello` → `aGVsbG8=`; `time in tokyo`; `1700000000` shows a date.
-31. `:fire` shows 🔥 first; Enter copies it. Do emoji render in colour?
-32. **Lamhix Settings** opens `settings.toml` in an editor. Change `hotkey` to `"Ctrl+Shift+Space"`,
-    save, open Lamhix once with the old key: the new key works from then on. Put
-    `[aliases]` `gh = "https://github.com"`, then type `gh`.
-33. Clipboard history (off by default on macOS and Linux): add `clipboard_history = true` to
-    settings and restart Lamhix, copy three texts, type `clip `. Enter copies the old one back.
-34. `w ` (window switcher) lists the open windows, the front one first (empty on Linux for
-    now). Enter goes to one, also a minimised one; Ctrl+K / Cmd+K, **Close window** closes
-    it. macOS: only windows of the current Space, and without Accessibility there is one row
-    that opens that setting.
-
-**Batch 3**
-
-35. `bluetooth`, `display`, `wifi`, `sound`: the Settings rows open the right page (System
-    Settings on macOS; GNOME or KDE settings on Linux).
-36. `prayer` shows six times for your city (guessed from the time zone; set `[prayer]` in settings
-    otherwise) with the next one marked. `qibla` and `hijri` answer too.
-37. `100 usd to jod` and `50 eur in try` convert (the first run needs the network). The log says
-    `exchange rates updated`.
-38. Add `[snippets]` with `sig = "Best,\nName"` and `stamp = "{datetime}"` to settings. In a text
-    editor, open Lamhix, type `sig`, Enter: the text is pasted there. macOS asks once for
-    Accessibility permission; Linux needs `xdotool` (X11) or `wtype` (Wayland). `;` lists all.
-39. `:fire` and `clip ` now paste too. Without the permission or tools the text is still copied.
-40. `timer 10s`, Enter: a notification about ten seconds later. `timer` lists running timers;
-    Enter on one cancels it.
-41. `f ` and part of a file name in your home folder (the log says `indexed N files … in …`).
-    `fo ` and part of a folder name outside it, such as one on a second disk: only folders
-    are listed, and Enter opens one.
-    Write down N and the time.
-42. `github` (or a site you bookmarked in Chrome, Brave or Edge) shows bookmarks; `b ` lists
-    only bookmarks. The log says `N bookmarks`.
-43. Ctrl+K / Cmd+K on a result opens the action panel; ↑ ↓ and Enter pick, Esc closes it.
-    On an app: **Show in folder**, **Pin to top**. Pin one, open Lamhix with nothing typed:
-    it is first with a ★. Unpin it again.
-44. `left half`, `right two thirds`, `maximize`, `center`: the window you were in moves, clear
-    of the menu bar, dock and taskbar. `next display` with two displays. On macOS the log says
-    `window moved: true`, with where it should be and where it is; try Finder, a browser and
-    a window in full screen (a notification says to leave it first). On Linux the log says
-    it is not available yet.
-
-44a. `export settings`, save the file, take it to another computer (a Mac's file to Windows
-    and back too) and `import settings` there: it lists what is in the file, Enter brings
-    it in. Snippets, colours, scripts and the hotkeys of apps both computers have work at
-    once; the last row says where what was replaced is kept.
-43b. Ctrl+K / Cmd+K on an app that runs: **Quit completely** also ends one that hides beside
-    the clock; with unsaved work it asks, and stays open if you cancel. **Restart** opens it
-    again. **Force quit** and **Uninstall…** (**Move to Trash** on a Mac) ask for a second
-    Enter; ↓ or Esc takes it back. Windows: **Run as administrator** brings up Windows'
-    question, and No does nothing. Neither quitting nor uninstalling shows for File Explorer,
-    the Finder and other parts of the system.
-44b. Windows and macOS: put a browser, an editor with a project and a folder side by side,
-    type `ws work`, Enter. Close one, move another, minimise the third, then type `work`,
-    Enter: all three come back in their places, and windows that aren't in it stay as they
-    were. Open Lamhix right after: it stays in front. With two displays, each window returns
-    to its own. Ctrl+K / Cmd+K on it: rename it, give it a hotkey, delete it. On a Mac
-    without the Accessibility permission, `ws ` offers to open that page of the settings.
-
-**Batch 4**
-
-45. Find an app, Ctrl+K / Cmd+K, **Set hotkey…**, press Ctrl+Alt+Y (Control+Option+Y). Close
-    Lamhix and press it: the app opens. Settings > Hotkeys lists it; remove it there.
-    Set Ctrl+Alt+O on another one: it is saved at once. Ctrl+K / Cmd+K, **Add a second
-    key…**, press W. Setting Ctrl+Alt+O on a third app now asks for its second key at once. In another app
-    Ctrl+Alt+O then W opens it, and W alone still types w, also two seconds after
-    Ctrl+Alt+O.
-46. **Set short name…** on another app: type `zz`, Enter. Typing `zz` puts it first.
-47. Give **Fix Wrong Keyboard Layout** a hotkey. In a text editor type `hgsghl` with the
-    English keyboard on, select it, press the hotkey: it turns into السلام. Select that and
-    press again: `hgsbl` (G then H types the same as B). Then paste somewhere: what you had
-    copied before is still there. macOS needs Accessibility, X11 `xclip` or `xsel`, Wayland
-    `wl-paste`. The Arabic keyboard meant is Windows' (on macOS, "Arabic – PC").
-48. Clipboard history on: copy some text, a picture from a web page (not on Linux) and a file.
-    `clip ` lists all three with a preview beside the list. Enter pastes the picture into a
-    chat or document, and the file into a folder. Ctrl+K / Cmd+K: **Pin to top** keeps one
-    first, even after **Clear Clipboard History**; **Delete from history** removes it.
-    `clip image` lists only pictures.
-49. Two computers on one network, best a Windows PC and a Mac. On one, **Connect Another
-    Computer** and Enter shows a code; type it on the other (**Type a code**). Allow what
-    Windows and macOS ask about the network. Both show the other with a green dot.
-    - Copy text on each: `clip ` and Tab shows it on the other within a second or two, and
-      Ctrl+V there still pastes that computer's own last copy.
-    - **Paste from Other Computer** with a hotkey pastes in an editor; the clipboard is as
-      before.
-    - Copy a screenshot: it arrives by itself, and Enter pastes it in a chat or document.
-    - Copy a file and a folder: their names arrive, and Enter pastes them into a folder. Do
-      it with one of a few GB too: the row says how far it is, Enter there stops it, and
-      once it is there a notification says so and Ctrl+V / Cmd+V pastes it. Turn the Wi-Fi
-      off for a few seconds in the middle: it goes on. A program copied from a Mac to a Mac
-      still runs, and names in Arabic stay as they are.
-    - Copy a password from a password manager: it does not arrive. Nor does anything from an
-      app named in **Never from these apps**, or while sharing is paused.
-    - Put one to sleep, copy on the other, wake it: the text arrives. Move both to another
-      network: they find each other again.
-    - **Remove** on one: it is gone on both, with its copies.
-
-**Resources**
-
-24. Memory after a few minutes: `ps -o rss= -p $(pgrep lamhix)` (in KB).
-
-## 4. Report
-
-```
-OS and version:            (e.g. macOS 15.2 M2 / Ubuntu 24.04 GNOME Wayland / Arch sway)
-Display server (Linux):    X11 or Wayland, which compositor
-cargo test:                pass / fail (paste failures)
-Checklist:                 1 ✅  2 ✅  3 ❌ (note) ...
-Apps found / time:
-Open time (fastest/slowest):
-Memory:
-Missing apps or icons:
-```
-
-Attach `lamhix.log` and one screenshot of the open window with a search typed.
+`LAMHIX_UPDATE_API` points Lamhix at a stand-in server that has `releases/latest`, the files,
+`SHA256SUMS` and its signature. It must install only a newer release whose signature and
+checksums are right. The welcome tour shows in a test copy with `LAMHIX_WELCOME=1`.
