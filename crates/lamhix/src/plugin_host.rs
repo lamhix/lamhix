@@ -10,13 +10,15 @@ use std::time::SystemTime;
 
 use gpui::{App, Global};
 use lamhix_core::plugins::{self, Plugin, Program, Reply, Request};
+use lamhix_core::store;
 
 /// `lamhix --extension <folder>` runs an extension written in JavaScript (`lamhix_js`).
 pub const EXTENSION: &str = "--extension";
 
 struct Plugins {
     dir: Option<PathBuf>,
-    signature: Vec<(PathBuf, Option<SystemTime>)>,
+    /// The manifests the list was read from; `None` to read them again.
+    signature: Option<Vec<(PathBuf, Option<SystemTime>)>>,
     list: Vec<Plugin>,
     problems: Vec<String>,
 }
@@ -26,10 +28,40 @@ pub fn init(cx: &mut App) {
     let dir = crate::config::path(cx).and_then(|path| plugins::dir_for(&path));
     cx.set_global(Plugins {
         dir,
-        signature: Vec::new(),
+        signature: None,
         list: Vec::new(),
         problems: Vec::new(),
     });
+    reload_if_changed(cx);
+    for id in store::updates(list(cx)) {
+        match install(id, cx) {
+            Ok(()) => log::info!("extension {id} is up to date again"),
+            Err(err) => log::warn!("could not update extension {id}: {err:#}"),
+        }
+    }
+}
+
+/// Install the store's extension `id`, or its newer version.
+pub fn install(id: &str, cx: &mut App) -> anyhow::Result<()> {
+    let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
+    store::install(id, &dir, list(cx))?;
+    log::info!("extension {id} installed");
+    reload(cx);
+    Ok(())
+}
+
+/// Remove the extension `id`, which came from the store.
+pub fn remove(id: &str, cx: &mut App) -> anyhow::Result<()> {
+    let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
+    store::remove(id, &dir)?;
+    log::info!("extension {id} removed");
+    reload(cx);
+    Ok(())
+}
+
+/// Read the folder again whatever the times of its files say.
+fn reload(cx: &mut App) {
+    cx.global_mut::<Plugins>().signature = None;
     reload_if_changed(cx);
 }
 
@@ -55,7 +87,7 @@ pub fn reload_if_changed(cx: &mut App) {
     let Some(dir) = state.dir.clone() else {
         return;
     };
-    let signature = signature(&dir);
+    let signature = Some(signature(&dir));
     if signature == state.signature {
         return;
     }

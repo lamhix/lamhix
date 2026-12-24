@@ -59,6 +59,9 @@ pub enum Action {
     ForceQuit(Box<AppEntry>),
     RunAsAdmin(Box<AppEntry>),
     Uninstall(Box<AppEntry>, crate::uninstall::Uninstall),
+    /// Install the extension with this id from the store, or its newer version.
+    InstallExtension(String),
+    RemoveExtension(String),
     /// Ask a running extension to do one of its actions.
     Plugin {
         plugin: String,
@@ -86,7 +89,8 @@ impl Action {
             Self::Forget(_) => "reset",
             Self::CloseWindow(_) => "close",
             Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
-            Self::RemoveHotkey(_) => "remove",
+            Self::RemoveHotkey(_) | Self::RemoveExtension(_) => "remove",
+            Self::InstallExtension(_) => "install",
             Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
             Self::Kill(..) => "end",
             Self::Quit(_) => "quit",

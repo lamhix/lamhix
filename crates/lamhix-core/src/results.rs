@@ -113,6 +113,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::projects::PREFIX,
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
+        crate::store::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -188,17 +189,21 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     ) {
         return items;
     }
+    if let Some(items) = crate::store::search(query, sources.plugins) {
+        return items;
+    }
     let latest_clip = sources.latest_text();
     if let Some(items) = crate::snippets::browse(searcher, query, sources.snippets, latest_clip) {
         return items;
     }
 
+    let (extensions, more_extensions) = crate::plugins::entries(query, sources.plugins);
     // An explicit site prefix ("yt lofi") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
         .chain(web::translate(typed))
         .chain(crate::settings::alias_items(typed, sources.aliases))
-        .chain(crate::plugins::entries(query, sources.plugins))
+        .chain(extensions)
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))
         .chain(crate::script_commands::with_argument(
             typed,
@@ -287,6 +292,10 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
+    // In sight, but not before what the letters find among your apps.
+    let below = items.len().min(3);
+    let hint = crate::store::hint(query, sources.plugins);
+    items.splice(below..below, more_extensions.into_iter().chain(hint));
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }
@@ -331,6 +340,20 @@ pub(crate) mod tests {
             .into_iter()
             .map(|item| item.title)
             .collect()
+    }
+
+    #[test]
+    fn the_store_stays_behind_your_apps() {
+        let found = titles("note", &[app("Notepad"), app("OneNote")]);
+        assert!(found[0].contains("Note") && !found[0].starts_with("Get"));
+        assert!(found[..4].contains(&"Get Notes".to_string()), "{found:?}");
+        assert_eq!(titles("weather amman", &[])[0], "Get Weather");
+        assert_eq!(titles("store", &[])[0], "Extension Store");
+        assert_eq!(
+            titles("extensions folder", &[])[0],
+            "Open Extensions Folder"
+        );
+        assert_eq!(titles("متجر", &[])[0], "Extension Store");
     }
 
     #[test]

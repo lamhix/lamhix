@@ -1736,6 +1736,28 @@ impl Launcher {
                 self.refresh_in_place(cx);
                 return;
             }
+            Action::InstallExtension(id) => {
+                if let Err(err) = plugin_host::install(id, cx) {
+                    failed(format!("Could not install {}", item.title), &err);
+                    return;
+                }
+                let typed = self.input.read(cx).text().trim().to_owned();
+                if item.kind == "Store" && !typed.contains(' ') {
+                    // Found by what it is for: go on with that.
+                    self.input
+                        .update(cx, |input, cx| input.set_text(&format!("{typed} "), cx));
+                } else {
+                    self.refresh_in_place(cx);
+                }
+                return;
+            }
+            Action::RemoveExtension(id) => {
+                if let Err(err) = plugin_host::remove(id, cx) {
+                    failed(format!("Could not remove {}", item.title), &err);
+                }
+                self.refresh_in_place(cx);
+                return;
+            }
             Action::CloseWindow(id) => {
                 native::close_window(*id);
                 self.windows.retain(|w| w.id != *id);

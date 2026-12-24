@@ -86,6 +86,17 @@ pub fn for_item(
         Action::Focus(id) => actions.push(("Close window".into(), Action::CloseWindow(*id))),
         _ => {}
     }
+    // From the store, in its list or in a search.
+    let extension = match item.kind {
+        "Installed" | "Update" => item.id.strip_prefix("store:"),
+        _ => None,
+    };
+    if let Some(id) = extension {
+        actions.push((
+            "Remove (what it saved stays)".into(),
+            Action::RemoveExtension(id.into()),
+        ));
+    }
     if item.id.starts_with("clip:") {
         let pin = if item.pinned { "Unpin" } else { "Pin to top" };
         actions.push((pin.into(), Action::PinClip(item.id.clone(), !item.pinned)));

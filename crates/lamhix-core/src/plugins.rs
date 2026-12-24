@@ -7,6 +7,7 @@
 //! name = "Hello"                     # shown in Lamhix
 //! description = "Greets you"         # optional
 //! keyword = "hi"                     # typing "hi " opens it
+//! also = ["مرحبا"]                   # optional: other words that open it
 //! icon = "👋"                         # optional emoji
 //!
 //! main = "main.js"                   # JavaScript, kept away from the computer
@@ -46,8 +47,30 @@ pub struct Plugin {
     pub name: String,
     pub description: Option<String>,
     pub keyword: String,
+    /// Other words that open it, such as the keyword in another language.
+    pub also: Vec<String>,
     pub icon: Option<String>,
+    /// Counted up with each change to one in the store; 0 when it doesn't say.
+    pub version: u32,
+    /// Lamhix installed it ([`crate::store`]).
+    pub from_store: bool,
     pub run: Program,
+}
+
+/// A word or name as it is compared: without case, and Arabic in one spelling.
+pub(crate) fn word(text: &str) -> String {
+    crate::layouts::normalize_arabic(&text.trim().to_lowercase())
+}
+
+impl Plugin {
+    /// Whether typing this word (see [`word`]) and a space opens it.
+    pub(crate) fn answers_to(&self, typed: &str) -> bool {
+        self.keyword == typed || self.also.iter().any(|also| word(also) == typed)
+    }
+
+    pub(crate) fn glyph(&self) -> Glyph {
+        Glyph::Text(self.icon.clone().unwrap_or_else(|| "◆".into()))
+    }
 }
 
 /// How an extension runs.
@@ -101,7 +124,11 @@ struct Manifest {
     name: String,
     description: Option<String>,
     keyword: String,
+    #[serde(default)]
+    also: Vec<String>,
     icon: Option<String>,
+    #[serde(default)]
+    version: u32,
     run: Option<Vec<String>>,
     run_windows: Option<Vec<String>>,
     run_macos: Option<Vec<String>>,
@@ -128,9 +155,15 @@ const EXAMPLE: [(&str, &str); 3] = [
     ("lamhix.d.ts", include_str!("plugins/hello/lamhix.d.ts")),
 ];
 
-/// Make the folder, with the example extension in it the first time.
+/// Make the folder, with the example extension in it while there is none of the user's own.
 pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
-    if dir.exists() {
+    let own = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .any(|path| path.join("extension.toml").is_file() && !crate::store::brought(&path));
+    if own {
         return Ok(());
     }
     let hello = dir.join("hello");
@@ -144,7 +177,12 @@ pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
 /// Read one extension's folder.
 pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
     let text = std::fs::read_to_string(dir.join("extension.toml"))?;
-    let manifest: Manifest = toml::from_str(&text)?;
+    parse(dir, &text)
+}
+
+/// The extension in `dir` whose `extension.toml` is `text`.
+pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
+    let manifest: Manifest = toml::from_str(text)?;
     let specific = if cfg!(windows) {
         manifest.run_windows
     } else if cfg!(target_os = "macos") {
@@ -174,7 +212,10 @@ pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
         name: manifest.name,
         description: manifest.description,
         keyword,
+        also: manifest.also,
         icon: manifest.icon,
+        version: manifest.version,
+        from_store: crate::store::brought(dir),
         run,
     })
 }
@@ -218,35 +259,44 @@ pub fn discover(dir: &Path) -> (Vec<Plugin>, Vec<String>) {
 pub fn mode<'a>(query: &'a str, plugins: &'a [Plugin]) -> Option<(&'a Plugin, &'a str)> {
     let query = query.trim_start();
     let (word, rest) = query.split_once(' ')?;
-    let plugin = plugins.iter().find(|p| p.keyword == word.to_lowercase())?;
+    let plugin = {
+        let typed = self::word(word);
+        // Its own keyword before what another also answers to.
+        let own = plugins.iter().find(|p| p.keyword == typed);
+        own.or_else(|| plugins.iter().find(|p| p.answers_to(&typed)))?
+    };
     Some((plugin, rest.trim_start()))
 }
 
-/// Rows that open extensions, for a normal search: those whose name or keyword starts
-/// with what was typed.
-pub fn entries(query: &str, plugins: &[Plugin]) -> Vec<Item> {
-    let q = query.trim().to_lowercase();
+/// Rows that open extensions, for a normal search: those whose name or keyword is what was
+/// typed, and those where it only starts with it.
+pub fn entries(query: &str, plugins: &[Plugin]) -> (Vec<Item>, Vec<Item>) {
+    let q = word(query);
     if q.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
-    plugins
+    let fits = |text: &String| word(text).starts_with(&q);
+    let rows = plugins
         .iter()
-        .filter(|p| p.keyword.starts_with(&q) || p.name.to_lowercase().starts_with(&q))
+        .filter(|p| fits(&p.keyword) || fits(&p.name) || p.also.iter().any(fits))
         .map(|p| {
             let subtitle = match &p.description {
                 Some(description) => format!("{description}. Or type {} and a space", p.keyword),
                 None => format!("Type {} and a space", p.keyword),
             };
-            Item::new(
+            let item = Item::new(
                 format!("plugin:{}", p.id),
                 &p.name,
                 Action::SetQuery(format!("{} ", p.keyword)),
             )
             .subtitle(subtitle)
             .kind("Extension")
-            .glyph(Glyph::Text(p.icon.clone().unwrap_or_else(|| "◆".into())))
-        })
-        .collect()
+            .glyph(p.glyph());
+            (p.answers_to(&q) || word(&p.name) == q, item)
+        });
+    let (exact, others): (Vec<_>, Vec<_>) = rows.partition(|(exact, _)| *exact);
+    let items = |rows: Vec<(bool, Item)>| rows.into_iter().map(|(_, item)| item).collect();
+    (items(exact), items(others))
 }
 
 /// A request to an extension.
@@ -391,6 +441,7 @@ fn reserved() -> Vec<&'static str> {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::projects::PREFIX,
+        crate::store::PREFIX,
         "timer",
     ]
 }
@@ -458,8 +509,9 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
         assert!(mode("hi", &plugins).is_none());
         assert!(mode("high", &plugins).is_none());
 
-        let rows = entries("hel", &plugins);
-        assert_eq!(rows.len(), 1);
+        let (exact, rows) = entries("hel", &plugins);
+        assert_eq!((exact.len(), rows.len()), (0, 1));
+        assert_eq!(entries("Hello", &plugins).0.len(), 1);
         assert_eq!(rows[0].action, Action::SetQuery("hi ".into()));
     }
 
@@ -505,7 +557,10 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             name: "X".into(),
             description: None,
             keyword: "x".into(),
+            also: Vec::new(),
             icon: None,
+            version: 0,
+            from_store: false,
             run: Program::Script(Script {
                 main: "main.js".into(),
                 sites: Vec::new(),
@@ -584,7 +639,10 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             name: "Hello".into(),
             description: None,
             keyword: "hi".into(),
+            also: Vec::new(),
             icon: None,
+            version: 0,
+            from_store: false,
             run: Program::Command(vec!["x".into()]),
         };
         let rows: Vec<Item> = items

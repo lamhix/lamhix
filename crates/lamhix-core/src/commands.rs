@@ -506,6 +506,21 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: "mode:store",
+        title: "Extension Store",
+        subtitle: "Weather, notes and more to add. Or type store and a space",
+        keywords: &[
+            "store",
+            "extensions",
+            "plugins",
+            "install extension",
+            "marketplace",
+        ],
+        glyph: "◆",
+        target: Target::Mode(crate::store::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "cmd:extensions",
         title: "Open Extensions Folder",
         subtitle: "Each folder in it is an extension you installed",
