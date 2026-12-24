@@ -315,6 +315,13 @@ mod tests {
     }
 
     #[test]
+    fn what_it_no_longer_knows_is_left_alone() {
+        let old = "theme = \"dark\"\n[extensions]\nprayer = true\n[prayer]\ncity = \"Amman\"\n";
+        let (settings, error) = Settings::parse(old);
+        assert_eq!((settings.theme.as_str(), error), ("dark", None));
+    }
+
+    #[test]
     fn partial_files_keep_other_defaults() {
         let (settings, error) =
             Settings::parse("search_engine = \"ddg\"\n[aliases]\ngh = \"https://github.com\"\n");
