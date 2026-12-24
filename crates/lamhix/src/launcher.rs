@@ -264,7 +264,6 @@ pub fn show_settings(cx: &mut App) {
     }
 }
 
-/// Hide the launcher if it is showing.
 /// Whether the launcher window is on screen.
 pub fn is_visible(cx: &App) -> bool {
     cx.try_global::<LauncherWindow>()
@@ -273,6 +272,7 @@ pub fn is_visible(cx: &App) -> bool {
         .is_some_and(|launcher| launcher.visible)
 }
 
+/// Hide the launcher if it is showing.
 pub fn hide(cx: &mut App) {
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
         handle
