@@ -1550,12 +1550,19 @@ impl Launcher {
         self.panel = None;
         self.armed = None;
         let view = cx.new(|cx| SettingsView::new(at, window, cx));
-        let closed = cx.subscribe_in(&view, window, |this, _, _: &SettingsClose, window, cx| {
-            this.settings = None;
-            // Settings may have changed what searches find (an extension, a snippet).
-            this.refresh(cx);
-            window.focus(&this.input.focus_handle(cx), cx);
-        });
+        let closed = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, close: &SettingsClose, window, cx| {
+                this.settings = None;
+                if let Some(query) = close.0 {
+                    this.input.update(cx, |input, cx| input.set_text(query, cx));
+                }
+                // Settings may have changed what searches find (an extension, a snippet).
+                this.refresh(cx);
+                window.focus(&this.input.focus_handle(cx), cx);
+            },
+        );
         self.settings = Some((view, closed));
         log::info!("settings opened");
         cx.notify();

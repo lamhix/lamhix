@@ -44,7 +44,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// Asks the launcher to go back to searching.
-pub struct Close;
+pub struct Close(pub Option<&'static str>);
 
 #[derive(Clone)]
 enum Row {
@@ -68,6 +68,8 @@ enum Row {
     NotFrom(String),
     /// The scripts folder: how many commands it has, and a way to open it.
     Scripts,
+    /// The way to the store.
+    Store,
     /// The extensions folder: what is installed, and a way to open it.
     Installed,
 }
@@ -284,6 +286,7 @@ impl SettingsView {
                         );
                     }
                 }
+                rows.push(Row::Store);
                 rows.push(Row::Installed);
                 rows.push(Row::Scripts);
                 rows
@@ -404,7 +407,7 @@ impl SettingsView {
         } else if self.editor.take().is_some() || self.line.take().is_some() {
             window.focus(&self.focus, cx);
         } else {
-            cx.emit(Close);
+            cx.emit(Close(None));
         }
         cx.notify();
     }
@@ -491,6 +494,7 @@ impl SettingsView {
                 }
                 cx.notify();
             }
+            Row::Store => cx.emit(Close(Some(lamhix_core::store::PREFIX))),
             Row::Installed => {
                 if let Err(err) = crate::plugin_host::open_dir(cx) {
                     log::error!("could not open the extensions folder: {err:#}");
@@ -1234,6 +1238,37 @@ impl SettingsView {
                 .child(div().text_color(rgb(theme::get().muted)).child("Open folder ↗"))
                 .into_any_element()
             }
+            Row::Store => base
+                .child(
+                    div()
+                        .size(px(32.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(theme::get().tile))
+                        .text_color(rgb(theme::get().accent))
+                        .child("+"),
+                )
+                .child(label_block(
+                    "Extension store",
+                    format!(
+                        "{} to add with one Enter. Or type {} and a space.",
+                        lamhix_core::store::offers()
+                            .iter()
+                            .map(|offer| offer.plugin.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        lamhix_core::store::PREFIX.trim_end(),
+                    ),
+                ))
+                .child(
+                    div()
+                        .text_color(rgb(theme::get().muted))
+                        .child("Open store →"),
+                )
+                .into_any_element(),
             Row::Installed => {
                 let installed = crate::plugin_host::list(cx);
                 let names: Vec<String> = installed
@@ -1644,7 +1679,7 @@ impl Render for SettingsView {
                     .rounded(px(8.))
                     .cursor_pointer()
                     .hover(|b| b.bg(rgba(theme::get().hover)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close)))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close(None))))
                     .child(
                         svg()
                             .path(crate::assets::BACK_ICON)
