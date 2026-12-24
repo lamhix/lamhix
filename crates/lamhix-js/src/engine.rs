@@ -549,11 +549,9 @@ mod tests {
                 "try { while (true) {} } catch {} finally { while (true) {} }",
                 pause,
             ),
-            // Each waits for the next, and all of them are kept.
-            (
-                "const f = () => Promise.resolve().then(f); await f();",
-                "no answer",
-            ),
+            // Each waits for the next, and all of them are kept: the memory or the time runs
+            // out, whichever is first on this computer.
+            ("const f = () => Promise.resolve().then(f); await f();", ""),
             ("await new Promise(() => {});", "no answer"),
         ];
         let talks = endless.map(|(body, expected)| {
@@ -658,11 +656,17 @@ mod tests {
     #[test]
     fn an_old_answer_may_come_late() {
         let talk = Talk::new(
-            "export const search = (q) => new Promise((done) =>
-               setTimeout(() => done([{ title: q }]), q === 'slow' ? 200 : 0));",
+            "let quick = false;
+             export const search = (q) => new Promise((done) => {
+               const wait = () => quick ? done([{ title: q }]) : setTimeout(wait, 5);
+               quick = q !== 'slow';
+               console.log('began');
+               wait();
+             });",
         );
         talk.search(1, "slow");
-        std::thread::sleep(Duration::from_millis(50));
+        // Not before it began, or only the second would count.
+        talk.logged.recv_timeout(Duration::from_secs(20)).unwrap();
         talk.search(2, "quick");
         assert_eq!([talk.answer().id(), talk.answer().id()], [2, 1]);
         talk.search(3, "again");
