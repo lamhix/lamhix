@@ -18,6 +18,9 @@ mkdir -p "$bin" "$data/applications" "$data/icons/hicolor/256x256/apps"
 install -m 755 "$here/lamhix" "$bin/lamhix"
 install -m 644 "$here/lamhix.desktop" "$data/applications/lamhix.desktop"
 install -m 644 "$here/lamhix.png" "$data/icons/hicolor/256x256/apps/lamhix.png"
+# The Install buttons of the extension store open lamhix:// links.
+update-desktop-database "$data/applications" 2>/dev/null || true
+xdg-mime default lamhix.desktop x-scheme-handler/lamhix 2>/dev/null || true
 # An update (LAMHIX_UPDATING) leaves start-at-login as you set it.
 [ -n "$LAMHIX_UPDATING" ] || "$bin/lamhix" autostart on >/dev/null 2>&1 || true
 echo "Lamhix installed in $bin. It starts when you sign in; run 'lamhix' to start it now."

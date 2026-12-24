@@ -305,7 +305,7 @@ pub fn search(query: &str, installed: &[Plugin]) -> Option<Vec<Item>> {
         .iter()
         .filter(|offer| {
             let plugin = &offer.plugin;
-            let all = [&plugin.name, &plugin.keyword]
+            let all = [&plugin.id, &plugin.name, &plugin.keyword]
                 .into_iter()
                 .chain(&plugin.also)
                 .chain(&plugin.description);
@@ -313,11 +313,13 @@ pub fn search(query: &str, installed: &[Plugin]) -> Option<Vec<Item>> {
         })
         .map(|offer| row(offer, offer.installed(installed)))
         .collect();
-    // What there is to do goes first.
+    // The one a link asked for by its id, then what there is to do.
+    let asked = format!("store:{words}");
     rows.sort_by_key(|row| match row.kind {
-        "Update" => 0,
-        "Get" => 1,
-        _ => 2,
+        _ if row.id == asked => 0,
+        "Update" => 1,
+        "Get" => 2,
+        _ => 3,
     });
     if rows.is_empty() {
         rows.push(
@@ -517,6 +519,15 @@ mod tests {
         assert!(remove("weather", &dir).is_err());
         assert!(install("nothing", &dir, &[]).is_err());
         assert!(install("../weather", &dir, &[]).is_err());
+    }
+
+    #[test]
+    fn finds_one_by_its_id() {
+        for offer in current().offers() {
+            let id = &offer.plugin.id;
+            let rows = search(&format!("store {id}"), &[]).unwrap();
+            assert_eq!(rows[0].id, format!("store:{id}"));
+        }
     }
 
     #[test]

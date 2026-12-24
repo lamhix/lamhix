@@ -84,6 +84,14 @@ pub fn send(command: Command) -> bool {
     let Ok(mut stream) = Stream::connect(name) else {
         return false;
     };
+    // The one that runs may put its window in front only if this one, which the user has
+    // just started, lets it.
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+        // SAFETY: takes a number, and only fails when this one may not either.
+        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    }
     stream
         .write_all(format!("{}\n", command.to_line()).as_bytes())
         .is_ok()

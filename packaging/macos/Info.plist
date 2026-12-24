@@ -26,6 +26,18 @@
     <!-- Asked once, when you connect another computer. -->
     <key>NSLocalNetworkUsageDescription</key>
     <string>Lamhix uses your network to pass what you copy between the computers you connect.</string>
+    <!-- The Install buttons of the extension store open lamhix:// links. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.lamhix.launcher</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>lamhix</string>
+            </array>
+        </dict>
+    </array>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

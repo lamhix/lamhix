@@ -47,6 +47,10 @@ Name: "{userprograms}\Lamhix"; Filename: "{app}\lamhix.exe"
 [Registry]
 ; The same value Lamhix's own "Start at login" switch writes, so the two agree.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lamhix"; ValueData: """{app}\lamhix.exe"" --hidden"; Flags: uninsdeletevalue; Tasks: autostart
+; The Install buttons of the extension store open lamhix:// links.
+Root: HKCU; Subkey: "Software\Classes\lamhix"; ValueType: string; ValueData: "URL:Lamhix"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\lamhix"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\lamhix\shell\open\command"; ValueType: string; ValueData: """{app}\lamhix.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\lamhix.exe"; Description: "Open Lamhix now (then press Alt+Space any time)"; Flags: nowait postinstall skipifsilent

@@ -28,6 +28,7 @@ mod fix_layout;
 mod hotkey;
 mod ipc;
 mod launcher;
+mod links;
 #[cfg(target_os = "macos")]
 mod mac_apps;
 #[cfg(target_os = "macos")]
@@ -75,6 +76,14 @@ fn main() {
     .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    // Opened by a link. Only the link counts: nothing a website puts after it.
+    let link = args.first().and_then(|arg| links::search_for(arg));
+    let args = if link.is_some() { Vec::new() } else { args };
+    if let Some(search) = &link
+        && ipc::send(ipc::Command::Search(search.clone()))
+    {
+        return;
+    }
     if let Some(command) = ipc::Command::parse(&args.join(" ")) {
         let update = command == ipc::Command::Update;
         if ipc::send(command) {
@@ -119,58 +128,75 @@ fn main() {
         log::warn!("{} may be open to others: {err}", dir.display());
     }
 
-    gpui_platform::application()
+    let app = gpui_platform::application()
         .with_assets(assets::Assets)
-        .with_quit_mode(QuitMode::Explicit)
-        .run(move |cx: &mut App| {
-            // A launcher lives in the background: no Dock icon, no place in Cmd+Tab. GPUI
-            // makes every windowed app a regular one, whatever Info.plist's LSUIElement says.
-            #[cfg(target_os = "macos")]
-            cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
-            text_input::bind_keys(cx);
-            launcher::bind_keys(cx);
-            settings_view::bind_keys(cx);
-            welcome_view::bind_keys(cx);
-            config::init(cx);
-            theme::apply(cx);
-            catalog::init(cx);
-            let settings = config::get(cx).clone();
-            clipboard_watch::init(
-                settings
-                    .clipboard_history
-                    .unwrap_or(clipboard_watch::DEFAULT_ENABLED),
-                cx,
-            );
-            if bench.is_none() {
-                devices::init(cx);
-                hotkey::init(cx);
-                expander::init(cx);
+        .with_quit_mode(QuitMode::Explicit);
+    // macOS hands links to the app itself, running or just started.
+    let (opened, links) = async_channel::unbounded();
+    app.on_open_urls(move |urls| {
+        for search in urls.iter().filter_map(|url| links::search_for(url)) {
+            opened.try_send(search).ok();
+        }
+    });
+    app.run(move |cx: &mut App| {
+        // A launcher lives in the background: no Dock icon, no place in Cmd+Tab. GPUI
+        // makes every windowed app a regular one, whatever Info.plist's LSUIElement says.
+        #[cfg(target_os = "macos")]
+        cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
+        text_input::bind_keys(cx);
+        launcher::bind_keys(cx);
+        settings_view::bind_keys(cx);
+        welcome_view::bind_keys(cx);
+        config::init(cx);
+        theme::apply(cx);
+        catalog::init(cx);
+        let settings = config::get(cx).clone();
+        clipboard_watch::init(
+            settings
+                .clipboard_history
+                .unwrap_or(clipboard_watch::DEFAULT_ENABLED),
+            cx,
+        );
+        if bench.is_none() {
+            devices::init(cx);
+            hotkey::init(cx);
+            expander::init(cx);
+        }
+        rates::init(cx);
+        file_index::init(cx);
+        bookmarks::init(cx);
+        projects::init(cx);
+        script_runner::init(cx);
+        plugin_host::init(cx);
+        if let Some(out) = bench.clone() {
+            bench::run(started, out, cx);
+            return;
+        }
+        ipc::serve(cx);
+        tray::init(cx);
+        updater::init(cx);
+        store_list::init(cx);
+        links::register();
+        if updated {
+            updater::announce_updated();
+        }
+        welcome_view::init(intro, cx);
+        // A new install opens on the tour, even when started in the background.
+        if start_hidden && intro != lamhix_core::welcome::Intro::Tour {
+            launcher::prewarm(cx);
+        } else {
+            launcher::toggle(started, cx);
+        }
+        if let Some(search) = link {
+            launcher::search(search, started, cx);
+        }
+        cx.spawn(async move |cx| {
+            while let Ok(search) = links.recv().await {
+                cx.update(|cx| launcher::search(search, Instant::now(), cx));
             }
-            rates::init(cx);
-            file_index::init(cx);
-            bookmarks::init(cx);
-            projects::init(cx);
-            script_runner::init(cx);
-            plugin_host::init(cx);
-            if let Some(out) = bench.clone() {
-                bench::run(started, out, cx);
-                return;
-            }
-            ipc::serve(cx);
-            tray::init(cx);
-            updater::init(cx);
-            store_list::init(cx);
-            if updated {
-                updater::announce_updated();
-            }
-            welcome_view::init(intro, cx);
-            // A new install opens on the tour, even when started in the background.
-            if start_hidden && intro != lamhix_core::welcome::Intro::Tour {
-                launcher::prewarm(cx);
-            } else {
-                launcher::toggle(started, cx);
-            }
-        });
+        })
+        .detach();
+    });
 }
 
 /// `lamhix autostart [on|off]`: turn starting at login on or off, or print whether it is.

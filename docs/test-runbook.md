@@ -295,6 +295,10 @@ Memory after a few minutes: about 100 MB.
     shows the weather, Ctrl+K on its row in the store removes it. `weather amman` without
     it offers **Get Weather**, and Enter there shows the weather at once.
 
+    With Lamhix running and then without it, `start lamhix://store/weather` (Windows),
+    `open …` (macOS) and `xdg-open …` (Linux) show Weather in the store, in front of the
+    other windows, and install nothing.
+
 22. Updates, with a published release newer than the installed one (bump `version` in
     `Cargo.toml`, tag, publish the draft):
     - **Check for Updates** on a copy installed from the previous release: "Updating

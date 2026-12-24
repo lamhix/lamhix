@@ -135,6 +135,13 @@ While the repository is private, Lamhix needs a token to see its releases: `GITH
 or `GH_TOKEN`, or the GitHub CLI's login, which it finds on its own. `LAMHIX_UPDATE_API`
 points it at a stand-in server for tests.
 
+### Links to the store
+
+`lamhix://store/weather` opens Lamhix on that extension, and Enter there installs it: the
+website never installs anything by itself (`links.rs`). The installer, `Info.plist` and
+`install.sh` tell the system whose links these are. On Windows a copy built from source does
+it at its first start.
+
 ### The list of the store
 
 Lamhix shows the newest of three lists: the one it was built with, the last one it fetched,
