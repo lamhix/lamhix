@@ -148,13 +148,12 @@ it at its first start.
 
 Lamhix shows the newest of three lists: the one it was built with, the last one it fetched,
 and the one on GitHub, which it asks for every six hours. A list from GitHub is taken only
-with a signature of the key above, and only if its number is higher. To send out a new one:
+with a signature of the key above, and only if its number is higher.
 
-1. In a checkout of [lamhix/extensions](https://github.com/lamhix/extensions) beside this
-   one, `npm run store` makes `store.json`.
-2. Here, `cargo run -p sign-release -- ../extensions/store.json` shows what is in it, asks
-   for the password of the key and writes `store.json.minisig` beside it.
-3. Commit both there and push.
+To send out a new one, run `npm run release` in a checkout of
+[lamhix/extensions](https://github.com/lamhix/extensions) beside this one. It makes
+`store.json`, has it signed here (`cargo run -p sign-release -- store.json`), which asks for
+the password of the key, and pushes the list with its signature, `store.json.minisig`.
 
 ## Platform notes
 
