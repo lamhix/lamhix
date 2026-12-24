@@ -1,0 +1,29 @@
+# What only a person can judge: id <TAB> where (all, mac, linux) <TAB> what to do <TAB> what should happen.
+# run-by-hand.sh goes through it. {key} is Cmd on macOS and Ctrl on Linux.
+hotkey	all	Press the hotkey (Option+Space on a Mac, Alt+Space on Linux) ten times quickly. On Wayland, bind a key to "lamhix toggle" in your desktop's settings first.	It opens and closes each time, on the screen with the pointer, and you can type at once.
+sharp	all	Open it and look at the text, the icons and the edges of the window.	Everything is sharp, with round corners and no black edges.
+focus	all	In a text editor, open Lamhix, then press Esc. Type a letter.	The letter lands in the editor.
+tray	all	Look for its icon in the menu bar or tray, and open the menu.	The icon is there; Settings… opens the settings. (GNOME needs an extension for tray icons.)
+dock	mac	Look at the Dock and press Cmd+Tab while Lamhix is open.	It is in neither.
+paste	all	Type :fire in Lamhix with a text editor behind it, press Enter.	The emoji lands in the editor. On a Mac, Accessibility is asked for once.
+store-list	all	Type "store" and a space.	The extensions show their own icons, who made them and where they go online.
+store-install	all	Press Enter on Weather there, then type: weather amman	It installs at once and shows the weather.
+store-remove	all	Type "store" and a space, {key}+K on Weather, Remove.	It says Get again.
+link-open	all	With Lamhix running, run in a terminal: open lamhix://store/notes (on Linux: xdg-open lamhix://store/notes)	Lamhix comes to the front with Notes in the store. Nothing is installed until you press Enter.
+link-closed	all	Quit Lamhix ({key}+Q in it) and run the same line again.	Lamhix starts and shows Notes in the store.
+settings	all	Open the settings (the gear), change the theme and an accent colour, close Lamhix and open it again.	They change at once and are still so.
+arabic	all	Type an app's name with the Arabic keyboard on, as if it were English.	The app is found.
+clipboard	all	Turn on Clipboard history in the settings, copy two texts, type "clip" and a space, press Enter on the older one.	It is pasted where you were typing.
+clip-image	mac	Copy a picture from a web page, then type "clip" and a space.	The picture is listed with a preview.
+windows-list	mac	Type "w" and a space.	Your open windows; Enter goes to one.
+layout	mac	In a normal window, type: left half	The window takes the left half of the screen.
+workspace	mac	Open two windows side by side, type "ws test", Enter. Move one, then type "test", Enter.	Both are back in their places.
+expand	mac	Add a snippet named sig in the settings, turn on "Expand in any app", and type ;sig in a text editor.	It turns into the snippet.
+screen-text	mac	Type "text from screen", Enter, and select some text in a picture.	The text is copied.
+timer	all	Type: timer 5s	A notification with a sound after five seconds.
+volume	all	Type "volume up" and Enter, then "mute" and Enter, twice.	The volume changes, is muted, and comes back.
+dark	all	Type "dark mode" and Enter, twice.	The system goes dark and back, and Lamhix with it.
+files	all	Type "f downloads".	Your Downloads folder is first; Enter opens it.
+devices	all	Type "connect another computer" here, and the code on another computer with Lamhix. Copy a text there.	"clip", a space and Tab shows it here.
+autostart	all	Turn on "Start at login" in the settings, log out and in again.	Lamhix is running.
+memory	all	After using it for a while, look at its memory in Activity Monitor or the system monitor. Write the number as a note.	About 100 MB, and no processor time while it is closed.

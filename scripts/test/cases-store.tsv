@@ -1,0 +1,8 @@
+# Cases with the extensions of the store installed; the columns are those of cases.tsv.
+# They run after those, in a copy started with everything the store has.
+store-installed	store 	Every extension of the store with its own drawn icon, sharp, and "Installed" on the right	
+store-weather	weather amman	The weather in Amman now, then the next days	Amman
+store-weather-ar	طقس عمان	The same, asked in Arabic	عم
+store-wikipedia	wp ada lovelace	Ada Lovelace first, each row with the book icon	Ada Lovelace
+store-crates	crate serde	serde with its version first, with the crate icon	serde
+store-notes	note buy milk	An offer to write it down	Write down

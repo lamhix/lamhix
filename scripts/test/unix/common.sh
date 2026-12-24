@@ -8,7 +8,7 @@ mkdir -p "$out"
 # The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
 # settings, and only it is stopped.
 export LAMHIX_INSTANCE=test
-start_lamhix() { # $1 = log file
+start_lamhix() { # $1 = log file, $2 = more extensions
     pkill -f -- "$exe --hidden" 2>/dev/null || true
     # Let the old one release its single-instance socket, or the new one just hands over.
     sleep 1
@@ -21,6 +21,8 @@ start_lamhix() { # $1 = log file
     # And extensions: the example one, as the Windows runner does.
     rm -rf "$root/target/extensions"; mkdir -p "$root/target/extensions/hello"
     cp "$root/crates/lamhix-core/src/plugins/hello/"* "$root/target/extensions/hello/"
+    # Those of the store when $2 names their folder (store.py makes it).
+    [ -z "${2:-}" ] || cp -R "$2/." "$root/target/extensions/"
     LAMHIX_SETTINGS="$test_settings" RUST_LOG=lamhix=debug,lamhix_core=info \
         "$exe" --hidden 2>"$1" &
     sleep 6 # apps, icons, rates, bookmarks and the file index load
@@ -31,6 +33,7 @@ capture() {
     local line x y w h s
     line=$(grep -o 'window at .*' "$2" | tail -1)
     read -r _ _ x y w h _ s <<<"$line"
+    [ -n "${s:-}" ] || { echo "no picture for $1: the log doesn't say where the window is" >&2; return 1; }
     if [ "$(uname)" = Darwin ]; then
         # Points, not pixels. Needs Screen Recording permission for the terminal.
         screencapture -x -R"${x%.*},${y%.*},${w%.*},${h%.*}" "$1"
@@ -105,6 +108,16 @@ press() {
     else
         xdotool key --delay 150 "$@"
     fi
+}
+
+# Wait until the log $1 has the results for exactly the search $2, at most $3 seconds.
+wait_for_results() {
+    local i
+    for ((i = 0; i < $3 * 5; i++)); do
+        grep -qF -- "results for \"$2\": " "$1" && return 0
+        sleep 0.2
+    done
+    return 1
 }
 
 # Type text into Lamhix.

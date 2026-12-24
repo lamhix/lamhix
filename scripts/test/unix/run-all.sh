@@ -2,11 +2,13 @@
 # Every check in one go, for macOS and Linux. Run from the repository root:
 #   bash scripts/test/unix/run-all.sh              # static checks, build, all visual cases
 #   bash scripts/test/unix/run-all.sh --interactive # also the key-press checks (see below)
+#   bash scripts/test/unix/run-all.sh --all         # those too, then what only you can judge
 # Writes target/test-report.md: what passed, what failed, the log numbers and where the
-# screenshots are. Exit code 1 if anything failed.
+# screenshots are. Exit code 1 if anything failed. --all also packs it into one file to
+# send; the pictures show your apps, files and open windows, so look before you send it.
 #
-# --interactive pastes into a text editor you open first (see run-interactive.sh), so keep
-# your hands off the keyboard while it runs. macOS: allow Screen Recording (and, with
+# --interactive pastes into a text file it opens (see run-interactive.sh), so keep your
+# hands off the keyboard while it runs. macOS: allow Screen Recording (and, with
 # --interactive, Accessibility) for the terminal. Linux: maim or imagemagick; xdotool/wtype.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -15,6 +17,7 @@ cd "$root"
 report="$root/target/test-report.md"
 steps=()
 failed=0
+all=false; [[ " $* " == *" --all "* ]] && all=true
 
 step() { # $1 = name, rest = command
     local name="$1"; shift
@@ -24,9 +27,18 @@ step() { # $1 = name, rest = command
         echo ok; steps+=("| $name | ✅ | |")
     else
         echo FAILED; failed=1
-        steps+=("| $name | ❌ | \`$(tail -1 "$logfile" | tr '|' '/')\` (see ${logfile#$root/}) |")
+        # The line that says what failed, or else the last one.
+        local why; why=$(grep -m1 "^FAIL" "$logfile" || tail -1 "$logfile")
+        steps+=("| $name | ❌ | \`${why//|//}\` (see ${logfile#$root/}) |")
     fi
 }
+
+echo "What this computer has:"
+if ! bash "$here/check-tools.sh"; then
+    echo "Install what is missing and run this again."
+    exit 1
+fi
+echo
 
 features=()
 # GPUI compiles its Metal shaders with Xcode's `metal` tool. Without Xcode (or with its
@@ -40,17 +52,34 @@ step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets ${features[@]+"${features[@]}"} -- -D warnings
 step "core tests" cargo test -p lamhix-core
 step "link tests" cargo test -p lamhix-link
+step "extension tests" cargo test -p lamhix-js
+step "signing tests" cargo test -p sign-release
 step "app tests" cargo test -p lamhix ${features[@]+"${features[@]}"}
 step "release build" cargo build --release -p lamhix ${features[@]+"${features[@]}"}
+if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
+    echo "The rest needs the release build. See target/test-shots/step-release-build.log"
+    exit 1
+fi
+# From an earlier run.
+rm -f "$out/results.tsv" "$out/"*.png
+rm -rf "$out/store"
+command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
+step "bench" env LAMHIX_INSTANCE=bench "$exe" bench "$out/bench.json"
 step "visual cases" bash "$here/run-visual.sh"
-if [[ " $* " == *" --interactive "* ]]; then
+if $all || [[ " $* " == *" --interactive "* ]]; then
+    echo "Keys are pressed next. Hands off the keyboard after clicking into the text file."
     step "key-press checks" bash "$here/run-interactive.sh"
+fi
+
+if $all; then
+    echo
+    bash "$here/run-by-hand.sh" || failed=1
 fi
 
 # Contact sheets of the screenshots, if ffmpeg is there.
 if command -v ffmpeg >/dev/null; then
     mkdir -p "$out/sheet"; rm -f "$out/sheet/"*.png; i=0
-    for id in $(grep -v '^#' "$root/scripts/test/cases.tsv" | cut -f1); do
+    for id in $(cat "$root/scripts/test/cases.tsv" "$root/scripts/test/cases-store.tsv" | grep -v '^#' | cut -f1); do
         [ -f "$out/$id.png" ] || continue
         i=$((i + 1)); cp "$out/$id.png" "$out/sheet/$(printf %03d $i).png"
     done
@@ -84,6 +113,23 @@ fi
             echo "| [$id](test-shots/$id.png) | $mark $status | $want | ${got//|//} |"
         done
     fi
+    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses"; do
+        [ -f "$out/step-${part%%:*}.log" ] || continue
+        echo; echo "## ${part#*:}"; echo; echo '```'
+        grep -E "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-${part%%:*}.log"
+        echo '```'
+    done
+    if [ -s "$out/by-hand.tsv" ]; then
+        echo; echo "## By hand"; echo
+        echo "| Check | Result | Note |"; echo "|---|---|---|"
+        while IFS=$'\t' read -r id status note; do
+            case "$status" in OK) mark=✅ ;; FAIL) mark=❌ ;; *) mark=– ;; esac
+            echo "| $id | $mark $status | ${note//|//} |"
+        done <"$out/by-hand.tsv"
+    fi
+    if [ -f "$out/bench.json" ]; then
+        echo; echo "## Speed"; echo; echo '```json'; cat "$out/bench.json"; echo; echo '```'
+    fi
     echo
     echo "## Log"
     echo
@@ -98,5 +144,9 @@ fi
 
 echo
 echo "Report: ${report#$root/}"
+if $all; then
+    packed="target/lamhix-test-$(uname -s | tr '[:upper:]' '[:lower:]')-$(date +%Y%m%d-%H%M).tar.gz"
+    tar czf "$packed" -C target test-report.md test-shots && echo "To send:  $packed (its pictures show your screen)"
+fi
 grep -c "❌" "$report" >/dev/null && grep "❌" "$report" | head -20
 exit $failed

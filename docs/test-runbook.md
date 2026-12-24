@@ -10,11 +10,15 @@ the visual cases and the key presses) and writes `target/test-report.md` with �
 each step and case:
 
 ```sh
-bash scripts/test/unix/run-all.sh --interactive   # macOS, Linux (drop --interactive to skip key presses)
+bash scripts/test/unix/run-all.sh --all   # macOS, Linux
 ```
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-all.ps1
 ```
+
+On macOS and Linux it first says what the computer still needs. `--all` also presses keys
+and then goes through what only a person can judge, one question at a time; it ends with one
+file to send. `--interactive` leaves the questions out, and without either no key is pressed.
 
 Read the report's ❌ lines first, then the 👀 cases (results that depend on the machine,
 judged from their screenshots), then the by-hand list in section 6.
@@ -24,11 +28,16 @@ Scripts live in `scripts/test/`:
 | File | What it is |
 |---|---|
 | `cases.tsv` | Every visual case: id, what to type, what the window should show, and what the first result must contain (checked automatically from the log) |
+| `cases-store.tsv` | More of them, with the extensions of the store installed (macOS and Linux) |
+| `by-hand.tsv` | What only a person can judge, with what should happen |
 | `settings.toml` | Settings for test runs (two snippets, clipboard history and the prayer extension on); each run copies it to `target/test-settings.toml` and points `LAMHIX_SETTINGS` there, so your own settings and this file stay untouched |
 | `scripts/` | A test script command (`greet.ps1` on Windows, `greet.sh` elsewhere), copied to `target/scripts` beside the settings copy |
 | `windows/run-all.ps1`, `unix/run-all.sh` | Everything in one go, with a report |
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
 | `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
+| `unix/check-tools.sh` | What this computer still needs for the runs, and how to get it |
+| `unix/store.py` | Runs every extension of the store in the real Lamhix, without its window |
+| `unix/run-by-hand.sh` | Asks through `by-hand.tsv` and writes the answers down; goes on where you stopped |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
 | `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken; text typed in the wrong layout fixed in place (`-Part hotkeys` or `-Part fix` for one half) |
 | `windows/run-screentext.ps1` | Copy text from the screen: drags over a window with English, Arabic and both in one line, checks what was copied, and that Esc cancels |
@@ -191,13 +200,14 @@ macOS and Linux:
 bash scripts/test/unix/run-interactive.sh
 ```
 
-Open an empty text editor first (TextEdit, gedit, kate…) and click into it when the script
-asks. macOS needs **Accessibility** for the app that runs the script, Linux `xdotool` (X11)
-or `wtype` (Wayland). It checks the snippet paste, the action panel
-(`interactive-panel.png`), pin/unpin (`PIN_APP=…` to choose the app; Calculator on macOS,
-Files on Linux), adding a snippet in the settings screen, a script command and, last, a
-3-second timer. Window layouts and the window switcher are not in this run: try them by
-hand (34 and 44 in `testing.md`).
+It opens a text file in your editor; click into it when the script asks. macOS needs
+**Accessibility** for the app that runs the script, Linux `xdotool` (X11) or `wtype`
+(Wayland). It checks the snippet paste, the action panel (`interactive-panel.png`),
+pin/unpin (`PIN_APP=…` to choose the app; Calculator on macOS, the first one it finds on
+Linux), adding a snippet in the settings screen, a script command, installing, using and
+removing an extension of the store, a link of its website and, last, a 3-second timer.
+Window layouts and the window switcher are not in this run: try them by hand (34 and 44 in
+`testing.md`).
 
 On macOS every key waits for Lamhix to be the front app (up to 3 s) and the run stops
 instead of pressing keys anywhere else; it also stops at once if Accessibility is missing.

@@ -2,8 +2,8 @@
 # Checks that need key presses, on macOS and Linux: paste a snippet into a text editor,
 # the action panel, a timer, pin and unpin, and adding a snippet in the settings screen.
 #
-# Before running: open an EMPTY text editor window (TextEdit on macOS, gedit/kate/mousepad
-# on Linux) and click into it. The script gives you 5 seconds to do that, then pastes there.
+# It opens a text file in your text editor. Click into it: 8 seconds later it pastes
+# there.
 # Keys are sent to whatever is in front, so keep that editor in front until it finishes.
 # macOS: allow Accessibility for your terminal (System Settings > Privacy & Security).
 # Linux: xdotool (X11) or wtype (Wayland).
@@ -25,10 +25,20 @@ result() {
     printf '%-5s %-18s %s\n' "$1" "$2" "$3"
 }
 
-echo "Click into an empty text editor now; pasting in 5 seconds…"
-sleep 5
-"$exe" search "sig"; sleep 0.7; press Return; sleep 1
-result "LOOK" "snippet paste" "the editor should now say: Best regards, / Sam"
+# Not empty: Linux has no app to open an empty file with.
+paste="$out/paste-here.txt"; echo "Click below this line." >"$paste"
+if [ "$(uname)" = Darwin ]; then open -e "$paste"; else xdg-open "$paste" >/dev/null 2>&1 & fi
+echo "Click into the text file that opened, below its line; pasting in 8 seconds…"
+sleep 8
+"$exe" search "sig"; sleep 0.7; press Return; sleep 1.5
+# Save it, to see what arrived.
+if [ "$(uname)" = Darwin ]; then
+    osascript -e 'tell application "System Events" to keystroke "s" using command down' >/dev/null 2>&1
+elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl s -m ctrl; else xdotool key ctrl+s; fi
+sleep 1
+if grep -q "Best regards" "$paste"; then result OK "snippet arrived" "the text file says: Best regards, / Sam"; else
+    result LOOK "snippet arrived" "the editor should now say: Best regards, / Sam (the file was not saved)"
+fi
 grep -q "paste snippet:sig" "$log" && result OK "snippet paste" "Lamhix pasted (log)" \
     || result FAIL "snippet paste" "no 'paste snippet:sig' in the log"
 
@@ -39,7 +49,9 @@ result "LOOK" "action panel" "interactive-panel.png: Open, Show in folder, Copy 
 
 
 # Pin is the third action from the end, before Set hotkey and Set short name.
-app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || echo Files )}"
+# On Linux it is the first app Lamhix found: there is none that every desktop has.
+first_app() { grep -F 'results for "": ' "$log" | head -1 | sed 's/.*results for "": //; s/ | .*//'; }
+app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || first_app )}"
 "$exe" search "$app"; sleep 0.7; press ctrl+k Up Up Up Return; "$exe" hide; sleep 0.4
 "$exe" search ""; sleep 0.7; capture "$out/interactive-pinned.png" "$log"; "$exe" hide
 "$exe" search "$app"; sleep 0.7; press ctrl+k Up Up Up Return; "$exe" hide
@@ -62,6 +74,29 @@ press Escape; "$exe" hide
 grep -q "script output: Hello, Sam!" "$log" \
     && result OK "script command" "interactive-script.png shows Hello, Sam! and مرحبا" \
     || result FAIL "script command" "no 'script output: Hello, Sam!' in the log"
+# The store: Enter installs Notes, a note is written, and the panel removes it again.
+notes="$root/target/extensions/notes"
+"$exe" search "store notes"; sleep 0.7; press Return; sleep 1
+[ -f "$notes/icon.svg" ] && result OK "store, install" "Notes is in the extensions folder" \
+    || result FAIL "store, install" "no $notes/icon.svg"
+"$exe" search "note from the test"; wait_for_results "$log" "note from the test" 5; press Return; sleep 1
+capture "$out/interactive-note.png" "$log"; "$exe" hide
+grep -q "from the test" "$notes/storage.json" 2>/dev/null && result OK "store, use" "a note was written down" \
+    || result FAIL "store, use" "the note is not in $notes/storage.json"
+"$exe" search "store notes"; sleep 0.7; press ctrl+k Down Return; sleep 1; "$exe" hide
+if [ ! -f "$notes/extension.toml" ] && [ -f "$notes/storage.json" ]; then
+    result OK "store, remove" "it is gone and what it saved stayed"
+else
+    result FAIL "store, remove" "see what is left in $notes"
+fi
+# A link of the store's website only searches.
+"$exe" "lamhix://store/weather"
+if wait_for_results "$log" "store weather" 5 && [ ! -d "$root/target/extensions/weather" ]; then
+    result OK "store, link" "it shows Weather and installs nothing"
+else
+    result FAIL "store, link" "no search for 'store weather' in the log, or it was installed"
+fi
+"$exe" hide
 # The timer last, so its notification is never on screen during the other checks.
 "$exe" search "timer 3s"; sleep 0.7; press Return; sleep 5
 grep -qE "timer [0-9]+ done" "$log" && result OK "timer" "a notification should have appeared" \
