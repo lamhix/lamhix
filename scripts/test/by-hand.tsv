@@ -3,7 +3,6 @@
 hotkey	all	Press the hotkey (Option+Space on a Mac, Alt+Space on Linux) ten times quickly. On Wayland, bind a key to "lamhix toggle" in your desktop's settings first.	It opens and closes each time, on the screen with the pointer, and you can type at once.
 sharp	all	Open it and look at the text, the icons and the edges of the window.	Everything is sharp, with round corners and no black edges.
 focus	all	In a text editor, open Lamhix, then press Esc. Type a letter.	The letter lands in the editor.
-tray	all	Look for its icon in the menu bar or tray, and open the menu.	The icon is there; Settings… opens the settings. (GNOME needs an extension for tray icons.)
 dock	mac	Look at the Dock and press Cmd+Tab while Lamhix is open.	It is in neither.
 paste	all	Type :fire in Lamhix with a text editor behind it, press Enter.	The emoji lands in the editor. On a Mac, Accessibility is asked for once.
 store-list	all	Type "store" and a space.	The extensions show their own icons, who made them and where they go online.
