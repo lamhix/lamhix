@@ -50,6 +50,8 @@ pub struct Plugin {
     /// Other words that open it, such as the keyword in another language.
     pub also: Vec<String>,
     pub icon: Option<String>,
+    /// Who made it.
+    pub author: Option<String>,
     /// Counted up with each change to one in the store; 0 when it doesn't say.
     pub version: u32,
     /// Lamhix installed it ([`crate::store`]).
@@ -127,6 +129,7 @@ struct Manifest {
     #[serde(default)]
     also: Vec<String>,
     icon: Option<String>,
+    author: Option<String>,
     #[serde(default)]
     version: u32,
     /// The oldest Lamhix it works with.
@@ -227,6 +230,7 @@ pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
         keyword,
         also: manifest.also,
         icon: manifest.icon,
+        author: manifest.author,
         version: manifest.version,
         from_store: crate::store::brought(dir),
         run,
@@ -572,6 +576,7 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             keyword: "x".into(),
             also: Vec::new(),
             icon: None,
+            author: None,
             version: 0,
             from_store: false,
             run: Program::Script(Script {
@@ -654,6 +659,7 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             keyword: "hi".into(),
             also: Vec::new(),
             icon: None,
+            author: None,
             version: 0,
             from_store: false,
             run: Program::Command(vec!["x".into()]),

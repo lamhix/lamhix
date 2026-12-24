@@ -198,7 +198,8 @@ for line in sys.stdin:
 
 `store` and a space in Lamhix lists extensions to add. Enter installs one, and it works at
 once; Ctrl+K (Cmd+K) removes it, and what it saved is kept in case it comes back. Before
-you install one, its row says which sites it goes to.
+you install one, its row says who made it (**Official** is by Lamhix itself) and which
+sites it goes to.
 
 They are made in [lamhix/extensions](https://github.com/lamhix/extensions). All are
 JavaScript or TypeScript that Lamhix runs itself, kept away from your files, and each is

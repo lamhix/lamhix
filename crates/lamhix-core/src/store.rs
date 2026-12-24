@@ -175,13 +175,29 @@ impl Offer {
         sites(&self.plugin)
     }
 
+    /// Whether the people who make Lamhix made it. The repository lets no other one say so.
+    fn is_official(&self) -> bool {
+        self.plugin.author.as_deref() == Some("Lamhix")
+    }
+
+    /// What it does and who made it.
+    fn about(&self) -> String {
+        let about = self.plugin.description.as_deref();
+        let maker = match &self.plugin.author {
+            _ if self.is_official() => Some("Official".to_owned()),
+            author => author.as_ref().map(|author| format!("By {author}")),
+        };
+        let parts: Vec<&str> = about.into_iter().chain(maker.as_deref()).collect();
+        parts.join(" · ")
+    }
+
     /// What it can reach, for whoever is about to install it.
     fn reach(&self) -> String {
         let mut owners: Vec<&str> = self.sites().iter().map(|site| owner(site)).collect();
         owners.dedup();
         match owners.as_slice() {
             [] => "Never goes online".into(),
-            owners => format!("Goes online only to {}", owners.join(", ")),
+            owners => format!("Goes only to {}", owners.join(", ")),
         }
     }
 }
@@ -337,16 +353,16 @@ pub fn search(query: &str, installed: &[Plugin]) -> Option<Vec<Item>> {
 
 fn row(offer: &Offer, old: Option<&Plugin>) -> Item {
     let plugin = &offer.plugin;
-    let about = plugin.description.clone().unwrap_or_default();
+    let about = offer.about();
     let open = Action::SetQuery(format!("{} ", plugin.keyword));
     let get = Action::InstallExtension(plugin.id.clone());
     let (kind, action, subtitle) = match old {
-        None => ("Get", get, format!("{about}. {}", offer.reach())),
-        Some(old) if offer.is_newer(old) => ("Update", get, format!("{about}. {}", offer.reach())),
+        None => ("Get", get, format!("{about} · {}", offer.reach())),
+        Some(old) if offer.is_newer(old) => ("Update", get, format!("{about} · {}", offer.reach())),
         Some(old) if old.from_store => (
             "Installed",
             open,
-            format!("{about}. Type {} and a space", plugin.keyword),
+            format!("{about} · Type {} and a space", plugin.keyword),
         ),
         Some(_) => ("Your own", open, "You have your own in its folder".into()),
     };
@@ -484,9 +500,22 @@ mod tests {
         assert_eq!(owner("api.example.co.uk"), "api.example.co.uk");
         let store = current();
         let reach = |id| store.offer(id).unwrap().reach();
-        assert_eq!(reach("wikipedia"), "Goes online only to wikipedia.org");
-        assert_eq!(reach("weather"), "Goes online only to open-meteo.com");
+        assert_eq!(reach("wikipedia"), "Goes only to wikipedia.org");
+        assert_eq!(reach("weather"), "Goes only to open-meteo.com");
         assert_eq!(reach("notes"), "Never goes online");
+    }
+
+    #[test]
+    fn says_who_made_it() {
+        let subtitle = |offer: &Offer| row(offer, None).subtitle.unwrap();
+        let store = current();
+        assert_eq!(
+            subtitle(store.offer("weather").unwrap()),
+            "Now and the next days in any city · Official · Goes only to open-meteo.com"
+        );
+        let manifest = format!("{ONE}1\nauthor = \"Sara\"");
+        let theirs = self::store(&[(MANIFEST, &manifest), ("main.js", "")]);
+        assert_eq!(subtitle(&theirs.offers[0]), "By Sara · Never goes online");
     }
 
     #[test]
