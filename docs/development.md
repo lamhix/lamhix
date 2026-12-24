@@ -48,7 +48,9 @@ Starting Lamhix again shows the copy that is already running.
   copy it from there before a release.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
   socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI
-  doesn't expose yet (`native.rs`).
+  doesn't expose yet (`native.rs`). `launcher.rs` is the window and its search, and the
+  files in `launcher/` are its parts: a row, the action panel, the clipboard history, and
+  what Enter does (`perform.rs`).
 
 ## Checks
 
