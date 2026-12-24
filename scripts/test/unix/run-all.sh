@@ -2,10 +2,11 @@
 # Every check in one go, for macOS and Linux. Run from the repository root:
 #   bash scripts/test/unix/run-all.sh              # static checks, build, all visual cases
 #   bash scripts/test/unix/run-all.sh --interactive # also the key-press checks (see below)
-#   bash scripts/test/unix/run-all.sh --all         # those too, then what only you can judge
+#   bash scripts/test/unix/run-all.sh --all         # those too, and one file to send at the end
 # Writes target/test-report.md: what passed, what failed, the log numbers and where the
-# screenshots are. Exit code 1 if anything failed. --all also packs it into one file to
-# send; the pictures show your apps, files and open windows, so look before you send it.
+# screenshots are. Exit code 1 if anything failed. The file to send has pictures that show
+# your apps, files and open windows, so look before you send it. It asks nothing: what only a
+# person can judge is in run-by-hand.sh, for before a release.
 #
 # --interactive pastes into a text file it opens (see run-interactive.sh), so keep your
 # hands off the keyboard while it runs. macOS: allow Screen Recording (and, with
@@ -70,11 +71,6 @@ if $all || [[ " $* " == *" --interactive "* ]]; then
     echo "Keys are pressed next. Hands off the keyboard after clicking into the text file."
     step "key-press checks" bash "$here/run-interactive.sh"
     command -v python3 >/dev/null && step "more features" bash "$here/run-features.sh"
-fi
-
-if $all; then
-    echo
-    bash "$here/run-by-hand.sh" || failed=1
 fi
 
 # Contact sheets of the screenshots, if ffmpeg is there.

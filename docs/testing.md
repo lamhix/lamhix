@@ -11,8 +11,7 @@ powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-all.ps1
 
 It formats, lints, runs the tests, builds a release, runs every extension of the store, types
 the cases of `cases.tsv` into Lamhix with a screenshot of each, then presses keys. On macOS
-and Linux it first says what the computer still needs, and `--all` ends with questions about
-what only a person can judge. To have no keys pressed, leave out `--all` there and add
+and Linux it first says what the computer still needs. To have no keys pressed, leave out `--all` there and add
 `-SkipInteractive` on Windows.
 
 In the report, look at the ❌ lines first, then the 👀 ones: their results depend on the
@@ -52,7 +51,7 @@ itself.
 | `unix/run-visual.sh` | The cases, with screenshots in `target/test-shots/` |
 | `unix/run-interactive.sh` | Pasting, the action panel, settings, script commands, the store, links, timers |
 | `unix/run-features.sh` | Clipboard history, hotkeys, short names, ending a program, imports, the welcome tour, copying between two computers |
-| `unix/run-by-hand.sh` | Asks through `by-hand.tsv` and goes on where you stopped |
+| `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
 | `unix/store.py` | Every extension of the store, without the window (on Windows too) |
 
 | Windows | |
