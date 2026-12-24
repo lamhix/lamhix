@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 lamhix-core.workspace = true
 lamhix-link.workspace = true
+lamhix-js.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 env_logger.workspace = true

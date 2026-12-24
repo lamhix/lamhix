@@ -37,6 +37,10 @@ Starting Lamhix again shows the copy that is already running.
   (`transfer.rs`, `files.rs`). It knows nothing of the app; `devices.rs` in
   `crates/lamhix` decides what is sent and keeps what arrives. Nothing listens on the
   network until a computer is paired or a code is shown.
+- `crates/lamhix-js`: runs extensions written in JavaScript with the QuickJS engine
+  (`engine.rs`), in a process of their own that `lamhix --extension <folder>` starts. What
+  they can reach is all here: `fetch.rs` (only the sites in their manifest), `store.rs` and
+  `glue.js`, which makes `fetch`, `console` and `lamhix.storage` out of them.
 - `crates/lamhix`: the GPUI app. Window, text input, global hotkey, the `lamhix toggle`
   socket, tray icon, settings and welcome screens, the updater, and the native bits GPUI
   doesn't expose yet (`native.rs`).
@@ -48,6 +52,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p lamhix-core
 cargo test -p lamhix-link
+cargo test -p lamhix-js
 cargo test -p lamhix
 cargo test -p sign-release
 ```

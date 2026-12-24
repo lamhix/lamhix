@@ -1,14 +1,19 @@
-//! Extensions you install: a folder with an `extension.toml` and a program in any language,
-//! which Lamhix runs while you use it and talks to in JSON lines. (The built-in ones you
-//! only switch on, like prayer times, are in [`crate::extensions`].) `docs/extensions.md`
-//! is the guide for people writing one.
+//! Extensions you install: a folder with an `extension.toml` and either JavaScript that
+//! Lamhix runs itself or a program in any language, which it runs while you use it and
+//! talks to in JSON lines. (The built-in ones you only switch on, like prayer times, are in
+//! [`crate::extensions`].) `docs/extensions.md` is the guide for people writing one.
 //!
 //! ```toml
 //! name = "Hello"                     # shown in Lamhix
 //! description = "Greets you"         # optional
 //! keyword = "hi"                     # typing "hi " opens it
 //! icon = "👋"                         # optional emoji
-//! run = ["python3", "main.py"]       # started in the extension's folder
+//!
+//! main = "main.js"                   # JavaScript, kept away from the computer
+//! sites = ["api.example.com"]        # optional: where it may fetch from
+//! delay_ms = 250                     # optional: ask only when typing pauses
+//!
+//! run = ["python3", "main.py"]       # or a program, started in the extension's folder
 //! run_windows = ["powershell", "-NoProfile", "-File", "main.ps1"]   # optional, per system
 //! ```
 //!
@@ -25,7 +30,8 @@
 //! The program starts when its keyword is typed and is stopped when the search leaves it
 //! or the launcher hides, so an extension costs no memory while it isn't being used.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -41,8 +47,53 @@ pub struct Plugin {
     pub description: Option<String>,
     pub keyword: String,
     pub icon: Option<String>,
-    /// Program and arguments for this system.
-    pub run: Vec<String>,
+    pub run: Program,
+}
+
+/// How an extension runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Program {
+    /// A program and its arguments for this system. It can do whatever the user can.
+    Command(Vec<String>),
+    /// JavaScript, which Lamhix runs itself and keeps away from the computer (`lamhix-js`).
+    Script(Script),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Script {
+    /// The file, in the extension's folder.
+    pub main: String,
+    /// The sites it may fetch from, such as `api.example.com`; no others.
+    pub sites: Vec<String>,
+    /// How long typing must pause before it is asked, so that a service isn't asked for
+    /// every letter.
+    pub delay: Duration,
+}
+
+impl Script {
+    fn new(main: String, sites: Vec<String>, delay_ms: u64) -> anyhow::Result<Self> {
+        let inside = !main.is_empty()
+            && Path::new(&main)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)));
+        if !inside {
+            anyhow::bail!("`main` must be a file in the extension's folder");
+        }
+        for site in &sites {
+            let name = site.contains('.')
+                && site
+                    .chars()
+                    .all(|c| matches!(c, 'a'..='z' | '0'..='9' | '.' | '-'));
+            if !name {
+                anyhow::bail!("`sites` takes names like \"api.example.com\", not \"{site}\"");
+            }
+        }
+        Ok(Self {
+            main,
+            sites,
+            delay: Duration::from_millis(delay_ms.min(2000)),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -55,6 +106,11 @@ struct Manifest {
     run_windows: Option<Vec<String>>,
     run_macos: Option<Vec<String>>,
     run_linux: Option<Vec<String>>,
+    main: Option<String>,
+    #[serde(default)]
+    sites: Vec<String>,
+    #[serde(default)]
+    delay_ms: u64,
 }
 
 /// The extensions folder for a settings file: `extensions` beside it.
@@ -68,8 +124,8 @@ const EXAMPLE: [(&str, &str); 3] = [
         "extension.toml",
         include_str!("plugins/hello/extension.toml"),
     ),
-    ("main.py", include_str!("plugins/hello/main.py")),
-    ("main.ps1", include_str!("plugins/hello/main.ps1")),
+    ("main.js", include_str!("plugins/hello/main.js")),
+    ("lamhix.d.ts", include_str!("plugins/hello/lamhix.d.ts")),
 ];
 
 /// Make the folder, with the example extension in it the first time.
@@ -80,13 +136,7 @@ pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     let hello = dir.join("hello");
     std::fs::create_dir_all(&hello)?;
     for (name, text) in EXAMPLE {
-        // A byte-order mark lets Windows PowerShell read the emoji.
-        let bytes = if name.ends_with(".ps1") {
-            [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat()
-        } else {
-            text.as_bytes().to_vec()
-        };
-        std::fs::write(hello.join(name), bytes)?;
+        std::fs::write(hello.join(name), text)?;
     }
     Ok(())
 }
@@ -102,10 +152,15 @@ pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
     } else {
         manifest.run_linux
     };
-    let run = specific
-        .or(manifest.run)
-        .filter(|run| !run.is_empty())
-        .ok_or_else(|| anyhow::anyhow!("no `run` for this system"))?;
+    let command = specific.or(manifest.run).filter(|run| !run.is_empty());
+    let run = match (manifest.main, command) {
+        (Some(main), None) => {
+            Program::Script(Script::new(main, manifest.sites, manifest.delay_ms)?)
+        }
+        (None, Some(command)) => Program::Command(command),
+        (None, None) => anyhow::bail!("no `main`, and no `run` for this system"),
+        (Some(_), Some(_)) => anyhow::bail!("it has both `main` and `run`: keep one"),
+    };
     let keyword = manifest.keyword.trim().to_lowercase();
     if keyword.is_empty() || keyword.contains(char::is_whitespace) {
         anyhow::bail!("`keyword` must be one word");
@@ -195,7 +250,7 @@ pub fn entries(query: &str, plugins: &[Plugin]) -> Vec<Item> {
 }
 
 /// A request to an extension.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Request {
     Search {
@@ -276,6 +331,16 @@ pub fn parse_reply(line: &str) -> Option<Reply> {
 /// The launcher row for one of an extension's rows.
 pub fn to_item(plugin: &Plugin, index: usize, item: PluginItem) -> Item {
     let action = match item.action {
+        // A script has no way to the computer, and Enter on its row must not be one:
+        // opening a file or another app's link could start anything.
+        Some(PluginAction::Open { target })
+            if matches!(plugin.run, Program::Script(_)) && !is_web(&target) =>
+        {
+            return problem(
+                plugin,
+                &format!("It can open only web addresses, not {target}"),
+            );
+        }
         Some(PluginAction::Open { target }) => Action::Open(target),
         Some(PluginAction::Copy { text }) => Action::Copy(text),
         Some(PluginAction::Paste { text }) => Action::Paste(text),
@@ -296,6 +361,11 @@ pub fn to_item(plugin: &Plugin, index: usize, item: PluginItem) -> Item {
         row = row.subtitle(subtitle);
     }
     row
+}
+
+fn is_web(target: &str) -> bool {
+    let target = target.to_ascii_lowercase();
+    target.starts_with("https://") || target.starts_with("http://")
 }
 
 /// A row saying something went wrong in an extension (Enter copies the message).
@@ -369,7 +439,10 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
         } else {
             "python3"
         };
-        assert_eq!(hello.run[0], program);
+        let Program::Command(run) = &hello.run else {
+            panic!("a program")
+        };
+        assert_eq!(run[0], program);
         assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(
             problems
@@ -391,6 +464,84 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
     }
 
     #[test]
+    fn a_script_says_what_it_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let read_with = |lines: &str| {
+            write(
+                dir.path(),
+                "x",
+                &format!("name = \"X\"\nkeyword = \"x\"\n{lines}"),
+            );
+            read(&dir.path().join("x")).map(|plugin| plugin.run)
+        };
+        assert_eq!(
+            read_with("main = \"dist/main.js\"\nsites = [\"api.example.com\"]\ndelay_ms = 250")
+                .unwrap(),
+            Program::Script(Script {
+                main: "dist/main.js".into(),
+                sites: vec!["api.example.com".into()],
+                delay: Duration::from_millis(250),
+            })
+        );
+        for refused in [
+            "",
+            "main = \"\"",
+            "main = \"../main.js\"",
+            "main = \"/main.js\"",
+            "main = \"main.js\"\nrun = [\"x\"]",
+            "main = \"main.js\"\nsites = [\"https://example.com\"]",
+            "main = \"main.js\"\nsites = [\"*\"]",
+            "main = \"main.js\"\nsites = [\"localhost\"]",
+        ] {
+            assert!(read_with(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_script_opens_only_web_addresses() {
+        let mut plugin = Plugin {
+            id: "x".into(),
+            dir: PathBuf::new(),
+            name: "X".into(),
+            description: None,
+            keyword: "x".into(),
+            icon: None,
+            run: Program::Script(Script {
+                main: "main.js".into(),
+                sites: Vec::new(),
+                delay: Duration::ZERO,
+            }),
+        };
+        let row = |plugin: &Plugin, target: &str| {
+            let item = PluginItem {
+                title: "Open".into(),
+                subtitle: None,
+                icon: None,
+                action: Some(PluginAction::Open {
+                    target: target.into(),
+                }),
+            };
+            to_item(plugin, 0, item).action
+        };
+        let web = "https://example.com/a";
+        assert_eq!(row(&plugin, web), Action::Open(web.into()));
+        let others = [
+            r"C:\Windows\System32\cmd.exe",
+            "/bin/sh",
+            "file:///bin/sh",
+            "ms-msdt:/id",
+            r"\\server\share\a.exe",
+            " https://example.com",
+        ];
+        for target in others {
+            assert!(matches!(row(&plugin, target), Action::Copy(_)), "{target}");
+        }
+        // A program of your own can open anything already.
+        plugin.run = Program::Command(vec!["x".into()]);
+        assert_eq!(row(&plugin, "/bin/sh"), Action::Open("/bin/sh".into()));
+    }
+
+    #[test]
     fn a_new_folder_has_the_example() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("extensions");
@@ -398,12 +549,10 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
         let (plugins, problems) = discover(&folder);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(plugins[0].keyword, "hi");
-        assert!(
-            folder
-                .join("hello")
-                .join(plugins[0].run.last().unwrap())
-                .is_file()
-        );
+        let Program::Script(script) = &plugins[0].run else {
+            panic!("a script")
+        };
+        assert!(folder.join("hello").join(&script.main).is_file());
     }
 
     #[test]
@@ -436,7 +585,7 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
             description: None,
             keyword: "hi".into(),
             icon: None,
-            run: vec!["x".into()],
+            run: Program::Command(vec!["x".into()]),
         };
         let rows: Vec<Item> = items
             .into_iter()

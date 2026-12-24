@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lamhix-core", "crates/lamhix-link", "crates/lamhix", "tools/sign-release"]
+members = ["crates/lamhix-core", "crates/lamhix-link", "crates/lamhix-js", "crates/lamhix", "tools/sign-release"]
 
 [workspace.package]
 version = "0.2.0"
@@ -11,6 +11,7 @@ repository = "https://github.com/lamhix/lamhix"
 [workspace.dependencies]
 lamhix-core = { path = "crates/lamhix-core" }
 lamhix-link = { path = "crates/lamhix-link" }
+lamhix-js = { path = "crates/lamhix-js" }
 # GPUI from its own repo, pinned to the rev Zed main uses. Bump deliberately: GPUI is pre-1.0.
 gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e" }
 gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", features = ["font-kit", "wayland", "x11"] }

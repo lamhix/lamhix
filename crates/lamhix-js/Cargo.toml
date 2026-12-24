@@ -1,0 +1,20 @@
+[package]
+name = "lamhix-js"
+description = "Runs extensions written in JavaScript, shut off from the computer they run on."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+lamhix-core.workspace = true
+anyhow.workspace = true
+# The QuickJS engine: about 1 MB, and by itself it knows of no files, programs or network.
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+ureq = "3.6.0"
+url = "2.5"
+
+[dev-dependencies]
+tempfile.workspace = true

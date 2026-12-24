@@ -1,6 +1,7 @@
 //! Installed extensions (see `lamhix_core::plugins`): the list from the extensions folder,
 //! read again when it changes, and the one running while its keyword is typed.
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
@@ -8,7 +9,10 @@ use std::sync::mpsc;
 use std::time::SystemTime;
 
 use gpui::{App, Global};
-use lamhix_core::plugins::{self, Plugin, Reply, Request};
+use lamhix_core::plugins::{self, Plugin, Program, Reply, Request};
+
+/// `lamhix --extension <folder>` runs an extension written in JavaScript (`lamhix_js`).
+pub const EXTENSION: &str = "--extension";
 
 struct Plugins {
     dir: Option<PathBuf>,
@@ -116,9 +120,20 @@ pub struct Session {
 impl Session {
     /// Start `plugin`'s program in its folder; its replies come on the channel.
     pub fn start(plugin: &Plugin) -> anyhow::Result<(Self, async_channel::Receiver<Event>)> {
-        let mut command = std::process::Command::new(&plugin.run[0]);
+        let (program, args): (PathBuf, Vec<OsString>) = match &plugin.run {
+            Program::Command(run) => (
+                PathBuf::from(&run[0]),
+                run[1..].iter().map(OsString::from).collect(),
+            ),
+            // Lamhix itself, in a process of its own (`main`).
+            Program::Script(_) => (
+                std::env::current_exe()?,
+                vec![EXTENSION.into(), plugin.dir.clone().into_os_string()],
+            ),
+        };
+        let mut command = std::process::Command::new(&program);
         command
-            .args(&plugin.run[1..])
+            .args(args)
             .current_dir(&plugin.dir)
             .env("LAMHIX_EXTENSION", &plugin.id)
             .env("PYTHONIOENCODING", "utf-8")
@@ -134,7 +149,7 @@ impl Session {
         }
         let mut child = command
             .spawn()
-            .map_err(|err| anyhow::anyhow!("could not start {}: {err}", plugin.run[0]))?;
+            .map_err(|err| anyhow::anyhow!("could not start {}: {err}", program.display()))?;
         let mut stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");

@@ -61,6 +61,12 @@ use gpui::{App, QuitMode};
 
 fn main() {
     let started = Instant::now();
+    // Not a launcher but one of its extensions: nothing below is for it.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == plugin_host::EXTENSION) {
+        let dir = args.next().unwrap_or_default();
+        std::process::exit(lamhix_js::run(std::path::Path::new(&dir)));
+    }
     env_logger::Builder::from_env(
         env_logger::Env::default()
             .default_filter_or("lamhix=info,lamhix_core=info,lamhix_link=info"),
