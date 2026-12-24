@@ -3,9 +3,9 @@
 //!
 //! They are made in a repository of their own, [`REPO`], which puts them all in one file,
 //! the list. Lamhix has the one from when it was built, so the store is there without a
-//! connection, and the app fetches newer ones. It takes them only with the signature of
-//! Lamhix's releases, so each extension is exactly the one that was looked at. All of them
-//! are JavaScript that Lamhix keeps away from the computer (`lamhix-js`).
+//! connection, and the app fetches newer ones. It takes them only with a signature, so each
+//! extension is exactly the one that was taken in there. All of them are JavaScript that
+//! Lamhix keeps away from the computer (`lamhix-js`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,6 +16,7 @@ use serde::Deserialize;
 
 use crate::items::{Action, Glyph, Item};
 use crate::plugins::{self, Plugin, Program};
+use crate::update;
 
 /// Typing this first lists the store.
 pub const PREFIX: &str = "store ";
@@ -26,6 +27,10 @@ pub const REPO: &str = "lamhix/extensions";
 /// The list and its signature, in [`REPO`] and where a fetched one is kept.
 pub const LIST: &str = "store.json";
 pub const SIGNATURE: &str = "store.json.minisig";
+
+/// The public key of lists. Its secret half is on GitHub, which signs each new list, so it
+/// is good for lists only: Lamhix itself has the key of its releases.
+const KEYS: &str = include_str!("store.pub");
 
 /// In the folder of an extension from the store: the names of the files it brought. A
 /// folder without it is the user's own, and the store keeps away from it.
@@ -80,7 +85,12 @@ pub fn current() -> Arc<Store> {
 
 /// Go on with this list if it is newer than the one there is. Says whether it was.
 pub fn take(list: &str, signature: &str) -> anyhow::Result<bool> {
-    take_with(crate::update::verify, list, signature)
+    take_with(verify, list, signature)
+}
+
+/// Whether the list has the signature of the store, or that of Lamhix's releases.
+pub fn verify(list: &str, signature: &str) -> anyhow::Result<()> {
+    update::verify_with(KEYS, list, signature).or_else(|_| update::verify(list, signature))
 }
 
 /// [`take`] with another check of the signature, for tests.

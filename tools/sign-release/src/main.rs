@@ -1,9 +1,11 @@
-//! Signs a release, or the list of the store, so that installed copies of Lamhix take it as an update. The key stays
-//! on the computer of whoever makes releases, never on GitHub: somebody who gets into the
-//! account there still can't make an update.
+//! Signs a release, or the list of the store, so that installed copies of Lamhix take it as
+//! an update. The key of releases stays on the computer of whoever makes them, never on
+//! GitHub: somebody who gets into the account there still can't make an update. The store
+//! has a key of its own there, which signs its lists and nothing else.
 //!
 //! ```sh
-//! cargo run -p sign-release -- new-key    # once
+//! cargo run -p sign-release -- new-key          # once
+//! cargo run -p sign-release -- new-store-key    # once
 //! cargo run -p sign-release -- 0.2.0      # a drafted release, then publish it
 //! cargo run -p sign-release -- dist       # or a folder with the files and SHA256SUMS
 //! cargo run -p sign-release -- ../extensions/store.json    # the list of the store
@@ -11,24 +13,31 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, bail, ensure};
 use lamhix_core::store::{self, Store};
 use lamhix_core::update::{self, REPO, SIGNATURE, SUMS};
 use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKey, SecretKeyBox};
 
+/// What the key of the store is called among the secrets of its repository.
+const STORE_SECRET: &str = "STORE_KEY";
+
+/// Where the workflow there puts it for this program.
+const STORE_KEY: &str = "LAMHIX_STORE_KEY";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["new-key"] => new_key(&key_path(), &public_path()),
+        ["new-key"] => new_key(&key_path(), &public_path("update.pub")),
+        ["new-store-key"] => new_store_key(&public_path("store.pub"), give_to_github),
         [folder] if Path::new(folder).is_dir() => sign_folder(Path::new(folder), None),
         [list] if Path::new(list).ends_with(store::LIST) => sign_list(Path::new(list)),
         [version] if update::parse_version(version).is_some() => sign_release(version),
         _ => {
             eprintln!(
-                "usage: sign-release new-key | <version> | <folder with {SUMS}> | <{}>",
+                "usage: sign-release new-key | new-store-key | <version> | <folder with {SUMS}> | <{}>",
                 store::LIST
             );
             std::process::exit(2);
@@ -54,9 +63,11 @@ fn key_path() -> PathBuf {
     )
 }
 
-/// The public key, built into Lamhix.
-fn public_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/lamhix-core/src/update.pub")
+/// A public key, built into Lamhix.
+fn public_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/lamhix-core/src")
+        .join(name)
 }
 
 fn new_key(secret: &Path, public: &Path) -> anyhow::Result<()> {
@@ -81,7 +92,7 @@ fn new_key(secret: &Path, public: &Path) -> anyhow::Result<()> {
         bail!("The key needs a password. Nothing was made.");
     }
     write_secret(secret, secret_box.to_string().as_bytes())?;
-    std::fs::write(public, public_text(&pair.pk)?)?;
+    std::fs::write(public, public_text(&pair.pk, "releases of Lamhix")?)?;
     println!(
         "\nThe key:       {}\n               \
          Copy it to a safe place too (a USB stick, a password manager). Without it no\n               \
@@ -93,9 +104,45 @@ fn new_key(secret: &Path, public: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn public_text(key: &PublicKey) -> anyhow::Result<String> {
+/// Make the key of the store's lists and hand it to `keep`. It is written nowhere here, so
+/// nobody has it but GitHub; if it is lost, the next Lamhix comes with another.
+fn new_store_key(public: &Path, keep: impl Fn(&str) -> anyhow::Result<()>) -> anyhow::Result<()> {
+    ensure!(
+        update::keys(&std::fs::read_to_string(public)?).is_empty(),
+        "The store has a key already. For another one, take the old one out of {} first: \
+         copies out there get new lists again once they have the Lamhix with the new one",
+        public.display()
+    );
+    let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519)?;
+    keep(&pair.sk.to_box(Some("Lamhix store key"))?.to_string())?;
+    std::fs::write(public, public_text(&pair.pk, "lists of the store")?)?;
+    println!(
+        "GitHub has the key now, as the secret {STORE_SECRET} of {}.\n\
+         Commit crates/lamhix-core/src/store.pub: it is built into Lamhix.",
+        store::REPO
+    );
+    Ok(())
+}
+
+/// Keep `key` as a secret of the store's repository. Only its workflows can use it, and
+/// nobody can read it there.
+fn give_to_github(key: &str) -> anyhow::Result<()> {
+    let mut gh = Command::new("gh")
+        .args(["secret", "set", STORE_SECRET, "--repo", store::REPO])
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("could not run gh, the GitHub CLI")?;
+    gh.stdin
+        .take()
+        .context("gh takes no input")?
+        .write_all(key.as_bytes())?;
+    ensure!(gh.wait()?.success(), "GitHub did not take the key");
+    Ok(())
+}
+
+fn public_text(key: &PublicKey, what: &str) -> anyhow::Result<String> {
     Ok(format!(
-        "untrusted comment: releases of Lamhix are signed with the key of this one\n{}\n",
+        "untrusted comment: {what} are signed with the key of this one\n{}\n",
         key.to_base64()
     ))
 }
@@ -183,7 +230,10 @@ fn sign_list(path: &Path) -> anyhow::Result<()> {
         };
         println!("  {} {}: {sites}", offer.plugin.name, offer.plugin.version);
     }
-    let signature = sign_text(&list, "Lamhix store")?;
+    let signature = match std::env::var(STORE_KEY) {
+        Ok(key) => sign_with_store_key(&key, &list)?,
+        Err(_) => sign_text(&list, "Lamhix store")?,
+    };
     std::fs::write(path.with_file_name(store::SIGNATURE), signature)?;
     println!("Signed. Commit {} and {}.", store::LIST, store::SIGNATURE);
     Ok(())
@@ -201,6 +251,23 @@ fn check_list(list: &str) -> anyhow::Result<Store> {
     );
     ensure!(!store.offers().is_empty(), "the list is empty");
     Ok(store)
+}
+
+/// On GitHub: sign the list with the key of the store.
+fn sign_with_store_key(key: &str, list: &str) -> anyhow::Result<String> {
+    ensure!(
+        !key.is_empty(),
+        "{} has no secret {STORE_SECRET} yet: `new-store-key` makes it",
+        store::REPO
+    );
+    let key = SecretKeyBox::from_string(key)?.into_unencrypted_secret_key()?;
+    let signature = sign(&key, list, "Lamhix store")?;
+    store::verify(list, &signature).with_context(|| {
+        format!(
+            "{STORE_SECRET} is not the key Lamhix is built with (crates/lamhix-core/src/store.pub)"
+        )
+    })?;
+    Ok(signature)
 }
 
 /// Ask for the key's password and sign `text`.
@@ -266,7 +333,7 @@ mod tests {
     fn what_is_signed_here_is_taken_there() {
         let mine = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
         let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
-        let public = public_text(&mine.pk).unwrap();
+        let public = public_text(&mine.pk, "test").unwrap();
         let sums = "aa  lamhix.exe\n";
         let signature = sign(&mine.sk, sums, "test").unwrap();
         assert!(update::verify_with(&public, sums, &signature).is_ok());
@@ -274,7 +341,7 @@ mod tests {
         let forged = sign(&other.sk, sums, "test").unwrap();
         assert!(update::verify_with(&public, sums, &forged).is_err());
         // Two keys, while moving from one to the next.
-        let both = public + &public_text(&other.pk).unwrap();
+        let both = public + &public_text(&other.pk, "test").unwrap();
         assert!(update::verify_with(&both, sums, &forged).is_ok());
         assert!(update::verify_with(&both, sums, &signature).is_ok());
     }
@@ -283,7 +350,7 @@ mod tests {
     fn a_signed_list_is_taken_once_and_never_an_older_one() {
         let mine = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
         let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
-        let public = public_text(&mine.pk).unwrap();
+        let public = public_text(&mine.pk, "test").unwrap();
         let verify = |list: &str, signature: &str| update::verify_with(&public, list, signature);
         let list = |number: u64| {
             let manifest = "name = \"One\"\nkeyword = \"one\"\nmain = \"main.js\"";
@@ -336,11 +403,39 @@ mod tests {
     }
 
     #[test]
+    fn the_key_of_the_store_goes_to_github_and_nowhere_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let public = dir.path().join("store.pub");
+        std::fs::write(&public, "untrusted comment: none yet\n").unwrap();
+        // Without the secret there, the public half would be of no use.
+        assert!(new_store_key(&public, |_| bail!("offline")).is_err());
+        assert!(update::keys(&std::fs::read_to_string(&public).unwrap()).is_empty());
+
+        let there = std::cell::RefCell::new(String::new());
+        new_store_key(&public, |key| {
+            *there.borrow_mut() = key.into();
+            Ok(())
+        })
+        .unwrap();
+        let key = SecretKeyBox::from_string(&there.borrow())
+            .unwrap()
+            .into_unencrypted_secret_key()
+            .unwrap();
+        let signature = sign(&key, "list", "test").unwrap();
+        let keys = std::fs::read_to_string(&public).unwrap();
+        assert!(update::verify_with(&keys, "list", &signature).is_ok());
+        // Not good for a release of Lamhix.
+        assert!(update::verify("list", &signature).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert!(new_store_key(&public, |_| Ok(())).is_err());
+    }
+
+    #[test]
     fn a_key_is_never_replaced() {
         let dir = tempfile::tempdir().unwrap();
         let (secret, public) = (dir.path().join("k/lamhix.key"), dir.path().join("pub"));
         let pair = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
-        std::fs::write(&public, public_text(&pair.pk).unwrap()).unwrap();
+        std::fs::write(&public, public_text(&pair.pk, "test").unwrap()).unwrap();
         assert!(new_key(&secret, &public).is_err());
         write_secret(&secret, b"key").unwrap();
         assert!(write_secret(&secret, b"another").is_err());
