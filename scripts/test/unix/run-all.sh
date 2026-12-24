@@ -61,7 +61,7 @@ if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
     exit 1
 fi
 # From an earlier run.
-rm -f "$out/results.tsv" "$out/"*.png
+rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log"
 rm -rf "$out/store"
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
 step "bench" env LAMHIX_INSTANCE=bench "$exe" bench "$out/bench.json"
@@ -69,6 +69,7 @@ step "visual cases" bash "$here/run-visual.sh"
 if $all || [[ " $* " == *" --interactive "* ]]; then
     echo "Keys are pressed next. Hands off the keyboard after clicking into the text file."
     step "key-press checks" bash "$here/run-interactive.sh"
+    command -v python3 >/dev/null && step "more features" bash "$here/run-features.sh"
 fi
 
 if $all; then
@@ -113,7 +114,7 @@ fi
             echo "| [$id](test-shots/$id.png) | $mark $status | $want | ${got//|//} |"
         done
     fi
-    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses"; do
+    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features"; do
         [ -f "$out/step-${part%%:*}.log" ] || continue
         echo; echo "## ${part#*:}"; echo; echo '```'
         grep -E "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-${part%%:*}.log"

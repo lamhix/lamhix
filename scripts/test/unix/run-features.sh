@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# More checks that need key presses, on macOS and Linux: copying an answer, the clipboard
+# history, short names, hotkeys, ending a program, updating an extension of the store, the
+# welcome tour, and copying between two computers (two copies of
+# Lamhix on this one, over 127.0.0.1 only). About two minutes; nothing to click.
+#
+# Leave the keyboard and the mouse alone while it runs. It uses the clipboard and puts the
+# text that was on it back. The permissions and tools are those of run-interactive.sh, and
+# on Linux xclip, xsel or wl-clipboard.
+set -uo pipefail
+source "$(dirname "$0")/common.sh"
+wayland=false; [ "$(uname)" != Darwin ] && [ -n "${WAYLAND_DISPLAY:-}" ] && wayland=true
+if [ "$(uname)" = Darwin ]; then data="$HOME/Library/Application Support"; else data="${XDG_DATA_HOME:-$HOME/.local/share}"; fi
+copied_before=$(clipboard)
+log="$out/lamhix-features.log"
+rm -f "$data/lamhix-test/clipboard.json"
+
+# Notes as the store had it once, to see Lamhix bring it up to date.
+old="$out/old-store"; rm -rf "$old"; mkdir -p "$old/notes"
+python3 - "$root/crates/lamhix-core/src/store.json" "$old/notes" <<'PY'
+import json, pathlib, re, sys
+listed, home = sys.argv[1], pathlib.Path(sys.argv[2])
+files = next(e["files"] for e in json.load(open(listed, encoding="utf-8"))["extensions"] if e["id"] == "notes")
+(home / "extension.toml").write_text(re.sub(r"(?m)^version = \d+", "version = 1", files["extension.toml"]), encoding="utf-8")
+(home / "main.js").write_text('export const search = () => [{ title: "The old one" }];')
+(home / ".from-store").write_text("extension.toml\nmain.js")
+PY
+start_lamhix "$log" "$old"
+grep -q "extension notes is up to date again" "$log" && ! grep -q "The old one" "$root/target/extensions/notes/main.js" \
+    && result OK "extension update" "an old Notes was replaced by the store's" \
+    || result FAIL "extension update" "no 'extension notes is up to date again' in the log"
+
+open_with() { "$exe" hide; "$exe" search "$1"; sleep 0.8; }
+last_results() { grep -F "results for \"$1\": " "$log" | tail -1 | sed 's/.*": //'; }
+
+open_with "6*7"; press Return; sleep 0.6
+[ "$(clipboard)" = 42 ] && result OK "copy an answer" "6*7 put 42 on the clipboard" || result FAIL "copy an answer" "the clipboard has: $(clipboard)"
+
+copy "first copied text"; sleep 1.5; copy "second copied text"; sleep 1.5
+open_with "clip "; capture "$out/features-clipboard.png" "$log"
+got=$(last_results "clip ")
+[[ "$got" == "second copied text | first copied text"* ]] && result OK "clipboard history" "$got" || result FAIL "clipboard history" "it lists: $got"
+# The second action copies without pasting.
+press Down ctrl+k Down Return; sleep 0.8
+[ "$(clipboard)" = "first copied text" ] && result OK "copy from it" "the older text is on the clipboard again" || result FAIL "copy from it" "the clipboard has: $(clipboard)"
+if [ "$(uname)" = Darwin ]; then
+    osascript -e "set the clipboard to (read (POSIX file \"$root/assets/lamhix-256.png\") as «class PNGf»)"; sleep 2
+    grep -q "copied image: 256 x 256" "$log" && result OK "a copied image" "it is in the history" || result FAIL "a copied image" "no 'copied image: 256 x 256' in the log"
+fi
+open_with "clear clipboard history"; press Return Return; sleep 1
+grep -q "clipboard history cleared" "$log" && ! grep -q "first copied" "$data/lamhix-test/clipboard.json" 2>/dev/null \
+    && result OK "clear the history" "nothing of it is left on the disk" || result FAIL "clear the history" "see $data/lamhix-test/clipboard.json"
+
+# The last two actions are Set hotkey and Set short name.
+open_with "stamp"; press ctrl+k Up Return; type_text "qq"; press Return; sleep 0.5
+open_with "qq"; got=$(last_results "qq")
+[[ "$got" == stamp* ]] && result OK "short name" "qq finds stamp first" || result FAIL "short name" "qq finds: $got"
+"$exe" hide
+
+if $wayland; then
+    result SKIP "hotkeys" "apps can't have them on Wayland"
+else
+    before=$(grep -c "first frame" "$log")
+    chord F11; sleep 1; opened=$(grep -c "first frame" "$log"); on=$(shown)
+    chord F11; sleep 1; off=$(shown)
+    [ $((opened - before)) = 1 ] && [ "$on" = true ] && [ "$off" = false ] && result OK "open, then close" "with its hotkey" \
+        || result FAIL "open, then close" "opened $((opened - before)) times; on screen: $on, then $off"
+    open_with "f downloads"; press ctrl+k Up Up Return; sleep 0.5; chord F10; sleep 0.8
+    capture "$out/features-hotkey.png" "$log"; press Escape; "$exe" hide
+    open_with "stamp"; press ctrl+k Up Up Return; sleep 0.5; chord F9; sleep 0.8; press Escape; "$exe" hide
+    grep -qE '^"snippet:stamp" = ".*F9"' "$test_settings" && result OK "set a hotkey" "from the actions, saved at once" \
+        || result FAIL "set a hotkey" "no snippet:stamp in $test_settings"
+    chord F9; sleep 1
+    grep -q "hotkey for snippet:stamp$" "$log" && result OK "use it" "it works with Lamhix closed" || result FAIL "use it" "no 'hotkey for snippet:stamp' in the log"
+fi
+
+port=18765
+python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1 & server=$!
+sleep 1.5
+open_with "port $port"; sleep 0.5; capture "$out/features-port.png" "$log"
+press Return; sleep 0.4; kill -0 $server 2>/dev/null; asked=$?
+press Return; sleep 1.5
+if [ $asked = 0 ] && ! kill -0 $server 2>/dev/null; then result OK "end a program" "port $port, after a second Enter"; else
+    result FAIL "end a program" "it lists: $(last_results "port $port")"; kill $server 2>/dev/null
+fi
+wait $server 2>/dev/null
+
+"$exe" hide; pkill -f -- "$exe --hidden"
+
+# The welcome tour of a new install, in a data folder of its own.
+(
+    export LAMHIX_INSTANCE=test-welcome LAMHIX_WELCOME=1
+    rm -rf "$data/lamhix-test-welcome"
+    log="$out/lamhix-welcome.log"; start_lamhix "$log"
+    "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        grep -q "welcome tour done" "$log" && break
+        press Return; sleep 0.6
+    done
+    "$exe" hide; pkill -f -- "$exe --hidden"; sleep 0.5; rm -rf "$data/lamhix-test-welcome"
+    grep -q "welcome tour done" "$log"
+) && result OK "welcome tour" "Enter goes through all of it" || result FAIL "welcome tour" "no 'welcome tour done' in lamhix-welcome.log"
+
+# Two computers: "Desk" is the test copy, "Laptop" a second one that neither records nor
+# sends, as both see the same clipboard.
+second="$root/target/second/lamhix"; mkdir -p "${second%/*}"; cp "$exe" "$second"
+desk_settings="$test_settings"; laptop_settings="$root/target/test-settings-2.toml"
+desk_log="$out/lamhix-desk.log"; laptop_log="$out/lamhix-laptop.log"
+base="$root/scripts/test/settings.toml"
+{ echo "share_copies = true"; cat "$base"; } >"$desk_settings"
+{ echo "share_copies = false"; sed 's/F11/F8/; s/^clipboard_history = true/clipboard_history = false/' "$base"; } >"$laptop_settings"
+for one in test test2; do
+    rm -rf "$data/lamhix-$one/devices.json" "$data/lamhix-$one/received" "$data/lamhix-$one/"clipboard*.json
+done
+desk() { LAMHIX_INSTANCE=test LAMHIX_SETTINGS="$desk_settings" "$exe" "$@"; }
+laptop() { LAMHIX_INSTANCE=test2 LAMHIX_SETTINGS="$laptop_settings" "$second" "$@"; }
+export LAMHIX_BIND=127.0.0.1 RUST_LOG=lamhix=debug,lamhix_core=info,lamhix_link=debug
+LAMHIX_NAME=Desk desk --hidden 2>"$desk_log" & LAMHIX_NAME=Laptop laptop --hidden 2>"$laptop_log" &
+sleep 6
+wait_for() { # $1 = log, $2 = what it should say, $3 = seconds
+    local i
+    for ((i = 0; i < $3 * 5; i++)); do grep -qE -- "$2" "$1" && return 0; sleep 0.2; done
+    return 1
+}
+desk search "connect another computer"; sleep 0.8; press Return Return; sleep 0.8
+capture "$out/features-code.png" "$desk_log"
+code=$(grep -oE "code [0-9]{6} at" "$desk_log" | tail -1 | grep -oE "[0-9]{6}")
+desk hide; laptop search "connect another computer"; sleep 0.8; press Return Down Return; sleep 0.5
+type_text "$code 127.0.0.1"; press Return
+if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired with Laptop" 5; then
+    result OK "connect two computers" "with a code of six digits"
+    laptop hide; copy "a text from the desk"
+    wait_for "$laptop_log" "20 characters from Desk" 8 && result OK "a copied text arrives" "by itself" || result FAIL "a copied text arrives" "see lamhix-desk.log and lamhix-laptop.log"
+    laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; capture "$out/features-other.png" "$laptop_log"
+    got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
+    [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || result FAIL "the other's list" "$got"
+    laptop hide; laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.5; press Delete Delete; sleep 2
+    laptop hide
+    left=$(ls "$data/lamhix-test/"clipboard-*.json "$data/lamhix-test2/"clipboard-*.json 2>/dev/null | wc -l | tr -d ' ')
+    [ "$left" = 0 ] && result OK "disconnect" "its copies are gone from both" || result FAIL "disconnect" "$left lists are left"
+else
+    capture "$out/features-pairing.png" "$laptop_log"
+    result FAIL "connect two computers" "code '$code'; see lamhix-desk.log and lamhix-laptop.log"
+fi
+pkill -f -- "$exe --hidden"; pkill -f -- "$second --hidden"
+rm -rf "$root/target/second"
+[ -n "$copied_before" ] && copy "$copied_before"
+[ $fails = 0 ]

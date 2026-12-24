@@ -58,9 +58,11 @@ else
         { have grim || have gnome-screenshot; } && good "Pictures of the screen" \
             || want "There will be no pictures" "$install grim (Sway, Hyprland) or gnome-screenshot (GNOME)"
         have wtype && good "Key presses" || want "The key presses won't run" "$install wtype (not on GNOME)"
+        have wl-paste && good "The clipboard" || want "The clipboard can't be checked" "$install wl-clipboard"
     elif [ -n "${DISPLAY:-}" ]; then
         { have maim || have import; } && good "Pictures of the screen" || want "There will be no pictures" "$install maim"
         have xdotool && good "Key presses" || want "The key presses won't run" "$install xdotool"
+        { have xclip || have xsel; } && good "The clipboard" || want "The clipboard can't be checked" "$install xclip"
     else
         want "There is no screen here, so Lamhix can't open" "run this in a desktop session, or with: xvfb-run -a"
     fi

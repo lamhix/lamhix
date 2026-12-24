@@ -20,10 +20,13 @@ layout	mac	In a normal window, type: left half	The window takes the left half of
 workspace	mac	Open two windows side by side, type "ws test", Enter. Move one, then type "test", Enter.	Both are back in their places.
 expand	mac	Add a snippet named sig in the settings, turn on "Expand in any app", and type ;sig in a text editor.	It turns into the snippet.
 screen-text	mac	Type "text from screen", Enter, and select some text in a picture.	The text is copied.
+fix-layout	all	Type hgsghl in a text editor and select it. In Lamhix, type "fix layout" and press Enter.	It turns into السلام in the editor. (On Linux it needs xclip, xsel or wl-clipboard.)
+transfer	all	Type "export settings", Enter, and save the file. Then "import settings", Enter, and choose it.	It shows what is in the file and changes nothing until you press Enter.
+update	all	Type "check for updates" and press Enter.	It says that Lamhix is up to date, or offers the newer one.
 timer	all	Type: timer 5s	A notification with a sound after five seconds.
 volume	all	Type "volume up" and Enter, then "mute" and Enter, twice.	The volume changes, is muted, and comes back.
 dark	all	Type "dark mode" and Enter, twice.	The system goes dark and back, and Lamhix with it.
 files	all	Type "f downloads".	Your Downloads folder is first; Enter opens it.
-devices	all	Type "connect another computer" here, and the code on another computer with Lamhix. Copy a text there.	"clip", a space and Tab shows it here.
+devices	all	Type "connect another computer" here, and the code on another computer with Lamhix. Copy a text, a picture and a folder there.	"clip", a space and Tab shows them here, and Enter pastes each. (Text only to and from Linux.)
 autostart	all	Turn on "Start at login" in the settings, log out and in again.	Lamhix is running.
 memory	all	After using it for a while, look at its memory in Activity Monitor or the system monitor. Write the number as a note.	About 100 MB, and no processor time while it is closed.

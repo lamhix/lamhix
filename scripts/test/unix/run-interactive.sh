@@ -19,12 +19,6 @@ if [ "$(uname)" = Darwin ] && ! osascript -e 'tell application "System Events" t
 fi
 log="$out/lamhix-interactive.log"
 start_lamhix "$log"
-fails=0
-result() {
-    [ "$1" = FAIL ] && fails=$((fails + 1))
-    printf '%-5s %-18s %s\n' "$1" "$2" "$3"
-}
-
 # Not empty: Linux has no app to open an empty file with.
 paste="$out/paste-here.txt"; echo "Click below this line." >"$paste"
 if [ "$(uname)" = Darwin ]; then open -e "$paste"; else xdg-open "$paste" >/dev/null 2>&1 & fi

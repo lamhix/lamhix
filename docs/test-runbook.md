@@ -20,6 +20,11 @@ On macOS and Linux it first says what the computer still needs. `--all` also pre
 and then goes through what only a person can judge, one question at a time; it ends with one
 file to send. `--interactive` leaves the questions out, and without either no key is pressed.
 
+**A new feature comes with its check**, in the same piece of work: a line in `cases.tsv` (or
+`cases-store.tsv`), a key-press check for Windows and one for macOS and Linux, or a line in
+`by-hand.tsv` when only a person can judge. The examples in an extension's `extension.toml`
+are tried without adding anything.
+
 Read the report's ❌ lines first, then the 👀 cases (results that depend on the machine,
 judged from their screenshots), then the by-hand list in section 6.
 
@@ -28,15 +33,15 @@ Scripts live in `scripts/test/`:
 | File | What it is |
 |---|---|
 | `cases.tsv` | Every visual case: id, what to type, what the window should show, and what the first result must contain (checked automatically from the log) |
-| `cases-store.tsv` | More of them, with the extensions of the store installed (macOS and Linux) |
+| `cases-store.tsv` | More of them, with the extensions of the store installed |
 | `by-hand.tsv` | What only a person can judge, with what should happen |
 | `settings.toml` | Settings for test runs (two snippets, clipboard history and the prayer extension on); each run copies it to `target/test-settings.toml` and points `LAMHIX_SETTINGS` there, so your own settings and this file stay untouched |
 | `scripts/` | A test script command (`greet.ps1` on Windows, `greet.sh` elsewhere), copied to `target/scripts` beside the settings copy |
 | `windows/run-all.ps1`, `unix/run-all.sh` | Everything in one go, with a report |
 | `windows/run-visual.ps1` | Types each case into Lamhix and saves a screenshot of the window |
-| `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, checked automatically |
+| `windows/run-interactive.ps1` | Paste, window layouts, close from the action panel, timer, pin and unpin, the settings screen, installing, using and removing an extension of the store, checked automatically |
 | `unix/check-tools.sh` | What this computer still needs for the runs, and how to get it |
-| `unix/store.py` | Runs every extension of the store in the real Lamhix, without its window |
+| `unix/store.py` | Runs every extension of the store in the real Lamhix, without its window (on Windows too) |
 | `unix/run-by-hand.sh` | Asks through `by-hand.tsv` and writes the answers down; goes on where you stopped |
 | `unix/run-visual.sh` | The visual run on macOS and Linux |
 | `windows/run-hotkeys.ps1` | Hotkeys and short names: set from the action panel and the settings, used in another window, turned down when taken; text typed in the wrong layout fixed in place (`-Part hotkeys` or `-Part fix` for one half) |
@@ -48,6 +53,7 @@ Scripts live in `scripts/test/`:
 | `windows/run-devices.ps1` | Copying between computers, with two copies on this one that talk over 127.0.0.1: a wrong and a right code, text and images arriving in their own list, pasting them with the clipboard left alone, files fetched when they are pasted, stopping that and going on after a break, what must not be sent, delivery after a restart, pausing and removing |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window (`;sig` turns into the snippet), with `expand-typing.cs` doing the typing |
 | `unix/run-interactive.sh` | The key-press checks on macOS and Linux |
+| `unix/run-features.sh` | More of them: copying an answer, clipboard history, short names, hotkeys, ending a program, an extension brought up to date, the welcome tour, and copying between two computers with two copies of Lamhix |
 
 The runners start the release build as a separate copy (`LAMHIX_INSTANCE=test`: its own
 single-instance socket and its own data folder, `lamhix-test`, for pins, usage and clipboard

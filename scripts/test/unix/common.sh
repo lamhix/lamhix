@@ -53,6 +53,49 @@ capture() {
     else echo "install maim or imagemagick for screenshots" >&2; fi
 }
 
+# A line of the report: OK, FAIL, LOOK (by eye) or SKIP, what was tried, and what came of it.
+fails=0
+result() {
+    [ "$1" = FAIL ] && fails=$((fails + 1))
+    printf '%-5s %-22s %s\n' "$1" "$2" "$3"
+}
+
+# The text on the clipboard, and putting one there.
+clipboard() {
+    if [ "$(uname)" = Darwin ]; then pbpaste
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wl-paste -n 2>/dev/null
+    elif command -v xclip >/dev/null; then xclip -o -selection clipboard 2>/dev/null
+    else xsel -ob 2>/dev/null; fi
+}
+copy() {
+    if [ "$(uname)" = Darwin ]; then printf %s "$1" | pbcopy
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then printf %s "$1" | wl-copy
+    # It stays running to hand the text out, so it must not hold on to our output.
+    elif command -v xclip >/dev/null; then printf %s "$1" | xclip -selection clipboard >/dev/null 2>&1
+    else printf %s "$1" | xsel -ib >/dev/null 2>&1; fi
+}
+
+# Whether the test copy's window is on the screen: true or false.
+shown() {
+    if [ "$(uname)" = Darwin ]; then
+        osascript -l JavaScript -e 'ObjC.import("CoreGraphics");
+            const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+                $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0)));
+            all.some(w => w.kCGWindowOwnerName === "lamhix" && w.kCGWindowLayer > 0)'
+    elif [ -n "$(xdotool search --onlyvisible --class lamhix 2>/dev/null)" ]; then echo true
+    else echo false; fi
+}
+# Press Ctrl+Alt+Shift and a function key (F8 to F11), wherever the keyboard is: only for
+# hotkeys that the test copy has or is being given. Not on Wayland.
+chord() {
+    if [ "$(uname)" = Darwin ]; then
+        local code; case "$1" in F8) code=100 ;; F9) code=101 ;; F10) code=109 ;; F11) code=103 ;; esac
+        osascript -e "tell application \"System Events\" to key code $code using {control down, option down, shift down}"
+    else
+        xdotool key "ctrl+alt+shift+$1"
+    fi
+}
+
 # On macOS keys go to the window that has the keyboard. Lamhix's is a panel that takes it
 # without bringing the app forward (the app you were in stays active, as with Spotlight),
 # so wait until the test copy's window is on screen (up to 3 s), and stop the run rather
@@ -60,13 +103,8 @@ capture() {
 # Lamhix.app is "Lamhix", so keys never go to the copy you use either.
 lamhix_in_front() {
     [ "$(uname)" = Darwin ] || return 0
-    local shown
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-        shown=$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics");
-            const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
-                $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0)));
-            all.some(w => w.kCGWindowOwnerName === "lamhix" && w.kCGWindowLayer > 0)')
-        [ "$shown" = true ] && return 0
+        [ "$(shown)" = true ] && return 0
         sleep 0.2
     done
     echo "STOP: the test copy's window is not on screen; no keys were pressed" >&2
@@ -74,7 +112,7 @@ lamhix_in_front() {
     exit 1
 }
 
-# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, ctrl+k and ctrl+comma
+# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, Delete, ctrl+k and ctrl+comma
 # (cmd on macOS).
 press() {
     if [ "$(uname)" = Darwin ]; then
@@ -89,6 +127,7 @@ press() {
                 Up) script+=$'\n key code 126' ;;
                 Right) script+=$'\n key code 124' ;;
                 Tab) script+=$'\n key code 48' ;;
+                Delete) script+=$'\n key code 117' ;;
                 Escape) script+=$'\n key code 53' ;;
                 ctrl+k) script+=$'\n keystroke "k" using command down' ;;
                 ctrl+comma) script+=$'\n keystroke "," using command down' ;;
