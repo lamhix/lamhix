@@ -1,4 +1,6 @@
-# Types every query in scripts\test\cases.tsv into Lamhix and saves a screenshot of each.
+# Types every query in scripts\test\cases.tsv into Lamhix and saves a screenshot of each, then
+# those of cases-store.tsv with the extensions of the store installed (store.py puts them in
+# <Out>\store).
 # Usage (from the repository root, after cargo build --release -p lamhix):
 #   powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-visual.ps1
 # Output: target\test-shots\<id>.png, expectations.txt, results.tsv (the automatic checks)
@@ -13,16 +15,22 @@ Start-Lamhix $Exe $log
 $expect = @()
 $results = @("id`tstatus`twant`tgot")
 $failed = 0
-foreach ($line in Get-Content -Encoding utf8 "$Root\scripts\test\cases.tsv") {
+# What to type, how often to look for its results (0.3 s apart), and the log to look in.
+$runs = @(@{ Cases = "$Root\scripts\test\cases.tsv"; Tries = 10; Log = $log })
+if (Test-Path "$Out\store") { $runs += @{ Cases = "$Root\scripts\test\cases-store.tsv"; Tries = 35; Log = "$Out\lamhix-store.log" } }
+foreach ($run in $runs) {
+if ($run.Log -ne $log) { Start-Lamhix $Exe $run.Log "$Out\store" }
+foreach ($line in Get-Content -Encoding utf8 $run.Cases) {
     if (-not $line -or $line.StartsWith("#")) { continue }
     $id, $query, $want, $check = $line -split "`t", 4
     Send-Lamhix $Exe $query ""
     Save-LamhixWindow "$Out\$id.png"
     # The first titles, from the debug line Lamhix logs for this exact query.
     $marker = "results for `"$query`": "
-    # Extensions answer a moment later (their program starts first): wait up to 3 s.
-    for ($try = 0; $try -lt 10; $try++) {
-        $got = (Get-Content -Encoding utf8 $log | Where-Object { $_.Contains($marker) } | Select-Object -Last 1)
+    # Extensions answer a moment later (their program starts first): wait up to 3 s, or
+    # 10 for those that ask a service on the internet.
+    for ($try = 0; $try -lt $run.Tries; $try++) {
+        $got = (Get-Content -Encoding utf8 $run.Log | Where-Object { $_.Contains($marker) } | Select-Object -Last 1)
         $got = if ($got) { $got.Substring($got.IndexOf($marker) + $marker.Length) } else { "" }
         $first = ($got -split " \| ")[0]
         if (-not $check -or $first.ToLower().Contains($check.ToLower())) { break }
@@ -35,6 +43,7 @@ foreach ($line in Get-Content -Encoding utf8 "$Root\scripts\test\cases.tsv") {
     & $Exe hide
     Start-Sleep -Milliseconds 200
     $expect += "{0,-18} {1}" -f $id, $want
+}
 }
 $expect | Set-Content -Encoding utf8 "$Out\expectations.txt"
 $results | Set-Content -Encoding utf8 "$Out\results.tsv"

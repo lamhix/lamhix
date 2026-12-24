@@ -17,6 +17,8 @@ import sys
 import threading
 import time
 
+# Titles are in many languages, whatever the terminal is set to.
+sys.stdout.reconfigure(encoding="utf-8")
 exe, folder = sys.argv[1], pathlib.Path(sys.argv[2])
 root = pathlib.Path(__file__).resolve().parents[3]
 listed = json.loads((root / "crates/lamhix-core/src/store.json").read_text(encoding="utf-8"))

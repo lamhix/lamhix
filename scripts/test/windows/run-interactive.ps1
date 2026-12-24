@@ -1,6 +1,8 @@
 # Checks that need key presses: paste into another app, window layouts, closing a window
-# from the action panel, a timer, pin and unpin, and adding a snippet in the settings screen. Uses its own test window, and refuses to
-# press any key unless that window is really in front (keys must not land in your apps).
+# from the action panel, a timer, pin and unpin, adding a snippet in the settings screen, a
+# script command, and an extension of the store: installed, used, removed, and shown by a
+# link. Uses its own test window, and refuses to press any key unless that window is really
+# in front (keys must not land in your apps).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-interactive.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
@@ -67,5 +69,22 @@ Send-LamhixKeys "{ESC}"; & $Exe hide
 $line = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
 $said = if ($line) { $line.Matches[0].Groups[1].Value } else { "nothing" }
 Result "script command" ($said -eq "Hello, Sam!") "output: $said; interactive-script.png shows it and مرحبا"
+# The store: Enter installs Notes, it works at once, and Ctrl+K, Remove takes it away again
+# but leaves what was written.
+$notes = "$Root\target\extensions\notes"
+Send-Lamhix $Exe "store notes" "{ENTER}"; Start-Sleep 1
+Result "store, install" (Test-Path "$notes\icon.svg") "Notes is in the extensions folder"
+Send-Lamhix $Exe "note from the test" ""; Start-Sleep 1.5
+Send-LamhixKeys "{ENTER}"; Start-Sleep 1
+Save-LamhixWindow "$Out\interactive-note.png"
+$kept = (Test-Path "$notes\storage.json") -and ([IO.File]::ReadAllText("$notes\storage.json") -match "from the test")
+Result "store, use" $kept "a note was written down"
+Send-Lamhix $Exe "store notes" "^k{DOWN}{ENTER}"; Start-Sleep 1
+Result "store, remove" (-not (Test-Path "$notes\extension.toml") -and (Test-Path "$notes\storage.json")) "it is gone and what it saved stayed"
+& $Exe hide
+& $Exe "lamhix://store/weather"; Start-Sleep 1.5
+$asked = Select-String -Path $log -Pattern 'results for "store weather"' -Quiet
+Result "store, link" ($asked -and -not (Test-Path "$Root\target\extensions\weather")) "it shows Weather and installs nothing"
+& $Exe hide
 Get-TestLamhix | Stop-Process -Force
 if ($script:fails) { exit 1 }

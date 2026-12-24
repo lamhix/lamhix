@@ -31,8 +31,16 @@ Step "format" { cargo fmt --all --check }
 Step "clippy" { cargo clippy --workspace --all-targets -- -D warnings }
 Step "core tests" { cargo test -p lamhix-core }
 Step "link tests" { cargo test -p lamhix-link }
+Step "extension tests" { cargo test -p lamhix-js }
+Step "signing tests" { cargo test -p sign-release }
 Step "app tests" { cargo test -p lamhix }
 Step "release build" { cargo build --release -p lamhix }
+# Python runs the store's extensions without the window, and puts them where the pictures
+# need them. (Windows has a "python" that only opens the Microsoft Store.)
+Remove-Item -Recurse -Force "$out\store" -ErrorAction SilentlyContinue
+if ((python --version 2>$null) -match "^Python 3") {
+    Step "store extensions" { python "$Root\scripts\test\unix\store.py" "$target\release\lamhix.exe" "$out\store" }
+}
 Step "visual cases" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-visual.ps1" -Out $out }
 if (-not $SkipInteractive) {
     Step "key-press checks" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-interactive.ps1" -Out $out }
@@ -41,6 +49,7 @@ if (-not $SkipInteractive) {
     Step "transfer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-transfer.ps1" -Out $out }
     Step "app actions" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-apps.ps1" -Out $out }
     Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
+    Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
     Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }

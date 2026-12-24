@@ -22,7 +22,8 @@ $Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 # settings, and only it is stopped and captured.
 $env:LAMHIX_INSTANCE = "test"
 function Get-TestLamhix { Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:TestExe } }
-function Start-Lamhix([string]$Exe, [string]$Log) {
+# $More: a folder with more extensions to start with.
+function Start-Lamhix([string]$Exe, [string]$Log, [string]$More = "") {
     $script:TestExe = (Resolve-Path $Exe).Path
     Get-TestLamhix | Stop-Process -Force
     # Let the old one release its single-instance pipe, or the new one just hands over.
@@ -40,6 +41,7 @@ function Start-Lamhix([string]$Exe, [string]$Log) {
     Remove-Item -Recurse -Force $extensions -ErrorAction SilentlyContinue
     New-Item -ItemType Directory "$extensions\hello" | Out-Null
     Copy-Item "$Root\crates\lamhix-core\src\plugins\hello\*" "$extensions\hello"
+    if ($More) { Copy-Item "$More\*" $extensions -Recurse }
     $env:LAMHIX_SETTINGS = $script:TestSettings
     $env:RUST_LOG = "lamhix=debug,lamhix_core=info"
     foreach ($try in 1..3) {
