@@ -14,8 +14,16 @@ const FRECENCY_CAP: f32 = 240.0;
 /// they match a search.
 const PIN_BROWSING: f32 = 100_000.0;
 const PIN_SEARCHING: f32 = 120.0;
-/// Bonus for typing a command's whole title or keyword.
+/// Bonus for typing the whole name of an app, or a command's whole title or keyword.
 const EXACT: u32 = 40;
+
+/// The query in the ways that count as typing a whole name.
+fn whole(query: &str) -> [String; 2] {
+    [
+        query.to_lowercase(),
+        crate::layouts::normalize_arabic(query).to_lowercase(),
+    ]
+}
 
 fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
     let pin = match (frecency.is_pinned(id), browsing) {
@@ -85,6 +93,7 @@ impl Searcher {
         } else {
             // What was typed, plus what it means in another keyboard layout or in Arabic.
             let patterns = patterns(query);
+            let whole = whole(query);
             apps.iter()
                 .enumerate()
                 .filter_map(|(i, app)| {
@@ -93,7 +102,13 @@ impl Searcher {
                         .iter()
                         .filter_map(|p| p.score(haystack, &mut self.matcher))
                         .max()
-                        .map(|s| (i, s as f32 + bonus(app)))
+                        .map(|s| {
+                            // One more: "Files" is the app, not the command that also has
+                            // that keyword.
+                            let named = whole.contains(&app.name.to_lowercase());
+                            let s = s + (EXACT + 1) * u32::from(named);
+                            (i, s as f32 + bonus(app))
+                        })
                 })
                 .collect()
         };
@@ -151,10 +166,7 @@ impl Searcher {
             return Some(bonus);
         }
         let patterns = patterns(query);
-        let exact = [
-            query.to_lowercase(),
-            crate::layouts::normalize_arabic(query).to_lowercase(),
-        ];
+        let exact = whole(query);
         let mut best = None;
         for text in texts {
             let haystack = Utf32Str::new(text, &mut self.buf);
@@ -198,6 +210,14 @@ mod tests {
     use super::*;
     use crate::apps::Launch;
     use std::path::PathBuf;
+
+    #[test]
+    fn an_app_typed_in_full_beats_a_command_with_that_keyword() {
+        let (mut searcher, frecency) = (Searcher::default(), Frecency::default());
+        let app = searcher.rank_scored("files", &apps(&["Files"]), &frecency, 0)[0].1;
+        let command = searcher.score("files", ["Search Files", "files"], "it", &frecency, 0);
+        assert!(app > command.unwrap());
+    }
 
     fn apps(names: &[&str]) -> Vec<AppEntry> {
         names
