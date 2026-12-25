@@ -90,7 +90,7 @@ update it shows what is new.
 | `github`, `b rust` | Browser bookmarks (Chrome, Brave, Edge, Vivaldi, Chromium) |
 | `p lamhix` | Folders recently opened in VS Code, Cursor, VSCodium, Windsurf or Zed |
 | `bluetooth`, `display`, `wifi` | That page of the system settings |
-| `yt lofi`, `gh gpui`, `wiki rust`, `maps cafe` | Search that site; anything ends with a web search row |
+| `yt rust`, `gh gpui`, `wiki rust`, `maps cafe` | Search that site; anything ends with a web search row |
 | `jira 123` | Your own quicklinks: an address with what you typed in place of `{query}` |
 
 ### Answers

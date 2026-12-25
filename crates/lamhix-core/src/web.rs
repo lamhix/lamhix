@@ -1,4 +1,4 @@
-//! The web from the launcher: `yt lofi` searches YouTube, `github.com/zed-industries`
+//! The web from the launcher: `yt rust` searches YouTube, `github.com/zed-industries`
 //! opens the page, and anything else offers a web search as the last row.
 
 use crate::items::{Action, Glyph, Item};
@@ -114,7 +114,7 @@ pub fn engine(name: &str) -> &'static Site {
         .unwrap_or(&SITES[0])
 }
 
-/// The row for a site prefix (`yt lofi`), if the query starts with one.
+/// The row for a site prefix (`yt rust`), if the query starts with one.
 pub fn prefixed(query: &str) -> Option<Item> {
     let (prefix, rest) = query.trim_start().split_once(' ')?;
     let rest = rest.trim();
@@ -250,8 +250,8 @@ mod tests {
     #[test]
     fn site_prefixes() {
         assert_eq!(
-            url(prefixed("yt lofi beats")).as_deref(),
-            Some("https://www.youtube.com/results?search_query=lofi%20beats")
+            url(prefixed("yt rust book")).as_deref(),
+            Some("https://www.youtube.com/results?search_query=rust%20book")
         );
         assert_eq!(
             url(prefixed("gh gpui")).as_deref(),

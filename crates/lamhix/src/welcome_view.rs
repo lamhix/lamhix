@@ -439,7 +439,7 @@ impl WelcomeView {
                     ("p ", "projects from your editor"),
                     ("b ", "bookmarks"),
                     ("bluetooth", "system settings"),
-                    ("yt lofi", "search YouTube"),
+                    ("yt rust", "search YouTube"),
                     ("wiki rust", "Wikipedia"),
                 ],
                 cx,

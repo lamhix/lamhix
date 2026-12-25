@@ -24,7 +24,7 @@ settings-page	bluetooth	A Bluetooth row of kind Settings	Bluetooth
 settings-page2	display	A Display row of kind Settings among the first (Next Display may come first)	
 layout-cmd	left half	Left Half command, "Move the window you were in"	Left Half
 layout-cmd-ar	نص يمين	Right Half command	Right Half
-web-prefix	yt lofi	"Search YouTube for lofi" first	YouTube
+web-prefix	yt rust	"Search YouTube for rust" first	YouTube
 web-address	github.com	Open github.com first	github.com
 web-fallback	rust gpui	Last row: Search Google for "rust gpui"	
 translate	tr hello	Google Translate row	Translate

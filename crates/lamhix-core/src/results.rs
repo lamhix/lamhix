@@ -195,7 +195,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     }
 
     let (extensions, more_extensions) = crate::plugins::entries(query, sources.plugins);
-    // An explicit site prefix ("yt lofi") is what the user asked for: first.
+    // An explicit site prefix ("yt rust") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
         .chain(web::translate(typed))
@@ -350,7 +350,7 @@ pub(crate) mod tests {
     #[test]
     fn web_rows_go_first_when_asked_for_and_last_otherwise() {
         let apps = [app("YouTube Music")];
-        assert_eq!(titles("yt lofi", &apps)[0], "Search YouTube for “lofi”");
+        assert_eq!(titles("yt rust", &apps)[0], "Search YouTube for “rust”");
         assert_eq!(titles("github.com", &apps)[0], "Open github.com");
         assert_eq!(
             titles("youtube", &apps),
