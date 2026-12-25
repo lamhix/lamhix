@@ -81,6 +81,13 @@ else
     chord F9; sleep 1
     grep -q "hotkey for mode:files$" "$log" && result OK "use it" "it works with Lamhix closed" || result FAIL "use it" "no 'hotkey for mode:files' in the log"
     "$exe" hide
+    # An app that says it was opened, which linux/try.sh installs.
+    if [ -n "${PROBE:-}" ]; then
+        open_with "hotkey probe"; press ctrl+k Up Up Return; sleep 0.5; chord F8; sleep 0.8; press Escape; "$exe" hide
+        rm -f "$PROBE"; chord F8; sleep 2
+        [ -f "$PROBE" ] && result OK "open an app" "with a hotkey of its own, Lamhix closed" \
+            || result FAIL "open an app" "$(grep "hotkey" "$log" | tail -1)"
+    fi
 fi
 
 port=18765

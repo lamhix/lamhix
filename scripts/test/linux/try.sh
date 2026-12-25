@@ -93,6 +93,17 @@ if ! kill -0 $session 2>/dev/null || { [ -z "${DISPLAY:-}" ] && [ -z "$WAYLAND_D
 fi
 [ "$desktop" != hyprland ] || export HYPRLAND_INSTANCE_SIGNATURE="$(ls "$XDG_RUNTIME_DIR/hypr" | head -1)"
 say OK "desktop" "$desktop runs"
+# What the installer says is left to do, now that a desktop runs.
+sh /tmp/lamhix-linux-x86_64/install.sh >/out/install.log 2>&1
+case "$desktop" in
+i3) hint="exec --no-startup-id $LAMHIX --hidden" ;;
+sway) hint="exec $LAMHIX --hidden" ;;
+dwm) hint="$LAMHIX --hidden &" ;;
+hyprland) hint="$LAMHIX --hidden" ;;
+*) hint="It starts when you sign in." ;;
+esac
+if grep -qF -- "$hint" /out/install.log; then say OK "after installing" "it says how $desktop starts Lamhix"
+else say FAIL "after installing" "no '$hint' in install.log"; fi
 # The keys come from a keyboard that stays, as a real one does, and what isn't sway takes
 # pictures in its own way.
 mkdir -p "$HOME/bin"; export PATH="$HOME/bin:$PATH"
@@ -118,6 +129,11 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && ! wtype -k Escape 2>/out/keys.log; then keys
 
 # Nobody is here to answer when GNOME asks whether Lamhix may press keys.
 export ANSWER_GNOME=1
+
+# An app for run-features.sh to give a hotkey: it only writes a file.
+export PROBE=/tmp/probe-opened
+printf '[Desktop Entry]\nType=Application\nName=Hotkey Probe\nExec=touch %s\n' "$PROBE" \
+    >"$HOME/.local/share/applications/hotkey-probe.desktop"
 
 # What the first start on a new computer looks like, from the menu entry's command.
 LAMHIX_INSTANCE=first RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>/out/first.log & first=$!
