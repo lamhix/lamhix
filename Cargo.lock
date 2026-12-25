@@ -3590,6 +3590,7 @@ name = "lamhix"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "async-channel",
  "dirs 6.0.0",
  "embed-resource",
@@ -3613,6 +3614,8 @@ dependencies = [
  "ureq",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-plasma",
  "wayland-protocols-wlr",
  "windows",
  "x11rb",
@@ -7055,6 +7058,19 @@ dependencies = [
  "bitflags 2.13.2",
  "wayland-backend",
  "wayland-client",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-misc"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "wayland-scanner",
 ]
 

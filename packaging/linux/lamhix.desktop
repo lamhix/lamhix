@@ -10,3 +10,4 @@ Categories=Utility;
 MimeType=x-scheme-handler/lamhix;
 Keywords=launcher;search;run;
 StartupNotify=false
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

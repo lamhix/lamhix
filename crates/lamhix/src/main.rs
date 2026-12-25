@@ -56,6 +56,8 @@ mod tray;
 mod updater;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod wayland_clipboard;
+#[cfg(target_os = "linux")]
+mod wayland_paste;
 mod welcome_view;
 #[cfg(target_os = "windows")]
 mod win_apps;

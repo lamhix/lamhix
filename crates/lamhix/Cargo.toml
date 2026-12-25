@@ -65,11 +65,14 @@ windows = { workspace = true, features = [
 tray-icon = "0.21"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "remote_desktop", "screencast"] }
 futures-lite = "2"
 serde_json.workspace = true
 x11rb = { version = "0.13", features = ["xfixes"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = "6"
 

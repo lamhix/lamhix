@@ -439,6 +439,7 @@ mod mac_display {
 }
 
 /// Whether this is a Wayland desktop, which keeps more from apps than X11 does.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn on_wayland() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
@@ -487,8 +488,8 @@ pub fn notify(title: String, body: String) {
 }
 
 /// Press the paste shortcut in whatever app is in front (after Lamhix hides).
-/// macOS needs Accessibility permission for this, Linux `xdotool` (X11) or `wtype`
-/// (Wayland); without them the text is still on the clipboard.
+/// macOS needs Accessibility permission for this, X11 `xdotool`, and Wayland what
+/// `wayland_paste` says; without them the text is still on the clipboard.
 pub fn paste_keystroke() {
     #[cfg(target_os = "windows")]
     windows_impl::paste_keystroke();
@@ -496,14 +497,14 @@ pub fn paste_keystroke() {
     mac_keys::paste();
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let (program, args): (&str, &[&str]) = if on_wayland() {
-            ("wtype", &["-M", "ctrl", "v", "-m", "ctrl"])
-        } else {
-            ("xdotool", &["key", "--clearmodifiers", "ctrl+v"])
-        };
+        #[cfg(target_os = "linux")]
+        if on_wayland() {
+            return crate::wayland_paste::paste();
+        }
         use lamhix_core::Start as _;
-        if let Err(err) = std::process::Command::new(program).args(args).start() {
-            log::warn!("could not paste ({program} missing?): {err}");
+        let mut xdotool = std::process::Command::new("xdotool");
+        if let Err(err) = xdotool.args(["key", "--clearmodifiers", "ctrl+v"]).start() {
+            log::warn!("could not paste (xdotool missing?): {err}");
         }
     }
 }

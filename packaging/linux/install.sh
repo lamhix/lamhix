@@ -17,7 +17,8 @@ fi
 
 mkdir -p "$bin" "$data/applications" "$data/icons/hicolor/256x256/apps"
 install -m 755 "$here/lamhix" "$bin/lamhix"
-install -m 644 "$here/lamhix.desktop" "$data/applications/lamhix.desktop"
+# With the whole path: it works off the PATH too, and KDE knows Lamhix by it.
+sed "s|^Exec=lamhix|Exec=$bin/lamhix|" "$here/lamhix.desktop" >"$data/applications/lamhix.desktop"
 install -m 644 "$here/lamhix.png" "$data/icons/hicolor/256x256/apps/lamhix.png"
 # The Install buttons of the extension store open lamhix:// links.
 update-desktop-database "$data/applications" 2>/dev/null || true
@@ -28,8 +29,8 @@ echo "Lamhix installed in $bin. It starts when you sign in; run 'lamhix' to star
 # Desktops have all of this; next to a bare window manager some may be missing.
 missing="$(ldd "$bin/lamhix" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ')"
 [ -z "$missing" ] || echo "Note: it can't start before the packages with these are installed: $missing"
-if [ -n "$WAYLAND_DISPLAY" ]; then paste=wtype; else paste=xdotool; fi
-command -v $paste >/dev/null || echo "Note: install $paste to let Lamhix paste into other apps."
+[ -n "$WAYLAND_DISPLAY" ] || command -v xdotool >/dev/null ||
+    echo "Note: install xdotool to let Lamhix paste into other apps."
 case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "Note: $bin is not on your PATH." ;;
