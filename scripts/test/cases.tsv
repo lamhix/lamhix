@@ -53,7 +53,7 @@ emoji-ar	:قلب	Hearts	heart
 snippets	;	The test snippets sig and stamp (stamp shows today's date and time)	sig
 snippet-name	sig	The sig snippet, kind Snippet, "enter = paste"	sig
 clip-mode	clip 	Clipboard chip in the search field; your recent copies with "… ago"	
-windows-mode	w 	Windows chip; your open windows (empty on macOS and Linux for now)	
+windows-mode	w 	Windows chip; your open windows	
 files	f downloads	Files chip; your Downloads folder first	Downloads
 folders	fo program files	Folders chip; only folders, C:\Program Files among the first on Windows	
 folders-cmd	search folders	The Search Folders command	Search Folders

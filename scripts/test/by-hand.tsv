@@ -6,11 +6,11 @@ dock	mac	Look at the Dock and press Cmd+Tab while Lamhix is open.	It is in neith
 paste	all	Type :fire in Lamhix with a text editor behind it, press Enter.	The emoji lands in the editor. On a Mac, Accessibility is asked for once.
 link-closed	all	Quit Lamhix ({key}+Q in it), then run in a terminal: open lamhix://store/notes (on Linux: xdg-open lamhix://store/notes)	Lamhix starts and shows Notes in the store.
 settings	all	Open the settings (the gear), change the theme and an accent colour, close Lamhix and open it again.	They change at once and are still so.
-windows-list	mac	Type "w" and a space.	Your open windows; Enter goes to one.
-layout	mac	In a normal window, type: left half	The window takes the left half of the screen.
-workspace	mac	Open two windows side by side, type "ws test", Enter. Move one, then type "test", Enter.	Both are back in their places.
-expand	mac	Add a snippet named sig in the settings, turn on "Expand in any app", and type ;sig in a text editor.	It turns into the snippet.
-screen-text	mac	Type "text from screen", Enter, and select some text in a picture.	The text is copied.
+windows-list	all	Type "w" and a space.	Your open windows; Enter goes to one.
+layout	all	In a normal window, type: left half	The window takes the left half of the screen.
+workspace	all	Open two windows side by side, type "ws test", Enter. Move one, then type "test", Enter.	Both are back in their places.
+expand	all	Add a snippet named sig in the settings, turn on "Expand in any app", and type ;sig in a text editor. (Not on Wayland.)	It turns into the snippet.
+screen-text	all	Type "text from screen", Enter, and select some text in a picture.	The text is copied.
 fix-layout	all	Type hgsghl in a text editor and select it. In Lamhix, type "fix layout" and press Enter.	It turns into السلام in the editor. (On Linux it needs xclip, xsel or wl-clipboard.)
 fix-layout-more	all	Add a Ukrainian keyboard in the system's settings and move it above any other but English. Restart Lamhix. Do the same with ghbdsn, then type срщьу in Lamhix.	It turns into привіт, and Lamhix finds Chrome.
 transfer	all	Type "export settings", Enter, and save the file. Then "import settings", Enter, and choose it.	It shows what is in the file and changes nothing until you press Enter.

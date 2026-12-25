@@ -34,7 +34,7 @@ case "$ID $ID_LIKE" in
 *debian*)
     add ca-certificates procps file xdg-utils python3 iproute2 dbus dbus-x11 desktop-file-utils psmisc
     add mesa-vulkan-drivers fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji xvfb xdotool xclip maim mousepad
-    add sway wtype wl-clipboard grim python3-gi
+    add sway wtype wl-clipboard grim python3-gi tesseract-ocr
     has i3 && add i3-wm
     has dwm && add dwm
     has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings
@@ -48,7 +48,7 @@ case "$ID $ID_LIKE" in
 *fedora*)
     add procps-ng file xdg-utils python3 iproute dbus-daemon dbus-x11 desktop-file-utils psmisc which diffutils
     add mesa-vulkan-drivers dejavu-sans-fonts google-noto-sans-arabic-fonts google-noto-color-emoji-fonts
-    add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject
+    add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject tesseract
     has i3 && add i3
     has dwm && add git gcc make libX11-devel libXft-devel libXinerama-devel
     has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings
@@ -61,7 +61,7 @@ case "$ID $ID_LIKE" in
 *suse*)
     add procps file xdg-utils python3 iproute2 dbus-1-daemon desktop-file-utils psmisc which gawk tar gzip
     add libvulkan1 libvulkan_lvp dejavu-fonts google-noto-sans-arabic-fonts google-noto-coloremoji-fonts
-    add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject
+    add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject tesseract-ocr
     has i3 && add i3
     has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings
     has kde && add kwin6 plasma6-workspace spectacle
@@ -73,7 +73,7 @@ case "$ID $ID_LIKE" in
 *arch*)
     add procps-ng file xdg-utils python iproute2 dbus desktop-file-utils psmisc which
     add vulkan-icd-loader vulkan-swrast ttf-dejavu noto-fonts noto-fonts-emoji
-    add xorg-server-xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python-gobject
+    add xorg-server-xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python-gobject tesseract tesseract-data-eng
     has i3 && add i3-wm
     has dwm && add git base-devel libx11 libxft libxinerama
     has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings

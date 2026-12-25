@@ -5,6 +5,8 @@
 #
 #   bash scripts/test/linux/run.sh                      # all of it, about an hour
 #   bash scripts/test/linux/run.sh arch fedora/gnome    # these only
+#   ARCHIVE=lamhix-linux-x86_64.tar.gz bash scripts/test/linux/run.sh  # one that is built
+#   PARTS="keys windows" bash scripts/test/linux/run.sh  # some of visual, keys, features, windows
 #
 # Hyprland, on Arch and as Omarchy has it, runs in the virtual computer of vm.sh.
 #
@@ -47,12 +49,14 @@ rm -rf "$out/in"; mkdir -p "$out/in/src"
 (cd "$root" && git ls-files -co --exclude-standard | grep -v "^docs/screenshots" | tar cf - -T -) | tar xf - -C "$out/in/src"
 find "$out/in/src" -name '*.sh' -exec sed -i.bak 's/\r$//' {} + -exec rm -f {}.bak \;
 
+if [ -n "${ARCHIVE:-}" ]; then cp "$ARCHIVE" "$out/in/lamhix-linux-x86_64.tar.gz"; else
 echo "Building the archive on Ubuntu 22.04…"
 docker run --rm -v "$(path "$out/in"):/out" -v "$(path "$out/in/src"):/src:ro" \
     -v lamhix-test-cargo:/cargo -v lamhix-test-target:/target \
     -e CARGO_HOME=/cargo -e RUSTUP_HOME=/cargo/rustup -e CARGO_TARGET_DIR=/target \
     ubuntu:22.04 sh /src/scripts/test/linux/build.sh >"$out/build.log" 2>&1 \
     || { tail -20 "$out/build.log"; exit 1; }
+fi
 
 try() { # $1 = distribution, $2 = desktop
     local to="$out/$1-$2"
@@ -62,7 +66,7 @@ try() { # $1 = distribution, $2 = desktop
     [ "$2" = kde ] && $has_card && card=(--device /dev/dri --cap-add SYS_ADMIN)
     # Desktops start threads with a priority that containers don't allow. Without the limit
     # Docker on Windows keeps the memory of each program that crashes, 700 MB at a time.
-    docker run --rm --init --cap-add SYS_NICE "${card[@]}" --ulimit core=1 --shm-size 512m \
+    docker run --rm --init --cap-add SYS_NICE "${card[@]}" --ulimit core=1 --shm-size 512m -e "PARTS=${PARTS:-}" \
         -v "$(path "$out/in"):/in:ro" -v "$(path "$to"):/out" \
         "lamhix-test:$1" sh /in/src/scripts/test/linux/start.sh "$2" >"$to/run.log" 2>&1
     count "$1" "$2"
@@ -75,7 +79,7 @@ in_vm() { # $1 = arch or omarchy, $2 = where the results go
         echo "SKIP  desktop                Hyprland needs a virtual computer: no /dev/kvm or /dev/dri here" >"$2/checks.txt"
         return
     fi
-    docker run --rm --init --device /dev/kvm --device /dev/dri -e NODEVICE_SELECT=1 --ulimit core=1 \
+    docker run --rm --init --device /dev/kvm --device /dev/dri -e NODEVICE_SELECT=1 -e "PARTS=${PARTS:-}" --ulimit core=1 \
         -v lamhix-test-vm:/vm -v "$(path "$out/in"):/in:ro" -v "$(path "$2"):/out" \
         lamhix-test:vm bash /in/src/scripts/test/linux/vm.sh "$1" >"$2/run.log" 2>&1
     [ -f "$2/checks.txt" ] || echo "FAIL  desktop                $(tail -1 "$2/run.log")" >"$2/checks.txt"

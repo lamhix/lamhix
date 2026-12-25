@@ -40,7 +40,7 @@ i3 | dwm | xfce)
     ;;&
 i3) mkdir -p "$HOME/.config/i3"; echo 'font pango:monospace 10' >"$HOME/.config/i3/config"; i3 >/out/desktop.log 2>&1 & ;;
 dwm) dwm >/out/desktop.log 2>&1 & ;;
-xfce) XDG_CURRENT_DESKTOP=XFCE xfce4-session >/out/desktop.log 2>&1 & ;;
+xfce) export XDG_CURRENT_DESKTOP=XFCE; xfce4-session >/out/desktop.log 2>&1 & ;;
 sway)
     mkdir -p "$HOME/.config/sway"
     printf 'output HEADLESS-1 resolution 1600x1000\nxwayland disable\n' >"$HOME/.config/sway/config"
@@ -63,6 +63,8 @@ gnome)
     export XDG_CURRENT_DESKTOP=GNOME
     # The portal that lets an app press keys wants it.
     (pipewire & sleep 0.7; wireplumber) >/out/pipewire.log 2>&1 &
+    # What Enter does on "Allow Lamhix to see your windows", here before GNOME starts.
+    "$LAMHIX" gnome-extension on >/out/extension.log 2>&1
     gnome-shell --headless --unsafe-mode --virtual-monitor 1600x1000 --wayland-display wayland-9 >/out/desktop.log 2>&1 &
     ;;
 esac
@@ -147,11 +149,17 @@ part() { # $1 = its name, $2 = the script
     timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1
     grep -E "^(OK|FAIL|SKIP|STOP) " "/out/$1.txt" >>"$checks"
 }
-part visual run-visual.sh
-grep "^Checks:" /out/visual.txt | sed 's/ Screenshots.*//; s/^/OK    searches               /' >>"$checks"
+wanted() { case " ${PARTS:-$1} " in *" $1 "*) return 0 ;; esac; return 1; }
+if wanted visual; then
+    part visual run-visual.sh
+    grep "^Checks:" /out/visual.txt | sed 's/ Screenshots.*//; s/^/OK    searches               /' >>"$checks"
+fi
 if $keys; then
-    part keys run-interactive.sh
-    part features run-features.sh
+    ! wanted keys || part keys run-interactive.sh
+    ! wanted features || part features run-features.sh
+    # The editor is still open from pasting into it.
+    pkill -x mousepad; sleep 1
+    ! wanted windows || part windows run-windows.sh
 else
     say SKIP "keys" "$desktop takes none from a program: $(tail -1 /out/keys.log)"
 fi

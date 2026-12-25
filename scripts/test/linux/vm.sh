@@ -42,6 +42,6 @@ there() { sshpass -p arch ssh "${options[@]}" -p 2222 arch@localhost "$@"; }
 start "$1.qcow2" -snapshot || exit 1
 tar cf - -C / in | there "sudo tar xf - -C /; sudo mkdir -m 777 -p /out"
 # Not over the connection: it stays open for as long as a program of the desktop holds it.
-there "sudo env VM=1 sh /in/src/scripts/test/linux/start.sh hyprland >/tmp/run.log 2>&1 </dev/null; tail -20 /tmp/run.log"
+there "sudo env VM=1 PARTS='${PARTS:-}' sh /in/src/scripts/test/linux/start.sh hyprland >/tmp/run.log 2>&1 </dev/null; tail -20 /tmp/run.log"
 there "sudo tar cf - -C /out ." | tar xf - -C /out
 kill $computer

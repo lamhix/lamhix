@@ -72,6 +72,7 @@ if $all || [[ " $* " == *" --interactive "* ]]; then
     echo "Keys are pressed next. Hands off the keyboard after clicking into the text file."
     step "key-press checks" bash "$here/run-interactive.sh"
     command -v python3 >/dev/null && step "more features" bash "$here/run-features.sh"
+    [ "$(uname)" = Darwin ] || step "windows" bash "$here/run-windows.sh"
 fi
 
 # Contact sheets of the screenshots, if ffmpeg is there.

@@ -28,6 +28,7 @@ are pressed.
 - **Linux on X11:** `xdotool`, `xclip`, and `maim` or ImageMagick.
 - **Linux on Wayland:** `wtype`, `wl-clipboard`, and `grim` or `gnome-screenshot`. Apps can't
   have hotkeys there, so those checks are skipped.
+- **Linux, for the checks with windows:** Mousepad, and Tesseract for text from the screen.
 - `python3` for the extensions and some of the key presses.
 
 ## A new feature comes with its check
@@ -51,6 +52,7 @@ itself.
 | `unix/run-visual.sh` | The cases, with screenshots in `target/test-shots/` |
 | `unix/run-interactive.sh` | Pasting, the action panel, settings, script commands, the store, links, timers |
 | `unix/run-features.sh` | Clipboard history, hotkeys, short names, ending a program, imports, the welcome tour, copying between two computers |
+| `unix/run-windows.sh` | On Linux: switching to windows and moving them, workspaces, snippets as you type, text from the screen, quitting an app |
 | `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
 | `unix/store.py` | Every extension of the store, without the window (on Windows too) |
 | `linux/run.sh` | The archive of a release on eight distributions and their desktops, in Docker, and on Hyprland and Omarchy in a virtual computer, from Linux, macOS or Windows: a table in `target/test-linux/report.md` |
