@@ -1,12 +1,28 @@
 # Lamhix on Linux
 
-The archive of a release runs on distributions with glibc 2.35 or newer: Ubuntu 22.04 and
-what is built on it (Mint, Pop!_OS, Zorin), Debian 12, Fedora, Arch and what is built on it,
-openSUSE Tumbleweed. It is x86-64 only for now, and musl systems (Alpine) can't run it.
+There is one archive for all distributions. `./install.sh` looks which one you have, and which
+desktop, and tells you what is left to do there: the command for a package that is missing,
+or the line that starts Lamhix when you sign in. It installs no packages and changes none of
+your settings itself.
+
+## Tested on
+
+| | Desktops |
+|---|---|
+| Ubuntu 22.04, 24.04, 26.04 | GNOME, i3, sway; Xfce on 24.04 |
+| Debian | GNOME, KDE, Xfce, i3, sway, dwm |
+| Fedora | GNOME, KDE, i3, sway, dwm |
+| Arch | GNOME, KDE, Xfce, i3, sway, dwm, Hyprland |
+| Omarchy | Hyprland |
+| Manjaro | KDE, Xfce, i3, sway |
+| openSUSE Tumbleweed | KDE, Xfce, i3, sway |
+
+Others with glibc 2.35 or newer should run it too, like those built on Ubuntu 22.04 or Arch
+(Mint, Pop!_OS, Zorin, EndeavourOS). It is x86-64 only for now, and musl systems (Alpine)
+can't run it.
 
 It needs no graphics card: any computer that shows a desktop can draw it, on the processor
-if need be. `./install.sh` tells you when a driver, a library or the program that pastes on
-X11 is missing.
+if need be.
 
 ## What differs between desktops
 
@@ -32,14 +48,18 @@ no, or your GNOME can't remember the answer, Lamhix copies and you press Ctrl+V.
 On those that aren't in the table, bind `lamhix toggle` to a key in the desktop's own settings.
 If the desktop doesn't find it, give the whole path: `~/.local/bin/lamhix toggle`.
 
-## Bare window managers
+## Starting it when you sign in
 
-dwm and others like it don't start what is set to start when you sign in. Put this in
-`~/.xinitrc`, above the line that starts the window manager:
+GNOME, KDE, Xfce and Omarchy do it by themselves. Elsewhere it takes a line, which
+`./install.sh` shows with the whole path:
 
-```sh
-~/.local/bin/lamhix --hidden &
-```
+| | Where | What |
+|---|---|---|
+| dwm | `~/.xinitrc`, above the line that starts dwm | `~/.local/bin/lamhix --hidden &` |
+| i3 | `~/.config/i3/config` | `exec --no-startup-id ~/.local/bin/lamhix --hidden` |
+| sway | `~/.config/sway/config` | `exec ~/.local/bin/lamhix --hidden` |
+| Hyprland | `~/.config/hypr/hyprland.lua` | `hl.on("hyprland.start", function() hl.exec_cmd("~/.local/bin/lamhix --hidden") end)` |
+| Hyprland, older | `~/.config/hypr/hyprland.conf` | `exec-once = ~/.local/bin/lamhix --hidden` |
 
 dwm also uses Alt+Space itself, to switch layouts. Pick another hotkey in Lamhix (run
 `lamhix`, then Ctrl+,), or take that line out of dwm's `config.h`.

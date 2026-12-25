@@ -70,8 +70,9 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   choose **Open Anyway** next to Lamhix. To paste snippets and expand them in other apps,
   allow Lamhix under Privacy & Security > Accessibility (the tour takes you there).
 - **Linux:** unpack the `.tar.gz` and run `./install.sh`. It installs to `~/.local/bin`
-  with a menu entry; `./install.sh --uninstall` removes it. Alt+Space, pasting and
-  the clipboard history work on X11 and on Wayland (GNOME, KDE, sway, Hyprland, Omarchy).
+  with a menu entry, and says what is left to do on your distribution and desktop;
+  `./install.sh --uninstall` removes it. Tested on Ubuntu, Debian, Fedora, Arch, Manjaro,
+  openSUSE and Omarchy, with GNOME, KDE, Xfce, i3, sway, Hyprland and dwm.
   [More about Linux](docs/linux.md).
 
 Lamhix keeps itself up to date: it checks for a new release every few hours and installs
