@@ -254,7 +254,7 @@ pub fn apply(cx: &mut App) {
             Err(err) => {
                 log::warn!("could not register {hotkey} (is another app using it?): {err}");
                 match target {
-                    Target::Launcher => {}
+                    Target::Launcher => tell_taken(&hotkey),
                     Target::Item(id) => failed.push(id),
                     Target::Steps(steps) => failed.extend(steps.into_iter().map(|(_, id)| id)),
                 }
@@ -267,6 +267,16 @@ pub fn apply(cx: &mut App) {
 /// Whether hotkeys work here at all: Wayland leaves them to the desktop's own settings.
 pub fn supported() -> bool {
     !crate::native::on_wayland()
+}
+
+/// Without its hotkey Lamhix seems not to run at all, so say why nothing happens: dwm, for
+/// one, keeps Alt+Space for itself.
+fn tell_taken(hotkey: &HotKey) {
+    let keys = hotkey.to_string().replace('+', " + ");
+    crate::native::notify(
+        format!("Another app uses {keys}"),
+        "Open Lamhix from your apps and pick another hotkey in its settings.".into(),
+    );
 }
 
 /// Whether the hotkey of the result `id` could not be registered.
