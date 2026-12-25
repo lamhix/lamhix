@@ -6,7 +6,8 @@
 # there.
 # Keys are sent to whatever is in front, so keep that editor in front until it finishes.
 # macOS: allow Accessibility for your terminal (System Settings > Privacy & Security).
-# Linux: xdotool (X11) or wtype (Wayland).
+# Linux: xdotool (X11) or wtype (Wayland). GNOME asks once whether Lamhix may press keys:
+# turn on Allow Remote Interaction, then Share.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 one_run_at_a_time
@@ -24,7 +25,7 @@ rm -f "$data/lamhix-test/frecency.json"
 start_lamhix "$log"
 # Not empty: Linux has no app to open an empty file with.
 paste="$out/paste-here.txt"; echo "Click below this line." >"$paste"
-if [ "$(uname)" = Darwin ]; then open -e "$paste"; else xdg-open "$paste" >/dev/null 2>&1 & fi
+if [ "$(uname)" = Darwin ]; then open -e "$paste"; else "${TEXT_EDITOR:-xdg-open}" "$paste" >/dev/null 2>&1 & fi
 echo "Click into the text file that opened, below its line; pasting in 8 seconds…"
 sleep 8
 "$exe" search "sig"
@@ -34,12 +35,21 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     sleep 0.25
 done
 sleep 0.7; press Return; sleep 1.5
+if [ -n "${ANSWER_GNOME:-}" ] && [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ]; then
+    capture "$out/interactive-question.png" "$log"
+    press Tab; type_text " "; press Tab Tab Return; sleep 2
+fi
 # Save it, to see what arrived.
 if [ "$(uname)" = Darwin ]; then
     osascript -e 'tell application "System Events" to keystroke "s" using command down' >/dev/null 2>&1
 elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl s -m ctrl; else xdotool key ctrl+s; fi
 sleep 1
-if grep -q "Best regards" "$paste"; then result OK "snippet arrived" "the text file says: Best regards, / Sam"; else
+if grep -q "Best regards" "$paste"; then result OK "snippet arrived" "the text file says: Best regards, / Sam"
+elif grep -q "this desktop would ask each time" "$log"; then
+    result SKIP "snippet arrived" "this GNOME can't remember the answer to its question; Lamhix copies instead"
+elif [ -n "${ANSWER_GNOME:-}" ]; then
+    result FAIL "snippet arrived" "the text file says: $(head -c 80 "$paste" | tr '\n' '/'); $(grep "could not paste" "$log" | tail -1)"
+else
     result LOOK "snippet arrived" "the editor should now say: Best regards, / Sam (the file was not saved)"
 fi
 grep -q "paste snippet:sig" "$log" && result OK "snippet paste" "Lamhix pasted (log)" \

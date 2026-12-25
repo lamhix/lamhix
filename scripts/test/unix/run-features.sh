@@ -10,7 +10,6 @@
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 one_run_at_a_time
-wayland=false; [ "$(uname)" != Darwin ] && [ -n "${WAYLAND_DISPLAY:-}" ] && wayland=true
 copied_before=$(clipboard)
 log="$out/lamhix-features.log"
 rm -f "$data/lamhix-test/clipboard.json"
@@ -64,14 +63,15 @@ open_with "qq"; got=$(last_results "qq")
 [[ "$got" == stamp* ]] && result OK "short name" "qq finds stamp first" || result FAIL "short name" "qq finds: $got"
 "$exe" hide
 
-if $wayland; then
-    result SKIP "hotkeys" "apps can't have them on Wayland"
+if grep -q "no hotkeys on this desktop" "$log"; then
+    result SKIP "hotkeys" "apps can't have them on this desktop"
 else
+    # The third opens it only if the second closed it.
     before=$(grep -c "first frame" "$log")
-    chord F11; sleep 1; opened=$(grep -c "first frame" "$log"); on=$(shown)
-    chord F11; sleep 1; off=$(shown)
-    [ $((opened - before)) = 1 ] && [ "$on" = true ] && [ "$off" = false ] && result OK "open, then close" "with its hotkey" \
-        || result FAIL "open, then close" "opened $((opened - before)) times; on screen: $on, then $off"
+    chord F11; sleep 1; chord F11; sleep 1; chord F11; sleep 1
+    opened=$(($(grep -c "first frame" "$log") - before)); "$exe" hide; sleep 0.5
+    [ $opened = 2 ] && result OK "open, then close" "with its hotkey" \
+        || result FAIL "open, then close" "three presses opened it $opened times, not two"
     open_with "f downloads"; press ctrl+k Up Up Return; sleep 0.5; chord F10; sleep 0.8
     capture "$out/features-hotkey.png" "$log"; press Escape; "$exe" hide
     # One that only opens Lamhix: a snippet would land in the terminal.

@@ -12,8 +12,8 @@ for _ in 1 2 3 4 5; do
     sleep 5
 done
 cd "$HOME/src"
-export OUT=/out XDG_RUNTIME_DIR="/tmp/run-ann" PATH="$HOME/.local/bin:$PATH"
-mkdir -p "$XDG_RUNTIME_DIR" target; chmod 700 "$XDG_RUNTIME_DIR"
+export OUT=/out PATH="$HOME/.local/bin:$PATH"
+mkdir -p target
 checks=/out/checks.txt; : >"$checks"
 say() { printf '%-5s %-22s %s\n' "$1" "$2" "$3" | tee -a "$checks"; }
 
@@ -29,9 +29,8 @@ export LAMHIX="$HOME/.local/bin/lamhix"
 
 # Mesa's way to pick a graphics card crashes on the one that Docker has on Windows.
 export NODEVICE_SELECT=1
-# Text files open in an editor that every image has.
-mkdir -p "$HOME/.config"
-printf '[Default Applications]\ntext/plain=org.xfce.mousepad.desktop\n' >>"$HOME/.config/mimeapps.list"
+# The editor that every image has. xdg-open needs more of each desktop than is installed.
+export TEXT_EDITOR=mousepad
 
 case "$desktop" in
 i3 | dwm | xfce)
@@ -49,19 +48,21 @@ sway)
         sway >/out/desktop.log 2>&1 &
     ;;
 hyprland)
-    # It needs a graphics device or another desktop to be a window of.
-    mkdir -p "$HOME/.config/hypr"
-    export HYPRLAND_NO_CRASHREPORTER=1 HYPRLAND_NO_SD_NOTIFY=1
-    QT_QPA_PLATFORM=wayland kwin_wayland --virtual --width 1600 --height 1000 --no-lockscreen --socket outer >/out/outer.log 2>&1 &
-    sleep 4
-    WAYLAND_DISPLAY=outer XDG_CURRENT_DESKTOP=Hyprland Hyprland >/out/desktop.log 2>&1 &
+    # On the card and the screen of vm.sh.
+    XDG_CURRENT_DESKTOP=Hyprland Hyprland >/out/desktop.log 2>&1 &
     ;;
 kde)
-    export QT_QPA_PLATFORM=wayland KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 XDG_CURRENT_DESKTOP=KDE
+    # With the prefix KDE finds its list of apps, and in it who may press keys.
+    export XDG_MENU_PREFIX=plasma- QT_QPA_PLATFORM=wayland KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 XDG_CURRENT_DESKTOP=KDE
+    # KDE takes keys only from programs whose menu entry asks for it: the test's keyboard is one.
+    printf '[Desktop Entry]\nType=Application\nName=Test keyboard\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n' \
+        "$(readlink -f /usr/bin/python3)" >"$HOME/.local/share/applications/keyboard.desktop"
     kwin_wayland --virtual --width 1600 --height 1000 --no-lockscreen --socket wayland-9 >/out/desktop.log 2>&1 &
     ;;
 gnome)
     export XDG_CURRENT_DESKTOP=GNOME
+    # The portal that lets an app press keys wants it.
+    (pipewire & sleep 0.7; wireplumber) >/out/pipewire.log 2>&1 &
     gnome-shell --headless --unsafe-mode --virtual-monitor 1600x1000 --wayland-display wayland-9 >/out/desktop.log 2>&1 &
     ;;
 esac
@@ -74,24 +75,29 @@ case "$desktop" in sway | hyprland | kde | gnome)
     done
     export WAYLAND_DISPLAY="${socket##*/}" XDG_SESSION_TYPE=wayland; unset DISPLAY ;;
 esac
+[ "$desktop" != sway ] || export SWAYSOCK="$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc.*' | head -1)"
 sleep 4
+if [ "$desktop" = gnome ]; then
+    # What a session of GNOME has besides the shell: X11 apps, custom shortcuts, portals.
+    export DISPLAY=":$(grep -oP 'public X11 display :\K[0-9]+' /out/desktop.log)"
+    export XAUTHORITY="$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* | head -1)"
+    # Those that came with the shell didn't know the screen yet.
+    pkill -f xdg-desktop-portal
+    dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+    keys=$(ls /usr/lib/gsd-media-keys /usr/libexec/gsd-media-keys /usr/libexec/gnome-settings-daemon-*/gsd-media-keys 2>/dev/null | head -1)
+    "$keys" >/out/media-keys.log 2>&1 &
+fi
 if ! kill -0 $session 2>/dev/null || { [ -z "${DISPLAY:-}" ] && [ -z "$WAYLAND_DISPLAY" ]; }; then
     say SKIP "desktop" "$desktop doesn't start here: $(grep -v '^$' /out/desktop.log | tail -1)"
     exit 0
 fi
-if [ "$desktop" = hyprland ]; then
-    export HYPRLAND_INSTANCE_SIGNATURE="$(ls "$XDG_RUNTIME_DIR/hypr" | head -1)"
-    if hyprctl monitors | grep -q "[[:space:]]0x0@"; then
-        say SKIP "desktop" "hyprland runs, but draws nothing without a real graphics card"
-        exit 0
-    fi
-fi
+[ "$desktop" != hyprland ] || export HYPRLAND_INSTANCE_SIGNATURE="$(ls "$XDG_RUNTIME_DIR/hypr" | head -1)"
 say OK "desktop" "$desktop runs"
 # The keys come from a keyboard that stays, as a real one does, and what isn't sway takes
-# pictures in its own way. Lamhix itself gets the wtype that people have.
+# pictures in its own way.
 mkdir -p "$HOME/bin"; export PATH="$HOME/bin:$PATH"
 tool() { # $1 = its name, $2 = what runs in its place
-    printf '#!/bin/sh\n[ "$(cat /proc/$PPID/comm)" != lamhix ] || exec /usr/bin/%s "$@"\nexec %s\n' "$1" "$2" >"$HOME/bin/$1"
+    printf '#!/bin/sh\nexec %s\n' "$2" >"$HOME/bin/$1"
     chmod +x "$HOME/bin/$1"
 }
 tools=$PWD/scripts/test/linux
@@ -109,6 +115,9 @@ gnome)
     ;;
 esac
 if [ -n "${WAYLAND_DISPLAY:-}" ] && ! wtype -k Escape 2>/out/keys.log; then keys=false; fi
+
+# Nobody is here to answer when GNOME asks whether Lamhix may press keys.
+export ANSWER_GNOME=1
 
 # What the first start on a new computer looks like, from the menu entry's command.
 LAMHIX_INSTANCE=first RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>/out/first.log & first=$!

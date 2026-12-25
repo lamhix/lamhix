@@ -6,6 +6,8 @@
 #   bash scripts/test/linux/run.sh                      # all of it, about an hour
 #   bash scripts/test/linux/run.sh arch fedora/gnome    # these only
 #
+# Hyprland, on Arch and as Omarchy has it, runs in the virtual computer of vm.sh.
+#
 # Writes target/test-linux/report.md, a table with a row for each distribution and a column
 # for each desktop, and a folder for each pair with its pictures and logs. The images stay
 # for the next run; `docker image prune` and `docker volume prune` take them away. What
@@ -25,6 +27,7 @@ ubuntu-26.04 ubuntu:26.04                    i3 sway gnome
 debian       debian:stable                   i3 sway gnome xfce kde dwm
 fedora       fedora:latest                   i3 sway gnome kde dwm
 arch         archlinux:latest                i3 sway gnome xfce kde dwm hyprland
+omarchy      -                               hyprland
 manjaro      manjarolinux/base:latest        i3 sway xfce kde
 opensuse     opensuse/tumbleweed:latest      i3 sway xfce kde
 '
@@ -54,18 +57,43 @@ docker run --rm -v "$(path "$out/in"):/out" -v "$(path "$out/in/src"):/src:ro" \
 try() { # $1 = distribution, $2 = desktop
     local to="$out/$1-$2"
     rm -rf "$to"; mkdir -p "$to"; chmod 777 "$to"
+    if [ "$2" = hyprland ]; then in_vm "$1" "$to"; count "$1" "$2"; return; fi
     local card=()
-    case "$2" in kde | hyprland) $has_card && card=(--device /dev/dri --cap-add SYS_ADMIN) ;; esac
+    [ "$2" = kde ] && $has_card && card=(--device /dev/dri --cap-add SYS_ADMIN)
     # Desktops start threads with a priority that containers don't allow. Without the limit
     # Docker on Windows keeps the memory of each program that crashes, 700 MB at a time.
     docker run --rm --init --cap-add SYS_NICE "${card[@]}" --ulimit core=1 --shm-size 512m \
         -v "$(path "$out/in"):/in:ro" -v "$(path "$to"):/out" \
         "lamhix-test:$1" sh /in/src/scripts/test/linux/start.sh "$2" >"$to/run.log" 2>&1
-    printf '%-13s %-9s %s\n' "$1" "$2" "$(awk '{n[$1]++} END {printf "%d ok, %d failed, %d skipped", n["OK"], n["FAIL"], n["SKIP"]}' "$to/checks.txt")"
+    count "$1" "$2"
+}
+count() {
+    printf '%-13s %-9s %s\n' "$1" "$2" "$(awk '{n[$1]++} END {printf "%d ok, %d failed, %d skipped", n["OK"], n["FAIL"], n["SKIP"]}' "$out/$1-$2/checks.txt")"
+}
+in_vm() { # $1 = arch or omarchy, $2 = where the results go
+    if ! $has_vm; then
+        echo "SKIP  desktop                Hyprland needs a virtual computer: no /dev/kvm or /dev/dri here" >"$2/checks.txt"
+        return
+    fi
+    docker run --rm --init --device /dev/kvm --device /dev/dri -e NODEVICE_SELECT=1 --ulimit core=1 \
+        -v lamhix-test-vm:/vm -v "$(path "$out/in"):/in:ro" -v "$(path "$2"):/out" \
+        lamhix-test:vm bash /in/src/scripts/test/linux/vm.sh "$1" >"$2/run.log" 2>&1
+    [ -f "$2/checks.txt" ] || echo "FAIL  desktop                $(tail -1 "$2/run.log")" >"$2/checks.txt"
 }
 # KDE takes pictures only with a graphics device, if a made-up one.
 if docker run --rm --device /dev/dri ubuntu:22.04 true >/dev/null 2>&1; then has_card=true; else has_card=false; fi
 pairs=()
+has_vm=false
+prepare_vm() {
+    # Docker on Windows has it, but not loaded.
+    docker run --rm --device /dev/kvm ubuntu:22.04 true >/dev/null 2>&1 \
+        || wsl.exe -d docker-desktop -- sh -c 'modprobe kvm-intel || modprobe kvm-amd' >/dev/null 2>&1
+    docker run --rm --device /dev/kvm --device /dev/dri ubuntu:22.04 true >/dev/null 2>&1 || return
+    echo "Preparing the virtual computer…"
+    printf 'FROM archlinux:latest\nRUN pacman -Sy --noconfirm --needed %s >/dev/null && pacman -Scc --noconfirm >/dev/null\n' \
+        "qemu-base qemu-ui-opengl qemu-ui-egl-headless qemu-hw-display-virtio-vga qemu-hw-display-virtio-vga-gl qemu-hw-display-virtio-gpu qemu-hw-display-virtio-gpu-gl mesa virglrenderer openssh sshpass" \
+        | docker build -t lamhix-test:vm - >"$out/vm.log" 2>&1 && has_vm=true
+}
 prepare() { # $1 = distribution, $2 = its image, $3 = the desktops
     echo "Preparing $1…"
     docker build -t "lamhix-test:$1" --build-arg "BASE=$2" --build-arg "DESKTOPS=$3" "$(path "$here")" \
@@ -76,13 +104,14 @@ while read -r name image desktops; do
     [ -n "$name" ] || continue
     for desktop in $desktops; do
         chosen "$name" "$desktop" || continue
-        case " ${pairs[*]} " in *" $name/"*) ;; *) a_few_at_a_time; prepare "$name" "$image" "$desktops" & ;; esac
+        case " $desktop ${pairs[*]} " in " hyprland "* | *" $name/"*) ;; *) a_few_at_a_time; prepare "$name" "$image" "$desktops" & ;; esac
         pairs+=("$name/$desktop")
     done
 done <<<"$distributions"
+case " ${pairs[*]} " in *"/hyprland "*) prepare_vm ;; esac
 wait
 for pair in "${pairs[@]}"; do
-    docker image inspect "lamhix-test:${pair%/*}" >/dev/null 2>&1 || continue
+    [ "${pair#*/}" = hyprland ] || docker image inspect "lamhix-test:${pair%/*}" >/dev/null 2>&1 || continue
     a_few_at_a_time
     try "${pair%/*}" "${pair#*/}" &
 done
