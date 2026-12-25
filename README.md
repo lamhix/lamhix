@@ -13,6 +13,8 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
 ![Windows, macOS, Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-native-444)
 
+[Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
+
 <img src="docs/screenshots/emoji.png" width="640" alt="Lamhix searching for heart emoji">
 
 </div>
@@ -36,9 +38,10 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
 - **Yours to extend.** A few lines of JavaScript make an extension, the same on every system
   and kept away from your files, that others can add with one Enter. And any script on your
   computer, in any language, becomes a command.
-- **Speaks your language.** Search typed with the wrong keyboard layout still on is
-  understood (`срщьу` and `ؤاقخةث` both find Chrome), and words in other languages work
-  next to English ones: `قفل` locks the screen. Each language is one plain file;
+- **Speaks your language.** Commands, settings, timers and cities have their names in 18
+  languages beside English, all on at once: `bloquear`, `锁屏` and `قفل` lock the screen. And
+  search typed with the wrong keyboard layout still on is understood, for 37 keyboards:
+  `срщьу` and `ؤاقخةث` both find Chrome. Each is a plain list of words or keys;
   [add yours](docs/languages.md).
 - **Open source.** GPL-3.0, no account, no telemetry.
 
@@ -198,8 +201,10 @@ Settings > Hotkeys lists them all.
   folder becomes a command. Type `scripts` to open the folder. See
   [Script commands](docs/script-commands.md).
 - **The store:** type `store` and a space for extensions to add with one Enter: the weather,
-  notes, a dictionary, Wikipedia, Rust crates. Each says which websites it goes to, and none
-  can reach your files. Type `weather amman` before you have it, and Lamhix offers it.
+  notes, a dictionary, Wikipedia, GitHub, npm, MDN, Rust crates. Each says which websites it
+  goes to, and none can reach your files. Type `weather amman` before you have it, and Lamhix
+  offers it. They are all in [lamhix/extensions](https://github.com/lamhix/extensions), where
+  you can send in your own.
 - **Your own extensions:** a folder with a small `extension.toml` and a few lines of
   JavaScript or TypeScript. Type its keyword and a space, and the results come from your
   code as you type. Lamhix runs it itself, the same on every system, and keeps it away from
