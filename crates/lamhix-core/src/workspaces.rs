@@ -668,6 +668,7 @@ mod tests {
     };
     const RIGHT: Rect = Rect {
         x: 960,
+            window_class: None,
         y: 0,
         width: 960,
         height: 1032,

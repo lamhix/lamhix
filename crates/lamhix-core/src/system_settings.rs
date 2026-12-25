@@ -296,6 +296,7 @@ fn action(page: &Page) -> Option<Action> {
             icon: None,
             packaged: false,
             program: None,
+            window_class: None,
         })))
     }
 }

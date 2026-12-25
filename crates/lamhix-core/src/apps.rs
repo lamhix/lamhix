@@ -26,6 +26,9 @@ pub struct AppEntry {
     /// The program's file on Windows, to know its windows by; `None` where it isn't told.
     #[serde(default)]
     pub program: Option<String>,
+    /// What its windows call themselves on Linux (`StartupWMClass`), where the entry tells.
+    #[serde(default)]
+    pub window_class: Option<String>,
 }
 
 /// How to start an [`AppEntry`].
@@ -106,6 +109,7 @@ fn start_menu_shortcuts() -> Vec<AppEntry> {
                     icon: None,
                     packaged: false,
                     program: None,
+                    window_class: None,
                 });
             }
             false
@@ -144,6 +148,7 @@ fn platform_discover() -> Vec<AppEntry> {
                         icon: None,
                         packaged: false,
                         program: None,
+                        window_class: None,
                     });
                 }
                 return true; // don't descend into the bundle
@@ -199,6 +204,7 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
     let mut terminal = false;
     let mut icon = None;
     let mut is_app = false;
+    let mut window_class = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.starts_with('[') {
@@ -217,6 +223,9 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
             "Exec" => exec = Some(value.trim().to_string()),
             "Terminal" => terminal = value.trim() == "true",
             "Icon" => icon = Some(value.trim().to_string()).filter(|i| !i.is_empty()),
+            "StartupWMClass" => {
+                window_class = Some(value.trim().to_string()).filter(|class| !class.is_empty())
+            }
             "NoDisplay" | "Hidden" if value.trim() == "true" => return None,
             _ => {}
         }
@@ -235,6 +244,7 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
         icon,
         packaged: false,
         program: None,
+        window_class,
     })
 }
 
@@ -342,6 +352,7 @@ mod tests {
             icon: Some("alpha".into()),
             packaged: false,
             program: None,
+            window_class: None,
         }];
         save_cache(&path, &apps).unwrap();
         assert_eq!(load_cache(&path), Some(apps));
@@ -357,6 +368,7 @@ mod tests {
             icon: None,
             packaged: false,
             program: None,
+            window_class: None,
         };
         let mut apps = vec![
             mk("user", "Zed"),

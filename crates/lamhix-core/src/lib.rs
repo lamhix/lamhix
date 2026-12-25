@@ -17,6 +17,7 @@ pub mod items;
 pub mod lang;
 pub mod launch;
 pub mod layouts;
+pub mod linux_apps;
 pub mod open_windows;
 pub mod placement;
 pub mod plugins;

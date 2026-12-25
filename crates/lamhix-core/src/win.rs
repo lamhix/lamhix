@@ -109,6 +109,7 @@ fn app_from_item(item: &IShellItem) -> Option<AppEntry> {
         // Store/packaged apps have an AUMID like `Publisher.App_hash!App`.
         packaged: parsing.contains('!'),
         program: program_of(item),
+        window_class: None,
     })
 }
 

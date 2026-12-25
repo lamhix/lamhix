@@ -323,6 +323,7 @@ pub(crate) mod tests {
             launch: Launch::Open(PathBuf::from(name)),
             icon: None,
             packaged: false,
+            window_class: None,
             program: None,
         }
     }

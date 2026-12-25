@@ -279,6 +279,7 @@ mod tests {
                 icon: None,
                 packaged: false,
                 program: None,
+                window_class: None,
             })
             .collect()
     }
