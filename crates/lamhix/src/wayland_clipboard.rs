@@ -1,7 +1,8 @@
 //! What other apps copy on Wayland, for the clipboard history. There an app can read the
 //! clipboard only while it has the keyboard, except through the "data control" protocols
 //! made for clipboard tools: the desktop then says when something is copied, and by which
-//! kinds it can be had. sway, Hyprland and KDE have one of the two; GNOME has neither.
+//! kinds it can be had. sway, Hyprland and KDE have one of the two; GNOME has neither, so
+//! there, and on X11, `x11_clipboard` does it.
 
 use std::io::Read as _;
 use std::os::fd::AsFd as _;
@@ -28,37 +29,53 @@ use wayland_protocols_wlr::data_control::v1::client::{
 /// How long an app may take to hand over what it copied.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// More than this is left alone.
-const LARGEST: u64 = 64 * 1024 * 1024;
+pub const LARGEST: u64 = 64 * 1024 * 1024;
 const TEXT: [&str; 4] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
     "text/plain",
     "STRING",
 ];
-const PICTURE: &str = "image/png";
+pub const PICTURE: &str = "image/png";
 /// Password managers offer this kind too, to say that it is one.
-const SECRET: &str = "x-kde-passwordManagerHint";
+pub const SECRET: &str = "x-kde-passwordManagerHint";
 
 /// What was copied last.
 #[derive(Default)]
-struct Copied {
+pub struct Copied {
     /// Goes up with every copy, once it was read.
     token: u32,
     secret: bool,
     item: Option<ClipboardItem>,
 }
 
+impl Copied {
+    /// Something new was copied: `None` when it is neither text nor a picture.
+    pub fn put(&mut self, item: Option<ClipboardItem>) {
+        self.token = self.token.wrapping_add(1);
+        self.secret = false;
+        self.item = item;
+    }
+
+    pub fn put_secret(&mut self) {
+        self.put(None);
+        self.secret = true;
+    }
+}
+
 /// Set once, when it is first asked for: `None` where the desktop can't do it.
 static COPIED: OnceLock<Option<Arc<Mutex<Copied>>>> = OnceLock::new();
 
 fn copied<T>(read: impl FnOnce(&Copied) -> T) -> Option<T> {
-    let copied = COPIED.get_or_init(|| match watch() {
-        Ok(copied) => Some(copied),
-        Err(err) => {
-            log::info!("copies are seen only while Lamhix is open: {err:#}");
-            None
-        }
-    });
+    let copied = COPIED.get_or_init(
+        || match watch().or_else(|_| crate::x11_clipboard::watch()) {
+            Ok(copied) => Some(copied),
+            Err(err) => {
+                log::info!("copies are seen only while Lamhix is open: {err:#}");
+                None
+            }
+        },
+    );
     Some(read(&copied.as_ref()?.lock().unwrap()))
 }
 
@@ -172,18 +189,15 @@ impl Watcher {
             };
             let kinds = offer.kinds.lock().unwrap().clone();
             let secret = kinds.iter().any(|kind| kind == SECRET);
-            let item = if secret {
+            if secret {
+                copied.lock().unwrap().put_secret();
+                continue;
+            }
+            let item = take(offer, &kinds, connection).unwrap_or_else(|err| {
+                log::info!("could not read what was copied: {err:#}");
                 None
-            } else {
-                take(offer, &kinds, connection).unwrap_or_else(|err| {
-                    log::info!("could not read what was copied: {err:#}");
-                    None
-                })
-            };
-            let mut copied = copied.lock().unwrap();
-            copied.token = copied.token.wrapping_add(1);
-            copied.secret = secret;
-            copied.item = item;
+            });
+            copied.lock().unwrap().put(item);
         }
         anyhow::bail!("the desktop ended it")
     }
@@ -207,7 +221,7 @@ fn take(
     Ok(None)
 }
 
-fn best_text(kinds: &[String]) -> Option<&'static str> {
+pub fn best_text(kinds: &[String]) -> Option<&'static str> {
     TEXT.into_iter()
         .find(|text| kinds.iter().any(|kind| kind.eq_ignore_ascii_case(text)))
 }

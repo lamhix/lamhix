@@ -61,6 +61,8 @@ mod win_apps;
 mod win_workspace;
 mod workspace;
 #[cfg(all(unix, not(target_os = "macos")))]
+mod x11_clipboard;
+#[cfg(all(unix, not(target_os = "macos")))]
 mod x11_keyboard;
 
 use std::time::Instant;
