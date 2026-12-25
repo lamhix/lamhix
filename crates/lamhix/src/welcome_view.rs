@@ -201,12 +201,13 @@ const HOTKEY_NOTE: &str = if cfg!(target_os = "macos") {
     "If your desktop already uses it, pick another one."
 };
 
-const SNIPPETS_TEXT: &str = if cfg!(any(target_os = "macos", target_os = "windows")) {
+fn snippets_text() -> &'static str {
+    if !crate::expander::works() {
+        return "Text you type often. Type ; here and pick one: Lamhix pastes it where you were typing.";
+    }
     "Text you type often. Type ; and a snippet's name in any app (;sig) and it turns into \
      the text. Or type ; here and pick one."
-} else {
-    "Text you type often. Type ; here and pick one: Lamhix pastes it where you were typing."
-};
+}
 
 /// What the launcher does when the user acts on the screen.
 pub enum Event {
@@ -477,7 +478,7 @@ impl WelcomeView {
                 .child(self.chips(step, &chips, cx))
             }
             Step::Snippets => {
-                page("Snippets", SNIPPETS_TEXT)
+                page("Snippets", snippets_text())
                     .child(self.chips(step, &[(";", "your snippets")], cx))
                     .child(div().flex().child(
                         button("add-snippet", "Add a snippet", false).on_click(cx.listener(

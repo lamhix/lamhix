@@ -10,22 +10,30 @@
 //!
 //! macOS: the same with a Core Graphics event tap (Accessibility permission): the key that
 //! ends the keyword is dropped and the erasing and the snippet are posted in its place.
-//! Linux: not yet.
+//! Linux: on X11, in [`x11_expander`](crate::x11_expander).
 
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
 
-/// On by default only where it works.
-pub const DEFAULT_ENABLED: bool = cfg!(any(target_os = "windows", target_os = "macos"));
+/// Whether it is on where the settings don't say.
+pub const DEFAULT_ENABLED: bool = true;
+
+/// Whether this system tells what is typed in other apps.
+pub fn works() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !crate::native::on_wayland();
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    true
+}
 
 #[derive(Default)]
 struct Expander {
     /// The hooks' thread, while it runs.
     #[cfg(target_os = "windows")]
     thread: Option<u32>,
-    /// The event tap's thread, while it runs.
-    #[cfg(target_os = "macos")]
+    /// The thread of the event tap, or of what listens to X11, while it runs.
+    #[cfg(not(target_os = "windows"))]
     running: bool,
 }
 impl Global for Expander {}
@@ -58,24 +66,25 @@ pub fn apply(cx: &mut App) {
             _ => {}
         }
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "windows"))]
     {
-        mac_impl::set_snippets(snippets);
+        #[cfg(target_os = "macos")]
+        use mac_impl as typing;
+
+        #[cfg(not(target_os = "macos"))]
+        use crate::x11_expander as typing;
+
+        typing::set_snippets(snippets);
         let state = cx.global_mut::<Expander>();
-        match (enabled, state.running) {
-            (true, false) => state.running = mac_impl::start(),
+        match (enabled && works(), state.running) {
+            (true, false) => state.running = typing::start(),
             (false, true) => {
-                mac_impl::stop();
+                typing::stop();
                 state.running = false;
                 log::info!("snippet keywords are off");
             }
             _ => {}
         }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    if enabled {
-        let _ = snippets;
-        log::info!("snippet keywords in other apps are not available on this system yet");
     }
 }
 

@@ -68,7 +68,8 @@ tray-icon = "0.21"
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "remote_desktop", "screencast", "screenshot"] }
 futures-lite = "2"
 serde_json.workspace = true
-x11rb = { version = "0.13", features = ["randr", "xfixes"] }
+x11rb = { version = "0.13", features = ["allow-unsafe-code", "randr", "xfixes", "xinput", "xkb"] }
+xkbcommon = { version = "0.9", features = ["x11"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
