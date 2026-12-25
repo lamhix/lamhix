@@ -21,6 +21,8 @@ mod catalog;
 mod clip_images;
 mod clipboard_watch;
 mod config;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod desktop_ipc;
 #[cfg(target_os = "linux")]
 mod desktop_keys;
 mod devices;

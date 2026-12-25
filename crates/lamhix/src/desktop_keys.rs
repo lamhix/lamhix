@@ -5,8 +5,7 @@
 //!
 //! None of it is quick enough for the UI thread, so one thread does it all, in order.
 
-use std::io::{BufReader, Read as _, Write as _};
-use std::os::unix::net::UnixStream;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -16,6 +15,8 @@ use anyhow::Context as _;
 use futures_lite::StreamExt as _;
 use futures_lite::future::block_on;
 use global_hotkey::hotkey::{HotKey, Modifiers};
+
+use crate::desktop_ipc::{Hyprland, Sway};
 
 /// What the desktop calls it.
 const NAME: &str = "Lamhix";
@@ -82,8 +83,8 @@ impl DesktopKeys {
             .name("hotkeys".into())
             .spawn(move || {
                 let desktop: anyhow::Result<Box<dyn Desktop>> = match kind {
-                    Kind::Sway => Sway::new(again).map(|it| Box::new(it) as _),
-                    Kind::Hyprland => Hyprland::new(again).map(|it| Box::new(it) as _),
+                    Kind::Sway => SwayKeys::new(again).map(|it| Box::new(it) as _),
+                    Kind::Hyprland => HyprlandKeys::new(again).map(|it| Box::new(it) as _),
                     Kind::Gnome => Gnome::new().map(|it| Box::new(it) as _),
                     Kind::Kde => Kde::new(pressed).map(|it| Box::new(it) as _),
                 };
@@ -278,55 +279,17 @@ fn listen(
     });
 }
 
-struct Sway(PathBuf);
+struct SwayKeys(Sway);
 
-impl Sway {
-    const RUN: u32 = 0;
-    const SUBSCRIBE: u32 = 2;
-    const CONFIG: u32 = 9;
-    const VERSION: u32 = 7;
-
+impl SwayKeys {
     fn new(again: mpsc::Sender<Job>) -> anyhow::Result<Self> {
-        let this = Self(std::env::var_os("SWAYSOCK").context("no socket")?.into());
-        let mut stream = UnixStream::connect(&this.0)?;
-        Self::send(&mut stream, Self::SUBSCRIBE, r#"["workspace"]"#)?;
+        let sway = Sway::running()?;
+        let mut stream = sway.connect()?;
+        Sway::send(&mut stream, Sway::SUBSCRIBE, r#"["workspace"]"#)?;
         listen(stream, again, |stream| {
-            Ok(Self::receive(stream)?["change"] == "reload")
+            Ok(Sway::receive(stream)?["change"] == "reload")
         });
-        Ok(this)
-    }
-
-    fn send(stream: &mut UnixStream, kind: u32, text: &str) -> anyhow::Result<()> {
-        let mut message = b"i3-ipc".to_vec();
-        message.extend((text.len() as u32).to_ne_bytes());
-        message.extend(kind.to_ne_bytes());
-        message.extend(text.as_bytes());
-        Ok(stream.write_all(&message)?)
-    }
-
-    fn receive(stream: &mut dyn std::io::Read) -> anyhow::Result<serde_json::Value> {
-        let mut head = [0; 14];
-        stream.read_exact(&mut head)?;
-        let length = u32::from_ne_bytes(head[6..10].try_into()?);
-        let mut text = Vec::new();
-        stream.take(length.into()).read_to_end(&mut text)?;
-        Ok(serde_json::from_slice(&text)?)
-    }
-
-    fn ask(&self, kind: u32, text: &str) -> anyhow::Result<serde_json::Value> {
-        let mut stream = UnixStream::connect(&self.0)?;
-        stream.set_read_timeout(Some(PATIENCE))?;
-        Self::send(&mut stream, kind, text)?;
-        Self::receive(&mut stream)
-    }
-
-    fn run(&self, command: &str) -> anyhow::Result<()> {
-        let answer = self.ask(Self::RUN, command)?;
-        let failed = |it: &&serde_json::Value| it["success"] != true;
-        match answer.as_array().and_then(|all| all.iter().find(failed)) {
-            Some(failed) => anyhow::bail!("{}", failed["error"]),
-            None => Ok(()),
-        }
+        Ok(Self(sway))
     }
 
     fn keys(hotkey: &HotKey) -> String {
@@ -340,12 +303,12 @@ impl Sway {
     }
 }
 
-impl Desktop for Sway {
+impl Desktop for SwayKeys {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
         // It would give the key to the last who asks, and it only tells what its settings
         // say by handing them over.
-        let config = self.ask(Self::CONFIG, "")?;
-        let file = self.ask(Self::VERSION, "")?;
+        let config = self.0.ask(Sway::CONFIG, "")?;
+        let file = self.0.ask(Sway::VERSION, "")?;
         let folder = file["loaded_config_file_name"].as_str().map(Path::new);
         let folder = folder.and_then(Path::parent).unwrap_or(Path::new("/"));
         let config = config["config"].as_str().unwrap_or_default();
@@ -354,14 +317,15 @@ impl Desktop for Sway {
         }
         // By the place of the key: it works with an Arabic keyboard on as well.
         let keys = Self::keys(hotkey);
-        self.run(&format!(
+        self.0.run(&format!(
             "bindsym --to-code {keys} exec {}",
             command(hotkey)?
         ))
     }
 
     fn unbind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
-        self.run(&format!("unbindsym --to-code {}", Self::keys(hotkey)))
+        self.0
+            .run(&format!("unbindsym --to-code {}", Self::keys(hotkey)))
     }
 }
 
@@ -463,14 +427,12 @@ fn included(path: &str, folder: &Path) -> Vec<PathBuf> {
     files
 }
 
-struct Hyprland(PathBuf);
+struct HyprlandKeys(Hyprland);
 
-impl Hyprland {
+impl HyprlandKeys {
     fn new(again: mpsc::Sender<Job>) -> anyhow::Result<Self> {
-        let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
-        let session = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")?;
-        let folder = Path::new(&runtime).join("hypr").join(session);
-        let events = UnixStream::connect(folder.join(".socket2.sock"))?;
+        let hyprland = Hyprland::running()?;
+        let events = hyprland.events()?;
         listen(BufReader::new(events), again, {
             let mut line = Vec::new();
             move |events| {
@@ -483,26 +445,12 @@ impl Hyprland {
                 Ok(line.starts_with(b"configreloaded"))
             }
         });
-        Ok(Self(folder.join(".socket.sock")))
+        Ok(Self(hyprland))
     }
 
-    fn ask(&self, text: &str) -> anyhow::Result<String> {
-        let mut stream = UnixStream::connect(&self.0)?;
-        stream.set_read_timeout(Some(PATIENCE))?;
-        stream.write_all(text.as_bytes())?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer)?;
-        Ok(answer)
-    }
-
-    /// `old` where its settings are in its own language, `new` where they are in Lua.
     fn tell(&self, old: &str, new: &str) -> anyhow::Result<()> {
-        let mut answer = self.ask(&format!("keyword {old}"))?;
-        if answer.trim() != "ok" {
-            answer = self.ask(&format!("eval {new}"))?;
-        }
-        anyhow::ensure!(answer.trim() == "ok", "Hyprland says {}", answer.trim());
-        Ok(())
+        self.0
+            .tell(&format!("keyword {old}"), &format!("eval {new}"))
     }
 
     fn mods(hotkey: &HotKey, after: &str) -> String {
@@ -516,10 +464,10 @@ impl Hyprland {
     }
 }
 
-impl Desktop for Hyprland {
+impl Desktop for HyprlandKeys {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
         // It would run both.
-        let binds: Vec<serde_json::Value> = serde_json::from_str(&self.ask("j/binds")?)?;
+        let binds: Vec<serde_json::Value> = serde_json::from_value(self.0.json("binds")?)?;
         let mut left = false;
         for bind in binds.iter().filter(|bind| hyprland_uses(bind, hotkey)) {
             let ours = bind["description"] == NAME
@@ -847,9 +795,9 @@ mod tests {
 
     #[test]
     fn keys_by_the_names_of_each_desktop() {
-        assert_eq!(Sway::keys(&hotkey("Alt+Space")), "Mod1+space");
-        assert_eq!(Sway::keys(&hotkey("Ctrl+Shift+K")), "Ctrl+Shift+k");
-        assert_eq!(Sway::keys(&hotkey("Super+ArrowUp")), "Mod4+Up");
+        assert_eq!(SwayKeys::keys(&hotkey("Alt+Space")), "Mod1+space");
+        assert_eq!(SwayKeys::keys(&hotkey("Ctrl+Shift+K")), "Ctrl+Shift+k");
+        assert_eq!(SwayKeys::keys(&hotkey("Super+ArrowUp")), "Mod4+Up");
         assert_eq!(qt_key(&hotkey("Alt+Space")), Some(0x0800_0020));
         assert_eq!(qt_key(&hotkey("Ctrl+Shift+K")), Some(0x0600_004B));
         assert_eq!(qt_key(&hotkey("F9")), Some(0x0100_0038));
