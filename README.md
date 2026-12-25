@@ -140,7 +140,7 @@ update it shows what is new.
 | Type | Get |
 |---|---|
 | `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on ([37 languages](docs/languages.md), such as Arabic, Russian, Greek, Ukrainian, Persian, Hindi, Thai and Korean) |
-| `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
+| `bloquear`, `redémarrer`, `锁屏`, `قفل`, `٣ × ٤` | Apps, commands, settings, timers, currencies, cities and emoji in [18 languages](docs/languages.md) beside English, with or without accents, and Arabic digits in maths ([add yours](docs/languages.md)) |
 
 ### Keys
 
@@ -197,7 +197,7 @@ Settings > Hotkeys lists them all.
   folder becomes a command. Type `scripts` to open the folder. See
   [Script commands](docs/script-commands.md).
 - **The store:** type `store` and a space for extensions to add with one Enter: the weather,
-  notes, prayer times, Wikipedia, Rust crates. Each says which websites it goes to, and none
+  notes, a dictionary, Wikipedia, Rust crates. Each says which websites it goes to, and none
   can reach your files. Type `weather amman` before you have it, and Lamhix offers it.
 - **Your own extensions:** a folder with a small `extension.toml` and a few lines of
   JavaScript or TypeScript. Type its keyword and a space, and the results come from your

@@ -12,7 +12,8 @@ accident, so there is nothing to choose in settings.
 | File | What it has |
 |---|---|
 | `ar.toml` | Arabic: words for apps, commands, settings pages, emoji, currencies, cities and the grammar of maths, time and timers, plus the keyboard |
-| `ru.toml`, `el.toml` | Russian, Greek: the keyboard so far |
+| `ru.toml`, `el.toml` | Russian, Greek: words for all of these, and the keyboard |
+| `de.toml`, `es.toml`, `fa.toml`, `fr.toml`, `hi.toml`, `id.toml`, `it.toml`, `ja.toml`, `ko.toml`, `nl.toml`, `pl.toml`, `pt.toml`, `tr.toml`, `uk.toml`, `zh.toml` | German, Spanish, Persian, French, Hindi, Indonesian, Italian, Japanese, Korean, Dutch, Polish, Portuguese, Turkish, Ukrainian, Chinese (both scripts): words for all of these |
 | `keyboards.toml` | Only the keyboards of 34 more: Armenian, Assamese, Belarusian, Bengali, Bulgarian, Georgian, Gujarati, Hindi, Kannada, Kazakh, Khmer, Korean, Kurdish, Kyrgyz, Lao, Macedonian, Malayalam, Marathi, Mongolian, Nepali, Odia, Pashto, Persian, Punjabi, Serbian, Sinhala, Tajik, Tamil, Tatar, Telugu, Thai, Ukrainian, Urdu and Uyghur |
 
 Lamhix asks the system which keyboards you have, so among those that share an alphabet it
@@ -30,8 +31,8 @@ mistake is left out and the mistake is written to Lamhix's log.
 ## The file
 
 Every section is optional except `name`. Write words the way people spell them: Lamhix
-compares them without case, and for Arabic without hamza on alef, taa marbuta, alef
-maqsura or short vowels. Use `ar.toml` as the example of every section.
+compares them without case and accents, and for Arabic without hamza on alef, taa marbuta,
+alef maqsura or short vowels. Use `ar.toml` as the example of every section.
 
 ```toml
 name = "Spanish"
@@ -93,6 +94,9 @@ password = ["contraseña"]
 "ц" = "w"
 "№" = "#"
 ```
+
+A word in the letters of English finds something once it is typed in full, or from its
+fourth letter, so that it stays out of the way of the apps you look for.
 
 ## Checking it
 
