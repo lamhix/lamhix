@@ -64,7 +64,7 @@ cargo test -p lamhix
 cargo test -p sign-release
 ```
 
-CI runs them on Windows, macOS and Linux, so code for one system only must be behind
+CI runs them on Linux, macOS and Windows, so code for one system only must be behind
 `#[cfg(...)]`. The same checks with screenshots and key presses on top, in one command:
 [testing.md](testing.md).
 
@@ -165,7 +165,7 @@ signs lists only, never Lamhix itself; its public part is `crates/lamhix-core/sr
 
 ## Platform notes
 
-- The window is kept alive and hidden on Windows and macOS. Linux still recreates it on
+- The window is kept alive and hidden on macOS and Windows. Linux still recreates it on
   each show.
 - Only Windows has a tray icon so far. Icons: shell on Windows, the bundle's `.icns` on
   macOS, the icon theme on Linux.

@@ -7,11 +7,11 @@
 **A launcher that opens before you finish pressing the key.**
 
 Apps, files, maths, currencies, emoji, clipboard history, snippets, window layouts,
-workspaces and your own commands, in one box. Native on Windows, macOS and Linux, written in Rust.
+workspaces and your own commands, in one box. Native on Linux, macOS and Windows, written in Rust.
 
 [![Latest release](https://img.shields.io/github/v/release/lamhix/lamhix?label=download&color=6b7a3a)](https://github.com/lamhix/lamhix/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
-![Windows, macOS, Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-native-444)
+![Linux, macOS, Windows](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-444)
 
 [Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
 
@@ -64,19 +64,19 @@ Download the file for your system from the
 rest in a short tour, and lets you give the clipboard history, text from the screen and the
 wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 
-- **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
-  administrator rights) and starts Lamhix when you sign in, unless you untick that.
-  Windows may say it "protected your PC", because the installer isn't signed yet: choose
-  **More info**, then **Run anyway**.
-- **macOS:** open the `.dmg` and drag Lamhix to Applications. It isn't notarized yet, so the
-  first time macOS refuses to open it: go to System Settings > Privacy & Security and
-  choose **Open Anyway** next to Lamhix. To paste snippets and expand them in other apps,
-  allow Lamhix under Privacy & Security > Accessibility (the tour takes you there).
 - **Linux:** unpack the `.tar.gz` and run `./install.sh`. It installs to `~/.local/bin`
   with a menu entry, and says what is left to do on your distribution and desktop;
   `./install.sh --uninstall` removes it. Tested on Ubuntu, Debian, Fedora, Arch, Manjaro,
   openSUSE and Omarchy, with GNOME, KDE, Xfce, i3, sway, Hyprland and dwm.
   [More about Linux](docs/linux.md).
+- **macOS:** open the `.dmg` and drag Lamhix to Applications. It isn't notarized yet, so the
+  first time macOS refuses to open it: go to System Settings > Privacy & Security and
+  choose **Open Anyway** next to Lamhix. To paste snippets and expand them in other apps,
+  allow Lamhix under Privacy & Security > Accessibility (the tour takes you there).
+- **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
+  administrator rights) and starts Lamhix when you sign in, unless you untick that.
+  Windows may say it "protected your PC", because the installer isn't signed yet: choose
+  **More info**, then **Run anyway**.
 
 Lamhix keeps itself up to date: it checks for a new release every few hours and installs
 it while you aren't using it. **Check for Updates** in Lamhix does it now, and after an
@@ -115,20 +115,20 @@ update it shows what is new.
 
 | Type | Get |
 |---|---|
-| `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Windows, macOS, Linux) |
+| `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Linux, macOS, Windows) |
 | `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere) |
-| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
+| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (macOS, Windows) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
-| `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
+| `;sig` in any app (macOS, Windows) | Turns into your snippet called sig as you type, no launcher needed |
 | `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
 
 ### Windows
 
 | Type | Get |
 |---|---|
-| `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (Windows, macOS) |
-| `w `, `w report` | Switch to an [open window](#moving-and-switching-windows) (Windows, macOS) |
-| `left half`, `center third`, `نص يمين`, `تكبير` | [Move the window](#moving-and-switching-windows) you were in (Windows, macOS) |
+| `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (macOS, Windows) |
+| `w `, `w report` | Switch to an [open window](#moving-and-switching-windows) (macOS, Windows) |
+| `left half`, `center third`, `نص يمين`, `تكبير` | [Move the window](#moving-and-switching-windows) you were in (macOS, Windows) |
 
 ### Your computer
 
@@ -303,7 +303,7 @@ that do this, `snow` and `spake2`, have had no formal audit.
 Type `export settings` (or `نقل الإعدادات`) and save the file: your settings, snippets,
 quicklinks, workspaces, hotkeys, pins, scripts and extensions are in it, and your clipboard
 history is not. On the other computer type `import settings`, pick the file, look at what is in it and
-press Enter. It works between Windows, macOS and Linux: apps are found again by their name.
+press Enter. It works between Linux, macOS and Windows: apps are found again by their name.
 What that computer already had and the file doesn't stays, and what was replaced is kept in
 a `backups` folder beside its settings.
 

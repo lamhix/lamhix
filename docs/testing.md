@@ -53,7 +53,7 @@ itself.
 | `unix/run-features.sh` | Clipboard history, hotkeys, short names, ending a program, imports, the welcome tour, copying between two computers |
 | `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
 | `unix/store.py` | Every extension of the store, without the window (on Windows too) |
-| `linux/run.sh` | The archive of a release on eight distributions and their desktops, in Docker, and on Hyprland and Omarchy in a virtual computer, from Windows, macOS or Linux: a table in `target/test-linux/report.md` |
+| `linux/run.sh` | The archive of a release on eight distributions and their desktops, in Docker, and on Hyprland and Omarchy in a virtual computer, from Linux, macOS or Windows: a table in `target/test-linux/report.md` |
 
 | Windows | |
 |---|---|
