@@ -432,6 +432,10 @@ impl Launcher {
             }
             Command::ExportSettings => self.export_settings(window, cx),
             Command::ImportSettings => self.import_settings(window, cx),
+            Command::AllowWindows => {
+                native::allow_windows();
+                self.hide(window, cx);
+            }
             Command::ApplyImport => self.apply_import(cx),
             Command::WelcomeTour => self.open_intro(Page::Tour(0), window, cx),
             Command::CheckForUpdates => {
@@ -535,7 +539,7 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             let windows = if cfg!(target_os = "macos") {
                 Vec::new()
             } else {
-                native::list_windows()
+                native::list_windows(&catalog::get(cx).read(cx).apps)
             };
             match lamhix_core::open_windows::of_app(&app.name, &windows) {
                 Some(window) => {

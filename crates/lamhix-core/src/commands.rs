@@ -42,6 +42,8 @@ pub enum Command {
     ScreenText,
     /// Look for a newer release and install it.
     CheckForUpdates,
+    /// Have the desktop let Lamhix see windows.
+    AllowWindows,
     /// The welcome tour, again.
     WelcomeTour,
     /// Move the window that was in front before Lamhix opened.
@@ -126,11 +128,7 @@ pub fn needs_device(spec: &Spec) -> bool {
 /// Whether this system can do it.
 pub fn available(spec: &Spec) -> bool {
     let linux = cfg!(all(unix, not(target_os = "macos")));
-    !(linux
-        && matches!(
-            spec.target,
-            Target::Run(Command::ScreenText) | Target::Mode(crate::workspaces::PREFIX)
-        ))
+    !(linux && matches!(spec.target, Target::Run(Command::ScreenText)))
 }
 
 use crate::placement::Placement as P;

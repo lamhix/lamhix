@@ -25,7 +25,7 @@ use gpui::{
 };
 use lamhix_core::transfer::Bundle;
 use lamhix_core::workspaces::{self, Spot};
-use lamhix_core::{Action, AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
+use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
 
 use crate::catalog::{self, Catalog};
 use crate::native;
@@ -770,7 +770,7 @@ impl Launcher {
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {
-                self.windows = native::list_windows();
+                self.windows = native::list_windows(&self.catalog.read(cx).apps);
             }
         } else {
             self.windows.clear();
@@ -813,17 +813,9 @@ impl Launcher {
         if self.windows.is_empty()
             && self.arrangement.is_empty()
             && (lamhix_core::open_windows::is_mode(&query) || workspaces::is_mode(&query))
-            && !native::accessibility_allowed()
+            && let Some(needed) = native::needed_for_windows()
         {
-            self.items = vec![
-                Item::new(
-                    "allow:accessibility",
-                    "Allow Lamhix to see your windows",
-                    Action::Open(native::ACCESSIBILITY_SETTINGS.into()),
-                )
-                .subtitle("System Settings > Privacy & Security > Accessibility")
-                .kind("Settings"),
-            ];
+            self.items = vec![needed];
         }
         // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
         if log::log_enabled!(log::Level::Debug) {

@@ -7,15 +7,31 @@
 //! compositor does all of this.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt, InputFocus, MapState};
+use x11rb::protocol::xproto::{ConnectionExt, EventMask, GrabMode, InputFocus, MapState};
 
 /// The window that had the keyboard before.
 static BEFORE: Mutex<Option<u32>> = Mutex::new(None);
+
+/// Whether whatever is under the pointer gets the keyboard next.
+static FOLLOW: AtomicBool = AtomicBool::new(false);
+
+/// Give the keyboard to `window` rather than back when Lamhix closes. A window manager that
+/// was asked to may be refused: i3 names the time of the last key it saw, and X takes
+/// nothing older than when Lamhix took the keyboard.
+pub fn give_next(window: u32) {
+    *BEFORE.lock().unwrap_or_else(|err| err.into_inner()) = Some(window);
+}
+
+/// Leave it to the pointer, which was put on a window (dwm).
+pub fn give_to_pointed() {
+    FOLLOW.store(true, Ordering::Relaxed);
+}
 
 /// Take the keyboard for `window`, as soon as it is on the screen.
 pub fn take(window: &Window) {
@@ -31,7 +47,13 @@ pub fn take(window: &Window) {
 /// Before `window` closes: give the keyboard back, unless you have gone elsewhere already.
 pub fn give_back(window: &Window) {
     let before = BEFORE.lock().unwrap_or_else(|err| err.into_inner()).take();
-    if let (Some(ours), Some(before)) = (id(window), before)
+    let Some(ours) = id(window) else { return };
+    if !FOLLOW.swap(false, Ordering::Relaxed)
+        && let Err(err) = hold_pointer(ours)
+    {
+        log::info!("could not hold the pointer: {err:#}");
+    }
+    if let Some(before) = before
         && let Err(err) = give_to(before, ours)
     {
         // The app may have closed meanwhile.
@@ -72,6 +94,40 @@ fn take_for(ours: u32) -> anyhow::Result<()> {
         std::thread::sleep(Duration::from_millis(10));
     }
     anyhow::bail!("the window did not appear")
+}
+
+/// Hold the pointer until `ours` is gone. Where the keyboard follows the mouse (i3, dwm), it
+/// would go to whatever turns up under the pointer then, rather than to where it was.
+fn hold_pointer(ours: u32) -> anyhow::Result<()> {
+    let (x, screen) = x11rb::connect(None)?;
+    let root = x.setup().roots[screen].root;
+    let (free, none) = (GrabMode::ASYNC, x11rb::NONE);
+    let now = x11rb::CURRENT_TIME;
+    x.grab_pointer(
+        false,
+        root,
+        EventMask::NO_EVENT,
+        free,
+        free,
+        none,
+        none,
+        now,
+    )?
+    .reply()?;
+    std::thread::spawn(move || {
+        let there = || -> anyhow::Result<bool> {
+            Ok(x.get_window_attributes(ours)?.reply()?.map_state == MapState::VIEWABLE)
+        };
+        for _ in 0..50 {
+            if !there().unwrap_or(false) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // It ends with the connection too, whatever happens here.
+        let _ = x.ungrab_pointer(now).map(|sent| sent.check());
+    });
+    Ok(())
 }
 
 fn give_to(before: u32, ours: u32) -> anyhow::Result<()> {

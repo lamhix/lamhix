@@ -35,6 +35,8 @@ mod hotkey;
 mod ipc;
 mod launcher;
 mod links;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod linux_windows;
 #[cfg(target_os = "macos")]
 mod mac_apps;
 #[cfg(target_os = "macos")]
@@ -119,6 +121,19 @@ fn main() {
     #[cfg(target_os = "linux")]
     if args.first().map(String::as_str) == Some("forget-hotkeys") {
         desktop_keys::forget();
+        return;
+    }
+    // What shows Lamhix your windows on GNOME: `on`, or `off` when uninstalling.
+    #[cfg(target_os = "linux")]
+    if args.first().map(String::as_str) == Some("gnome-extension") {
+        let done = match args.get(1).map(String::as_str) {
+            Some("off") => linux_windows::gnome::remove(),
+            _ => linux_windows::gnome::install(),
+        };
+        if let Err(err) = done {
+            eprintln!("{err:#}");
+            std::process::exit(1);
+        }
         return;
     }
     let bench = (args.first().map(String::as_str) == Some("bench"))

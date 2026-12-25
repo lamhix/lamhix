@@ -38,7 +38,7 @@ fn rect(r: RECT) -> Rect {
 /// Windows of other apps, front-most first.
 pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
     let mut folders: Option<Vec<(u64, String)>> = None;
-    crate::native::list_windows()
+    crate::native::list_windows(apps)
         .into_iter()
         .filter_map(|window| {
             let handle = hwnd(window.id);
@@ -82,6 +82,7 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                 frame,
                 maximized,
                 minimized,
+                tiled: false,
             })
         })
         .collect()

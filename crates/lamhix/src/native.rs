@@ -51,14 +51,16 @@ pub fn prepare(window: &Window) {
     let _ = window;
 }
 
-/// Open windows of other apps, front-most first. Empty where not supported yet.
-pub fn list_windows() -> Vec<lamhix_core::open_windows::OpenWindow> {
+/// Open windows of other apps, front-most first. Empty where the desktop doesn't tell.
+pub fn list_windows(apps: &[lamhix_core::AppEntry]) -> Vec<lamhix_core::open_windows::OpenWindow> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return crate::linux_windows::list(apps);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    let _ = apps;
     #[cfg(target_os = "windows")]
     return windows_impl::list_windows();
     #[cfg(target_os = "macos")]
     return crate::mac_windows::list();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    Vec::new()
 }
 
 /// Those windows with whose they are and where, for workspaces.
@@ -71,10 +73,7 @@ pub fn seen_windows(
     #[cfg(target_os = "macos")]
     return crate::mac_windows::seen(apps, projects);
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = (apps, projects);
-        Vec::new()
-    }
+    return crate::linux_windows::seen(apps, projects);
 }
 
 /// Every display, from left to right. Empty where windows can't be moved.
@@ -84,7 +83,7 @@ pub fn displays() -> Vec<lamhix_core::workspaces::Display> {
     #[cfg(target_os = "macos")]
     return crate::mac_windows::displays();
     #[cfg(all(unix, not(target_os = "macos")))]
-    Vec::new()
+    return crate::linux_windows::displays();
 }
 
 /// Bring a window one step nearer to its place; true once it is there.
@@ -94,10 +93,7 @@ pub fn settle_window(id: u64, goal: &lamhix_core::workspaces::Goal) -> bool {
     #[cfg(target_os = "macos")]
     return crate::mac_windows::settle(id, goal);
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = (id, goal);
-        true
-    }
+    return crate::linux_windows::settle(id, goal);
 }
 
 /// Put windows above all others, the last one front-most and in use.
@@ -107,7 +103,7 @@ pub fn raise_windows(ids: &[u64]) {
     #[cfg(target_os = "macos")]
     crate::mac_windows::raise(ids);
     #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = ids;
+    crate::linux_windows::raise(ids);
 }
 
 /// The processes of an app. Empty where it can't be told, and for the system's own.
@@ -117,18 +113,17 @@ pub fn app_processes(app: &lamhix_core::AppEntry) -> Vec<u32> {
     #[cfg(target_os = "macos")]
     return crate::mac_apps::processes(app);
     #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = app;
-        Vec::new()
-    }
+    return crate::linux_windows::processes(app);
 }
 
 /// Whether an app that was asked to close still has something open.
 pub fn app_has_windows(app: &lamhix_core::AppEntry, pids: &[u32]) -> bool {
     #[cfg(target_os = "windows")]
     return crate::win_apps::has_windows(app, pids);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !pids.is_empty() && !crate::linux_windows::windows_of(app).is_empty();
     // Quitting ends the whole app there, or it is waiting for your answer.
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
         let _ = app;
         !pids.is_empty()
@@ -140,6 +135,10 @@ pub fn ask_to_close(app: &lamhix_core::AppEntry, pids: &[u32]) {
     crate::win_apps::ask_to_close(app, pids);
     #[cfg(target_os = "macos")]
     crate::mac_apps::ask_to_quit(pids);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    for window in crate::linux_windows::windows_of(app) {
+        crate::linux_windows::close(window.id);
+    }
     #[cfg(not(target_os = "windows"))]
     let _ = (app, pids);
 }
@@ -213,7 +212,7 @@ pub fn focus_window(id: u64) {
     #[cfg(target_os = "macos")]
     crate::mac_windows::focus(id);
     #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = id;
+    crate::linux_windows::focus(id);
 }
 
 /// Ask a window to close (like clicking its close button).
@@ -223,7 +222,7 @@ pub fn close_window(id: u64) {
     #[cfg(target_os = "macos")]
     crate::mac_windows::close(id);
     #[cfg(all(unix, not(target_os = "macos")))]
-    let _ = id;
+    crate::linux_windows::close(id);
 }
 
 /// Note the window in front now as the one [`place_previous_window`] moves (for a layout's
@@ -246,14 +245,14 @@ pub fn modifiers_held() -> bool {
     false
 }
 
-/// Move the window that was in front before Lamhix showed. Not on Linux yet.
+/// Move the window that was in front before Lamhix showed.
 pub fn place_previous_window(placement: lamhix_core::placement::Placement) {
     #[cfg(target_os = "windows")]
     windows_impl::place_previous_window(placement);
     #[cfg(target_os = "macos")]
     crate::mac_windows::place_previous(placement);
     #[cfg(all(unix, not(target_os = "macos")))]
-    log::warn!("window layouts are not available on this platform yet ({placement:?})");
+    crate::linux_windows::place_previous(placement);
 }
 
 /// The display under the mouse pointer, where Lamhix opens: the screen
@@ -703,6 +702,53 @@ pub fn accessibility_allowed() -> bool {
 /// Privacy & Security > Accessibility in System Settings, on macOS.
 pub const ACCESSIBILITY_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+/// What Lamhix needs before it sees other apps' windows here, as a row to choose; `None`
+/// where nothing is missing.
+pub fn needed_for_windows() -> Option<lamhix_core::items::Item> {
+    use lamhix_core::items::{Action, Item};
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(missing) = crate::linux_windows::gnome::missing() {
+        use crate::linux_windows::gnome::Missing;
+        let (title, text) = match missing {
+            Missing::Extension => (
+                "Allow Lamhix to see your windows",
+                "Adds a small extension to GNOME, which works from your next sign-in",
+            ),
+            Missing::SignIn => (
+                "Sign out and in again to see your windows here",
+                "GNOME's extension for Lamhix is there, and starts then",
+            ),
+        };
+        let action = Action::Run(lamhix_core::commands::Command::AllowWindows);
+        let item = Item::new("allow:windows", title, action);
+        return Some(item.subtitle(text).kind("Settings"));
+    }
+    (!accessibility_allowed()).then(|| {
+        Item::new(
+            "allow:accessibility",
+            "Allow Lamhix to see your windows",
+            Action::Open(ACCESSIBILITY_SETTINGS.into()),
+        )
+        .subtitle("System Settings > Privacy & Security > Accessibility")
+        .kind("Settings")
+    })
+}
+
+/// Have the desktop let Lamhix see windows, where that takes an extension.
+pub fn allow_windows() {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    std::thread::spawn(|| match crate::linux_windows::gnome::install() {
+        Ok(()) => notify(
+            "Sign out and in again".into(),
+            "Then Lamhix can switch between your windows and move them.".into(),
+        ),
+        Err(err) => {
+            log::warn!("could not install GNOME's extension: {err:#}");
+            notify("Could not add the extension".into(), format!("{err:#}"));
+        }
+    });
+}
 
 /// Open System Settings at Privacy & Security > Accessibility (macOS only).
 pub fn open_accessibility_settings() {

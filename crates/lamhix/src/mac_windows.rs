@@ -434,6 +434,7 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                     // macOS has no such state: a full screen window is a Space of its own.
                     maximized: known.window.is("AXFullScreen"),
                     minimized: known.window.is("AXMinimized"),
+                    tiled: false,
                 })
             })
             .collect()

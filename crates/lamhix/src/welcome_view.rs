@@ -144,7 +144,6 @@ enum Step {
     Answers,
     Clipboard,
     Snippets,
-    /// Not on Linux yet.
     Windows,
     Computer,
     Languages,
@@ -161,15 +160,18 @@ fn steps() -> Vec<Step> {
         steps.push(Step::Keys);
     }
     steps.extend([Step::Search, Step::Answers, Step::Clipboard, Step::Snippets]);
-    if MOVES_WINDOWS {
-        steps.push(Step::Windows);
-    }
-    steps.extend([Step::Computer, Step::Languages, Step::Yours, Step::Ready]);
+    steps.extend([
+        Step::Windows,
+        Step::Computer,
+        Step::Languages,
+        Step::Yours,
+        Step::Ready,
+    ]);
     steps
 }
 
-/// Whether this system has workspaces, layouts and text from the screen.
-const MOVES_WINDOWS: bool = lamhix_core::workspaces::SUPPORTED;
+/// Whether this system has text from the screen.
+const READS_SCREEN: bool = !cfg!(target_os = "linux");
 
 /// The key of the actions menu.
 const ACTIONS_KEY: &str = if cfg!(target_os = "macos") {
@@ -465,12 +467,12 @@ impl WelcomeView {
             )),
             Step::Clipboard => {
                 let mut chips = vec![("clip ", "what you copied"), ("clip images", "only images")];
-                if MOVES_WINDOWS {
+                if READS_SCREEN {
                     chips.push(("copy text from screen", "drag over it"));
                 }
                 page(
                     "Never lose what you copied",
-                    if MOVES_WINDOWS {
+                    if READS_SCREEN {
                         "Lamhix can keep the text, images and files you copy: find one again and \
                          press Enter to paste it. It also reads text out of a picture, a video or \
                          an error message on your screen. All of it stays on your computer."

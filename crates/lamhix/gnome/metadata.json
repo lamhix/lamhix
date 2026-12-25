@@ -1,0 +1,7 @@
+{
+  "uuid": "lamhix@lamhix.github.io",
+  "name": "Lamhix",
+  "description": "Lets the launcher Lamhix list, switch to and move your windows.",
+  "url": "https://github.com/lamhix/lamhix",
+  "shell-version": ["GNOME"]
+}

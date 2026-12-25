@@ -19,8 +19,6 @@ use crate::search::Searcher;
 
 /// Typing this first lists workspaces.
 pub const PREFIX: &str = "ws ";
-/// Whether Lamhix can move other apps' windows here.
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));
 
 /// One window of a workspace, as kept in settings.toml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +37,9 @@ pub struct Spot {
     /// x, y, width and height, in percent of the display without its taskbar or dock.
     pub at: [f64; 4],
     pub maximized: bool,
+    /// Placed by a tiling window manager, which places it again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tiled: bool,
 }
 
 impl Default for Spot {
@@ -50,6 +51,7 @@ impl Default for Spot {
             display: 1,
             at: [0., 0., 100., 100.],
             maximized: false,
+            tiled: false,
         }
     }
 }
@@ -68,7 +70,10 @@ pub struct Seen {
     pub folder: Option<String>,
     pub frame: Rect,
     pub maximized: bool,
+    /// Not on the screen: minimised, or on another workspace of the desktop.
     pub minimized: bool,
+    /// A tiling window manager has it in its layout.
+    pub tiled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +89,8 @@ pub struct Goal {
     /// On a maximized window: its display's work area.
     pub frame: Rect,
     pub maximized: bool,
+    /// Where there are layouts, it belongs in one instead.
+    pub tiled: bool,
 }
 
 /// The app a window belongs to: by the id Windows groups it under in the taskbar, or by
@@ -240,6 +247,7 @@ pub fn capture(seen: &[Seen], displays: &[Display]) -> Vec<Spot> {
                     percent(window.frame, work)
                 },
                 maximized,
+                tiled: window.tiled,
             })
         })
         .collect()
@@ -270,6 +278,7 @@ pub fn goal(spot: &Spot, displays: &[Display]) -> Option<Goal> {
         return Some(Goal {
             frame: work,
             maximized: true,
+            tiled: spot.tiled,
         });
     }
     let length = |percent: f64, of: i32| (percent * f64::from(of) / 100.).round() as i32;
@@ -283,6 +292,7 @@ pub fn goal(spot: &Spot, displays: &[Display]) -> Option<Goal> {
             length(height.clamp(5., 200.), work.height),
         ),
         maximized: false,
+        tiled: spot.tiled,
     })
 }
 
@@ -537,7 +547,7 @@ fn rest(query: &str) -> Option<&str> {
 
 /// Whether `query` is asking for workspaces (so the app should look at the windows).
 pub fn is_mode(query: &str) -> bool {
-    SUPPORTED && rest(query).is_some()
+    rest(query).is_some()
 }
 
 /// Workspace rows for a query that starts with [`PREFIX`], and one that saves `open`, the
@@ -646,6 +656,7 @@ mod tests {
             frame,
             maximized: false,
             minimized: false,
+            tiled: false,
         }
     }
 
@@ -657,6 +668,7 @@ mod tests {
             icon: None,
             packaged: false,
             program: program.map(str::to_string),
+            window_class: None,
         }
     }
 
@@ -668,7 +680,6 @@ mod tests {
     };
     const RIGHT: Rect = Rect {
         x: 960,
-            window_class: None,
         y: 0,
         width: 960,
         height: 1032,
