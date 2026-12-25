@@ -212,6 +212,12 @@ try {
         [IO.Path]::GetFileName($got[1]) -eq [IO.Path]::GetFileName($note) -and [IO.File]::ReadAllText($got[1]) -eq "a note"
     Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::GetText() -eq "copied on this one") "$($got.Count) copied; clipboard: $($Clip::GetText()); $((Why) -join '; ')"
 
+    # Again: they are here, so nothing is sent.
+    $from = (Read-Log $laptop).Length; Front
+    Open-Copy $laptop "clip " "{TAB}{DOWN}{ENTER}"; Wait-Paste
+    $again = @($script:pasted)
+    Result "files pasted again" ($again.Count -eq 2 -and $again[0] -eq $got[0] -and (Read-Log $laptop).Substring($from) -match "it is here already") "$((Why) -join '; ')"
+
     # Files that take long: how far they are, Enter stops them, and they end on the clipboard.
     $from = (Read-Log $laptop).Length
     Copy-Files "$work\project\inner\big.bin"; [void](Wait-Log $laptop "the names of 1 files from Desk" $from)

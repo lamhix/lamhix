@@ -316,15 +316,22 @@ impl Link {
     /// Get the files of a copy into the new folder `into`, telling `progress` how many bytes
     /// of how many are there. Returns the files and folders that were copied. Takes as long
     /// as it takes; ends with [`Stopped`] when `stop` is set.
+    ///
+    /// They are not sent again if one of the folders in `earlier` still has all of them as
+    /// they are there now: then it returns those, and there is no `into`.
     pub fn fetch(
         &self,
         device: &str,
         token: u64,
         into: &Path,
+        earlier: &[PathBuf],
         stop: &AtomicBool,
         progress: impl Fn(u64, u64),
     ) -> Result<Vec<PathBuf>> {
         let entries = self.listing(device, token, stop)?;
+        if let Some(copied) = earlier.iter().find_map(|dir| files::still(&entries, dir)) {
+            return Ok(copied);
+        }
         let fetched = self.fetch_all(device, token, &entries, into, stop, progress);
         if fetched.is_err() {
             let _ = std::fs::remove_dir_all(into);

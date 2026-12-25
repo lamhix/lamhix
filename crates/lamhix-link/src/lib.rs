@@ -1262,7 +1262,7 @@ mod tests {
         let go = AtomicBool::new(false);
         let got = b
             .link
-            .fetch(&device, token, &into, &go, |done, total| {
+            .fetch(&device, token, &into, &[], &go, |done, total| {
                 *seen.lock().unwrap() = (done, total);
             })
             .unwrap();
@@ -1279,6 +1279,56 @@ mod tests {
     }
 
     #[test]
+    fn what_is_here_already_is_not_sent_again() {
+        let (a, b) = paired();
+        let from = tempfile::tempdir().unwrap();
+        let folder = from.path().join("project");
+        std::fs::create_dir_all(folder.join("empty")).unwrap();
+        std::fs::write(folder.join("a.txt"), "one").unwrap();
+        let note = from.path().join("note.txt");
+        std::fs::write(&note, "a note").unwrap();
+        let paths = vec![folder.clone(), note.clone()];
+        let (device, token, _) = offered(&a, &b, paths.clone());
+        let go = AtomicBool::new(false);
+        let mut folders: Vec<PathBuf> = Vec::new();
+        // Whether it came over, rather than being used again.
+        let mut comes = || {
+            let into = b.dir.path().join(format!("got {}", folders.len()));
+            let got = b
+                .link
+                .fetch(&device, token, &into, &folders, &go, |_, _| {})
+                .unwrap();
+            let new = got[0].starts_with(&into);
+            assert_eq!(new, into.exists());
+            assert_eq!(
+                std::fs::read(&got[1]).unwrap(),
+                std::fs::read(&note).unwrap()
+            );
+            if new {
+                folders.push(into);
+            }
+            (new, got)
+        };
+        assert!(comes().0);
+        let (new, got) = comes();
+        assert!(!new);
+        // Changed there: copied again, the same files keep their number.
+        std::fs::write(&note, "a longer note").unwrap();
+        a.link.send_files(paths).unwrap();
+        assert!(comes().0);
+        assert!(!comes().0);
+        std::fs::write(folder.join("b.txt"), "two").unwrap();
+        assert!(comes().0);
+        std::fs::remove_file(folder.join("a.txt")).unwrap();
+        let (new, latest) = comes();
+        assert!(new && latest[0] != got[0]);
+        // Changed here.
+        std::fs::write(latest[0].join("mine.txt"), "").unwrap();
+        assert!(comes().0);
+        assert!(!comes().0);
+    }
+
+    #[test]
     fn only_what_was_offered_can_be_had() {
         let (a, b) = paired();
         let from = tempfile::tempdir().unwrap();
@@ -1287,7 +1337,7 @@ mod tests {
         let (device, token, _) = offered(&a, &b, vec![file.clone()]);
         let into = b.dir.path().join("got");
         let go = AtomicBool::new(false);
-        let fetch = |token| b.link.fetch(&device, token, &into, &go, |_, _| {});
+        let fetch = |token| b.link.fetch(&device, token, &into, &[], &go, |_, _| {});
         assert!(fetch(token ^ 1).is_err());
         assert!(!into.exists());
         // Deleted since.
@@ -1312,12 +1362,12 @@ mod tests {
         for i in 0..5 {
             let into = b.dir.path().join(format!("got {i}"));
             let stop = AtomicBool::new(false);
-            let stopped = b.link.fetch(&device, token, &into, &stop, |done, _| {
+            let stopped = b.link.fetch(&device, token, &into, &[], &stop, |done, _| {
                 stop.store(done as usize >= channel::PIECE * i, Ordering::Relaxed);
             });
             assert!(stopped.unwrap_err().is::<Stopped>());
             let go = AtomicBool::new(false);
-            let got = b.link.fetch(&device, token, &into, &go, |_, _| {});
+            let got = b.link.fetch(&device, token, &into, &[], &go, |_, _| {});
             assert!(std::fs::read(&got.unwrap()[0]).unwrap() == big);
         }
     }
@@ -1334,11 +1384,18 @@ mod tests {
         let broken = AtomicBool::new(false);
         let got = b
             .link
-            .fetch(&device, token, &into, &AtomicBool::new(false), |done, _| {
-                if done as usize > big.len() / 3 && !broken.swap(true, Ordering::Relaxed) {
-                    b.link.state().connections.clear();
-                }
-            })
+            .fetch(
+                &device,
+                token,
+                &into,
+                &[],
+                &AtomicBool::new(false),
+                |done, _| {
+                    if done as usize > big.len() / 3 && !broken.swap(true, Ordering::Relaxed) {
+                        b.link.state().connections.clear();
+                    }
+                },
+            )
             .unwrap();
         assert!(broken.load(Ordering::Relaxed));
         assert!(std::fs::read(&got[0]).unwrap() == big);

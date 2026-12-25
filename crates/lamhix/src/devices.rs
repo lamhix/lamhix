@@ -672,11 +672,19 @@ fn fetch(clip: &Clip, token: u64, paste: bool, cx: &mut App) {
         let (progress, device) = (progress.clone(), device.id.clone());
         async move {
             delete_old_files();
-            let into = new_folder(&received)?;
-            let files = link.fetch(&device, token, &into, &progress.stop, |done, total| {
+            let earlier = earlier_folders(&received, token);
+            let into = new_folder(&received, token)?;
+            let stop = &progress.stop;
+            let files = link.fetch(&device, token, &into, &earlier, stop, |done, total| {
                 progress.done.store(done, Ordering::Relaxed);
                 progress.total.store(total, Ordering::Relaxed);
             })?;
+            if let Some(folder) = files.first().and_then(|file| file.parent())
+                && folder != into
+            {
+                log::info!("it is here already");
+                keep_longer(folder);
+            }
             let path = |file: PathBuf| file.to_string_lossy().into_owned();
             anyhow::Ok(files.into_iter().map(path).collect::<Vec<_>>())
         }
@@ -749,15 +757,58 @@ async fn first<T: Unpin + 'static>(
     .await
 }
 
-/// The path for a copy's files; the same file may be fetched twice.
-fn new_folder(received: &Path) -> anyhow::Result<PathBuf> {
-    let name = format!("{:016x}", lamhix_link::files::random()?);
+/// The path for a copy's files. Each time it is another: what was fetched before may still
+/// be read, and is different if the files have changed since.
+fn new_folder(received: &Path, token: u64) -> anyhow::Result<PathBuf> {
+    let name = format!("{token:016x}-{:016x}", lamhix_link::files::random()?);
     Ok(received.join(name))
+}
+
+/// Where the files of this copy were put before.
+fn earlier_folders(received: &Path, token: u64) -> Vec<PathBuf> {
+    let start = format!("{token:016x}-");
+    let folders = std::fs::read_dir(received).into_iter().flatten().flatten();
+    folders
+        .filter(|folder| folder.file_name().to_string_lossy().starts_with(&start))
+        .map(|folder| folder.path())
+        .collect()
+}
+
+/// Pasted again, a folder is kept from now on: something put into it makes it new.
+fn keep_longer(folder: &Path) {
+    let Ok(name) = lamhix_link::files::random() else {
+        return;
+    };
+    let mark = folder.join(format!("{name:016x}"));
+    if std::fs::create_dir(&mark).is_ok() {
+        let _ = std::fs::remove_dir(&mark);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{how_far, is_left_out};
+    use super::{earlier_folders, how_far, is_left_out, keep_longer, new_folder};
+
+    #[test]
+    fn a_copy_finds_its_folders_again() {
+        let received = tempfile::tempdir().unwrap();
+        assert!(earlier_folders(&received.path().join("none"), 7).is_empty());
+        let mut folders = [7, 7, 8].map(|token| new_folder(received.path(), token).unwrap());
+        for folder in &folders {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let mut found = earlier_folders(received.path(), 7);
+        found.sort();
+        folders[..2].sort();
+        assert_eq!(found, folders[..2]);
+
+        let modified = || folders[2].metadata().unwrap().modified().unwrap();
+        let before = modified();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        keep_longer(&folders[2]);
+        assert!(modified() > before);
+        assert!(std::fs::read_dir(&folders[2]).unwrap().next().is_none());
+    }
 
     #[test]
     fn says_how_far_it_is() {

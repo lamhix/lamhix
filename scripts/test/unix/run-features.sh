@@ -155,6 +155,19 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
     laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; capture "$out/features-other.png" "$laptop_log"
     got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
     [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || copied FAIL "the other's list" "$got"
+    # Files come over when they are asked for, and once. Linux sends none.
+    if [ "$(uname)" = Darwin ]; then
+        note="$out/a note.txt"; echo "from the desk" >"$note"
+        for time in 1 2; do
+            laptop hide; osascript -e "set the clipboard to (POSIX file \"$note\")"; sleep 2
+            # The second action copies without pasting.
+            laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; press ctrl+k Down Return; sleep 2.5
+        done
+        got=$(osascript -e "POSIX path of (the clipboard as «class furl»)" 2>&1)
+        [[ "$got" == */received/* ]] && cmp -s "$got" "$note" && result OK "a copied file" "it came over" || result FAIL "a copied file" "the clipboard has: $got"
+        [ "$(grep -c "it is here already" "$laptop_log")" = 1 ] && result OK "the same file again" "it isn't sent twice" || result FAIL "the same file again" "see lamhix-laptop.log"
+        rm -f "$note"
+    fi
     laptop hide; laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.5; press Delete Delete; sleep 2
     laptop hide
     left=$(ls "$data/lamhix-test/"clipboard-*.json "$data/lamhix-test2/"clipboard-*.json 2>/dev/null | wc -l | tr -d ' ')

@@ -4,7 +4,7 @@
 //! A device can only ask for what was offered, by a number that can't be guessed. The
 //! names it sends are never trusted as paths.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -191,6 +191,31 @@ impl Places {
         place.push(name);
         Some(place)
     }
+}
+
+/// The files and folders of a copy that was put into `dir` before, if all in it is still as
+/// `entries` say: a file changed on either side, added or deleted, and it is `None`.
+pub fn still(entries: &[Entry], dir: &Path) -> Option<Vec<PathBuf>> {
+    let mut places = Places::default();
+    let mut copied = Vec::new();
+    let mut wanted = HashMap::new();
+    for entry in entries {
+        let place = dir.join(places.of(&entry.path, entry.dir)?);
+        if !entry.path.contains('/') {
+            copied.push(place.clone());
+        }
+        wanted.insert(place, entry);
+    }
+    let here = walk(&copied).ok()?;
+    let same = here.len() == wanted.len()
+        && here.iter().all(|(place, is)| {
+            wanted.get(place).is_some_and(|was| {
+                // When a folder changed says nothing: its time isn't kept.
+                is.dir == was.dir
+                    && (is.dir || (is.size == was.size && is.modified == was.modified))
+            })
+        });
+    same.then_some(copied)
 }
 
 /// A file name this system takes. Windows has characters and names it doesn't; elsewhere

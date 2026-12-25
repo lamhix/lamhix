@@ -285,7 +285,8 @@ What is sent, and what isn't:
   than three seconds, Lamhix tells you when they are here and Ctrl+V (Cmd+V) pastes them. The
   list shows how far they are, Enter there stops it, and a connection that breaks for a moment
   is no problem. The other computer can only ask for files you copied. Links inside a folder
-  are left out. What came over is kept for a day in the `received` folder beside Lamhix's data.
+  are left out. What came over is kept for a day in the `received` folder beside Lamhix's data,
+  so pasting it again takes no time, unless the files have changed since.
 - Linux sends text and images, and pastes files from another computer as their paths.
 - Copies that a password manager marks as secret are never sent, nor are the passwords
   Lamhix makes. A password that you select and copy as ordinary text looks like any other
