@@ -70,7 +70,8 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   allow Lamhix under Privacy & Security > Accessibility (the tour takes you there).
 - **Linux:** unpack the `.tar.gz` and run `./install.sh`. It installs to `~/.local/bin`
   with a menu entry; `./install.sh --uninstall` removes it. On Wayland, bind
-  `lamhix toggle` to a key in your desktop's settings.
+  `lamhix toggle` to a key in your desktop's settings. [More about Linux](docs/linux.md):
+  desktops, bare window managers.
 
 Lamhix keeps itself up to date: it checks for a new release every few hours and installs
 it while you aren't using it. **Check for Updates** in Lamhix does it now, and after an
@@ -110,7 +111,7 @@ update it shows what is new.
 | Type | Get |
 |---|---|
 | `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Windows, macOS, Linux) |
-| `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere, text only on Linux) |
+| `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere; [less of it on Linux](docs/linux.md)) |
 | `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (Windows, macOS) |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `;sig` in any app (Windows, macOS) | Turns into your snippet called sig as you type, no launcher needed |
@@ -275,11 +276,11 @@ What is sent, and what isn't:
   list shows how far they are, Enter there stops it, and a connection that breaks for a moment
   is no problem. The other computer can only ask for files you copied. Links inside a folder
   are left out. What came over is kept for a day in the `received` folder beside Lamhix's data.
-- Linux sends only text for now, and pastes files from another computer as their paths.
+- Linux sends only text for now (images too on most Wayland desktops), and pastes files from another computer as their paths.
 - Copies that a password manager marks as secret are never sent, nor are the passwords
   Lamhix makes. A password that you select and copy as ordinary text looks like any other
-  text, so it is. Linux has no such mark that Lamhix can read, so sending is off there until
-  you turn it on.
+  text, so it is. On X11 Lamhix can't read such marks, so on Linux sending is off until you
+  turn it on.
 - **Never from these apps**, in Settings > Clipboard, keeps the copies of the apps you name.
 - **Pause or Resume Sharing Copies** stops sending for as long as you want.
 - What you copy while the other computer is off waits for it, up to a day, as long as Lamhix

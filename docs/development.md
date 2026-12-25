@@ -170,6 +170,8 @@ signs lists only, never Lamhix itself; its public part is `crates/lamhix-core/sr
 - Only Windows has a tray icon so far. Icons: shell on Windows, the bundle's `.icns` on
   macOS, the icon theme on Linux.
 - Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
+  The window is a layer surface there, which tiling desktops leave where it is; GNOME has
+  none, so it is an ordinary window on it. [Lamhix on Linux](linux.md) says what else differs.
 - The macOS release is signed ad hoc, not notarized: each update is a new identity to macOS,
   which then asks for the folders again, and maybe for Accessibility: remove Lamhix there and
   add it back.
