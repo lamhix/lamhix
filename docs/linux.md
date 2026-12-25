@@ -4,27 +4,32 @@ The archive of a release runs on distributions with glibc 2.35 or newer: Ubuntu 
 what is built on it (Mint, Pop!_OS, Zorin), Debian 12, Fedora, Arch and what is built on it,
 openSUSE Tumbleweed. It is x86-64 only for now, and musl systems (Alpine) can't run it.
 
-`./install.sh` tells you when a library or the program that pastes is missing.
+It needs no graphics card: any computer that shows a desktop can draw it, on the processor
+if need be. `./install.sh` tells you when a driver, a library or the program that pastes on
+X11 is missing.
 
 ## What differs between desktops
 
-| | X11 (i3, dwm, Xfce) | sway, Hyprland, KDE | GNOME |
-|---|---|---|---|
-| The hotkey | Set in Lamhix | [Bound in the desktop](#a-key-on-wayland) | Bound in the desktop |
-| Pasting into other apps | With `xdotool` | sway and Hyprland: with `wtype`; KDE: press Ctrl+V yourself | Press Ctrl+V yourself |
-| Clipboard history (once it is on) | Text | Text and images | Only what was copied last when you open Lamhix |
+| | X11 (i3, dwm, Xfce) | sway, Hyprland, Omarchy | KDE | GNOME |
+|---|---|---|---|---|
+| The hotkey | Yes | Yes | Yes | Yes, but Alt+Space is GNOME's own: pick another |
+| Pasting into other apps | With `xdotool` | Yes | Yes | It asks you once |
+| Clipboard history (once it is on) | Yes | Yes | Yes | Yes |
 
 Whatever Lamhix pastes is on the clipboard too, so Ctrl+V always works.
 
-## A key on Wayland
+**The hotkey.** Wayland has none for apps, so Lamhix asks the desktop for it, and gives it
+back when it quits. If the desktop or another app uses the key already, Lamhix leaves it to
+them and tells you: pick another in its settings (run `lamhix`, then Ctrl+,). Omarchy uses
+Alt+Space only if you installed its dictation.
 
-Wayland gives apps no hotkeys, so bind `lamhix toggle` to one:
+**Pasting on GNOME.** The first time, GNOME asks whether Lamhix may control the computer: turn
+on Allow Remote Interaction, then Share. Lamhix only ever presses Ctrl+V with it. If you say
+no, or your GNOME can't remember the answer, Lamhix copies and you press Ctrl+V.
 
-- **sway**, in `~/.config/sway/config`: `bindsym Mod4+space exec lamhix toggle`
-- **Hyprland**, in `~/.config/hypr/hyprland.conf`: `bind = SUPER, SPACE, exec, lamhix toggle`
-- **GNOME**: Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts
-- **KDE**: System Settings > Keyboard > Shortcuts > Add New > Command
+## Other Wayland desktops
 
+On those that aren't in the table, bind `lamhix toggle` to a key in the desktop's own settings.
 If the desktop doesn't find it, give the whole path: `~/.local/bin/lamhix toggle`.
 
 ## Bare window managers
