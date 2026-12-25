@@ -67,6 +67,10 @@ MXN = ["peso", "pesos"]
 [cities]
 "Europe/Madrid" = ["madrid"]
 
+# Names of languages, by code: "traducir hola a francés".
+[languages]
+fr = ["francés"]
+
 # Words of what you type, next to the English ones.
 [words]
 to = ["a", "en"]                    # "5 km a mi", "100 usd en eur"

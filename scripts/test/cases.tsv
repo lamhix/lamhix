@@ -35,7 +35,8 @@ shekel	100 usd to shekel	The amount in ILS	ILS
 web-prefix	yt rust	"Search YouTube for rust" first	YouTube
 web-address	github.com	Open github.com first	github.com
 web-fallback	rust gpui	Last row: Search Google for "rust gpui"	
-translate	tr hello	Google Translate row	Translate
+translate	tr hello	Google Translate, into the language of the system or of a keyboard that isn't English (without one, no language is named)	Translate
+translate-to	tr good morning to spanish	Google Translate, into Spanish	into Spanish
 color	#ff8800	Three colour rows (hex, rgb, hsl) with an orange swatch	#ff8800
 uuid	uuid	A random UUID, Enter copies	
 password	password 24	A 24 character password	

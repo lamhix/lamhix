@@ -44,6 +44,7 @@ struct File {
     emoji: HashMap<String, Vec<String>>,
     currencies: HashMap<String, Vec<String>>,
     cities: HashMap<String, Vec<String>>,
+    languages: HashMap<String, Vec<String>>,
     words: Words,
 }
 
@@ -176,6 +177,8 @@ pub struct Languages {
     currencies: HashMap<String, String>,
     /// Word to time zone.
     cities: HashMap<String, String>,
+    /// Name of a language to its code.
+    languages: HashMap<String, String>,
     pub words: Words,
     /// Files that couldn't be used, with why.
     pub problems: Vec<String>,
@@ -378,6 +381,7 @@ impl Languages {
             (&mut self.emoji, file.emoji, false),
             (&mut self.currencies, file.currencies, true),
             (&mut self.cities, file.cities, false),
+            (&mut self.languages, file.languages, false),
         ] {
             for (target, words) in from {
                 let target = if upper {
@@ -431,6 +435,26 @@ impl Languages {
             "ara" | "ar" | "iq" | "sy" | "ma" | "eg" | "dz" => Some("Arabic"),
             "ru" => Some("Russian"),
             "gr" => Some("Greek"),
+            "fr" => Some("French"),
+            "de" | "at" => Some("German"),
+            "es" | "latam" => Some("Spanish"),
+            "pt" | "br" => Some("Portuguese"),
+            "it" => Some("Italian"),
+            "pl" => Some("Polish"),
+            "tr" => Some("Turkish"),
+            "nl" => Some("Dutch"),
+            "se" => Some("Swedish"),
+            "no" => Some("Norwegian"),
+            "dk" => Some("Danish"),
+            "fi" => Some("Finnish"),
+            "cz" => Some("Czech"),
+            "sk" => Some("Slovak"),
+            "hu" => Some("Hungarian"),
+            "ro" => Some("Romanian"),
+            "hr" => Some("Croatian"),
+            "vn" => Some("Vietnamese"),
+            "jp" => Some("Japanese"),
+            "cn" | "tw" => Some("Chinese"),
             _ => {
                 let mut rare = self.keyboards.iter();
                 let found = rare.find(|k| k.xkb.iter().any(|x| x == code))?;
@@ -458,6 +482,11 @@ impl Languages {
     /// The ISO code of a currency name ("دينار" → "JOD").
     pub fn currency(&self, word: &str) -> Option<&str> {
         self.currencies.get(&fold(word)).map(String::as_str)
+    }
+
+    /// The code of a language's name ("إسباني" → "es").
+    pub fn language(&self, word: &str) -> Option<&str> {
+        self.languages.get(&fold(word)).map(String::as_str)
     }
 
     /// The time zone of a city name ("دبي" → "Asia/Dubai").
@@ -631,6 +660,10 @@ mod tests {
                     .any(|p| p.title == title),
                 "[settings] {title}"
             );
+        }
+        for code in languages.languages.values() {
+            let mut known = crate::translate::LANGUAGES.iter();
+            assert!(known.any(|(c, ..)| c == code), "[languages] {code}");
         }
         for zone in languages.cities.values() {
             assert!(jiff::tz::TimeZone::get(zone).is_ok(), "[cities] {zone}");

@@ -18,6 +18,8 @@ pub struct Sources<'a> {
     pub now: u64,
     /// Engine for the "Search the web" row, by name or prefix (see [`web::SITES`]).
     pub search_engine: &'a str,
+    /// Language to translate into, by code, or "auto" (see [`crate::translate`]).
+    pub translate_to: &'a str,
     /// Clipboard history, newest first (empty when it is off).
     pub clips: &'a [crate::clipboard::Clip],
     /// Whether another computer is paired.
@@ -66,6 +68,7 @@ impl<'a> Sources<'a> {
             frecency,
             now,
             search_engine: "google",
+            translate_to: "auto",
             clips: &[],
             paired: false,
             windows: &[],
@@ -198,7 +201,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     // An explicit site prefix ("yt rust") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
-        .chain(web::translate(typed))
+        .chain(crate::translate::rows(typed, sources.translate_to))
         .chain(crate::settings::alias_items(typed, sources.aliases))
         .chain(extensions)
         .chain(crate::snippets::named(query, sources.snippets, latest_clip))

@@ -18,6 +18,8 @@ pub struct Settings {
     pub hotkey: String,
     /// Engine for the "Search the web" row: google, ddg, bing, brave, kagi.
     pub search_engine: String,
+    /// Language `tr` translates into, by code ("es"), or auto.
+    pub translate_to: String,
     /// system (follow light or dark mode), dark or light.
     pub theme: String,
     /// The accent colour: olive, blue, purple, rose, teal, amber.
@@ -50,6 +52,7 @@ impl Default for Settings {
         Self {
             hotkey: "Alt+Space".into(),
             search_engine: "google".into(),
+            translate_to: "auto".into(),
             theme: "system".into(),
             accent: "olive".into(),
             clipboard_history: None,
@@ -76,6 +79,10 @@ hotkey = "Alt+Space"
 
 # Engine for the "Search … for" row: google, ddg, bing, brave, kagi.
 search_engine = "google"
+
+# What "tr hello" translates into, by code: "es", "fr", "ja"… "auto" is the language your
+# system or your keyboard is in.
+translate_to = "auto"
 
 # Colours: "system" follows the system's light or dark mode; or "dark", "light".
 theme = "system"

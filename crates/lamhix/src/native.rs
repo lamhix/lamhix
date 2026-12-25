@@ -552,6 +552,23 @@ pub fn terminal_in_front() -> bool {
     false
 }
 
+/// The languages the system is shown in, by code and in the user's order, among whatever
+/// else ("ar-JO en-US"). Runs a program on macOS, so call it off the UI thread.
+pub fn system_languages() -> String {
+    #[cfg(target_os = "windows")]
+    return windows_impl::system_languages();
+    #[cfg(target_os = "macos")]
+    return std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .map(|name| std::env::var(name).unwrap_or_default())
+        .join(" ")
+}
+
 /// What the system says about the keyboards the user has, in their order: English names of
 /// their languages, among whatever else. Empty when it can't tell. Runs a program on macOS
 /// and Linux, so call it off the UI thread.
@@ -1241,6 +1258,26 @@ mod windows_impl {
         .contains(&name.as_str())
     }
 
+    pub fn system_languages() -> String {
+        use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+        use windows::core::PWSTR;
+        let (mut count, mut length) = (0u32, 512u32);
+        let mut names = [0u16; 512];
+        // SAFETY: a buffer with its length. Names end with a zero each, and the list with one.
+        let read = unsafe {
+            GetUserPreferredUILanguages(
+                MUI_LANGUAGE_NAME,
+                &mut count,
+                Some(PWSTR(names.as_mut_ptr())),
+                &mut length,
+            )
+        };
+        if read.is_err() {
+            return String::new();
+        }
+        String::from_utf16_lossy(&names[..(length as usize).min(names.len())]).replace('\0', " ")
+    }
+
     pub fn keyboards_installed() -> String {
         use windows::Win32::Globalization::{
             GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SENGLISHLANGUAGENAME,
@@ -1595,5 +1632,15 @@ mod windows_impl {
                 size_of_val(&preference) as u32,
             );
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn says_the_languages_of_the_system() {
+        let languages = super::system_languages();
+        println!("{languages:?} {:?}", super::keyboards_installed());
+        assert!(languages.contains('-') && !languages.contains('\0'));
     }
 }

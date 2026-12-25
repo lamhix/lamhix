@@ -200,6 +200,7 @@ fn sources<'a>(
     let settings = crate::config::get(cx);
     results::Sources {
         search_engine: &settings.search_engine,
+        translate_to: &settings.translate_to,
         clips: crate::clipboard_watch::clips(cx),
         paired: crate::devices::any_paired(cx),
         windows,

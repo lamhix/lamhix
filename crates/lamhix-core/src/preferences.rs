@@ -174,6 +174,17 @@ pub const FIELDS: &[Field] = &[
     },
     Field {
         section: Section::General,
+        key: "translate_to",
+        label: "Translate into",
+        help: "What tr hello gives you. Automatic takes the language of your system or \
+               keyboard; tr hello to spanish asks for another.",
+        kind: Kind::Choice {
+            options: crate::translate::choices,
+            default: "auto",
+        },
+    },
+    Field {
+        section: Section::General,
         key: "theme",
         label: "Theme",
         help: "Light or dark. System follows the system's setting as it changes.",

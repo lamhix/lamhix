@@ -127,36 +127,6 @@ pub fn prefixed(query: &str) -> Option<Item> {
     Some(search_item(site, rest))
 }
 
-/// Translate: `tr hello` into Arabic, `tr مرحبا` (or a language's word: `ترجم مرحبا`)
-/// into English.
-pub fn translate(query: &str) -> Option<Item> {
-    let words = &crate::lang::get().words.translate;
-    let rest = crate::lang::after_word(query, &["tr"], words)?.trim();
-    if rest.is_empty() {
-        return None;
-    }
-    let arabic = rest.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
-    let (to, label) = if arabic {
-        ("en", "English")
-    } else {
-        ("ar", "Arabic")
-    };
-    let url = format!(
-        "https://translate.google.com/?sl=auto&tl={to}&text={}",
-        encode(rest)
-    );
-    Some(
-        Item::new(
-            "web:translate",
-            format!("Translate “{rest}”"),
-            Action::Open(url),
-        )
-        .subtitle(format!("Google Translate, into {label}"))
-        .kind("Web")
-        .glyph(Glyph::Text("文".into())),
-    )
-}
-
 /// The row that searches the web for the whole query.
 pub fn fallback(query: &str, engine: &Site) -> Option<Item> {
     let query = query.trim();
@@ -277,12 +247,6 @@ mod tests {
         assert!(address("visual studio").is_none());
         assert!(address("v1.2").is_none());
         assert!(address("chrome").is_none());
-    }
-
-    #[test]
-    fn translate_picks_the_other_language() {
-        assert!(url(translate("tr hello")).unwrap().contains("tl=ar"));
-        assert!(url(translate("ترجم مرحبا")).unwrap().contains("tl=en"));
     }
 
     #[test]

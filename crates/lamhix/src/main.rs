@@ -197,7 +197,9 @@ fn main() {
             .spawn(async {
                 // Read the languages now, not at the first letter you type.
                 lamhix_core::lang::get();
-                lamhix_core::layouts::set_installed(&native::keyboards_installed());
+                let keyboards = native::keyboards_installed();
+                lamhix_core::layouts::set_installed(&keyboards);
+                lamhix_core::translate::set_yours(&native::system_languages(), &keyboards);
             })
             .detach();
         tray::init(cx);
