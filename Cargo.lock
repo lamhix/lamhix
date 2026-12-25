@@ -3609,6 +3609,9 @@ dependencies = [
  "tray-icon",
  "unicode-segmentation",
  "ureq",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows",
  "x11rb",
 ]

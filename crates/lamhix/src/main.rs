@@ -50,6 +50,8 @@ mod theme;
 mod timers;
 mod tray;
 mod updater;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod wayland_clipboard;
 mod welcome_view;
 #[cfg(target_os = "windows")]
 mod win_apps;

@@ -732,15 +732,25 @@ pub fn screen_scale() -> f32 {
     2.
 }
 
-/// Changes whenever the clipboard does, where the system offers that cheaply (Windows and
-/// macOS); `None` means "unknown, read it and compare".
+/// Changes whenever the clipboard does, where the system offers that cheaply (Windows, macOS
+/// and most Wayland desktops); `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
     #[cfg(target_os = "windows")]
     return Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() });
     #[cfg(target_os = "macos")]
     return mac_pasteboard::change_count();
     #[cfg(all(unix, not(target_os = "macos")))]
-    None
+    crate::wayland_clipboard::token()
+}
+
+/// What another app copied. With no window in front only [`crate::wayland_clipboard`] can
+/// read it on Wayland.
+pub fn read_copied(cx: &gpui::App) -> Option<gpui::ClipboardItem> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if crate::wayland_clipboard::token().is_some() {
+        return crate::wayland_clipboard::read();
+    }
+    cx.read_from_clipboard()
 }
 
 #[cfg(target_os = "macos")]
@@ -797,7 +807,7 @@ pub fn clipboard_is_private() -> bool {
     #[cfg(target_os = "macos")]
     return mac_pasteboard::is_private();
     #[cfg(all(unix, not(target_os = "macos")))]
-    false
+    crate::wayland_clipboard::is_private()
 }
 
 /// Whether the app that copied asked for it not to leave this computer.

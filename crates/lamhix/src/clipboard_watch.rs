@@ -3,8 +3,8 @@
 //!
 //! Copies also go to the paired computers (`devices`), with or without a history.
 //!
-//! Copies that apps mark as private (password managers) are skipped on Windows and macOS.
-//! Linux has no such check yet. History is off outside Windows unless turned on in settings.
+//! Copies that apps mark as private (password managers) are skipped on Windows, macOS and
+//! Wayland. X11 has no such check yet. History is off outside Windows unless turned on in settings.
 
 use std::time::Duration;
 
@@ -142,7 +142,6 @@ pub fn resume_after(token: Option<u32>, cx: &mut App) {
 
 fn poll(cx: &mut App) {
     let sharing = crate::devices::sharing(cx);
-    let token = native::clipboard_token();
     let state = cx.global_mut::<ClipboardHistory>();
     if state.paused {
         return;
@@ -151,6 +150,7 @@ fn poll(cx: &mut App) {
         state.watching = false;
         return;
     }
+    let token = native::clipboard_token();
     if !state.watching {
         // What is on the clipboard now was copied before; only later copies count.
         state.watching = true;
@@ -169,7 +169,7 @@ fn poll(cx: &mut App) {
     let item = if private {
         None
     } else {
-        cx.read_from_clipboard()
+        native::read_copied(cx)
     };
     // Something else was copied while looking: what was found is about the copy before.
     if token.is_some() && token != native::clipboard_token() {
