@@ -333,6 +333,55 @@ mod tests {
         assert_eq!(fix("kalhmera", "Greek").unwrap(), "καλημερα");
     }
 
+    /// What the website shows of every keyboard.
+    #[test]
+    fn fixes_a_word_of_every_keyboard() {
+        let words = [
+            ("Arabic", "hgsbl", "السلام"),
+            ("Armenian", "baryw", "բարեւ"),
+            ("Assamese", "vcmdkej", "নমস্কাৰ"),
+            ("Belarusian", "ghsdbnfyyt", "прывітанне"),
+            ("Bengali", "vcmdkej", "নমস্কার"),
+            ("Bulgarian", "po,dlex", "здравей"),
+            ("Georgian", "gamarjoba", "გამარჯობა"),
+            ("Greek", "geia", "γεια"),
+            ("Gujarati", "vcmdls", "નમસ્તે"),
+            ("Hindi", "vcmdls", "नमस्ते"),
+            ("Kannada", "vcmdkej", "ನಮಸ್ಕಾರ"),
+            ("Kazakh", "c2ktv", "сәлем"),
+            ("Khmer", "sYsjtI", "សួស្តី"),
+            ("Korean", "dkssud", "안녕"),
+            ("Kurdish", "sLaw", "سڵاو"),
+            ("Kyrgyz", "cfkfv", "салам"),
+            ("Lao", "lt[kpfu", "ສະບາຍດີ"),
+            ("Macedonian", "zdravo", "здраво"),
+            ("Malayalam", "vcmdkejx", "നമസ്കാരം"),
+            ("Marathi", "vcmdkej", "नमस्कार"),
+            ("Mongolian", "dgzjlglgg", "баярлалаа"),
+            ("Nepali", "gd:t]", "नमस्ते"),
+            ("Odia", "vcmdkej", "ନମସ୍କାର"),
+            ("Pashto", "sghl", "سلام"),
+            ("Persian", "sghl", "سلام"),
+            ("Punjabi", "Oxvbeo", "ਧੰਨਵਾਦ"),
+            ("Russian", "ghbdtn", "привет"),
+            ("Serbian", "ydravo", "здраво"),
+            ("Sinhala", "ia;q;shs", "ස්තුතියි"),
+            ("Tajik", "cfkjv", "салом"),
+            ("Tamil", "bCidicd", "வணக்கம்"),
+            ("Tatar", "cokfv", "сәлам"),
+            ("Telugu", "vcmdls", "నమస్తే"),
+            ("Thai", "l;ylfu", "สวัสดี"),
+            ("Ukrainian", "lzre.", "дякую"),
+            ("Urdu", "bkdlh", "شکریہ"),
+            ("Uyghur", "sfLm", "سالام"),
+        ];
+        for (language, typed, meant) in words {
+            let fixed = fix(typed, &format!("English {language}"));
+            assert_eq!(fixed.as_deref(), Some(meant), "{language}");
+        }
+        assert_eq!(words.len(), crate::lang::get().keyboards.len());
+    }
+
     #[test]
     fn knows_many_keyboards() {
         for (language, typed, meant) in [
