@@ -15,6 +15,12 @@ one_run_at_a_time
 log="$out/lamhix-windows.log"
 files="$out/windows"; rm -rf "$files"; mkdir -p "$files"
 echo one >"$files/alpha.txt"; echo two >"$files/beta.txt"
+# sway and Hyprland have the part of the screen picked with slurp, which needs a real mouse.
+# Where it isn't installed, one that always picks the whole screen stands in for it.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && ! command -v slurp >/dev/null; then
+    mkdir -p "$files/bin"; export PATH="$files/bin:$PATH"
+    printf '#!/bin/sh\necho "0,0 1600x1000"\n' >"$files/bin/slurp"; chmod +x "$files/bin/slurp"
+fi
 start_lamhix "$log"
 editors() { mousepad --opening-mode=window "$files/alpha.txt" "$files/beta.txt" >/dev/null 2>&1 & sleep 3; }
 open_with() { "$exe" hide; sleep 0.3; "$exe" search "$1"; sleep 0.8; }
@@ -80,18 +86,21 @@ fi
 # The text in the editor's window: a drag over all of it.
 if ! command -v tesseract >/dev/null; then
     result SKIP "text from the screen" "Tesseract isn't installed"
-elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
+elif [ -n "${WAYLAND_DISPLAY:-}" ] && { [ ! -x "$files/bin/slurp" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* || "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; }; then
     result SKIP "text from the screen" "the desktop picks the part, by hand"
 else
     copy "nothing yet"
     printf 'Reading the screen works\n' >"$files/gamma.txt"; mousepad --opening-mode=window "$files/gamma.txt" >/dev/null 2>&1 & sleep 2
     open_with "copy text from screen"; press Return; sleep 1
-    read -r width height <<<"$(xdotool getdisplaygeometry)"
-    xdotool mousemove 0 0 mousedown 1; sleep 0.2; xdotool mousemove $((width / 2)) $((height / 2)); sleep 0.2
-    maim "$out/windows-drag.png"; xdotool mousemove $((width - 1)) $((height - 1)) mouseup 1; sleep 5
+    if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        read -r width height <<<"$(xdotool getdisplaygeometry)"
+        xdotool mousemove 0 0 mousedown 1; sleep 0.2; xdotool mousemove $((width / 2)) $((height / 2)); sleep 0.2
+        maim "$out/windows-drag.png"; xdotool mousemove $((width - 1)) $((height - 1)) mouseup 1
+    fi
+    sleep 5
     [[ "$(clipboard)" == *"Reading the screen works"* ]] && result OK "text from the screen" "$(grep -o "read at .*" "$log" | tail -1)" \
         || result FAIL "text from the screen" "$(grep -iE "screen|tesseract|read at" "$log" | tail -1); the clipboard has: $(clipboard | head -3 | tr '\n' '|')"
-    open_with "w gamma"; press Return; sleep 0.8; xdotool key ctrl+w; sleep 0.8
+    open_with "w gamma"; press ctrl+k Down Return; sleep 1.5
 fi
 
 # The second action closes the window. One is left: started again, Mousepad opens a tab.
