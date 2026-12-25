@@ -29,6 +29,17 @@ echo "Lamhix installed in $bin. It starts when you sign in; run 'lamhix' to star
 # Desktops have all of this; next to a bare window manager some may be missing.
 missing="$(ldd "$bin/lamhix" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ')"
 [ -z "$missing" ] || echo "Note: it can't start before the packages with these are installed: $missing"
+case "$missing" in
+*libxkbcommon-x11*) echo "      libxkbcommon-x11.so.0 is in the package libxkbcommon-x11 (Arch, Fedora) or libxkbcommon-x11-0." ;;
+esac
+# Lamhix draws with Vulkan or OpenGL. Mesa has both, also for computers without a graphics card.
+drawing=
+for file in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json \
+    /usr/share/glvnd/egl_vendor.d/*.json /etc/glvnd/egl_vendor.d/*.json /run/opengl-driver/share/*/*.d/*.json; do
+    [ ! -f "$file" ] || drawing=yes
+done
+[ -n "$drawing" ] || echo "Note: it can't draw its window before a graphics driver is installed: the package is" \
+    "mesa-vulkan-drivers (Ubuntu, Debian, Fedora), vulkan-swrast (Arch) or Mesa-libEGL1 (openSUSE)."
 [ -n "$WAYLAND_DISPLAY" ] || command -v xdotool >/dev/null ||
     echo "Note: install xdotool to let Lamhix paste into other apps."
 case ":$PATH:" in

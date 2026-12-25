@@ -434,7 +434,17 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                     NO_LAYERS.store(true, std::sync::atomic::Ordering::Relaxed);
                     open(requested_at, show, cx);
                 }
-                Err(err) => log::error!("could not open launcher window: {err:#}"),
+                Err(err) => {
+                    log::error!("could not open launcher window: {err:#}");
+                    // Without this, pressing the hotkey does nothing at all.
+                    #[cfg(all(unix, not(target_os = "macos")))]
+                    crate::native::notify(
+                        "Lamhix can't draw its window".into(),
+                        "Install a graphics driver: mesa-vulkan-drivers on Ubuntu, Debian and \
+                         Fedora, vulkan-swrast on Arch."
+                            .into(),
+                    );
+                }
             }
         });
     })
