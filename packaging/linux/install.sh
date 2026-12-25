@@ -24,6 +24,14 @@ xdg-mime default lamhix.desktop x-scheme-handler/lamhix 2>/dev/null || true
 # An update (LAMHIX_UPDATING) leaves start-at-login as you set it.
 [ -n "$LAMHIX_UPDATING" ] || "$bin/lamhix" autostart on >/dev/null 2>&1 || true
 echo "Lamhix installed in $bin. It starts when you sign in; run 'lamhix' to start it now."
+# Desktops have all of this; next to a bare window manager some may be missing.
+missing="$(ldd "$bin/lamhix" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ')"
+[ -z "$missing" ] || echo "Note: it can't start before the packages with these are installed: $missing"
+if command -v fc-list >/dev/null && [ -z "$(fc-list :lang=und-zsye)" ]; then
+    echo "Note: there is no emoji font, so some icons are empty boxes. Install Noto Color Emoji."
+fi
+if [ -n "$WAYLAND_DISPLAY" ]; then paste=wtype; else paste=xdotool; fi
+command -v $paste >/dev/null || echo "Note: install $paste to let Lamhix paste into other apps."
 case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "Note: $bin is not on your PATH." ;;
