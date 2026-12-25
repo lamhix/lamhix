@@ -184,6 +184,7 @@ mod tests {
                 ("JOD".into(), 0.709),
                 ("EUR".into(), 0.9),
                 ("SAR".into(), 3.75),
+                ("ILS".into(), 3.2),
             ]),
         }
     }
@@ -203,6 +204,17 @@ mod tests {
         assert_eq!(title("١٠٠ دولار بالدينار").as_deref(), Some("70.9 JOD"));
         assert_eq!(title("100 دولار إلى دينار").as_deref(), Some("70.9 JOD"));
         assert_eq!(title("1 jod to usd").as_deref(), Some("1.41 USD"));
+        for query in ["100 usd to shekel", "100 دولار بالشيكل", "100 دولار الى شيكل"]
+        {
+            assert_eq!(title(query).as_deref(), Some("320 ILS"), "{query}");
+        }
+        for query in [
+            "100 dólares a euros",
+            "100 долларов в евро",
+            "100 美元 到 欧元",
+        ] {
+            assert_eq!(title(query).as_deref(), Some("90 EUR"), "{query}");
+        }
     }
 
     #[test]

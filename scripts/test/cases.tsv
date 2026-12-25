@@ -24,6 +24,14 @@ settings-page	bluetooth	A Bluetooth row of kind Settings	Bluetooth
 settings-page2	display	A Display row of kind Settings among the first (Next Display may come first)	
 layout-cmd	left half	Left Half command, "Move the window you were in"	Left Half
 layout-cmd-ar	نص يمين	Right Half command	Right Half
+lang-es	bloquear	Lock Screen first (do not press Enter)	Lock Screen
+lang-fr	eteindre	Shut Down first, typed without its accents (do not press Enter)	Shut Down
+lang-de	linke hälfte	Left Half command	Left Half
+lang-zh	锁屏	Lock Screen first (do not press Enter)	Lock Screen
+lang-ja	設定	The system's settings and Lamhix's	
+lang-ko	타이머 10분	Start a 10:00 timer (do not press Enter)	10:00
+lang-ru	блокнот	Notepad, or another app for text, if it is installed	
+shekel	100 usd to shekel	The amount in ILS	ILS
 web-prefix	yt rust	"Search YouTube for rust" first	YouTube
 web-address	github.com	Open github.com first	github.com
 web-fallback	rust gpui	Last row: Search Google for "rust gpui"	
