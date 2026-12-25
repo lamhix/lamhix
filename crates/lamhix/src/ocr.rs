@@ -1,4 +1,5 @@
-//! Text recognition with what the system has: Windows.Media.Ocr, and Vision on macOS.
+//! Text recognition with what the system has: Windows.Media.Ocr, and Vision on macOS. On
+//! Linux it is Tesseract's, in [`linux_screen`](crate::linux_screen).
 //! Nothing leaves the computer. Slow (tens to hundreds of milliseconds): off the UI thread.
 
 /// The text in a picture of `width` x `height` BGRA pixels from a display with this `scale`.
@@ -33,7 +34,13 @@ pub fn read(pixels: &[u8], width: u32, height: u32, scale: f32) -> anyhow::Resul
     );
 
     let started = std::time::Instant::now();
-    let zoom = zoom(width, height, scale, OcrEngine::MaxImageDimension()?);
+    let zoom = zoom(
+        width,
+        height,
+        scale,
+        OcrEngine::MaxImageDimension()?,
+        BORDER,
+    );
     let picture = enlarged(pixels, width, height, zoom)?;
     let lines = |language: Option<&(String, windows::Globalization::Language)>| match language {
         Some((_, language)) => recognize(&picture, language),
@@ -55,11 +62,11 @@ const BORDER: u32 = 16;
 /// How much to enlarge the picture. Text on a screen is small for recognition made for
 /// photos and scans: at three times the size, a ninth as many letters of 9 to 14 point text
 /// were wrong. A large part of the screen gets less, to not take seconds.
-#[cfg(target_os = "windows")]
-fn zoom(width: u32, height: u32, scale: f32, limit: u32) -> f32 {
+#[cfg(not(target_os = "macos"))]
+pub fn zoom(width: u32, height: u32, scale: f32, limit: u32, border: u32) -> f32 {
     const MOST_PIXELS: f32 = 9_000_000.;
     let most = (MOST_PIXELS / (width as f32 * height as f32)).sqrt();
-    let fits = limit.saturating_sub(2 * BORDER) as f32 / width.max(height) as f32;
+    let fits = limit.saturating_sub(2 * border) as f32 / width.max(height) as f32;
     (3. / scale).min(most).max(1.).min(fits)
 }
 
@@ -229,7 +236,11 @@ mod mac {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::zoom;
+    use super::{BORDER, zoom as within};
+
+    fn zoom(width: u32, height: u32, scale: f32, limit: u32) -> f32 {
+        within(width, height, scale, limit, BORDER)
+    }
 
     #[test]
     fn small_parts_are_enlarged_most() {

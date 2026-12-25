@@ -125,12 +125,6 @@ pub fn needs_device(spec: &Spec) -> bool {
     )
 }
 
-/// Whether this system can do it.
-pub fn available(spec: &Spec) -> bool {
-    let linux = cfg!(all(unix, not(target_os = "macos")));
-    !(linux && matches!(spec.target, Target::Run(Command::ScreenText)))
-}
-
 use crate::placement::Placement as P;
 
 pub const COMMANDS: &[Spec] = &[

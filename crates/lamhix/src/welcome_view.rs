@@ -170,9 +170,6 @@ fn steps() -> Vec<Step> {
     steps
 }
 
-/// Whether this system has text from the screen.
-const READS_SCREEN: bool = !cfg!(target_os = "linux");
-
 /// The key of the actions menu.
 const ACTIONS_KEY: &str = if cfg!(target_os = "macos") {
     "Cmd+K"
@@ -466,20 +463,16 @@ impl WelcomeView {
                 cx,
             )),
             Step::Clipboard => {
-                let mut chips = vec![("clip ", "what you copied"), ("clip images", "only images")];
-                if READS_SCREEN {
-                    chips.push(("copy text from screen", "drag over it"));
-                }
+                let chips = [
+                    ("clip ", "what you copied"),
+                    ("clip images", "only images"),
+                    ("copy text from screen", "drag over it"),
+                ];
                 page(
                     "Never lose what you copied",
-                    if READS_SCREEN {
-                        "Lamhix can keep the text, images and files you copy: find one again and \
+                    "Lamhix can keep the text, images and files you copy: find one again and \
                          press Enter to paste it. It also reads text out of a picture, a video or \
-                         an error message on your screen. All of it stays on your computer."
-                    } else {
-                        "Lamhix can keep the text, images and files you copy: find one again and \
-                         press Enter to paste it. It stays on your computer."
-                    },
+                         an error message on your screen. All of it stays on your computer.",
                 )
                 .child(self.chips(step, &chips, cx))
             }

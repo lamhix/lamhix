@@ -36,6 +36,8 @@ mod ipc;
 mod launcher;
 mod links;
 #[cfg(all(unix, not(target_os = "macos")))]
+mod linux_screen;
+#[cfg(all(unix, not(target_os = "macos")))]
 mod linux_windows;
 #[cfg(target_os = "macos")]
 mod mac_apps;

@@ -2,7 +2,8 @@
 //! clipboard. For error messages, videos, pictures and apps that don't let you select.
 //!
 //! On Windows each display is covered by a still picture of itself to drag on; macOS has
-//! its own way to pick a part of the screen, the one its screenshots use.
+//! its own way to pick a part of the screen, the one its screenshots use. Linux is in
+//! [`linux_screen`](crate::linux_screen).
 
 use gpui::{App, ClipboardItem};
 
@@ -81,10 +82,16 @@ pub fn run(cx: &mut App) {
     .detach();
 }
 
-/// Not offered on Linux (`commands::available`): it has no text recognition of its own.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn run(cx: &mut App) {
-    finish(Err(anyhow::anyhow!("Not available on Linux yet.")), cx);
+    use gpui::AppContext as _;
+    let read = cx.background_spawn(async { crate::linux_screen::read() });
+    cx.spawn(async move |cx| {
+        if let Some(read) = read.await.transpose() {
+            cx.update(|cx| finish(read, cx));
+        }
+    })
+    .detach();
 }
 
 #[cfg(target_os = "windows")]
