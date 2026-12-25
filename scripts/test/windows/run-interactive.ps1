@@ -22,6 +22,16 @@ function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
 }
 
+# Where the test window says it is. It writes that three times a second, and the file is
+# empty for a moment each time.
+function Get-TestWindow {
+    for ($i = 0; $i -lt 20; $i++) {
+        $line = Get-Content $state -TotalCount 1 -ErrorAction SilentlyContinue
+        if ($line -match "^-?\d+,-?\d+,\d+,\d+$") { return $line -split "," }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 if (-not $StoreOnly) {
     $form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
     for ($i = 0; $i -lt 20 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 500 }
@@ -34,12 +44,12 @@ if (-not $StoreOnly) {
 
     $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     Send-Lamhix $Exe "left half" "{ENTER}"; Start-Sleep 1
-    $b = (Get-Content $state -TotalCount 1) -split ","
+    $b = Get-TestWindow
     # The visible frame lands on the work area; the window rect includes ~7 px invisible borders.
     $left = [int]$b[0]; $width = [int]$b[2]
     Result "left half" ([math]::Abs(($left + $width) - ($wa.X + $wa.Width / 2)) -le 10) "rect $($b -join ',') work area $($wa.Width)x$($wa.Height)"
     Send-Lamhix $Exe "center third" "{ENTER}"; Start-Sleep 1
-    $b = (Get-Content $state -TotalCount 1) -split ","
+    $b = Get-TestWindow
     Result "center third" ([math]::Abs([int]$b[0] - $wa.Width / 3) -le 10) "rect $($b -join ',')"
 
     Send-Lamhix $Exe "w lamhix test" "^k"
@@ -55,7 +65,7 @@ if (-not $StoreOnly) {
     Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
     Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide
     Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide
-    $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher[\w:]*\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
     Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
     # Settings screen: Ctrl+, then Snippets (three sections right), past its option to Add, name,
     # Tab, text, Enter.
