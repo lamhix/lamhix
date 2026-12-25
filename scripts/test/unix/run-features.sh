@@ -36,13 +36,20 @@ last_results() { grep -F "results for \"$1\": " "$log" | tail -1 | sed 's/.*": /
 open_with "6*7"; press Return; sleep 0.6
 [ "$(clipboard)" = 42 ] && result OK "copy an answer" "6*7 put 42 on the clipboard" || result FAIL "copy an answer" "the clipboard has: $(clipboard)"
 
+# GNOME tells no app what others copy.
+sees_copies=true; ! grep -q "copies are seen only while" "$log" || sees_copies=false
+copied() { # like result, for what needs to see copies
+    if [ "$1" = FAIL ] && ! $sees_copies; then result SKIP "$2" "this desktop hides copies from other apps"
+    else result "$@"; fi
+}
+
 copy "first copied text"; sleep 1.5; copy "second copied text"; sleep 1.5
 open_with "clip "; capture "$out/features-clipboard.png" "$log"
 got=$(last_results "clip ")
-[[ "$got" == "second copied text | first copied text"* ]] && result OK "clipboard history" "$got" || result FAIL "clipboard history" "it lists: $got"
+[[ "$got" == "second copied text | first copied text"* ]] && result OK "clipboard history" "$got" || copied FAIL "clipboard history" "it lists: $got"
 # The second action copies without pasting.
 press Down ctrl+k Down Return; sleep 0.8
-[ "$(clipboard)" = "first copied text" ] && result OK "copy from it" "the older text is on the clipboard again" || result FAIL "copy from it" "the clipboard has: $(clipboard)"
+[ "$(clipboard)" = "first copied text" ] && result OK "copy from it" "the older text is on the clipboard again" || copied FAIL "copy from it" "the clipboard has: $(clipboard)"
 if [ "$(uname)" = Darwin ]; then
     osascript -e "set the clipboard to (read (POSIX file \"$root/assets/lamhix-256.png\") as «class PNGf»)"; sleep 2
     grep -q "copied image: 256 x 256" "$log" && result OK "a copied image" "it is in the history" || result FAIL "a copied image" "no 'copied image: 256 x 256' in the log"
@@ -137,10 +144,10 @@ type_text "$code 127.0.0.1"; press Return
 if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired with Laptop" 5; then
     result OK "connect two computers" "with a code of six digits"
     laptop hide; copy "a text from the desk"
-    wait_for "$laptop_log" "20 characters from Desk" 8 && result OK "a copied text arrives" "by itself" || result FAIL "a copied text arrives" "see lamhix-desk.log and lamhix-laptop.log"
+    wait_for "$laptop_log" "20 characters from Desk" 8 && result OK "a copied text arrives" "by itself" || copied FAIL "a copied text arrives" "see lamhix-desk.log and lamhix-laptop.log"
     laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; capture "$out/features-other.png" "$laptop_log"
     got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
-    [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || result FAIL "the other's list" "$got"
+    [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || copied FAIL "the other's list" "$got"
     laptop hide; laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.5; press Delete Delete; sleep 2
     laptop hide
     left=$(ls "$data/lamhix-test/"clipboard-*.json "$data/lamhix-test2/"clipboard-*.json 2>/dev/null | wc -l | tr -d ' ')

@@ -87,7 +87,8 @@ clipboard() {
 }
 copy() {
     if [ "$(uname)" = Darwin ]; then printf %s "$1" | pbcopy
-    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then printf %s "$1" | wl-copy
+    # Left to guess the kind, it names a broken one on KDE before 6.4.
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then printf %s "$1" | wl-copy --type 'text/plain;charset=utf-8'
     # It stays running to hand the text out, so it must not hold on to our output.
     elif command -v xclip >/dev/null; then printf %s "$1" | xclip -selection clipboard >/dev/null 2>&1
     else printf %s "$1" | xsel -ib >/dev/null 2>&1; fi
