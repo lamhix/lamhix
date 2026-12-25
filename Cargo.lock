@@ -3594,6 +3594,7 @@ dependencies = [
  "dirs 6.0.0",
  "embed-resource",
  "env_logger",
+ "futures-lite",
  "global-hotkey",
  "gpui",
  "gpui_platform",
@@ -3605,6 +3606,7 @@ dependencies = [
  "log",
  "notify-rust",
  "raw-window-handle",
+ "serde_json",
  "tempfile",
  "tray-icon",
  "unicode-segmentation",
@@ -3614,6 +3616,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "windows",
  "x11rb",
+ "zbus 6.6.0",
 ]
 
 [[package]]

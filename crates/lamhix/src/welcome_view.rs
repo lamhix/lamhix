@@ -182,13 +182,24 @@ pub fn tour_len() -> usize {
     steps().len()
 }
 
+fn hotkey_note(hotkey: &str, cx: &App) -> String {
+    if crate::hotkey::launcher_failed(cx) {
+        return format!("{hotkey} is taken by another app or your desktop. Pick another one.");
+    }
+    if !crate::hotkey::supported() {
+        return "This desktop gives apps no hotkeys: bind `lamhix toggle` to a key in its settings."
+            .into();
+    }
+    HOTKEY_NOTE.into()
+}
+
 const HOTKEY_NOTE: &str = if cfg!(target_os = "macos") {
     "If it opens Spotlight instead, turn off Spotlight's shortcut in System Settings > \
      Keyboard > Keyboard Shortcuts > Spotlight, or pick another one."
 } else if cfg!(target_os = "windows") {
     "If another app (PowerToys Run, for one) already uses it, pick another one."
 } else {
-    "On Wayland, bind `lamhix toggle` to a key in your desktop's settings instead."
+    "If your desktop already uses it, pick another one."
 };
 
 const SNIPPETS_TEXT: &str = if cfg!(any(target_os = "macos", target_os = "windows")) {
@@ -378,7 +389,7 @@ impl WelcomeView {
                  from anywhere with:",
             )
             .child(self.keys_control(None, Some(&hotkey), cx))
-            .child(self.keys_hint(HOTKEY_NOTE)),
+            .child(self.keys_hint(&hotkey_note(&hotkey, cx))),
             Step::Keys => page(
                 "One key for what you use most",
                 "These work in any app, without opening Lamhix first. Set the ones you want \

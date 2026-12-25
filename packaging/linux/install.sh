@@ -8,6 +8,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 
 if [ "$1" = "--uninstall" ]; then
     pkill -x lamhix 2>/dev/null || true
+    "$bin/lamhix" forget-hotkeys 2>/dev/null || true
     rm -f "$bin/lamhix" "$data/applications/lamhix.desktop" \
         "$data/icons/hicolor/256x256/apps/lamhix.png" "$HOME/.config/autostart/lamhix.desktop"
     echo "Lamhix removed."

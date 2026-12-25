@@ -4,7 +4,7 @@
 //!
 //! - `lamhix`: start (or show the already running one).
 //! - `lamhix --hidden`: start without showing the window (for autostart).
-//! - `lamhix toggle | show | hide`: control the running one (bind these on Wayland).
+//! - `lamhix toggle | show | hide`: control the running one, from a key of the desktop.
 //! - `lamhix search <text>`: show it with `<text>` already typed.
 //! - `lamhix update`: install the latest release (through the running copy if there is one).
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
@@ -21,6 +21,8 @@ mod catalog;
 mod clip_images;
 mod clipboard_watch;
 mod config;
+#[cfg(target_os = "linux")]
+mod desktop_keys;
 mod devices;
 #[cfg(target_os = "linux")]
 mod emoji_font;
@@ -108,6 +110,12 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("autostart") {
         std::process::exit(autostart_command(args.get(1).map(String::as_str)));
+    }
+    // What uninstalling does last.
+    #[cfg(target_os = "linux")]
+    if args.first().map(String::as_str) == Some("forget-hotkeys") {
+        desktop_keys::forget();
+        return;
     }
     let bench = (args.first().map(String::as_str) == Some("bench"))
         .then(|| bench::out_path(args.get(1).map(String::as_str)));

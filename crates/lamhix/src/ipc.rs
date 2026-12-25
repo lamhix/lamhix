@@ -1,8 +1,8 @@
 //! Talking to the running Lamhix: `lamhix toggle`, `lamhix show`, `lamhix hide`.
 //!
 //! A local socket (a named pipe on Windows, a Unix socket elsewhere). It makes Lamhix
-//! single-instance and lets anything trigger it: a Wayland compositor binding (no global
-//! hotkeys there), a Stream Deck button, a script.
+//! single-instance and lets anything trigger it: a Wayland desktop that has a hotkey for
+//! it, a Stream Deck button, a script.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Instant;
@@ -27,6 +27,8 @@ pub enum Command {
     Search(String),
     /// Check for a new release now and install it (`lamhix update`).
     Update,
+    /// A Wayland desktop says that this hotkey was pressed (`desktop_keys`).
+    Hotkey(u32),
 }
 
 impl Command {
@@ -41,6 +43,7 @@ impl Command {
             "hide" => Some(Self::Hide),
             "search" => Some(Self::Search(rest.trim_start().to_string())),
             "update" => Some(Self::Update),
+            "hotkey" => rest.trim().parse().ok().map(Self::Hotkey),
             _ => None,
         }
     }
@@ -53,6 +56,7 @@ impl Command {
             // One command per line: keep the text on it.
             Self::Search(text) => format!("search {}", text.replace(['\n', '\r'], " ")),
             Self::Update => "update".into(),
+            Self::Hotkey(id) => format!("hotkey {id}"),
         }
     }
 }
@@ -143,6 +147,7 @@ pub fn serve(cx: &mut App) {
                 Command::Hide => launcher::hide(cx),
                 Command::Search(text) => launcher::search(text, at, cx),
                 Command::Update => crate::updater::check_now(cx),
+                Command::Hotkey(id) => crate::hotkey::run(id, at, cx),
             });
         }
     })
@@ -159,6 +164,8 @@ mod tests {
         assert_eq!(Command::parse(" show "), Some(Command::Show));
         assert_eq!(Command::parse("hide"), Some(Command::Hide));
         assert_eq!(Command::parse("rm -rf"), None);
+        assert_eq!(Command::parse("hotkey 65598"), Some(Command::Hotkey(65598)));
+        assert_eq!(Command::parse("hotkey x"), None);
         assert_eq!(
             Command::parse("search 5 km to mi\n"),
             Some(Command::Search("5 km to mi".into()))

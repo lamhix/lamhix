@@ -2,8 +2,9 @@
 //! otherwise), and the ones the user gave to single results (`[hotkeys]` in settings.toml).
 //! Those can have two steps: "Alt+O then W" is Alt+O, let go, and W.
 //!
-//! Works on Windows, macOS and X11. Wayland has no global hotkey API for normal clients;
-//! there users bind a compositor shortcut to `lamhix toggle`.
+//! On Windows, macOS and X11 Lamhix takes the keys itself. On Wayland only the desktop can,
+//! so it is told to (`desktop_keys`); where that can't be done, users bind a key to
+//! `lamhix toggle` in its settings.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -14,6 +15,9 @@ use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{App, Global, Keystroke, Subscription, Task};
 pub use lamhix_core::shortcuts::THEN;
+
+#[cfg(target_os = "linux")]
+use crate::desktop_keys::DesktopKeys;
 
 const DEFAULT: &str = "Alt+Space";
 /// How long after its first step a hotkey waits for the second.
@@ -72,12 +76,72 @@ struct Waiting {
     _timeout: Task<()>,
 }
 
+/// Who takes the keys.
+enum Manager {
+    System(GlobalHotKeyManager),
+    /// With the hotkeys it is to have, which it gets by [`Manager::send`]. Those it refuses
+    /// come back later, to [`refused`].
+    #[cfg(target_os = "linux")]
+    Desktop(DesktopKeys, RefCell<Vec<HotKey>>),
+}
+
+impl Manager {
+    fn register(&self, hotkey: HotKey) -> Result<(), global_hotkey::Error> {
+        match self {
+            Self::System(manager) => manager.register(hotkey),
+            #[cfg(target_os = "linux")]
+            Self::Desktop(_, wanted) => {
+                wanted.borrow_mut().push(hotkey);
+                Ok(())
+            }
+        }
+    }
+
+    fn unregister(&self, hotkey: HotKey) {
+        match self {
+            Self::System(manager) => {
+                let _ = manager.unregister(hotkey);
+            }
+            #[cfg(target_os = "linux")]
+            Self::Desktop(_, wanted) => wanted.borrow_mut().retain(|it| it.id() != hotkey.id()),
+        }
+    }
+
+    /// The hotkeys are the ones they should be now.
+    fn send(&self) {
+        #[cfg(target_os = "linux")]
+        if let Self::Desktop(desktop, wanted) = self {
+            desktop.set(wanted.borrow().clone());
+        }
+    }
+
+    /// Whether no other app has it. Asked while none of ours are registered.
+    fn free(&self, hotkey: HotKey) -> bool {
+        match self {
+            Self::System(manager) => match manager.register(hotkey) {
+                Ok(()) => {
+                    let _ = manager.unregister(hotkey);
+                    true
+                }
+                Err(err) => {
+                    log::info!("{hotkey} can't be registered: {err}");
+                    false
+                }
+            },
+            #[cfg(target_os = "linux")]
+            Self::Desktop(desktop, _) => desktop.free(hotkey),
+        }
+    }
+}
+
 /// Keeps the hotkeys registered for as long as the app runs.
 struct Registration {
-    manager: GlobalHotKeyManager,
+    manager: Manager,
     bound: Vec<(HotKey, Target)>,
     /// Results whose hotkey another app holds, or that isn't valid.
     failed: Vec<String>,
+    /// Whether another app holds the launcher's.
+    launcher_failed: bool,
     waiting: Option<Waiting>,
     /// Until when hotkeys do nothing, after one was recorded.
     quiet_until: Option<Instant>,
@@ -85,24 +149,43 @@ struct Registration {
 impl Global for Registration {}
 
 impl Registration {
-    fn stop_waiting(&mut self) {
-        for hotkey in self.waiting.take().into_iter().flat_map(|w| w.registered) {
-            let _ = self.manager.unregister(hotkey);
+    /// Unregister all of them, still to be sent.
+    fn let_go(&mut self) {
+        self.stop_waiting();
+        for (hotkey, _) in self.bound.drain(..) {
+            self.manager.unregister(hotkey);
         }
+    }
+
+    /// Another app has `hotkey`.
+    fn fail(&mut self, hotkey: &HotKey, target: Target) {
+        match target {
+            Target::Launcher => {
+                self.launcher_failed = true;
+                tell_taken(hotkey);
+            }
+            Target::Item(id) => self.failed.push(id),
+            Target::Steps(steps) => self.failed.extend(steps.into_iter().map(|(_, id)| id)),
+        }
+    }
+
+    fn stop_waiting(&mut self) {
+        let Some(waiting) = self.waiting.take() else {
+            return;
+        };
+        for hotkey in waiting.registered {
+            self.manager.unregister(hotkey);
+        }
+        self.manager.send();
     }
 }
 
 pub fn init(cx: &mut App) {
-    let manager = match GlobalHotKeyManager::new() {
-        Ok(manager) => manager,
-        Err(err) => {
-            log::warn!("global hotkeys unavailable: {err}");
-            return;
-        }
-    };
-
     // The callback runs on the hotkey backend's thread; forward to GPUI's foreground executor.
     let (tx, rx) = async_channel::unbounded::<(u32, Instant)>();
+    let Some(manager) = manager(&tx, cx) else {
+        return;
+    };
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
         if event.state == HotKeyState::Pressed {
             let _ = tx.try_send((event.id, Instant::now()));
@@ -112,6 +195,7 @@ pub fn init(cx: &mut App) {
         manager,
         bound: Vec::new(),
         failed: Vec::new(),
+        launcher_failed: false,
         waiting: None,
         quiet_until: None,
     });
@@ -123,6 +207,70 @@ pub fn init(cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(target_os = "linux")]
+fn manager(pressed: &async_channel::Sender<(u32, Instant)>, cx: &mut App) -> Option<Manager> {
+    if crate::native::on_wayland() {
+        let (tx, rx) = async_channel::unbounded();
+        let Some(desktop) = DesktopKeys::new(pressed.clone(), tx) else {
+            log::info!("no hotkeys on this desktop: bind a key to `lamhix toggle` in its settings");
+            return None;
+        };
+        cx.spawn(async move |cx| {
+            while let Ok(hotkeys) = rx.recv().await {
+                cx.update(|cx| refused(&hotkeys, cx));
+            }
+        })
+        .detach();
+        cx.on_app_quit(|cx| {
+            if let Some(Manager::Desktop(desktop, _)) =
+                cx.try_global::<Registration>().map(|it| &it.manager)
+            {
+                desktop.end();
+            }
+            async {}
+        })
+        .detach();
+        return Some(Manager::Desktop(desktop, RefCell::default()));
+    }
+    system_manager()
+}
+#[cfg(not(target_os = "linux"))]
+fn manager(_: &async_channel::Sender<(u32, Instant)>, _: &mut App) -> Option<Manager> {
+    system_manager()
+}
+
+fn system_manager() -> Option<Manager> {
+    match GlobalHotKeyManager::new() {
+        Ok(manager) => Some(Manager::System(manager)),
+        Err(err) => {
+            log::warn!("global hotkeys unavailable: {err}");
+            None
+        }
+    }
+}
+
+/// Something else on this desktop uses these already.
+#[cfg(target_os = "linux")]
+fn refused(hotkeys: &[HotKey], cx: &mut App) {
+    let registration = cx.global_mut::<Registration>();
+    for refused in hotkeys {
+        registration.manager.unregister(*refused);
+        let at = |(hotkey, _): &(HotKey, Target)| hotkey.id() == refused.id();
+        if let Some(at) = registration.bound.iter().position(at) {
+            let (hotkey, target) = registration.bound.remove(at);
+            registration.fail(&hotkey, target);
+        }
+    }
+    cx.refresh_windows();
+}
+
+/// Runs a hotkey of which the desktop says that it was pressed (`lamhix hotkey <id>`).
+pub fn run(id: u32, pressed_at: Instant, cx: &mut App) {
+    if cx.has_global::<Registration>() {
+        pressed(id, pressed_at, cx);
+    }
 }
 
 fn pressed(id: u32, pressed_at: Instant, cx: &mut App) {
@@ -171,6 +319,7 @@ fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
         .map(|(step, _)| *step)
         .filter(|step| registration.manager.register(*step).is_ok())
         .collect();
+    registration.manager.send();
     log::debug!("waiting for the second step");
     registration.waiting = Some(Waiting {
         steps,
@@ -182,22 +331,19 @@ fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
 /// Let go of every hotkey while a new one is being recorded, so pressing one of them there
 /// is recorded instead of acting. [`apply`] takes them back.
 pub fn suspend(cx: &mut App) {
-    if !cx.has_global::<Registration>() {
-        return;
-    }
-    let registration = cx.global_mut::<Registration>();
-    registration.stop_waiting();
-    for (hotkey, _) in registration.bound.drain(..) {
-        let _ = registration.manager.unregister(hotkey);
+    if cx.has_global::<Registration>() {
+        let registration = cx.global_mut::<Registration>();
+        registration.let_go();
+        registration.manager.send();
     }
 }
 
 /// Register the hotkeys in the settings, in place of the ones registered now.
 pub fn apply(cx: &mut App) {
-    suspend(cx);
     if !cx.has_global::<Registration>() {
         return;
     }
+    cx.global_mut::<Registration>().let_go();
     let settings = crate::config::get(cx);
     let launcher = settings.hotkey.parse::<HotKey>().unwrap_or_else(|err| {
         log::error!(
@@ -237,6 +383,8 @@ pub fn apply(cx: &mut App) {
         }
     }
     let registration = cx.global_mut::<Registration>();
+    registration.failed = failed;
+    registration.launcher_failed = false;
     for (hotkey, target) in wanted {
         match registration.manager.register(hotkey) {
             Ok(()) => {
@@ -253,20 +401,27 @@ pub fn apply(cx: &mut App) {
             }
             Err(err) => {
                 log::warn!("could not register {hotkey} (is another app using it?): {err}");
-                match target {
-                    Target::Launcher => tell_taken(&hotkey),
-                    Target::Item(id) => failed.push(id),
-                    Target::Steps(steps) => failed.extend(steps.into_iter().map(|(_, id)| id)),
-                }
+                registration.fail(&hotkey, target);
             }
         }
     }
-    registration.failed = failed;
+    registration.manager.send();
 }
 
-/// Whether hotkeys work here at all: Wayland leaves them to the desktop's own settings.
+/// Whether hotkeys work here at all: some Wayland desktops take them from their own
+/// settings only.
 pub fn supported() -> bool {
-    !crate::native::on_wayland()
+    #[cfg(target_os = "linux")]
+    if crate::native::on_wayland() {
+        return crate::desktop_keys::supported();
+    }
+    true
+}
+
+/// Whether another app has the hotkey that opens Lamhix.
+pub fn launcher_failed(cx: &App) -> bool {
+    cx.try_global::<Registration>()
+        .is_some_and(|registration| registration.launcher_failed)
 }
 
 /// Without its hotkey Lamhix seems not to run at all, so say why nothing happens: dwm, for
@@ -303,20 +458,9 @@ fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
         // Another app may hold it: the only way to know is to try.
         None => {
             let manager = &cx.try_global::<Registration>()?.manager;
-            let hotkey = Keys::parse(spec).ok()?.first;
-            match manager.register(hotkey) {
-                Ok(()) => {
-                    let _ = manager.unregister(hotkey);
-                    None
-                }
-                Err(err) => {
-                    log::info!("{spec} can't be registered: {err}");
-                    let first = spec.split(THEN).next().unwrap_or(spec);
-                    Some(format!(
-                        "Another app already uses {first}. Try another one."
-                    ))
-                }
-            }
+            let first = spec.split(THEN).next().unwrap_or(spec);
+            (!manager.free(Keys::parse(spec).ok()?.first))
+                .then(|| format!("Another app already uses {first}. Try another one."))
         }
     }
 }
