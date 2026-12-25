@@ -15,6 +15,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("el.toml", include_str!("../languages/el.toml")),
     ("ru.toml", include_str!("../languages/ru.toml")),
 ];
+const KEYBOARDS: &str = include_str!("../languages/keyboards.toml");
 
 /// One language file, as written.
 #[derive(Deserialize, Default)]
@@ -102,6 +103,44 @@ pub struct Keyboard {
     /// What it types (lowercase) and the US key: a capital or "?" where Shift is held.
     /// Longest first: on the Arabic keyboard one key types "لا".
     pub keys: Vec<(String, char)>,
+    /// Other names the system may call it by.
+    also: Vec<String>,
+    /// What Linux calls it.
+    xkb: Vec<String>,
+    /// One of the many in keyboards.toml: for searches only if you have it.
+    pub rare: bool,
+}
+
+impl Keyboard {
+    /// Where `installed` (see [`crate::layouts::fix`]) names this keyboard.
+    pub fn place_in(&self, installed: &str) -> Option<usize> {
+        let installed = installed.to_lowercase();
+        let place = |name: &String| {
+            // Whole names: "Byelorussian" isn't Russian.
+            let starts = |at: &usize| !installed[..*at].ends_with(char::is_alphabetic);
+            let name = name.to_lowercase();
+            let mut found = installed.match_indices(&name).map(|(at, _)| at);
+            found.find(starts)
+        };
+        let names = std::iter::once(&self.language).chain(&self.also);
+        names.filter_map(place).min()
+    }
+}
+
+/// A keyboard in keyboards.toml.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rare {
+    #[serde(default)]
+    also: Vec<String>,
+    xkb: Vec<String>,
+    keys: String,
+}
+
+/// Longest first, so that a key which types two characters is found before one with the first.
+fn sorted(mut keys: Vec<(String, char)>) -> Vec<(String, char)> {
+    keys.sort_by(|(a, _), (b, _)| b.chars().count().cmp(&a.chars().count()).then(a.cmp(b)));
+    keys
 }
 
 /// Every language file, merged.
@@ -142,7 +181,12 @@ pub fn get() -> &'static Languages {
         if !cfg!(test) {
             files.extend(folder().map(read_folder).unwrap_or_default());
         }
-        let languages = Languages::parse(&files);
+        let mut languages = Languages::parse(&files);
+        if let Err(problem) = languages.add_keyboards(KEYBOARDS) {
+            languages
+                .problems
+                .push(format!("keyboards.toml: {problem}"));
+        }
         for problem in &languages.problems {
             log::warn!("language file {problem}");
         }
@@ -218,10 +262,12 @@ impl Languages {
 
         self.names.push(file.name.trim().to_string());
         if !keys.is_empty() {
-            keys.sort_by(|(a, _), (b, _)| b.chars().count().cmp(&a.chars().count()).then(a.cmp(b)));
             self.keyboards.push(Keyboard {
                 language: file.name.trim().to_string(),
-                keys,
+                keys: sorted(keys),
+                also: Vec::new(),
+                xkb: Vec::new(),
+                rare: false,
             });
         }
         for (english, words) in file.apps {
@@ -261,6 +307,52 @@ impl Languages {
         }
         self.words.add(file.words);
         Ok(())
+    }
+
+    /// The keyboards that no language file has.
+    fn add_keyboards(&mut self, text: &str) -> Result<(), String> {
+        let all: std::collections::BTreeMap<String, Rare> =
+            toml::from_str(text).map_err(|e| e.message().to_string())?;
+        for (language, rare) in all {
+            if self.keyboards.iter().any(|k| k.language == language) {
+                continue;
+            }
+            let key = |pair: &str| {
+                let key = pair.chars().next().filter(char::is_ascii)?;
+                Some((pair[1..].to_string(), key)).filter(|(typed, _)| !typed.is_empty())
+            };
+            let keys = rare.keys.split_whitespace().map(key);
+            let keys = keys.collect::<Option<Vec<_>>>();
+            self.keyboards.push(Keyboard {
+                keys: sorted(keys.ok_or_else(|| format!("{language}: a key without a letter"))?),
+                language,
+                also: rare.also,
+                xkb: rare.xkb,
+                rare: true,
+            });
+        }
+        Ok(())
+    }
+
+    /// The languages of the keyboards that Linux lists as `layouts`: xkb's codes, among
+    /// whatever else the program that was asked says.
+    pub fn names_of(&self, layouts: &str) -> String {
+        let mut codes: Vec<&str> = layouts
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .collect();
+        // "in" is India, and which of its keyboards comes after it.
+        codes.sort_by_key(|code| *code == "in");
+        let names = codes.into_iter().filter_map(|code| match code {
+            "ara" | "ar" | "iq" | "sy" | "ma" | "eg" | "dz" => Some("Arabic"),
+            "ru" => Some("Russian"),
+            "gr" => Some("Greek"),
+            _ => {
+                let mut rare = self.keyboards.iter();
+                let found = rare.find(|k| k.xkb.iter().any(|x| x == code))?;
+                Some(found.language.as_str())
+            }
+        });
+        names.collect::<Vec<_>>().join(" ")
     }
 
     /// More words for one of Lamhix's commands, by its id ("cmd:lock").
@@ -325,6 +417,48 @@ mod tests {
                 "{name} keyboard"
             );
         }
+    }
+
+    #[test]
+    fn every_keyboard_has_letters_for_the_letter_keys() {
+        let keyboards = &get().keyboards;
+        assert!(keyboards.len() > 30);
+        for keyboard in keyboards {
+            let has = |letter: &char| {
+                let key = |k: char| keyboard.keys.iter().any(|(_, key)| *key == k);
+                key(*letter) || key(letter.to_ascii_uppercase())
+            };
+            let missing: String = ('a'..='z').filter(|letter| !has(letter)).collect();
+            // Some have a key or two without one.
+            assert!(missing.len() < 3, "{}: {missing}", keyboard.language);
+        }
+    }
+
+    #[test]
+    fn reads_what_each_system_calls_a_keyboard() {
+        // GNOME's settings, then `setxkbmap -query`.
+        let names = |layouts: &str| get().names_of(layouts);
+        assert_eq!(names("[('xkb', 'us'), ('xkb', 'ua')]"), "Ukrainian");
+        assert_eq!(
+            names("[('xkb', 'in+tam'), ('xkb', 'ru')]"),
+            "Tamil Russian Hindi"
+        );
+        assert_eq!(
+            names("rules: evdev\nmodel: pc105\nlayout: us,ara,ir"),
+            "Arabic Persian"
+        );
+        // macOS lists them with their names, Windows by their languages.
+        let mac =
+            "{ InputSourceKind = \"Keyboard Layout\"; \"KeyboardLayout Name\" = Byelorussian; }";
+        let find = |installed: &str| {
+            let mut found = get().keyboards.iter();
+            found
+                .find(|k| k.place_in(installed).is_some())
+                .map(|k| k.language.as_str())
+        };
+        assert_eq!(find(mac), Some("Belarusian"));
+        assert_eq!(find("English Bangla"), Some("Bengali"));
+        assert_eq!(find("English French"), None);
     }
 
     #[test]

@@ -193,6 +193,11 @@ fn main() {
             return;
         }
         ipc::serve(cx);
+        cx.background_executor()
+            .spawn(async {
+                lamhix_core::layouts::set_installed(&native::keyboards_installed());
+            })
+            .detach();
         tray::init(cx);
         updater::init(cx);
         store_list::init(cx);

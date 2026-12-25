@@ -13,6 +13,11 @@ accident, so there is nothing to choose in settings.
 |---|---|
 | `ar.toml` | Arabic: words for apps, commands, settings pages, emoji, currencies, cities and the grammar of maths, time and timers, plus the keyboard |
 | `ru.toml`, `el.toml` | Russian, Greek: the keyboard so far |
+| `keyboards.toml` | Only the keyboards of 34 more: Armenian, Assamese, Belarusian, Bengali, Bulgarian, Georgian, Gujarati, Hindi, Kannada, Kazakh, Khmer, Korean, Kurdish, Kyrgyz, Lao, Macedonian, Malayalam, Marathi, Mongolian, Nepali, Odia, Pashto, Persian, Punjabi, Serbian, Sinhala, Tajik, Tamil, Tatar, Telugu, Thai, Ukrainian, Urdu and Uyghur |
+
+Lamhix asks the system which keyboards you have, so among those that share an alphabet it
+takes yours. Where a language has several, it knows the usual one. Chinese and Japanese are
+written through an input method, not one letter for each key, so there is none for them.
 
 ## Trying words without building Lamhix
 

@@ -577,17 +577,7 @@ pub fn keyboards_installed() -> String {
             "gsettings",
             &["get", "org.gnome.desktop.input-sources", "sources"],
         ) + &ask("setxkbmap", &["-query"]);
-        // xkb calls them by country or language code.
-        let names: Vec<&str> = layouts
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter_map(|code| match code {
-                "ara" | "ar" | "iq" | "sy" | "ma" | "eg" | "dz" => Some("Arabic"),
-                "ru" => Some("Russian"),
-                "gr" => Some("Greek"),
-                _ => None,
-            })
-            .collect();
-        names.join(" ")
+        lamhix_core::lang::get().names_of(&layouts)
     }
 }
 

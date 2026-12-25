@@ -1,0 +1,277 @@
+# Keyboards whose letters aren't Latin, for text typed while the wrong one was on. Arabic,
+# Greek and Russian are in files of their own, with the rest a language can have.
+#
+# also: other names the system may use. xkb: what Linux calls it. keys: what each key types,
+# after the US key in the same place: "qй" is the key Q, and "Q" the same with Shift. What
+# only is the capital of a letter that is there is left out.
+
+[Armenian]
+xkb = ["am"]
+keys = '''
+`՝ 1: 2ձ 3յ 4՛ 5, 6- 7. 8« 9» 0օ -ռ =ժ qխ wւ eէ rր tտ yե uը iի oո pպ [չ ]ջ aա sս dդ fֆ gք
+hհ jճ kկ lլ ;թ 'փ \' zզ xց cգ vվ bբ nն mմ ,շ .ղ /ծ ~՜ !1 $3 %4 ^9 &և *( () |՞
+'''
+
+[Assamese]
+xkb = ["as"]
+keys = '''
+`॥ 1১ 2২ 3৩ 4৪ 5৫ 6৬ 7৭ 8৮ 9৯ 0০ =ৃ qৌ wৈ eা rী tূ yব uহ iগ oদ pজ [ড ]় aো sে d্ fি gু hপ
+jৰ kক lত ;চ 'ট xং cম vন bৱ nল mস /য় #্ৰ $ৰ্ %জ্ঞ ^ত্ৰ &ক্ষ *শ্ৰ _ঃ +ঋ Qঔ Wঐ Eআ Rঈ Tঊ Yভ
+Uঙ Iঘ Oধ Pঝ {ঢ }ঞ Aও Sএ Dঅ Fই Gউ Hফ Kখ Lথ :ছ "ঠ Xঁ Cণ Mশ <ষ >। ?য
+'''
+
+[Belarusian]
+also = ["Byelorussian"]
+xkb = ["by"]
+keys = '''
+`ё qй wц eу rк tе yн uг iш oў pз [х ]' aф sы dв fа gп hр jо kл lд ;ж 'э zя xч cс vм bі nт
+mь ,б .ю /. @" #№ $; ^: &? |/ ?,
+'''
+
+[Bengali]
+also = ["Bangla"]
+xkb = ["bd", "ben"]
+keys = '''
+`॥ 1১ 2২ 3৩ 4৪ 5৫ 6৬ 7৭ 8৮ 9৯ 0০ =ৃ qৌ wৈ eা rী tূ yব uহ iগ oদ pজ [ড ]় aো sে d্ fি gু hপ
+jর kক lত ;চ 'ট xং cম vন bব nল mস /য় ~অ্যা #্র $র্ %জ্ঞ ^ত্র &ক্ষ *শ্র _ঃ +ঋ Qঔ Wঐ Eআ Rঈ
+Tঊ Yভ Uঙ Iঘ Oধ Pঝ {ঢ }ঞ Aও Sএ Dঅ Fই Gউ Hফ Jৎ Kখ Lথ :ছ "ঠ Xঁ Cণ Mশ <ষ >। ?য
+'''
+
+[Bulgarian]
+xkb = ["bg"]
+keys = '''
+`( =. q, wу eе rи tш yщ uк iс oд pз [ц ]; aь sя dа fо gж hг jт kн lв ;м 'ч \„ zю xй cъ vэ
+bф nх mп ,р .л /б ~) @? #+ $" ^= &: */ (– )№ _$ +€ Qы }§ Aѝ |“
+'''
+
+[Georgian]
+xkb = ["ge"]
+keys = '''
+`„ qქ wწ eე rრ tტ yყ uუ iი oო pპ aა sს dდ fფ gგ hჰ jჯ kკ lლ \~ zზ xხ cც vვ bბ nნ mმ ~“ Wჭ
+Rღ Tთ Sშ Jჟ L₾ Zძ Cჩ
+'''
+
+[Gujarati]
+xkb = ["guj"]
+keys = '''
+=ૃ qૌ wૈ eા rી tૂ yબ uહ iગ oદ pજ [ડ ]઼ aો sે d્ fિ gુ hપ jર kક lત ;ચ 'ટ \ૉ xં cમ vન bવ nલ
+mસ /ય !ઍ @ૅ #્ર $ર્ %જ્ઞ ^ત્ર &ક્ષ *શ્ર _ઃ +ઋ Qઔ Wઐ Eઆ Rઈ Tઊ Yભ Uઙ Iઘ Oધ Pઝ {ઢ }ઞ Aઓ Sએ
+Dઅ Fઇ Gઉ Hફ Kખ Lથ :છ "ઠ |ઑ Xઁ Cણ Nળ Mશ <ષ >।
+'''
+
+[Hindi]
+also = ["Devanagari"]
+xkb = ["in"]
+keys = '''
+=ृ qौ wै eा rी tू yब uह iग oद pज [ड ]़ aो sे d् fि gु hप jर kक lत ;च 'ट \ॉ xं cम vन bव nल
+mस /य !ऍ @ॅ #्र $र् %ज्ञ ^त्र &क्ष *श्र _ः +ऋ Qऔ Wऐ Eआ Rई Tऊ Yभ Uङ Iघ Oध Pझ {ढ }ञ Aओ Sए
+Dअ Fइ Gउ Hफ Jऱ Kख Lथ :छ "ठ |ऑ Xँ Cण Nळ Mश <ष >। ?य़
+'''
+
+[Kannada]
+xkb = ["kan"]
+keys = '''
+`ೊ =ೃ qೌ wೈ eಾ rೀ tೂ yಬ uಹ iಗ oದ pಜ [ಡ aೋ sೇ d್ fಿ gು hಪ jರ kಕ lತ ;ಚ 'ಟ zೆ xಂ cಮ vನ bವ nಲ
+mಸ /ಯ ~ಒ #್ರ $ರ್ %ಜ್ಞ ^ತ್ರ &ಕ್ಷ *ಶ್ರ _ಃ +ಋ Qಔ Wಐ Eಆ Rಈ Tಊ Yಭ Uಙ Iಘ Oಧ Pಝ {ಢ }ಞ Aಓ Sಏ Dಅ
+Fಇ Gಉ Hಫ Jಱ Kಖ Lಥ :ಛ "ಠ Zಎ Cಣ Nಳ Mಶ <ಷ >|
+'''
+
+[Kazakh]
+xkb = ["kz"]
+keys = '''
+`( 1" 2ә 3і 4ң 5ғ 6, 7. 8ү 9ұ 0қ -ө =һ qй wц eу rк tе yн uг iш oщ pз [х ]ъ aф sы dв fа gп
+hр jо kл lд ;ж 'э zя xч cс vм bи nт mь ,б .ю /№ ~) ^; &: |/
+'''
+
+[Khmer]
+xkb = ["kh"]
+keys = '''
+`« 1១ 2២ 3៣ 4៤ 5៥ 6៦ 7៧ 8៨ 9៩ 0០ -ឥ =ឲ qឆ wឹ eេ rរ tត yយ uុ iិ oោ pផ [ៀ ]ឪ aា sស dដ fថ gង
+hហ j្ kក lល ;ើ '់ \ឮ zឋ xខ cច vវ bប nន mម ,ុំ .។ /៊ ~» @ៗ #" $៛ ^៍ &័ *៏ _៌ += Qឈ Wឺ Eែ
+Rឬ Tទ Yួ Uូ Iី Oៅ Pភ {ឿ }ឧ Aាំ Sៃ Dឌ Fធ Gអ Hះ Jញ Kគ Lឡ :ោះ "៉ |ឭ Zឍ Xឃ Cជ Vេះ Bព Nណ Mំ
+<ុះ >៕
+'''
+
+[Korean]
+also = ["Hangul"]
+xkb = ["kr"]
+keys = '''
+qㅂ wㅈ eㄷ rㄱ tㅅ yㅛ uㅕ iㅑ oㅐ pㅔ aㅁ sㄴ dㅇ fㄹ gㅎ hㅗ jㅓ kㅏ lㅣ zㅋ xㅌ cㅊ vㅍ bㅠ nㅜ mㅡ Qㅃ Wㅉ Eㄸ Rㄲ
+Tㅆ Oㅒ Pㅖ
+'''
+
+[Kurdish]
+xkb = ["ku", "ckb"]
+keys = '''
+1١ 2٢ 3٣ 4٤ 5٥ 6٦ 7٧ 8٨ 9٩ 0٠ qق wو eە rر tت yی uئ iح oۆ pپ [] ][ aا sس dد fف gگ hه jژ kک
+lل ;؛ zز xخ cج vڤ bب nن mم ,، %٪ () )( Q` Wوو Eي Rڕ Tط Yێ Uء Iع Oؤ Pث {} }{ Aآ Sش Dذ Fإ
+Gغ Jأ Kك Lڵ Zض Xص Cچ Vظ Bى Nة Mـ <> >< ?؟
+'''
+
+[Kyrgyz]
+also = ["Kirghiz"]
+xkb = ["kg"]
+keys = '''
+`ё qй wц eу rк tе yн uг iш oщ pз [х ]ъ aф sы dв fа gп hр jо kл lд ;ж 'э zя xч cс vм bи nт
+mь ,б .ю /. @" #№ $; ^: &? |/ ?,
+'''
+
+[Lao]
+xkb = ["la"]
+keys = '''
+`" 1ຢ 2ຟ 3ໂ 4ຖ 5ຸ 6ູ 7ຄ 8ຕ 9ຈ 0ຂ -ຊ =ໍ qົ wໄ eຳ rພ tະ yິ uີ iຮ oນ pຍ [ບ ]ລ aັ sຫ dກ fດ gເ
+h້ j່ kາ lສ ;ວ 'ງ \/ zຜ xປ cແ vອ bຶ nື mທ ,ມ .ໃ /ຝ ~' !1 @2 #3 $4 %໌ ^ຼ &5 *6 (7 )8 _9
++ໍ່ Qົ້ W0 E* R_ T+ Yິ້ Uີ້ Iຣ Oໜ Pຽ {- }ຫຼ Aັ້ S; D. F, G: H໊ J໋ K! L? :% "= |\ Z₭ X( Cຯ
+Vx Bຶ້ Nື້ Mໆ <ໝ >$ ?)
+'''
+
+[Macedonian]
+xkb = ["mk"]
+keys = '''
+`ѝ qљ wњ eе rр tт yѕ uу iи oо pп [ш ]ѓ aа sс dд fф gг hх jј kк lл ;ч 'ќ \ж zз xџ cц vв bб
+nн mм @„ #“ $' ^‚ &‘ <; >:
+'''
+
+[Malayalam]
+xkb = ["mal"]
+keys = '''
+`ൊ =ൃ qൌ wൈ eാ rീ tൂ yബ uഹ iഗ oദ pജ [ഡ ]ർ aോ sേ d് fി gു hപ jര kക lത ;ച 'ട zെ xം cമ vന bവ
+nല mസ /യ ~ഒ #്ര ^ൿ &ക്ഷ *ൾ _ഃ +ഋ Qഔ Wഐ Eആ Rഈ Tഊ Yഭ Uങ Iഘ Oധ Pഝ {ഢ }ഞ Aഓ Sഏ Dഅ Fഇ Gഉ Hഫ Jറ
+Kഖ Lഥ :ഛ "ഠ Zഎ Xൺ Cണ Vൻ Bഴ Nള Mശ <ഷ >ൽ
+'''
+
+[Marathi]
+xkb = ["mr"]
+keys = '''
+1१ 2२ 3३ 4४ 5५ 6६ 7७ 8८ 9९ 0० =ृ qौ wै eा rी tू yब uह iग oद pज [ड ]़ aो sे d् fि gु hप jर
+kक lत ;च 'ट \ॉ xं cम vन bव nल mस /य !ऍ @ॅ #्र $र् %ज्ञ ^त्र &क्ष *श्र _ः +ऋ Qऔ Wऐ Eआ Rई
+Tऊ Yभ Uङ Iघ Oध Pझ {ढ }ञ Aओ Sए Dअ Fइ Gउ Hफ Jऱ Kख Lथ :छ "ठ |ऑ Xँ Cण Nळ Mश <ष >। ?य़
+'''
+
+[Mongolian]
+xkb = ["mn"]
+keys = '''
+`= 1№ 2- 3" 4₮ 5: 6. 7_ 8, 9% 0? -е =щ qф wц eу rж tэ yн uг iш oү pз [к ]ъ aй sы dб fө gа
+hх jр kо lл ;д 'п zя xч cё vс bм nи mт ,ь .в /ю ~+ !1 @2 #3 $4 %5 ^6 &7 *8 (9 )0
+'''
+
+[Nepali]
+xkb = ["np"]
+keys = '''
+`ञ 1ज्ञ 2घ 3ङ 4झ 5छ 6ट 7ठ 8ड 9ढ 0ण -( =. qत्र wध eभ rच tत yथ uग iष oय pउ [ृ ]े aब sक dम
+fा gन hज jव kप lि ;स 'ु \्र zश xह cअ vख bद nल mफ .। /र ~ञ् !१ @२ #३ $४ %५ ^६ &७ *८ (९ )०
+_) +ं Qो Wध् Eभ् Rच् Tत् Yथ् Uग् Iक्ष Oइ Pए {र् }ै Aब् Sक् Dम् Fँ Gन् Hज् Jव् Kप् Lी :स्
+"ू |् Zश् Xह् Cऋ Vख् Bद् Nल् Mः <? >श्र ?रू
+'''
+
+[Odia]
+also = ["Oriya"]
+xkb = ["ori"]
+keys = '''
+=ୃ qୌ wୈ eା rୀ tୂ yବ uହ iଗ oଦ pଜ [ଡ ]଼ aୋ sେ d୍ fି gୁ hପ jର kକ lତ ;ଚ 'ଟ zୟ xଂ cମ vନ bୱ nଲ
+mସ /ୟ #୍ର $ର୍ %ଜ୍ଞ ^ତ୍ର &କ୍ଷ *ଶ୍ର _ଃ +ଋ Qଔ Wଐ Eଆ Rଈ Tଊ Yଭ Uଙ Iଘ Oଧ Pଝ {ଢ }ଞ Aଓ Sଏ Dଅ Fଇ
+Gଉ Hଫ Kଖ Lଥ :ଛ "ଠ Zୱ Xଁ Cଣ Nଳ Mଶ <ଷ >। ?ଯ
+'''
+
+[Pashto]
+xkb = ["af"]
+keys = '''
+1۱ 2۲ 3۳ 4۴ 5۵ 6۶ 7۷ 8۸ 9۹ 0۰ qض wص eث rق tف yغ uع iه oخ pح [ج ]چ aش sس dی fب gل hا jت kن
+lم ;ک 'ګ zئ xې cز vر bذ nد mړ ,و .ږ ~ٔ @٬ #٫ $؋ %٪ ^× &» *« () )( _ـ Qْ Wٌ Eٍ Rً Tُ Yِ Uَ
+Iّ Oځ Pڅ {] }[ Aښ Sۍ Dي Fپ Gأ Hآ Jټ Kڼ Lة "؛ |* Zظ Xط Cژ Vء Nډ Mؤ <، >. ?؟
+'''
+
+[Persian]
+also = ["Farsi"]
+xkb = ["ir"]
+keys = '''
+`÷ qض wص eث rق tف yغ uع iه oخ pح [ج ]چ aش sس dی fب gل hا jت kن lم ;ک 'گ \پ zظ xط cز vر bذ
+nد mئ ,و ~× () )( Qً Wٌ Eٍ Rريال T، Y؛ U, I] O[ P\ {} }{ Aَ Sُ Dِ Fّ Gۀ Hآ Jـ K« L» Zة Xي
+Cژ Vؤ Bإ Nأ Mء ?؟
+'''
+
+[Punjabi]
+also = ["Gurmukhi"]
+xkb = ["guru", "pan"]
+keys = '''
+qੌ wੈ eਾ rੀ tੂ yਬ uਹ iਗ oਦ pਜ [ਡ ]਼ aੋ sੇ d੍ fਿ gੁ hਪ jਰ kਕ lਤ ;ਚ 'ਟ xੰ cਮ vਨ bਵ nਲ mਸ /ਯ
+~੍ਹ !੍ਵ @੍ਯ #੍ਰ $ੱ Qਔ Wਐ Eਆ Rਈ Tਊ Yਭ Uਙ Iਘ Oਧ Pਝ {ਢ }ਞ Aਓ Sਏ Dਅ Fਇ Gਉ Hਫ Jੜ Kਖ Lਥ :ਛ "ਠ
+Xਂ Cਣ Bੲ Nਲ਼ Mਸ਼ >।
+'''
+
+[Serbian]
+xkb = ["rs"]
+keys = '''
+-' =+ qљ wњ eе rр tт yз uу iи oо pп [ш ]ђ aа sс dд fф gг hх jј kк lл ;ч 'ћ \ж zѕ xџ cц vв
+bб nн mм /- @" ^& &/ *( () )= _? +* <; >: ?_
+'''
+
+[Sinhala]
+xkb = ["lk"]
+keys = '''
+qු wඅ eැ rර tඒ yහ uම iස oද pච [ඤ ]; a් sි dා fෙ gට hය jව kන lක ;ත '. z' xං cජ vඩ bඉ nබ mප
+,ල .ග #$ Qූ Wඋ Eෑ Rඍ Tඔ Yශ Uඹ Iෂ Oධ Pඡ {ඥ }: Aෟ Sී Dෘ Fෆ Gඨ Jළු Kණ Lඛ :ථ ", Z" Xඃ Cඣ Vඪ
+Bඊ Nභ Mඵ <ළ >ඝ
+'''
+
+[Tajik]
+xkb = ["tj"]
+keys = '''
+`ё -ғ =ӯ qй wқ eу rк tе yн uг iш oҳ pз [х ]ъ aф sҷ dв fа gп hр jо kл lд ;ж 'э zя xч cс vм
+bи nт mӣ ,б .ю /. @" #№ $; ^: &? |/ ?,
+'''
+
+[Tamil]
+xkb = ["tam"]
+keys = '''
+`ொ qௌ wை eா rீ tூ yப uஹ iக oத pஜ [ட ]ஞ aோ sே d் fி gு hப jர kக lத ;ச 'ட zெ cம vந bவ nல mஸ
+/ய ~ஒ ^த்ர &க்ஷ *ஷ்ர )௰ _ஃ Qஔ Wஐ Eஆ Rஈ Tஊ Uங Pச Aஓ Sஏ Dஅ Fஇ Gஉ Jற Zஎ Xௐ Cண Vன Bழ Nள Mஶ <ஷ
+>ஸ்ரீ
+'''
+
+[Tatar]
+xkb = ["tt"]
+keys = '''
+`һ qй wө eу rк tе yн uг iш oә pз [х ]ү aф sы dв fа gп hр jо kл lд ;ң 'э zя xч cс vм bи nт
+mҗ ,б .ю /. @" #№ $; ^: &? |/ ?,
+'''
+
+[Telugu]
+xkb = ["tel"]
+keys = '''
+`ొ =ృ qౌ wై eా rీ tూ yబ uహ iగ oద pజ [డ aో sే d్ fి gు hప jర kక lత ;చ 'ట zె xం cమ vన bవ nల
+mస /య ~ఒ #్ర %జ్ఞ ^త్ర &క్ష *శ్ర _ః +ఋ Qఔ Wఐ Eఆ Rఈ Tఊ Yభ Uఙ Iఘ Oధ Pఝ {ఢ }ఞ Aఓ Sఏ Dఅ Fఇ Gఉ
+Hఫ Jఱ Kఖ Lథ :ఛ "ఠ Zఎ Xఁ Cణ Nళ Mశ <ష
+'''
+
+[Thai]
+xkb = ["th"]
+keys = '''
+`_ 1ๅ 2/ 3- 4ภ 5ถ 6ุ 7ึ 8ค 9ต 0จ -ข =ช qๆ wไ eำ rพ tะ yั uี iร oน pย [บ ]ล aฟ sห dก fด gเ
+h้ j่ kา lส ;ว 'ง \ฃ zผ xป cแ vอ bิ nื mท ,ม .ใ /ฝ ~% !+ @๑ #๒ $๓ %๔ ^ู &฿ *๕ (๖ )๗ _๘ +๙
+Q๐ W" Eฎ Rฑ Tธ Yํ U๊ Iณ Oฯ Pญ {ฐ }, Aฤ Sฆ Dฏ Fโ Gฌ H็ J๋ Kษ Lศ :ซ ". |ฅ Z( X) Cฉ Vฮ Bฺ N์
+M? <ฒ >ฬ ?ฦ
+'''
+
+[Ukrainian]
+xkb = ["ua"]
+keys = '''
+`' qй wц eу rк tе yн uг iш oщ pз [х ]ї aф sі dв fа gп hр jо kл lд ;ж 'є zя xч cс vм bи nт
+mь ,б .ю /. ~₴ @" #№ $; ^: &? |/ ?,
+'''
+
+[Urdu]
+xkb = ["pk", "urd"]
+keys = '''
+qط wص eھ rد tٹ yپ uت iب oج pح [] ][ aم sو dر fن gل hہ jا kک lی ;؛ zق xف cے vس bش nغ mع ,،
+.۔ %٪ &ۖ *٭ () )( Qظ Wض Eذ Rڈ Tث Yّ Uۃ Iـ Oچ Pخ {} }{ Aژ Sز Dڑ Fں Gۂ Hء Jآ Kگ Lي Cۓ Bؤ Nئ
+<> >< ?؟
+'''
+
+[Uyghur]
+also = ["Uighur"]
+xkb = ["ug"]
+keys = '''
+qچ wۋ eې rر tت yي uۇ iڭ oو pپ [] ][ aھ sس dد fا gە hى jق kك lل ;؛ zز xش cغ vۈ bب nن mم ,،
+/ئ () )( {» }« Dژ Fف Gگ Hخ Jج Kۆ Lلا <> >< ?؟
+'''

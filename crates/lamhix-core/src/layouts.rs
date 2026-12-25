@@ -7,7 +7,18 @@
 //! they mean. [`fix`] turns whole text into what the other keyboard would have typed, both
 //! ways. The keyboards and words come from the language files (see `lang.rs`).
 
+use std::sync::RwLock;
+
+use crate::hangul;
 use crate::lang::Keyboard;
+
+/// The keyboards you have, as [`fix`] takes them, for searches.
+static INSTALLED: RwLock<String> = RwLock::new(String::new());
+
+/// Remember what the system says about the keyboards you have.
+pub fn set_installed(installed: &str) {
+    *INSTALLED.write().unwrap_or_else(|err| err.into_inner()) = installed.to_string();
+}
 
 /// Unify spellings that people type interchangeably: alef forms, taa marbuta, alef maqsura,
 /// and drop tatweel and short vowels.
@@ -42,7 +53,9 @@ pub fn query_variants(query: &str) -> Vec<String> {
     }
 
     if !query.is_ascii() {
-        for keyboard in &languages.keyboards {
+        let installed = INSTALLED.read().unwrap_or_else(|err| err.into_inner());
+        let yours = |k: &&Keyboard| !k.rare || k.place_in(&installed).is_some();
+        for keyboard in languages.keyboards.iter().filter(yours) {
             if let Some(spelled) = respell(query, &keyboard.keys)
                 && spelled != query
                 && !variants.contains(&spelled)
@@ -57,7 +70,7 @@ pub fn query_variants(query: &str) -> Vec<String> {
 /// Map every non-ASCII character of `text` through one layout; `None` if some character
 /// isn't on it (so a Russian query isn't half-read as Arabic).
 fn respell(text: &str, keys: &[(String, char)]) -> Option<String> {
-    let lower = text.to_lowercase();
+    let lower = hangul::split(&text.to_lowercase());
     let mut rest = lower.as_str();
     let mut out = String::with_capacity(lower.len());
     let mut used_layout = false;
@@ -71,7 +84,7 @@ fn respell(text: &str, keys: &[(String, char)]) -> Option<String> {
             .iter()
             .find(|(prefix, _)| rest.starts_with(prefix.as_str()))?;
         rest = &rest[prefix.len()..];
-        if prefix == LAM_ALEF && is_g_and_h(&out, next_key(rest, keys)) {
+        if prefix == LAM_ALEF && *key == 'b' && is_g_and_h(&out, next_key(rest, keys)) {
             out.push_str("gh");
         } else {
             out.push(key.to_ascii_lowercase());
@@ -122,6 +135,8 @@ fn is_g_and_h(before: &str, next: Option<char>) -> bool {
 /// `None` when nothing in it changes.
 pub fn fix(text: &str, installed: &str) -> Option<String> {
     let keyboards = &crate::lang::get().keyboards;
+    let original = text;
+    let text = &*hangul::split(text);
     let latin = text.chars().filter(char::is_ascii_alphabetic).count();
     // How much of the text each keyboard could have typed.
     let typed = |keyboard: &Keyboard| {
@@ -133,25 +148,26 @@ pub fn fix(text: &str, installed: &str) -> Option<String> {
             })
             .count()
     };
+    // Many share an alphabet, so the ones you have go first.
     let (count, other) = keyboards
         .iter()
         .map(|keyboard| (typed(keyboard), keyboard))
         .rev()
-        .max_by_key(|(count, _)| *count)?;
+        .max_by_key(|(count, k)| (*count > 0 && k.place_in(installed).is_some(), *count))?;
     let fixed = if count > latin {
         to_latin(text, &other.keys)
     } else if latin > 0 {
-        let installed = installed.to_lowercase();
         let yours = keyboards
             .iter()
-            .filter_map(|k| Some((installed.find(&k.language.to_lowercase())?, k)))
+            .filter_map(|k| Some((k.place_in(installed)?, k)))
             .min_by_key(|(at, _)| *at)
             .map(|(_, k)| k);
         from_latin(text, &yours.or(keyboards.first())?.keys)
     } else {
         return None;
     };
-    (fixed != text).then_some(fixed)
+    let fixed = hangul::join(&fixed);
+    (fixed != original).then_some(fixed)
 }
 
 /// The keys a US keyboard has under Shift, beside the letters.
@@ -212,7 +228,7 @@ fn to_latin(text: &str, keys: &[(String, char)]) -> String {
             continue;
         };
         rest = after;
-        if typed == LAM_ALEF && is_g_and_h(&out, next_key(rest, keys)) {
+        if typed == LAM_ALEF && key == 'b' && is_g_and_h(&out, next_key(rest, keys)) {
             out.push_str("gh");
         } else if first.is_uppercase() {
             out.push(shift(key));
@@ -304,6 +320,26 @@ mod tests {
         assert_eq!(fix(":bpym", "Russian").unwrap(), "Жизнь");
         assert_eq!(fix("Жизнь", "Russian").unwrap(), ":bpym");
         assert_eq!(fix("kalhmera", "Greek").unwrap(), "καλημερα");
+    }
+
+    #[test]
+    fn knows_many_keyboards() {
+        for (language, typed, meant) in [
+            ("Ukrainian", "ghbdsn", "привіт"),
+            ("Persian", "sghl", "سلام"),
+            ("Hindi", "vcmdls", "नमस्ते"),
+            ("Thai", "l;ylfu", "สวัสดี"),
+            ("Georgian", "gamarjoba", "გამარჯობა"),
+            ("Korean", "dkssudgktpdy", "안녕하세요"),
+        ] {
+            let had = format!("English {language}");
+            assert_eq!(fix(typed, &had).as_deref(), Some(meant), "{language}");
+            assert_eq!(fix(meant, &had).as_deref(), Some(typed), "{language} back");
+        }
+        // The names systems use beside ours.
+        assert_eq!(fix("kl", "Bangla").unwrap(), "কত");
+        // Without knowing yours, an alphabet of its own still says which it was.
+        assert_eq!(fix("초개ㅡㄷ", "").unwrap(), "chrome");
     }
 
     #[test]

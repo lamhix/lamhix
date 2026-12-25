@@ -147,6 +147,11 @@ $fixed = Fix-Text "hgsghl"
 Result "fix to Arabic" ($fixed -eq $salam) "hgsghl became $fixed"
 $fixed = Fix-Text $chrome
 Result "fix to English" ($fixed -eq "chrome") "became $fixed"
+# Keyboards that this computer doesn't have: Georgian, and Korean with its syllables.
+$fixed = Fix-Text (From-Codes 0x10D2, 0x10D0, 0x10DB, 0x10D0, 0x10E0, 0x10EF, 0x10DD, 0x10D1, 0x10D0)
+Result "fix from Georgian" ($fixed -eq "gamarjoba") "became $fixed"
+$fixed = Fix-Text (From-Codes 0xCD08, 0xAC1C, 0x3161, 0x3137)
+Result "fix from Korean" ($fixed -eq "chrome") "became $fixed"
 $files = [System.Windows.Forms.Clipboard]::GetFileDropList()
 Result "clipboard kept" ($files.Count -eq 1 -and $files[0] -eq $script:TestSettings) "the copied file is still there: $files"
 $clips = Get-Content "$env:APPDATA\lamhix-test\clipboard.json" -Raw -Encoding UTF8

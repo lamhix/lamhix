@@ -139,7 +139,7 @@ update it shows what is new.
 
 | Type | Get |
 |---|---|
-| `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on (Arabic, Russian, Greek) |
+| `ؤاقخةث`, `срщьу` | Chrome: what you typed with the wrong keyboard layout on ([37 languages](docs/languages.md), such as Arabic, Russian, Greek, Ukrainian, Persian, Hindi, Thai and Korean) |
 | `إعدادات`, `قفل`, `٣ × ٤` | Words in other languages for apps and commands, and their digits in maths (Arabic so far; [add yours](docs/languages.md)) |
 
 ### Keys
