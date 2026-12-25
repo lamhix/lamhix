@@ -31,6 +31,10 @@ if need be.
 | The hotkey | Yes | Yes | Yes | Yes, but Alt+Space is GNOME's own: pick another |
 | Pasting into other apps | With `xdotool` | Yes | Yes | It asks you once |
 | Clipboard history (once it is on) | Yes | Yes | Yes | Yes |
+| Switching to windows, workspaces | Yes; dwm goes to windows on the same tag | Yes | Yes | With an extension that Lamhix adds |
+| Moving windows | Yes; on dwm those that float | Yes, they float then | Yes | With the same extension |
+| Snippets as you type (`;sig`) | With `xdotool` | No | No | No |
+| Text from the screen | With Tesseract | With Tesseract, `slurp` and `grim` | With Tesseract | With Tesseract |
 
 Whatever Lamhix pastes is on the clipboard too, so Ctrl+V always works.
 
@@ -42,6 +46,27 @@ Alt+Space only if you installed its dictation.
 **Pasting on GNOME.** The first time, GNOME asks whether Lamhix may control the computer: turn
 on Allow Remote Interaction, then Share. Lamhix only ever presses Ctrl+V with it. If you say
 no, or your GNOME can't remember the answer, Lamhix copies and you press Ctrl+V.
+
+**Windows on GNOME.** On Wayland, GNOME shows windows only to its own extensions. Type `w` and
+a space in Lamhix and press Enter on **Allow Lamhix to see your windows**: it adds an extension
+to `~/.local/share/gnome-shell/extensions`, which GNOME takes in when you sign in the next
+time. Through it your own programs can see and move your windows, as they always can on X11;
+other users and other computers can't. `./install.sh --uninstall` removes it too.
+
+**Windows on tiling window managers.** `left half` and the others take the window out of the
+layout. In a workspace, windows that were in the layout go back into it, in the order the
+window manager gives them, and those that floated go to their place.
+
+**Windows on dwm.** Moving works for windows that float (Mod+Shift+Space). Going to a window on
+another tag needs dwm's patch `focusonnetactive`; without it dwm marks the tag in its bar.
+
+**Snippets as you type.** Wayland tells no app what is typed in the others, so there `;sig`
+works in Lamhix's own search box: type it, and Enter pastes the snippet.
+
+**Text from the screen.** [Tesseract](https://github.com/tesseract-ocr/tesseract) reads it on
+your computer. It is `tesseract-ocr` on Ubuntu, Debian and openSUSE, `tesseract` on Fedora, and
+`tesseract` with `tesseract-data-eng` on Arch. Each language is a package of its own, like
+`tesseract-ocr-ara` for Arabic; Lamhix uses those of your languages that are there.
 
 ## Other Wayland desktops
 

@@ -130,7 +130,7 @@ one line per change with its gist in bold:
 ## What's new
 
 - **Faster file search.** Results show while the index is still being built.
-- **Snippets in any app on Linux.** Type ;sig and it turns into your signature.
+- **Snippets by name.** Type ;sig and it turns into your signature.
 ```
 
 A release without a `## What's new` heading (only fixes) shows nothing.

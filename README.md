@@ -117,18 +117,18 @@ update it shows what is new.
 |---|---|
 | `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Linux, macOS, Windows) |
 | `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere) |
-| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer (macOS, Windows) |
+| `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
-| `;sig` in any app (macOS, Windows) | Turns into your snippet called sig as you type, no launcher needed |
+| `;sig` in any app | Turns into your snippet called sig as you type, no launcher needed (Linux with X11, macOS, Windows) |
 | `fix layout` (or `لغة غلط`), or its hotkey | Text you selected in any app, typed with the wrong layout on, turns into what you meant: `hgsghl` becomes السلام, and `ؤاقخةث` becomes chrome |
 
 ### Windows
 
 | Type | Get |
 |---|---|
-| `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place (macOS, Windows) |
-| `w `, `w report` | Switch to an [open window](#moving-and-switching-windows) (macOS, Windows) |
-| `left half`, `center third`, `نص يمين`, `تكبير` | [Move the window](#moving-and-switching-windows) you were in (macOS, Windows) |
+| `ws work`, `جلسة شغل` | Save the open windows as “work”, then bring them all back, each in its place |
+| `w `, `w report` | Switch to an [open window](#moving-and-switching-windows) |
+| `left half`, `center third`, `نص يمين`, `تكبير` | [Move the window](#moving-and-switching-windows) you were in |
 
 ### Your computer
 
@@ -170,11 +170,11 @@ Find it and press Ctrl+K (Cmd+K), or right-click it:
 - **Restart** quits it and opens it again.
 - **Force quit** ends it at once, for an app that hangs. Unsaved work is lost, so it asks
   for a second Enter.
-- **Uninstall…** starts its own uninstaller, or removes a Store app, after a second Enter.
+- **Uninstall…** (macOS, Windows) starts its own uninstaller, or removes a Store app, after a second Enter.
   On macOS it is **Move to Trash**. It isn't there for what belongs to the system, or when
   the app came without an uninstaller.
 
-Quitting is offered while the app runs. On Linux, `kill` and a name ends a program.
+Quitting is offered while the app runs.
 
 ## Settings
 
@@ -232,7 +232,10 @@ Give the ones you use a hotkey (Ctrl+K, **Set hotkey…**) and you don't need to
 **Switch to a window.** Type `w` and a space for a list of the open windows, then a part of
 the title or the app's name, and Enter brings it to the front.
 
-On macOS both need the Accessibility permission. Linux doesn't have them yet.
+On Linux, tiling window managers such as i3, sway and Hyprland make a window float when you
+move it, and GNOME needs a small extension first, which Lamhix offers to add:
+[what differs between desktops](docs/linux.md#what-differs-between-desktops). On macOS both
+need the Accessibility permission.
 
 ## Workspaces
 
