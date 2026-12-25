@@ -438,6 +438,12 @@ mod mac_display {
     }
 }
 
+/// Whether this is a Wayland desktop, which keeps more from apps than X11 does.
+pub fn on_wayland() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
+}
+
 /// A system notification, on its own thread so it never holds up the UI.
 pub fn notify(title: String, body: String) {
     std::thread::spawn(move || {
@@ -490,8 +496,7 @@ pub fn paste_keystroke() {
     mac_keys::paste();
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-        let (program, args): (&str, &[&str]) = if wayland {
+        let (program, args): (&str, &[&str]) = if on_wayland() {
             ("wtype", &["-M", "ctrl", "v", "-m", "ctrl"])
         } else {
             ("xdotool", &["key", "--clearmodifiers", "ctrl+v"])
@@ -516,7 +521,7 @@ pub fn copy_keystroke() {
 pub fn primary_selection() -> Option<String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let tools: &[(&str, &[&str])] = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let tools: &[(&str, &[&str])] = if on_wayland() {
             &[("wl-paste", &["--primary", "--no-newline"])]
         } else {
             &[

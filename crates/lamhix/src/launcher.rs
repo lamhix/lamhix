@@ -364,6 +364,25 @@ fn home_on(display: Option<DisplayId>, cx: &App) -> (Bounds<Pixels>, Option<Disp
     (bounds, id)
 }
 
+/// Set once the desktop turned out not to have the layer of [`kind`] (GNOME).
+#[cfg(all(unix, not(target_os = "macos")))]
+static NO_LAYERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the desktop takes the window for. On Wayland a layer above all windows, as other
+/// launchers have: an ordinary window gets a tile of the screen in sway and Hyprland.
+fn kind() -> WindowKind {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if native::on_wayland() && !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed) {
+        use gpui::layer_shell::{KeyboardInteractivity, LayerShellOptions};
+        return WindowKind::LayerShell(LayerShellOptions {
+            namespace: "lamhix".into(),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            ..Default::default()
+        });
+    }
+    WindowKind::PopUp
+}
+
 fn open(requested_at: Instant, show: bool, cx: &mut App) {
     let (bounds, _) = home_on(None, cx);
 
@@ -372,7 +391,7 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
         titlebar: None,
         focus: show,
         show,
-        kind: WindowKind::PopUp,
+        kind: kind(),
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
@@ -409,6 +428,11 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                             .update(cx, |_, window, _| crate::x11_keyboard::take(window))
                             .ok();
                     }
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                Err(err) if err.is::<gpui::layer_shell::LayerShellNotSupportedError>() => {
+                    NO_LAYERS.store(true, std::sync::atomic::Ordering::Relaxed);
+                    open(requested_at, show, cx);
                 }
                 Err(err) => log::error!("could not open launcher window: {err:#}"),
             }

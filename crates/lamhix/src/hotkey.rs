@@ -266,7 +266,7 @@ pub fn apply(cx: &mut App) {
 
 /// Whether hotkeys work here at all: Wayland leaves them to the desktop's own settings.
 pub fn supported() -> bool {
-    !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none()
+    !crate::native::on_wayland()
 }
 
 /// Whether the hotkey of the result `id` could not be registered.
