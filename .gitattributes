@@ -1,2 +1,6 @@
 # GitHub counts the languages of Lamhix itself, not those of its test scripts.
 scripts/test/** linguist-vendored
+# Linux and macOS run these, also from a copy made on Windows.
+*.sh text eol=lf
+*.desktop text eol=lf
+Dockerfile text eol=lf
