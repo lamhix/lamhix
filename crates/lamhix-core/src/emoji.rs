@@ -17,7 +17,11 @@ pub fn search(
 ) -> Option<Vec<Item>> {
     let words = query.trim_start().strip_prefix(PREFIX)?.trim();
     // ":قلب": a word in another language, as the English words of emoji names.
-    let words = crate::lang::get().emoji(words).unwrap_or(words);
+    let words = match crate::lang::get().emoji(words) {
+        // Unless it is a word of the English names too, such as "pan".
+        Some(english) if !(words.is_ascii() && is_english(words)) => english,
+        _ => words,
+    };
 
     let mut scored: Vec<(&'static emojis::Emoji, f32)> = emojis::iter()
         .filter_map(|emoji| {
@@ -46,6 +50,15 @@ pub fn search(
             .map(|(emoji, _)| item(emoji))
             .collect(),
     )
+}
+
+/// Whether the name or a shortcode of an emoji has this word.
+fn is_english(word: &str) -> bool {
+    let has = |text: &str| {
+        let mut parts = text.split(|c: char| !c.is_alphanumeric());
+        parts.any(|part| part.eq_ignore_ascii_case(word))
+    };
+    emojis::iter().any(|emoji| has(emoji.name()) || emoji.shortcodes().any(has))
 }
 
 fn item(emoji: &emojis::Emoji) -> Item {

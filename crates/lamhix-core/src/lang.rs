@@ -3,7 +3,7 @@
 //! English words in the code: nobody types another language's words by accident, so
 //! there is nothing to choose. How to add one: docs/languages.md.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -12,8 +12,23 @@ use serde::Deserialize;
 /// The languages Lamhix comes with, by file name.
 const BUILT_IN: &[(&str, &str)] = &[
     ("ar.toml", include_str!("../languages/ar.toml")),
+    ("de.toml", include_str!("../languages/de.toml")),
     ("el.toml", include_str!("../languages/el.toml")),
+    ("es.toml", include_str!("../languages/es.toml")),
+    ("fa.toml", include_str!("../languages/fa.toml")),
+    ("fr.toml", include_str!("../languages/fr.toml")),
+    ("hi.toml", include_str!("../languages/hi.toml")),
+    ("id.toml", include_str!("../languages/id.toml")),
+    ("it.toml", include_str!("../languages/it.toml")),
+    ("ja.toml", include_str!("../languages/ja.toml")),
+    ("ko.toml", include_str!("../languages/ko.toml")),
+    ("nl.toml", include_str!("../languages/nl.toml")),
+    ("pl.toml", include_str!("../languages/pl.toml")),
+    ("pt.toml", include_str!("../languages/pt.toml")),
     ("ru.toml", include_str!("../languages/ru.toml")),
+    ("tr.toml", include_str!("../languages/tr.toml")),
+    ("uk.toml", include_str!("../languages/uk.toml")),
+    ("zh.toml", include_str!("../languages/zh.toml")),
 ];
 const KEYBOARDS: &str = include_str!("../languages/keyboards.toml");
 
@@ -153,6 +168,8 @@ pub struct Languages {
     pub apps: Vec<(String, String)>,
     commands: HashMap<String, Vec<String>>,
     settings: HashMap<String, Vec<String>>,
+    /// Those of both that are several words.
+    phrases: HashSet<String>,
     /// Word to the English words of emoji names.
     emoji: HashMap<String, String>,
     /// Word to ISO code.
@@ -164,9 +181,73 @@ pub struct Languages {
     pub problems: Vec<String>,
 }
 
-/// Text as queries are compared: trimmed, lowercase, Arabic spellings unified.
+/// Text as queries are compared: trimmed, lowercase, without accents, Arabic spellings
+/// unified. "Écran" and "ecran" are the same.
 pub fn fold(text: &str) -> String {
-    crate::layouts::normalize_arabic(text.trim().to_lowercase().as_str())
+    let lower = text.trim().to_lowercase();
+    crate::layouts::normalize_arabic(&lower.chars().filter_map(plain).collect::<String>())
+}
+
+/// A lowercase letter as people type it in a hurry.
+fn plain(c: char) -> Option<char> {
+    Some(match c {
+        'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
+        'ğ' => 'g',
+        'ì'..='ï' | 'ī' | 'ı' => 'i',
+        'ł' => 'l',
+        'ñ' | 'ń' | 'ň' => 'n',
+        'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
+        'ř' => 'r',
+        'ś' | 'ş' | 'š' | 'ș' => 's',
+        'ť' | 'ț' => 't',
+        'ù'..='ü' | 'ū' | 'ů' | 'ű' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        'ё' => 'е',
+        'ά' => 'α',
+        'έ' => 'ε',
+        'ή' => 'η',
+        'ί' | 'ϊ' | 'ΐ' => 'ι',
+        'ό' => 'ο',
+        'ύ' | 'ϋ' | 'ΰ' => 'υ',
+        'ώ' => 'ω',
+        // Persian letters, as Arabic writes them.
+        'ی' => 'ي',
+        'ک' => 'ك',
+        '\u{200C}' | '\u{3000}' => ' ',
+        // Hindi's letters with a dot, in one piece.
+        '\u{0958}' => 'क',
+        '\u{0959}' => 'ख',
+        '\u{095A}' => 'ग',
+        '\u{095B}' => 'ज',
+        '\u{095C}' => 'ड',
+        '\u{095D}' => 'ढ',
+        '\u{095E}' => 'फ',
+        // Accents on their own.
+        '\u{0300}'..='\u{036F}' | '\u{093C}' => return None,
+        _ => c,
+    })
+}
+
+/// Whether `query` (folded) is on its way to `word`. One in the letters of English has to
+/// be typed in full, or four letters from its start: shorter ones are parts of English
+/// words and of the names of apps.
+pub fn begins(word: &str, query: &str) -> bool {
+    if !word.is_ascii() {
+        return !query.is_ascii();
+    }
+    if word == query {
+        return true;
+    }
+    let starts = |rest: &str| rest.starts_with(query);
+    query.len() >= 4
+        && (starts(word)
+            || word
+                .match_indices(' ')
+                .any(|(at, _)| starts(&word[at + 1..])))
 }
 
 /// The languages: the built-in files, then the user's folder. Read once.
@@ -285,7 +366,11 @@ impl Languages {
         ] {
             for (key, words) in from {
                 for word in words {
-                    push(map, key.clone(), fold(&word));
+                    let word = fold(&word);
+                    if word.contains(' ') {
+                        self.phrases.insert(word.clone());
+                    }
+                    push(map, key.clone(), word);
                 }
             }
         }
@@ -391,7 +476,9 @@ pub fn is_word(word: &str, english: &[&str], words: &[String]) -> bool {
 /// "clip cargo" → "cargo". `None` if the first word is another, or nothing follows it.
 pub fn after_word<'a>(text: &'a str, english: &[&str], words: &[String]) -> Option<&'a str> {
     let (first, rest) = text.trim_start().split_once(char::is_whitespace)?;
-    is_word(first, english, words).then_some(rest.trim_start())
+    // "Ordner suchen" is the name of a command, not a search for a folder called "suchen".
+    let found = is_word(first, english, words) && !get().phrases.contains(&fold(text));
+    found.then_some(rest.trim_start())
 }
 
 #[cfg(test)]
@@ -410,8 +497,8 @@ mod tests {
     fn built_in_files_all_load() {
         let languages = get();
         assert!(languages.problems.is_empty(), "{:?}", languages.problems);
+        assert_eq!(languages.names.len(), BUILT_IN.len());
         for name in ["Arabic", "Greek", "Russian"] {
-            assert!(languages.names.iter().any(|n| n == name), "{name}");
             assert!(
                 languages.keyboards.iter().any(|k| k.language == name),
                 "{name} keyboard"
@@ -522,7 +609,7 @@ mod tests {
             ("nameless.toml", "[commands]\n\"cmd:lock\" = [\"z\"]"),
         ]);
         assert_eq!(languages.names, ["Ok"]);
-        assert_eq!(languages.command("cmd:lock"), ["lås"]);
+        assert_eq!(languages.command("cmd:lock"), ["las"]);
         assert_eq!(languages.problems.len(), 3, "{:?}", languages.problems);
         assert!(languages.problems[0].starts_with("typo.toml"));
     }

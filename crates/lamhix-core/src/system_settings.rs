@@ -323,14 +323,16 @@ pub fn matching(
     frecency: &Frecency,
     now: u64,
 ) -> Vec<(Item, f32)> {
+    let folded = crate::lang::fold(query);
     PAGES
         .iter()
         .filter_map(|page| {
             let item = item(page)?;
-            let more = crate::lang::get().settings_page(page.title);
+            let more = crate::lang::get().settings_page(page.title).iter();
+            let more = more.filter(|word| crate::lang::begins(word, &folded));
             let texts = std::iter::once(page.title)
                 .chain(page.keywords.iter().copied())
-                .chain(more.iter().map(String::as_str));
+                .chain(more.map(String::as_str));
             let score = searcher.score(query, texts, &item.id, frecency, now)?;
             Some((item, score))
         })

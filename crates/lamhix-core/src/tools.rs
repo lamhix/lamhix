@@ -378,8 +378,7 @@ const CITIES: &[(&str, &str)] = &[
 ];
 
 fn time(query: &str) -> Vec<Item> {
-    let lower = crate::layouts::normalize_arabic(&query.to_lowercase());
-    let lower = lower.trim();
+    let lower = &*crate::lang::fold(query);
     let clock = text("◷");
 
     let words = &crate::lang::get().words;
@@ -442,6 +441,13 @@ fn time(query: &str) -> Vec<Item> {
         .chain(words.time_in.iter().map(String::as_str))
         .filter_map(|prefix| lower.strip_prefix(prefix))
         .chain(lower.strip_suffix(" time"))
+        // Others say it after the city: "東京の時間".
+        .chain(
+            words
+                .time_in
+                .iter()
+                .filter_map(|word| lower.strip_suffix(word.as_str())),
+        )
         .find(|city| zone_of(city).is_some());
     if let Some(city) = city
         && let Some(zone) = zone_of(city)

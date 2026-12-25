@@ -195,6 +195,8 @@ fn main() {
         ipc::serve(cx);
         cx.background_executor()
             .spawn(async {
+                // Read the languages now, not at the first letter you type.
+                lamhix_core::lang::get();
                 lamhix_core::layouts::set_installed(&native::keyboards_installed());
             })
             .detach();

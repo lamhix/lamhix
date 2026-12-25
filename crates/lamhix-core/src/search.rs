@@ -19,10 +19,7 @@ const EXACT: u32 = 40;
 
 /// The query in the ways that count as typing a whole name.
 fn whole(query: &str) -> [String; 2] {
-    [
-        query.to_lowercase(),
-        crate::layouts::normalize_arabic(query).to_lowercase(),
-    ]
+    [query.to_lowercase(), crate::lang::fold(query)]
 }
 
 fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
@@ -34,19 +31,50 @@ fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
     (frecency.score(id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP) + pin
 }
 
-fn patterns(query: &str) -> Vec<Pattern> {
-    let normalized = crate::layouts::normalize_arabic(query);
-    let normalized = (normalized != query).then_some(normalized);
-    std::iter::once(query.to_string())
+/// One way to read the query.
+struct Reading {
+    pattern: Pattern,
+    /// The most it can score.
+    most: u32,
+}
+
+impl Reading {
+    fn score(&self, text: Utf32Str, matcher: &mut Matcher) -> Option<u32> {
+        Some(self.pattern.score(text, matcher)?.min(self.most))
+    }
+}
+
+/// What was typed, plus what it means in another keyboard layout or another language.
+fn readings(query: &str, matcher: &mut Matcher) -> Vec<Reading> {
+    let parse = |text: &str| Pattern::parse(text, CaseMatching::Ignore, Normalization::Smart);
+    let folded = crate::lang::fold(query);
+    let normalized = (folded != query.to_lowercase()).then(|| folded.clone());
+    let mut readings: Vec<Reading> = std::iter::once(query.to_string())
         .chain(normalized)
         .chain(crate::layouts::query_variants(query))
-        .map(|q| Pattern::parse(&q, CaseMatching::Ignore, Normalization::Smart))
-        .collect()
+        .map(|q| Reading {
+            pattern: parse(&q),
+            most: u32::MAX,
+        })
+        .collect();
+    // "calcu" for "calculadora" counts as those five letters, not as all of "calculator".
+    let mut buf = Vec::new();
+    for (word, english) in crate::layouts::app_words(query) {
+        let typed = parse(&folded).score(Utf32Str::new(word, &mut buf), matcher);
+        readings.push(Reading {
+            pattern: parse(english),
+            // And a little less, so that an app really called that goes first.
+            most: typed.unwrap_or_default().saturating_sub(1),
+        });
+    }
+    readings
 }
 
 pub struct Searcher {
     matcher: Matcher,
     buf: Vec<char>,
+    /// The last query and its readings: a search asks for the same ones for every command.
+    read: (String, Vec<Reading>),
 }
 
 impl Default for Searcher {
@@ -54,11 +82,25 @@ impl Default for Searcher {
         Self {
             matcher: Matcher::new(Config::DEFAULT),
             buf: Vec::new(),
+            read: Default::default(),
         }
     }
 }
 
 impl Searcher {
+    /// Take the readings of `query`; give them back with [`Self::keep`].
+    fn take(&mut self, query: &str) -> Vec<Reading> {
+        let (last, readings) = std::mem::take(&mut self.read);
+        if last == query && !readings.is_empty() {
+            return readings;
+        }
+        self::readings(query, &mut self.matcher)
+    }
+
+    fn keep(&mut self, query: &str, readings: Vec<Reading>) {
+        self.read = (query.to_string(), readings);
+    }
+
     /// Indices into `apps`, best first. An empty query lists everything by frecency, then name.
     pub fn rank(
         &mut self,
@@ -91,14 +133,14 @@ impl Searcher {
                 .map(|(i, app)| (i, bonus(app)))
                 .collect()
         } else {
-            // What was typed, plus what it means in another keyboard layout or in Arabic.
-            let patterns = patterns(query);
+            let readings = self.take(query);
             let whole = whole(query);
-            apps.iter()
+            let scored = apps
+                .iter()
                 .enumerate()
                 .filter_map(|(i, app)| {
                     let haystack = Utf32Str::new(&app.name, &mut self.buf);
-                    patterns
+                    readings
                         .iter()
                         .filter_map(|p| p.score(haystack, &mut self.matcher))
                         .max()
@@ -110,7 +152,9 @@ impl Searcher {
                             (i, s as f32 + bonus(app))
                         })
                 })
-                .collect()
+                .collect();
+            self.keep(query, readings);
+            scored
         };
 
         // Equal scores: when searching, the shorter name is the tighter match; when
@@ -136,18 +180,21 @@ impl Searcher {
         query: &str,
         texts: impl IntoIterator<Item = (usize, &'a str)>,
     ) -> Vec<(usize, u32)> {
-        let patterns = patterns(query.trim());
-        texts
+        let query = query.trim();
+        let readings = self.take(query);
+        let scored = texts
             .into_iter()
             .filter_map(|(i, text)| {
                 let haystack = Utf32Str::new(text, &mut self.buf);
-                patterns
+                readings
                     .iter()
                     .filter_map(|p| p.score(haystack, &mut self.matcher))
                     .max()
                     .map(|score| (i, score))
             })
-            .collect()
+            .collect();
+        self.keep(query, readings);
+        scored
     }
 
     /// How well `query` matches any of `texts` (best one), plus the frecency bonus of `id`;
@@ -165,12 +212,12 @@ impl Searcher {
         if query.is_empty() {
             return Some(bonus);
         }
-        let patterns = patterns(query);
+        let readings = self.take(query);
         let exact = whole(query);
         let mut best = None;
         for text in texts {
             let haystack = Utf32Str::new(text, &mut self.buf);
-            let score = patterns
+            let score = readings
                 .iter()
                 .filter_map(|p| p.score(haystack, &mut self.matcher))
                 .max()
@@ -178,6 +225,7 @@ impl Searcher {
                 .map(|s| s + EXACT * u32::from(exact.contains(&text.to_lowercase())));
             best = best.max(score);
         }
+        self.keep(query, readings);
         best.map(|s| s as f32 + bonus)
     }
 
@@ -188,9 +236,10 @@ impl Searcher {
         if query.is_empty() {
             return Vec::new();
         }
+        let readings = self.take(query);
         let haystack = Utf32Str::new(name, &mut self.buf);
         let mut best: Option<(u32, Vec<u32>)> = None;
-        for pattern in patterns(query) {
+        for Reading { pattern, .. } in &readings {
             let mut indices = Vec::new();
             if let Some(score) = pattern.indices(haystack, &mut self.matcher, &mut indices)
                 && best.as_ref().is_none_or(|(top, _)| score > *top)
@@ -198,6 +247,7 @@ impl Searcher {
                 best = Some((score, indices));
             }
         }
+        self.keep(query, readings);
         let mut indices = best.map(|(_, indices)| indices).unwrap_or_default();
         indices.sort_unstable();
         indices.dedup();
@@ -235,6 +285,39 @@ mod tests {
 
     fn names(list: &[AppEntry], idx: &[usize]) -> Vec<String> {
         idx.iter().map(|&i| list[i].name.clone()).collect()
+    }
+
+    #[test]
+    fn finds_apps_by_their_names_in_other_languages() {
+        let list = apps(&[
+            "Calculator",
+            "Calculus Made Easy",
+            "Settings",
+            "Parallels Desktop",
+        ]);
+        let mut searcher = Searcher::default();
+        let mut first = |q: &str| {
+            let order = searcher.rank(q, &list, &Frecency::default(), 0);
+            order
+                .first()
+                .map(|i| list[*i].name.clone())
+                .unwrap_or_default()
+        };
+        for word in [
+            "calculadora",
+            "Rechner",
+            "hesap makinesi",
+            "计算器",
+            "電卓",
+            "계산기",
+        ] {
+            assert_eq!(first(word), "Calculator", "{word}");
+        }
+        assert_eq!(first("réglages"), "Settings");
+        assert_eq!(first("REGLAGES"), "Settings");
+        // The name of an app goes before a word that only begins like it.
+        assert_eq!(first("para"), "Parallels Desktop");
+        assert_eq!(first("calculu"), "Calculus Made Easy");
     }
 
     #[test]

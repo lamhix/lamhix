@@ -46,7 +46,8 @@ pub fn query_variants(query: &str) -> Vec<String> {
     let folded = crate::lang::fold(query);
     if folded.chars().count() >= 2 {
         for (word, english) in &languages.apps {
-            if word.starts_with(folded.as_str()) && !variants.contains(english) {
+            let latin = word.is_ascii();
+            if !latin && word.starts_with(folded.as_str()) && !variants.contains(english) {
                 variants.push(english.clone());
             }
         }
@@ -65,6 +66,16 @@ pub fn query_variants(query: &str) -> Vec<String> {
         }
     }
     variants
+}
+
+/// Words for apps in languages with the letters of English, that `query` begins, each with
+/// the English word it stands for: "calcu" → "calculadora", "calculator".
+pub fn app_words(query: &str) -> Vec<(&'static str, &'static str)> {
+    let folded = crate::lang::fold(query);
+    let apps = crate::lang::get().apps.iter();
+    apps.filter(|(word, _)| word.is_ascii() && crate::lang::begins(word, &folded))
+        .map(|(word, english)| (word.as_str(), english.as_str()))
+        .collect()
 }
 
 /// Map every non-ASCII character of `text` through one layout; `None` if some character

@@ -610,13 +610,15 @@ pub fn matching(
     now: u64,
     specs: &[&Spec],
 ) -> Vec<(Item, f32)> {
+    let folded = crate::lang::fold(query);
     specs
         .iter()
         .filter_map(|spec| {
-            let more = crate::lang::get().command(spec.id);
+            let more = crate::lang::get().command(spec.id).iter();
+            let more = more.filter(|word| crate::lang::begins(word, &folded));
             let texts = std::iter::once(spec.title)
                 .chain(spec.keywords.iter().copied())
-                .chain(more.iter().map(String::as_str));
+                .chain(more.map(String::as_str));
             let score = searcher.score(query, texts, spec.id, frecency, now)?;
             Some((item(spec), score))
         })

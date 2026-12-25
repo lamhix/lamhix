@@ -347,6 +347,153 @@ pub(crate) mod tests {
         assert_eq!(titles("متجر", &[])[0], "Extension Store");
     }
 
+    /// What the website shows of every language.
+    #[test]
+    fn every_language_does_the_basics() {
+        let wanted = [
+            ("bloquear", "Lock Screen"),
+            ("temporizador 10 minutos", "Start a 10:00 timer"),
+            ("teclado", "Keyboard"),
+            (":corazón", "Red heart"),
+            ("锁屏", "Lock Screen"),
+            ("计时器 10 分钟", "Start a 10:00 timer"),
+            ("键盘", "Keyboard"),
+            (":心", "Red heart"),
+            ("verrouiller", "Lock Screen"),
+            ("minuteur 10 min", "Start a 10:00 timer"),
+            ("clavier", "Keyboard"),
+            (":cœur", "Red heart"),
+            ("sperren", "Lock Screen"),
+            ("kurzzeitwecker 10 minuten", "Start a 10:00 timer"),
+            ("tastatur", "Keyboard"),
+            (":herz", "Red heart"),
+            ("قفل", "Lock Screen"),
+            ("مؤقت 10 دقيقة", "Start a 10:00 timer"),
+            ("لوحة المفاتيح", "Keyboard"),
+            (":قلب", "Red heart"),
+            ("bloquear", "Lock Screen"),
+            ("temporizador 10 minutos", "Start a 10:00 timer"),
+            ("teclado", "Keyboard"),
+            (":coração", "Red heart"),
+            ("ロック", "Lock Screen"),
+            ("タイマー 10 分", "Start a 10:00 timer"),
+            ("キーボード", "Keyboard"),
+            (":ハート", "Red heart"),
+            ("잠금", "Lock Screen"),
+            ("타이머 10 분", "Start a 10:00 timer"),
+            ("키보드", "Keyboard"),
+            (":하트", "Red heart"),
+            ("заблокировать", "Lock Screen"),
+            ("таймер 10 мин", "Start a 10:00 timer"),
+            ("клавиатура", "Keyboard"),
+            (":сердце", "Red heart"),
+            ("लॉक", "Lock Screen"),
+            ("टाइमर 10 मिनट", "Start a 10:00 timer"),
+            ("कीबोर्ड", "Keyboard"),
+            (":दिल", "Red heart"),
+            ("blocca", "Lock Screen"),
+            ("conto 10 minuti", "Start a 10:00 timer"),
+            ("tastiera", "Keyboard"),
+            (":cuore", "Red heart"),
+            ("kilitle", "Lock Screen"),
+            ("zamanlayıcı 10 dk", "Start a 10:00 timer"),
+            ("klavye", "Keyboard"),
+            (":kalp", "Red heart"),
+            ("kunci", "Lock Screen"),
+            ("pewaktu 10 menit", "Start a 10:00 timer"),
+            ("papan ketik", "Keyboard"),
+            (":hati", "Red heart"),
+            ("vergrendelen", "Lock Screen"),
+            ("kookwekker 10 minuten", "Start a 10:00 timer"),
+            ("toetsenbord", "Keyboard"),
+            (":hart", "Red heart"),
+            ("zablokuj", "Lock Screen"),
+            ("minutnik 10 minuty", "Start a 10:00 timer"),
+            ("klawiatura", "Keyboard"),
+            (":serce", "Red heart"),
+            ("заблокувати", "Lock Screen"),
+            ("таймер 10 хвилин", "Start a 10:00 timer"),
+            ("клавіатура", "Keyboard"),
+            (":серце", "Red heart"),
+            ("κλείδωμα", "Lock Screen"),
+            ("χρονόμετρο 10 λεπτά", "Start a 10:00 timer"),
+            ("πληκτρολόγιο", "Keyboard"),
+            (":καρδιά", "Red heart"),
+            ("قفل", "Lock Screen"),
+            ("تایمر 10 دقیقه", "Start a 10:00 timer"),
+            ("صفحه کلید", "Keyboard"),
+            (":قلب", "Red heart"),
+        ];
+        let wrong = wanted.iter().filter_map(|(query, title)| {
+            let first = titles(query, &[]).into_iter().next();
+            (first.as_deref() != Some(title)).then(|| format!("{query}: {first:?}"))
+        });
+        assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
+    }
+
+    /// Every word for a command, in every language, finds it among the first.
+    #[test]
+    fn every_command_is_found_by_its_words() {
+        use crate::commands::{COMMANDS, available, needs_device};
+        let mut wrong = Vec::new();
+        for spec in COMMANDS.iter().filter(|s| available(s) && !needs_device(s)) {
+            for word in crate::lang::get().command(spec.id) {
+                let found = titles(word, &[]);
+                if !found.iter().take(4).any(|title| title == spec.title) {
+                    wrong.push(format!("{word}: {found:?}"));
+                }
+            }
+        }
+        assert_eq!(wrong, [""; 0]);
+    }
+
+    #[test]
+    fn answers_in_many_languages() {
+        let apps = [app("Steam"), app("Vercel"), app("Links")];
+        for (query, title) in [
+            ("bloquear", "Lock Screen"),
+            ("verrouiller", "Lock Screen"),
+            ("sperren", "Lock Screen"),
+            ("锁屏", "Lock Screen"),
+            ("画面ロック", "Lock Screen"),
+            ("화면 잠금", "Lock Screen"),
+            ("заблокировать", "Lock Screen"),
+            ("redemarrer", "Restart"),
+            ("neu starten", "Restart"),
+            ("再起動", "Restart"),
+            ("yeniden baslat", "Restart"),
+            ("riavvia", "Restart"),
+            ("moitié gauche", "Left Half"),
+            ("linke halfte", "Left Half"),
+            ("notificaciones", "Notifications"),
+            ("蓝牙", "Bluetooth"),
+            ("temporizador 10 minutos", "Start a 10:00 timer"),
+            ("计时器 10分钟", "Start a 10:00 timer"),
+            ("タイマー 25分", "Start a 25:00 timer"),
+            ("minuteur 5 min", "Start a 5:00 timer"),
+            (":corazón", "Red heart"),
+            (":feuer", "Fire"),
+            (":猫", "Cat"),
+            // English stays as it was.
+            ("links", "Links"),
+            ("ver", "Vercel"),
+        ] {
+            assert_eq!(titles(query, &apps)[0], title, "{query}");
+        }
+        // Three letters are not a word of another language yet.
+        assert!(!titles("ver", &apps).contains(&"Lock Screen".to_string()));
+        let time = |query: &str| titles(query, &[])[0].contains(':');
+        for query in [
+            "hora en tokio",
+            "heure à Londres",
+            "东京时间",
+            "東京の時間",
+            "서울 시간",
+        ] {
+            assert!(time(query), "{query}");
+        }
+    }
+
     #[test]
     fn web_rows_go_first_when_asked_for_and_last_otherwise() {
         let apps = [app("YouTube Music")];
