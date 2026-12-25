@@ -33,8 +33,9 @@ workspaces and your own commands, in one box. Native on Windows, macOS and Linux
   can be pasted on the other, straight over your own network and encrypted.
 - **Goes where you go.** One file takes your settings, snippets, hotkeys, workspaces and
   scripts to another computer, also from Windows to a Mac.
-- **Yours to extend.** Any script becomes a command. Extensions talk to Lamhix over plain
-  JSON lines, so you can write one in Python, PowerShell, Node, Rust or anything else.
+- **Yours to extend.** A few lines of JavaScript make an extension, the same on every system
+  and kept away from your files, that others can add with one Enter. And any script on your
+  computer, in any language, becomes a command.
 - **Speaks your language.** Search typed with the wrong keyboard layout still on is
   understood (`срщьу` and `ؤاقخةث` both find Chrome), and words in other languages work
   next to English ones: `قفل` locks the screen. Each language is one plain file;
