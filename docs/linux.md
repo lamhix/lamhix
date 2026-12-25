@@ -63,6 +63,10 @@ another tag needs dwm's patch `focusonnetactive`; without it dwm marks the tag i
 **Snippets as you type.** Wayland tells no app what is typed in the others, so there `;sig`
 works in Lamhix's own search box: type it, and Enter pastes the snippet.
 
+**Copying on Wayland.** An app can copy there only while its window is open. For what Lamhix
+copies after it has closed (text from the screen, a text in another layout, what a script
+prints, a copy from your other computer) it needs `wl-clipboard`.
+
 **Text from the screen.** [Tesseract](https://github.com/tesseract-ocr/tesseract) reads it on
 your computer. It is `tesseract-ocr` on Ubuntu, Debian and openSUSE, `tesseract` on Fedora, and
 `tesseract` with `tesseract-data-eng` on Arch. Each language is a package of its own, like

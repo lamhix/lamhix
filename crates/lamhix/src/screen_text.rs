@@ -5,7 +5,7 @@
 //! its own way to pick a part of the screen, the one its screenshots use. Linux is in
 //! [`linux_screen`](crate::linux_screen).
 
-use gpui::{App, ClipboardItem};
+use gpui::App;
 
 use crate::native;
 
@@ -25,7 +25,7 @@ fn finish(read: anyhow::Result<String>, cx: &mut App) {
             if start.len() < text.len() {
                 start.push('…');
             }
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            native::copy_text(text, cx);
             native::notify("Text copied".into(), start);
         }
         Err(err) => {

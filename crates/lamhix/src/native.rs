@@ -630,6 +630,36 @@ pub fn restore_clipboard(saved: SavedClipboard, cx: &mut App) {
     }
 }
 
+/// Put text on the clipboard while Lamhix is closed. Wayland takes that only from the window
+/// with the keyboard, or from a clipboard tool.
+pub fn copy_text(text: String, cx: &mut App) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if on_wayland() {
+        match wl_copy(&text) {
+            Ok(()) => return,
+            Err(err) => log::warn!("wl-copy (of wl-clipboard) is needed to copy here: {err:#}"),
+        }
+    }
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn wl_copy(text: &str) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    // It stays behind to hand the text out, and holds what it has open.
+    let mut tool = Command::new("wl-copy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut input) = tool.stdin.take() {
+        input.write_all(text.as_bytes())?;
+    }
+    anyhow::ensure!(tool.wait()?.success(), "it failed");
+    Ok(())
+}
+
 /// A picture of a display: BGRA, from the top.
 #[cfg(target_os = "windows")]
 pub struct Picture {

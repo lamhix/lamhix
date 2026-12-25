@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use gpui::{App, AsyncApp, ClipboardItem, Global};
+use gpui::{App, AsyncApp, Global};
 
 use crate::{clipboard_watch, native};
 
@@ -53,7 +53,7 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
     };
     if let Ok(fixed) = &result {
         log::info!("fix layout: {} characters", fixed.chars().count());
-        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(fixed.clone())));
+        cx.update(|cx| native::copy_text(fixed.clone(), cx));
         native::paste_keystroke();
         // The app reads the clipboard when it gets to the key press.
         pause(cx, 300).await;

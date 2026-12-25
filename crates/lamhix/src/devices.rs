@@ -540,7 +540,7 @@ impl Content {
         };
         clipboard_watch::is_own(&clip, Own::FromDevice, cx);
         match self {
-            Self::Text(text) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(text)),
+            Self::Text(text) => native::copy_text(text, cx),
             Self::Image(_, ready) => clip_images::copy(ready, cx),
             Self::Files(files) => native::write_files(&files, cx),
         }

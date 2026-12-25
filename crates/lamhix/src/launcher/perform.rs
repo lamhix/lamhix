@@ -660,12 +660,12 @@ fn run_script_hidden(run: lamhix_core::script_commands::Run, cx: &mut App) {
         log::info!("script {} finished", run.title);
         match run.output {
             Output::Copy if !text.is_empty() => {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())));
+                cx.update(|cx| native::copy_text(text.clone(), cx));
                 let preview: String = text.chars().take(120).collect();
                 crate::script_runner::notify(format!("Copied: {}", run.title), preview);
             }
             Output::Paste if !text.is_empty() => {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+                cx.update(|cx| native::copy_text(text, cx));
                 keys_released(cx).await;
                 native::paste_keystroke();
             }
