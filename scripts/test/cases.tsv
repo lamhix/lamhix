@@ -30,7 +30,7 @@ lang-de	linke hälfte	Left Half command	Left Half
 lang-zh	锁屏	Lock Screen first (do not press Enter)	Lock Screen
 lang-ja	設定	The system's settings and Lamhix's	
 lang-ko	타이머 10분	Start a 10:00 timer (do not press Enter)	10:00
-lang-ru	блокнот	Notepad, or another app for text, if it is installed	
+lang-ru	блокнот	Notepad, TextEdit on a Mac, or the text editor of GNOME	
 shekel	100 usd to shekel	The amount in ILS	ILS
 web-prefix	yt rust	"Search YouTube for rust" first	YouTube
 web-address	github.com	Open github.com first	github.com

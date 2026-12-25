@@ -473,7 +473,7 @@ pub const COMMANDS: &[Spec] = &[
         id: "mode:projects",
         title: "Recent Projects",
         subtitle: "Folders opened in VS Code or Zed. Or type p and a space",
-        keywords: &["projects", "recent projects", "code", "vscode", "zed"],
+        keywords: &["projects", "recent projects", "open project"],
         glyph: "{ }",
         target: Target::Mode(crate::projects::PREFIX),
         confirm: false,

@@ -451,6 +451,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_app_comes_before_the_commands_about_it() {
+        let apps = [
+            app("Visual Studio Code"),
+            app("Zed"),
+            app("TextEdit"),
+            app("Activity Monitor"),
+        ];
+        for (query, title) in [
+            ("vsc", "Visual Studio Code"),
+            ("code", "Visual Studio Code"),
+            ("zed", "Zed"),
+            ("блокнот", "TextEdit"),
+            ("notepad", "TextEdit"),
+            ("projects", "Recent Projects"),
+        ] {
+            assert_eq!(titles(query, &apps)[0], title, "{query}");
+        }
+        // Lamhix ends programs too, and the system's own app for it comes right after.
+        assert_eq!(titles("task manager", &apps)[1], "Activity Monitor");
+    }
+
+    #[test]
     fn answers_in_many_languages() {
         let apps = [app("Steam"), app("Vercel"), app("Links")];
         for (query, title) in [

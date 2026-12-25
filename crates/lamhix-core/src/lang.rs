@@ -9,6 +9,15 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+/// Apps of Windows, and what macOS and Linux have in their place: a word for the first finds
+/// the second too.
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("notepad", "textedit"),
+    ("notepad", "text editor"),
+    ("task manager", "activity monitor"),
+    ("task manager", "system monitor"),
+];
+
 /// The languages Lamhix comes with, by file name.
 const BUILT_IN: &[(&str, &str)] = &[
     ("ar.toml", include_str!("../languages/ar.toml")),
@@ -356,10 +365,22 @@ impl Languages {
         }
         for (english, words) in file.apps {
             let english = english.trim().to_lowercase();
+            let elsewhere = ELSEWHERE.iter().filter(|(app, _)| *app == english);
+            let elsewhere: Vec<&str> = elsewhere.map(|(_, name)| *name).collect();
+            let mut add = |word: &str, name: &str| {
+                let pair = (word.to_string(), name.to_string());
+                if !word.is_empty() && !self.apps.contains(&pair) {
+                    self.apps.push(pair);
+                }
+            };
+            for name in &elsewhere {
+                add(&english, name);
+            }
             for word in words {
                 let word = fold(&word);
-                if !word.is_empty() && !self.apps.contains(&(word.clone(), english.clone())) {
-                    self.apps.push((word, english.clone()));
+                add(&word, &english);
+                for name in &elsewhere {
+                    add(&word, name);
                 }
             }
         }
@@ -618,6 +639,18 @@ mod tests {
             [("calculadora".into(), "calculator".into())]
         );
         assert!(is_word("Temporizador", &["timer"], &languages.words.timer));
+    }
+
+    #[test]
+    fn a_word_finds_what_another_system_has_in_its_place() {
+        let languages = parse(&[(
+            "ru.toml",
+            "name = \"Russian\"\n[apps]\nnotepad = [\"блокнот\"]",
+        )]);
+        for word in ["блокнот", "notepad"] {
+            let pair = (word.to_string(), "textedit".to_string());
+            assert!(languages.apps.contains(&pair), "{word}");
+        }
     }
 
     #[test]
