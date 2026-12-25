@@ -111,7 +111,12 @@ done <<<"$distributions"
 case " ${pairs[*]} " in *"/hyprland "*) prepare_vm ;; esac
 wait
 for pair in "${pairs[@]}"; do
-    [ "${pair#*/}" = hyprland ] || docker image inspect "lamhix-test:${pair%/*}" >/dev/null 2>&1 || continue
+    if [ "${pair#*/}" != hyprland ] && ! docker image inspect "lamhix-test:${pair%/*}" >/dev/null 2>&1; then
+        # Not the results of an earlier run.
+        rm -rf "$out/${pair/\//-}"; mkdir -p "$out/${pair/\//-}"
+        echo "FAIL  desktop                can't be prepared, see ${pair%/*}.log" >"$out/${pair/\//-}/checks.txt"
+        continue
+    fi
     a_few_at_a_time
     try "${pair%/*}" "${pair#*/}" &
 done
