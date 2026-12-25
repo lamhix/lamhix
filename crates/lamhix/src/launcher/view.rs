@@ -269,6 +269,12 @@ impl Render for Launcher {
             .bg(rgba(theme::get().panel))
             .text_color(rgb(theme::get().text))
             .text_sm();
+        #[cfg(target_os = "linux")]
+        let root = {
+            let mut root = root;
+            crate::emoji_font::apply(root.text_style());
+            root
+        };
         let root = match (&self.intro, &self.settings) {
             (Some((intro, _)), _) => root.child(intro.clone()),
             (None, Some((settings, _))) => root.child(settings.clone()),

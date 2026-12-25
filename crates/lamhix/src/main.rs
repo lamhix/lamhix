@@ -22,6 +22,8 @@ mod clip_images;
 mod clipboard_watch;
 mod config;
 mod devices;
+#[cfg(target_os = "linux")]
+mod emoji_font;
 mod expander;
 mod file_index;
 mod fix_layout;
@@ -152,6 +154,8 @@ fn main() {
         settings_view::bind_keys(cx);
         welcome_view::bind_keys(cx);
         config::init(cx);
+        #[cfg(target_os = "linux")]
+        emoji_font::init(cx);
         theme::apply(cx);
         catalog::init(cx);
         let settings = config::get(cx).clone();
