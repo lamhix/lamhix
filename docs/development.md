@@ -113,6 +113,18 @@ is `crates/lamhix-core/src/update.pub`, built into Lamhix.
 - The files and signatures are [minisign](https://jedisct1.github.io/minisign/)'s, so its
   own program can check a download too.
 
+macOS releases are signed with a certificate of our own besides. macOS remembers what
+somebody allowed (folders, Accessibility) by the certificate, so with the same one in every
+release it doesn't ask again after an update. It is not Apple's: the first open of a
+download still needs **Open Anyway**.
+
+- **Make it once**, on a Mac: `packaging/macos/signing.sh --release` gives it to GitHub, as
+  the secrets `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PASSWORD`, and keeps a copy in
+  `~/.lamhix-signing/macos-release.p12`. Commit `packaging/macos/release.crt`, its public
+  part: a release signed with anything else then fails to build.
+- **Keep that copy and its password in a safe place.** With another certificate, macOS asks
+  everybody once more. It is good until 2046.
+
 Without Actions (no minutes left, for one), each file is built on its own system:
 `packaging/macos/build.sh` makes the disk image on a Mac, and the steps for Windows and
 Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, sign it
@@ -124,7 +136,8 @@ systems should be there: an installed copy only updates to a file made for its s
 Applications, to try the newest code there without a release. Run
 `packaging/macos/signing.sh` once before it: it makes a certificate for that Mac, so macOS
 sees every build as the same app. Without it, each build asks again for the Desktop,
-Documents and Downloads folders (the file search looks in them) and for Accessibility.
+Documents and Downloads folders (the file search looks in them) and for Accessibility. The
+Mac that has the certificate of the releases needs no other.
 
 After an update, Lamhix shows the "What's new" part of the notes, so write them like this,
 one line per change with its gist in bold:
@@ -175,6 +188,6 @@ signs lists only, never Lamhix itself; its public part is `crates/lamhix-core/sr
 - Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
   The window is a layer surface there, which tiling desktops leave where it is; GNOME has
   none, so it is an ordinary window on it. [Lamhix on Linux](linux.md) says what else differs.
-- The macOS release is signed ad hoc, not notarized: each update is a new identity to macOS,
-  which then asks for the folders again, and maybe for Accessibility: remove Lamhix there and
-  add it back.
+- The macOS release isn't notarized. Up to 0.1.1 it had no certificate either, so the update
+  from one of those makes macOS ask for the folders once more, and maybe for Accessibility:
+  remove Lamhix there and add it back.

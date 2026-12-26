@@ -45,18 +45,36 @@ sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plis
 cp assets/lamhix.icns LICENSE "$app/Contents/Resources/"
 # What the libraries ask to go along with every copy that is given away.
 $install || cargo run -q -p licenses --locked -- "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
-# With a certificate of this Mac (signing.sh), a new build is the same app to macOS and what
-# you allowed stays allowed. Releases don't use it: it means nothing on another Mac.
-certificate="Lamhix Local Signing"
+# With a certificate (signing.sh), a new build is the same app to macOS and what you allowed
+# stays allowed. That of the releases is on GitHub and the Mac that made it. The one for a
+# single Mac is no use in a release.
+certificates=("Lamhix Release Signing")
+$install && certificates+=("Lamhix Local Signing")
 signed=false
-if $install && security find-certificate -c "$certificate" >/dev/null 2>&1; then
+for certificate in "${certificates[@]}"; do
+  security find-certificate -c "$certificate" >/dev/null 2>&1 || continue
   if codesign --force --deep --sign "$certificate" "$app"; then
     signed=true
-  else
-    echo "Could not sign with \"$certificate\"; signing without a certificate."
+    break
   fi
-fi
+  echo "Could not sign with \"$certificate\"."
+done
 $signed || codesign --force --deep --sign - "$app"
+# macOS knows the releases by the fingerprint of their certificate.
+if ! $install && [ -e packaging/macos/release.crt ]; then
+  fingerprint=$(/usr/bin/openssl x509 -in packaging/macos/release.crt -noout -fingerprint -sha1 |
+    sed 's/.*=//; s/://g' | tr A-F a-f)
+  known_by=$(codesign -d -r- "$app" 2>/dev/null)
+  case "$known_by" in
+    *"$fingerprint"*) echo "Signed with the certificate of the releases." ;;
+    *)
+      echo "Not signed with the certificate of the releases (packaging/macos/release.crt):" >&2
+      echo "after an update to this, macOS would ask everybody for everything again." >&2
+      # A release must have it. For a disk image of your own it doesn't matter.
+      [ -z "${LAMHIX_RELEASE:-}" ] || exit 1
+      ;;
+  esac
+fi
 
 if $install; then
   apps=/Applications
