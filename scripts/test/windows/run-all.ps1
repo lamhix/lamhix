@@ -53,6 +53,10 @@ if (-not $SkipInteractive) {
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
     Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
+    # Without Inno Setup there is no installer to build.
+    if ($env:ISCC -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6") -or (Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6")) {
+        Step "installer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-installer.ps1" -Out $out }
+    }
 }
 
 $report = @("# Lamhix test report", "",

@@ -70,6 +70,7 @@ itself.
 | `windows/run-screentext.ps1` | Text from the screen |
 | `windows/run-expand.ps1` | Snippet keywords typed in another window |
 | `windows/run-apps.ps1` | Quit, restart, force quit and uninstall, on an app it makes |
+| `windows/run-installer.ps1` | The installer: its pages, an update while Lamhix runs, and uninstalling. Needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) |
 
 ## Writing key-press checks
 
