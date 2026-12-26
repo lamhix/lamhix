@@ -30,3 +30,4 @@ two-keys	all	{key}+K on an app, Set hotkey, press Ctrl+Alt+O (Control+Option+O o
 app-actions	all	Open an app, find it in Lamhix, {key}+K, Quit completely. Then Restart on it.	It ends completely; Restart opens it again. With unsaved work it asks first.
 editor-folders	all	Type "p" and a space (with VS Code or Zed).	The folders you opened there; Enter opens one in that editor.
 new-hotkey	all	In the settings, change the hotkey that opens Lamhix. Change it back after. (Not on Wayland.)	The new one works at once from another app, and the old one no longer does.
+disk-image	mac	Run packaging/macos/disk-image.sh and then: open target/lamhix.dmg. Look at it in light and in dark mode.	A green window: Lamhix, a row of balls and Applications, with their names readable, and below it three steps in a dark part that ends with the window.
