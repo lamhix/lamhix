@@ -152,6 +152,9 @@ try {
     $null = $setup.Handle
     $setup.WaitForExit(60000) | Out-Null
     Result "not at login" ((Test-Path $exe) -and -not (Login-Command)) "when that is not ticked"
+    # winget installs this way: it is no update, so the tour comes.
+    $first = Wait-For { $now = @(Running); $now.Count -eq 1 -and $now[0].CommandLine -match "--hidden" -and $now[0].CommandLine -notmatch "--updated" }
+    Result "a silent first install" $first "$(@(Running).CommandLine)"
     Start-Process $exe "autostart", "on" -Wait -WindowStyle Hidden
     $on = Login-Command
     Start-Process "$app\unins000.exe" $quiet -Wait

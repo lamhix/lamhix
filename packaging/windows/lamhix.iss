@@ -61,7 +61,9 @@ Root: HKCU; Subkey: "Software\Classes\lamhix\shell\open\command"; ValueType: str
 [Run]
 Filename: "{app}\lamhix.exe"; Description: "Open Lamhix now (then press Alt+Space any time)"; Flags: nowait postinstall skipifsilent
 ; Lamhix updating itself runs this installer silently: start the new version again.
-Filename: "{app}\lamhix.exe"; Parameters: "--hidden --updated"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\lamhix.exe"; Parameters: "--hidden --updated"; Flags: nowait; Check: IsUpdate
+; winget installs silently too. The first time that is no update: it opens with the tour.
+Filename: "{app}\lamhix.exe"; Parameters: "--hidden"; Flags: nowait; Check: IsSilentInstall
 
 [UninstallDelete]
 ; Also when it was there before the first install.
@@ -81,6 +83,11 @@ end;
 function IsUpdate: Boolean;
 begin
   Result := Installed and WizardSilent;
+end;
+
+function IsSilentInstall: Boolean;
+begin
+  Result := WizardSilent and not Installed;
 end;
 
 // Close Lamhix before its files go. Windows holds on to the program for a moment after it
