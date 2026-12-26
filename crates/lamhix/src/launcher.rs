@@ -201,7 +201,6 @@ fn sources<'a>(
     results::Sources {
         search_engine: &settings.search_engine,
         translate_to: &settings.translate_to,
-        theme: &settings.theme,
         clips: crate::clipboard_watch::clips(cx),
         paired: crate::devices::any_paired(cx),
         windows,
@@ -385,15 +384,12 @@ fn kind() -> WindowKind {
     WindowKind::PopUp
 }
 
-/// Take in what changed while the launcher was closed: settings.toml, scripts, extensions,
-/// themes and the paired computers.
+/// Take in what changed while the launcher was closed: settings.toml, scripts, extensions
+/// and the paired computers.
 fn look_again(cx: &mut App) {
     crate::config::reload_if_changed(cx);
     crate::script_runner::reload_if_changed(cx);
     crate::plugin_host::reload_if_changed(cx);
-    if theme::apply(cx) {
-        cx.refresh_windows();
-    }
     crate::devices::wake(cx);
 }
 

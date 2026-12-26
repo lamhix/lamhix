@@ -8,7 +8,6 @@ Thank you! There are many ways to help, and most of them need no Rust.
 | Report a security problem | [SECURITY.md](SECURITY.md), not a public issue |
 | Make an extension for the store | [lamhix/extensions](https://github.com/lamhix/extensions#add-yours) |
 | Add words in your language, or a keyboard | [docs/languages.md](docs/languages.md): one file, no Rust |
-| Add a theme | [docs/themes.md](docs/themes.md): one file with a few colours |
 | Fix something or add a feature | Read on |
 
 ## Before you write code

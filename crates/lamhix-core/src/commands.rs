@@ -24,7 +24,6 @@ pub enum Command {
     OpenScriptsFolder,
     /// Open the extensions folder (made with an example the first time).
     OpenExtensionsFolder,
-    OpenThemesFolder,
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
@@ -520,31 +519,6 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["extensions", "plugins", "install extension"],
         glyph: "◆",
         target: Target::Run(Command::OpenExtensionsFolder),
-        confirm: false,
-    },
-    Spec {
-        id: "mode:themes",
-        title: "Change Theme",
-        subtitle: "Nord, Dracula, Gruvbox and more, or your own. Or type theme and a space",
-        keywords: &[
-            "theme",
-            "themes",
-            "colors",
-            "colours",
-            "color scheme",
-            "skin",
-        ],
-        glyph: "◑",
-        target: Target::Mode(crate::themes::PREFIX),
-        confirm: false,
-    },
-    Spec {
-        id: "cmd:themes",
-        title: "Open Themes Folder",
-        subtitle: "Each file in it is a theme",
-        keywords: &["themes", "theme", "color scheme"],
-        glyph: "◑",
-        target: Target::Run(Command::OpenThemesFolder),
         confirm: false,
     },
     Spec {

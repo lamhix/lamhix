@@ -54,7 +54,7 @@ fn color(query: &str) -> Vec<Item> {
 }
 
 /// `#rgb`, `#rrggbb`, `rgb(r, g, b)` or `hsl(h, s%, l%)` as 0xRRGGBB.
-pub(crate) fn parse_color(text: &str) -> Option<u32> {
+fn parse_color(text: &str) -> Option<u32> {
     let text = text.trim().to_lowercase();
     if let Some(hex) = text.strip_prefix('#') {
         if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {

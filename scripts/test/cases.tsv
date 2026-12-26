@@ -74,8 +74,6 @@ port	port 1	Ports chip; programs listening on ports starting with 1
 extension	hi Sam	The example extension (from target/extensions/hello) greets: "Hello, Sam!", then "Say it louder"	Hello, Sam!
 store	store weath	Weather, with the sites it goes to and "Get" on the right	Weather
 store-hint	weather amman	"Get Weather" is offered (nothing is installed in a test run)	Get Weather
-themes	theme nord	Nord with its colours in the icon, and "use" for Enter	Nord
-themes-ar	ثيمات	Change Theme first	Change Theme
 extension-entry	hel	The Hello extension among the results (Enter types hi and a space)	
 workspace	ws play	Save these windows as “play”, with the apps that are open under it	Save these windows as
 workspace-ar	جلسة شغل	The same in Arabic: save as “شغل”	Save these windows as

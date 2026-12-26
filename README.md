@@ -13,7 +13,7 @@ workspaces and your own commands, in one box. Native on Linux, macOS and Windows
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
 ![Linux, macOS, Windows](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-444)
 
-[Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Themes](docs/themes.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
+[Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
 
 <img src="docs/screenshots/emoji.png" width="640" alt="Lamhix searching for heart emoji">
 
@@ -148,7 +148,6 @@ update it shows what is new.
 | `kill chrome`, `port 3000` | End a program, or whatever listens on a port |
 | `lock`, `sleep`, `restart`, `قفل`, `إطفاء` | System commands (the risky ones ask for a second Enter) |
 | `volume up`, `mute`, `dark mode`, `الوضع الليلي` | Sound and light / dark appearance |
-| `theme nord`, `ثيمات` | Lamhix in [other colours](docs/themes.md) |
 
 ### Other languages
 
@@ -191,8 +190,8 @@ Quitting is offered while the app runs.
 ## Settings
 
 The gear at the right of the search field opens them inside the launcher: the hotkey, start
-at login, web search engine, the theme, an accent colour, clipboard history,
-snippets, quicklinks and extensions. Every change applies at once.
+at login, web search engine, light or dark theme or the system's, an accent colour,
+clipboard history, snippets, quicklinks and extensions. Every change applies at once.
 
 All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
@@ -209,10 +208,6 @@ Settings > Hotkeys lists them all.
 
 ## Make it yours
 
-- **Themes:** type `theme` and a space for Catppuccin, Dracula, Everforest, Gruvbox, Nord,
-  Rosé Pine, Solarized and Tokyo Night, light or dark as your system is. A file with three
-  colours makes your own, and themes of the Zed editor work too. See
-  [Themes](docs/themes.md).
 - **Script commands:** any script (PowerShell, Python, shell, Node…) in Lamhix's `scripts`
   folder becomes a command. Type `scripts` to open the folder. See
   [Script commands](docs/script-commands.md).
@@ -321,7 +316,7 @@ that do this, `snow` and `spake2`, have had no formal audit.
 ## On another computer
 
 Type `export settings` (or `نقل الإعدادات`) and save the file: your settings, snippets,
-quicklinks, workspaces, hotkeys, pins, themes, scripts and extensions are in it, and your clipboard
+quicklinks, workspaces, hotkeys, pins, scripts and extensions are in it, and your clipboard
 history is not. On the other computer type `import settings`, pick the file, look at what is in it and
 press Enter. It works between Linux, macOS and Windows: apps are found again by their name.
 What that computer already had and the file doesn't stays, and what was replaced is kept in

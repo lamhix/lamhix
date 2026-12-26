@@ -119,11 +119,9 @@ fn engines() -> Vec<(String, String)> {
 }
 
 fn themes() -> Vec<(String, String)> {
-    let themes = crate::themes::get();
     THEMES
         .iter()
         .map(|(v, l)| (v.to_string(), l.to_string()))
-        .chain(themes.list.iter().map(|t| (t.id.clone(), t.name.clone())))
         .collect()
 }
 
@@ -134,7 +132,7 @@ fn accents() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Theme choices that are no files (see [`crate::themes`] for those): (value, label).
+/// Theme choices: (value, label).
 pub const THEMES: &[(&str, &str)] = &[("system", "System"), ("dark", "Dark"), ("light", "Light")];
 
 /// Accent colours: (value, label). The app has a palette for each.
@@ -189,8 +187,7 @@ pub const FIELDS: &[Field] = &[
         section: Section::General,
         key: "theme",
         label: "Theme",
-        help: "System is light or dark, as your system is. Type theme and a space in the \
-               search to add your own.",
+        help: "Light or dark. System follows the system's setting as it changes.",
         kind: Kind::Choice {
             options: themes,
             default: "system",
@@ -200,8 +197,7 @@ pub const FIELDS: &[Field] = &[
         section: Section::General,
         key: "accent",
         label: "Accent colour",
-        help: "The colour of the selected row, the cursor and the logo with System, Dark \
-               and Light. The other themes have their own.",
+        help: "The colour of the selected row, the cursor and the logo.",
         kind: Kind::Choice {
             options: accents,
             default: "olive",
