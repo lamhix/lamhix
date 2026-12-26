@@ -48,8 +48,11 @@ Source: "..\..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userprograms}\Lamhix"; Filename: "{app}\lamhix.exe"
 
 [Registry]
-; The same value Lamhix's own "Start at login" switch writes, so the two agree.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lamhix"; ValueData: """{app}\lamhix.exe"" --hidden"; Flags: uninsdeletevalue; Tasks: autostart
+; The same value Lamhix's own "Start at login" switch writes, so the two agree. An update
+; leaves the switch as you set it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lamhix"; ValueData: """{app}\lamhix.exe"" --hidden"; Tasks: autostart; Check: not IsUpdate
+; Uninstalling takes it away, whichever of the two wrote it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Lamhix"; Flags: uninsdeletevalue
 ; The Install buttons of the extension store open lamhix:// links.
 Root: HKCU; Subkey: "Software\Classes\lamhix"; ValueType: string; ValueData: "URL:Lamhix"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\lamhix"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
@@ -62,3 +65,19 @@ Filename: "{app}\lamhix.exe"; Parameters: "--hidden --updated"; Flags: nowait; C
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM lamhix.exe /F"; Flags: runhidden; RunOnceId: "StopLamhix"
+
+[Code]
+var
+  Installed: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  Installed := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F0B8E-3D52-4A7B-9E61-2B8F4C7D9A15}_is1');
+  Result := True;
+end;
+
+// Lamhix updating itself: no pages, over the version that is there.
+function IsUpdate: Boolean;
+begin
+  Result := Installed and WizardSilent;
+end;
