@@ -341,6 +341,40 @@ mod tests {
     }
 
     #[test]
+    fn package_managers_ask_for_files_the_release_has() {
+        let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+        // The version of the last release: theirs may be older than this one, never newer.
+        let version_in = |file: &str, before: &str| {
+            let text = std::fs::read_to_string(packaging.join(file)).unwrap();
+            let line = text.lines().find_map(|line| line.strip_prefix(before));
+            let version = line.unwrap().trim().trim_matches('"').to_string();
+            assert!(parse_version(&version).is_some(), "{file}: {version}");
+            assert!(!is_newer(&version, env!("CARGO_PKG_VERSION")), "{file}");
+            (text, version)
+        };
+        let link = "https://github.com/lamhix/lamhix/releases/download/v";
+
+        let (text, _) = version_in("arch/PKGBUILD", "pkgver=");
+        assert!(text.contains(r#"_name="lamhix-$pkgver-linux-x86_64""#));
+        assert_eq!(asset_name(Os::Linux, "V"), "lamhix-V-linux-x86_64.tar.gz");
+
+        let (text, _) = version_in("homebrew/lamhix.rb", "  version ");
+        let file = asset_name(Os::MacOs, "#{version}");
+        assert!(text.contains(&format!("{link}#{{version}}/{file}")));
+
+        let (text, version) = version_in("winget/Lamhix.Lamhix.installer.yaml", "PackageVersion: ");
+        let file = asset_name(Os::Windows, &version);
+        assert!(text.contains(&format!("{link}{version}/{file}")));
+        let installer = std::fs::read_to_string(packaging.join("windows/lamhix.iss")).unwrap();
+        let id = installer.lines().find_map(|l| l.strip_prefix("AppId={"));
+        assert!(text.contains(&format!("ProductCode: '{}_is1'", id.unwrap())));
+        for other in ["", ".locale.en-US"] {
+            let file = format!("winget/Lamhix.Lamhix{other}.yaml");
+            assert_eq!(version_in(&file, "PackageVersion: ").1, version);
+        }
+    }
+
+    #[test]
     fn finds_a_checksum() {
         let hash = "a".repeat(64);
         let sums = format!(

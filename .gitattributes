@@ -6,3 +6,4 @@ scripts/test/** linguist-vendored
 Dockerfile text eol=lf
 *.tsv text eol=lf
 packaging/arch/* text eol=lf
+packaging/homebrew/* text eol=lf

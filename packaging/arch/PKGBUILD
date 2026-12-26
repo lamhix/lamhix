@@ -1,7 +1,7 @@
 # Lamhix from the archive of a release, for Arch and what is built on it.
 #
-# For a new release: set pkgver, pkgrel=1, and run `updpkgsums` in this folder. The sum below
-# fits no file, so nothing can be built from it before that.
+# packaging/set-release.sh sets the version and the sum. The sum below fits no file, so
+# nothing can be built from it before that.
 pkgname=lamhix-bin
 pkgver=0.2.0
 pkgrel=1

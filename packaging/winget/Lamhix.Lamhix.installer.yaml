@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# packaging/set-release.sh sets the version and the sum. The sum below fits no file, so
+# nothing installs before that.
+PackageIdentifier: Lamhix.Lamhix
+PackageVersion: 0.2.0
+InstallerLocale: en-US
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+Protocols:
+- lamhix
+ProductCode: '{6C1F0B8E-3D52-4A7B-9E61-2B8F4C7D9A15}_is1'
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/lamhix/lamhix/releases/download/v0.2.0/lamhix-0.2.0-windows-x64-setup.exe
+  InstallerSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+ManifestType: installer
+ManifestVersion: 1.12.0
