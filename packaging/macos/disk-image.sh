@@ -15,7 +15,13 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 case $# in
-  0) app=/Applications/Lamhix.app dmg=$root/target/lamhix.dmg ;;
+  0)
+    app=/Applications/Lamhix.app dmg=$root/target/lamhix.dmg
+    # One that is still open has the same name, and Finder would show its picture for this one.
+    for older in /Volumes/Lamhix*; do
+      [ ! -d "$older/.background" ] || hdiutil detach "$older"
+    done
+    ;;
   2) app=$1 dmg=$2 ;;
   *) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
