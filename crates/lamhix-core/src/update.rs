@@ -358,7 +358,7 @@ mod tests {
         assert!(text.contains(r#"_name="lamhix-$pkgver-linux-x86_64""#));
         assert_eq!(asset_name(Os::Linux, "V"), "lamhix-V-linux-x86_64.tar.gz");
 
-        let (text, _) = version_in("homebrew/lamhix.rb", "  version ");
+        let (text, _) = version_in("homebrew/Casks/lamhix.rb", "  version ");
         let file = asset_name(Os::MacOs, "#{version}");
         assert!(text.contains(&format!("{link}#{{version}}/{file}")));
 

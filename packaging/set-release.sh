@@ -27,7 +27,7 @@ change() { # $1 = the file, rest = for sed
 }
 change arch/PKGBUILD -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=1/" \
     -e "s/^sha256sums=.*/sha256sums=(\"$linux\")/"
-change homebrew/lamhix.rb -e "s/^  version .*/  version \"$version\"/" -e "s/^  sha256 .*/  sha256 \"$macos\"/"
+change homebrew/Casks/lamhix.rb -e "s/^  version .*/  version \"$version\"/" -e "s/^  sha256 .*/  sha256 \"$macos\"/"
 for part in "" .installer .locale.en-US; do
     change "winget/Lamhix.Lamhix$part.yaml" -e "s/^PackageVersion: .*/PackageVersion: $version/" \
         -e "s/^(  InstallerSha256: ).*/\1'$windows'/" \
