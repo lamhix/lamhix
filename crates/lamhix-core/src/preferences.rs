@@ -90,6 +90,10 @@ pub enum Kind {
         options: Options,
         default: &'static str,
     },
+    /// Any of these, each turned on by itself; none while the key is unset.
+    Several {
+        options: Options,
+    },
     /// A key combination, recorded by pressing it.
     Hotkey {
         default: &'static str,
@@ -104,6 +108,11 @@ pub struct Field {
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
+}
+
+fn alike() -> Vec<(String, String)> {
+    let parts = crate::sync::PARTS.iter();
+    parts.map(|(v, l)| (v.to_string(), l.to_string())).collect()
 }
 
 fn engines() -> Vec<(String, String)> {
@@ -235,10 +244,10 @@ pub const FIELDS: &[Field] = &[
         section: Section::Clipboard,
         key: "keep_alike",
         label: "Same settings on my computers",
-        help: "Snippets, quicklinks, hotkeys, short names, pins, scripts, extensions, colours \
-               and search engine. Turn it on first where they are as you want them, then on \
-               the others. Only for computers that are yours: scripts are programs.",
-        kind: Kind::Toggle { default: false },
+        help: "Choose what they share: first on the one that is set up as you like it, then \
+               on the others. Only for computers that are yours: scripts and extensions are \
+               programs.",
+        kind: Kind::Several { options: alike },
     },
     Field {
         section: Section::Snippets,
@@ -275,6 +284,7 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
     match field.kind {
         Kind::Toggle { default } => get_bool(doc, field.key).unwrap_or(default).to_string(),
         Kind::Choice { default, .. } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
+        Kind::Several { .. } => get_list(doc, field.key).join(", "),
         Kind::Hotkey { default } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
     }
 }
@@ -287,6 +297,22 @@ pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
             .into_iter()
             .find(|(v, _)| v.eq_ignore_ascii_case(&value))
             .map_or(value, |(_, label)| label),
+        Kind::Several { options } => {
+            let chosen = get_list(doc, field.key);
+            let all = options();
+            let count = all.len();
+            let on: Vec<String> = all
+                .into_iter()
+                .filter(|(value, _)| chosen.contains(value))
+                .map(|(_, label)| label)
+                .collect();
+            match &on[..] {
+                [] => "Nothing".into(),
+                [one] => one.clone(),
+                _ if on.len() == count => "Everything".into(),
+                _ => format!("{} of {count}", on.len()),
+            }
+        }
         _ => value,
     }
 }
@@ -332,6 +358,41 @@ pub fn get_bool(doc: &DocumentMut, key: &str) -> Option<bool> {
 pub fn get_str(doc: &DocumentMut, key: &str) -> Option<String> {
     let (path, last) = split(key);
     table(doc, &path)?.get(last)?.as_str().map(str::to_string)
+}
+
+pub fn get_list(doc: &DocumentMut, key: &str) -> Vec<String> {
+    let (path, last) = split(key);
+    let list = table(doc, &path)
+        .and_then(|table| table.get(last))
+        .and_then(Item::as_array);
+    let texts = list
+        .into_iter()
+        .flatten()
+        .filter_map(toml_edit::Value::as_str);
+    texts.map(str::to_string).collect()
+}
+
+/// Turn one of `options` on or off in a list; an empty `value` turns on all of them, or none
+/// if they all are.
+pub fn toggle_in_list(doc: &mut DocumentMut, key: &str, options: &[(String, String)], value: &str) {
+    let mut on = get_list(doc, key);
+    let all = options.iter().all(|(option, _)| on.contains(option));
+    on = options
+        .iter()
+        .map(|(option, _)| option.clone())
+        .filter(|option| match value {
+            "" => !all,
+            _ => on.contains(option) != (option == value),
+        })
+        .collect();
+    let (path, last) = split(key);
+    let table = table_mut(doc, &path);
+    if on.is_empty() {
+        table.remove(last);
+    } else {
+        let list: toml_edit::Array = on.iter().map(String::as_str).collect();
+        put(table, last, toml_edit::Value::Array(list));
+    }
 }
 
 /// Put a value in, keeping the comment that was beside the old one.
@@ -453,6 +514,30 @@ pub fn remove_entry(doc: &mut DocumentMut, name: &str, key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn some_of_a_list_are_chosen() {
+        let field = FIELDS.iter().find(|f| f.key == "keep_alike").unwrap();
+        let mut doc: DocumentMut = "theme = \"dark\"\n[snippets]\n".parse().unwrap();
+        let options = alike();
+        let mut toggle = |value: &str| {
+            toggle_in_list(&mut doc, field.key, &options, value);
+            let (settings, err) = crate::settings::Settings::parse(&doc.to_string());
+            assert_eq!(
+                (err, &settings.keep_alike),
+                (None, &get_list(&doc, field.key))
+            );
+            current_label(&doc, field)
+        };
+        assert_eq!(toggle("hotkeys"), "Hotkeys");
+        assert_eq!(toggle("snippets"), "2 of 9");
+        assert_eq!(toggle("hotkeys"), "Snippets");
+        assert_eq!(toggle(""), "Everything");
+        assert_eq!(toggle("scripts"), "8 of 9");
+        assert_eq!(toggle(""), "Everything");
+        assert_eq!(toggle(""), "Nothing");
+        assert_eq!(doc.to_string(), "theme = \"dark\"\n[snippets]\n");
+    }
 
     #[test]
     fn workspaces_are_kept_renamed_and_removed() {

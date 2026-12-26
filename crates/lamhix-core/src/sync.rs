@@ -1,12 +1,13 @@
-//! Keeping paired computers set up alike: snippets, quicklinks, hotkeys, short names, pins,
-//! scripts, extensions, the colours and the search engine.
+//! Keeping paired computers set up alike, in the parts chosen on each: snippets, quicklinks,
+//! hotkeys, short names, pins, scripts, extensions, the colours and the search engine.
 //!
 //! Each computer keeps a list of these things, with when each was last changed. The lists
 //! are exchanged, and of each thing the newest counts, on every computer. What was removed
 //! stays in the list as removed, so it isn't taken for something the others have yet to get.
 //!
-//! What two computers had before they were set to be alike has no such time: there the one
-//! where this was turned on first counts, and nothing is removed.
+//! What two computers had before a part was chosen on them has no such time: there the one
+//! where it was chosen first counts, and nothing is removed. A part that isn't chosen here is
+//! neither sent nor taken.
 //!
 //! This decides and writes scripts and extensions; `sync.rs` in the app sends the
 //! [`Note`]s and changes the settings and pins it is told to.
@@ -31,6 +32,18 @@ const BY_ID: [&str; 2] = ["hotkeys", "short_names"];
 /// Beside settings.toml. Each script and each extension is one thing.
 const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 const PINNED: &str = "pinned";
+/// What can be kept alike, each by itself: its name in settings.toml, and how it is shown.
+pub const PARTS: [(&str, &str); 9] = [
+    ("snippets", "Snippets"),
+    ("aliases", "Aliases and quicklinks"),
+    ("hotkeys", "Hotkeys"),
+    ("short_names", "Short names"),
+    ("pinned", "Pins"),
+    ("scripts", "Scripts"),
+    ("extensions", "Extensions"),
+    ("colours", "Theme and accent colour"),
+    ("search", "Search engine and translation"),
+];
 /// Ids that mean the same on another computer. An app's is replaced by its name.
 const SAME: [&str; 11] = [
     "cmd:",
@@ -119,6 +132,8 @@ pub struct Turn {
     pub answers: Vec<Note>,
     /// Something is new: every computer should get [`Sync::all`].
     pub tell: bool,
+    /// A part was chosen just now: they should all answer with theirs, too.
+    pub joined: bool,
     /// For [`put`].
     pub settings: Vec<(String, Option<String>)>,
     /// All pins, in order.
@@ -129,8 +144,8 @@ pub struct Turn {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Sync {
-    /// Whether it was on when it was last asked.
-    on: bool,
+    /// The parts that were chosen when it was last asked.
+    parts: BTreeSet<String>,
     things: BTreeMap<String, Known>,
 }
 
@@ -158,17 +173,20 @@ impl Sync {
     }
 
     pub fn is_on(&self) -> bool {
-        self.on
+        !self.parts.is_empty()
     }
 
-    /// It was turned off. What is changed until it is on again counts, but what is removed
-    /// comes back: settings may have been started over.
+    /// Nothing is chosen any more.
     pub fn stop(&mut self) {
-        self.on = false;
+        self.parts.clear();
+    }
+
+    fn has_part(&self, name: &str) -> bool {
+        part_of(name).is_some_and(|part| self.parts.contains(part))
     }
 
     pub fn all(&self, answer: bool) -> Note {
-        let things = self.things.iter();
+        let things = self.things.iter().filter(|(name, _)| self.has_part(name));
         Note::All {
             things: things
                 .map(|(name, known)| (name.clone(), known.newest.clone()))
@@ -177,12 +195,14 @@ impl Sync {
         }
     }
 
-    /// Look at what changed here, take in `note`, and say what follows. `now` is in
+    /// Look at what changed here, take in `note`, and say what follows. `parts` are the
+    /// names of the chosen [`PARTS`]. `now` is in
     /// milliseconds. The settings and pins it returns count as done: save this only once
     /// they are.
     pub fn turn(
         &mut self,
         note: Option<Note>,
+        parts: &[String],
         computer: &Computer,
         pinned: &[String],
         now: u64,
@@ -192,7 +212,11 @@ impl Sync {
             .context("no settings.toml")?
             .parse::<Document>()
             .context("settings.toml has a mistake")?;
-        turn.tell = self.look(&Here::of(&doc, pinned, computer)?, computer, now);
+        let known = PARTS.iter().map(|(part, _)| part.to_string());
+        let parts: BTreeSet<String> = known.filter(|part| parts.contains(part)).collect();
+        let here = Here::of(&doc, pinned, computer, &parts)?;
+        turn.joined = !parts.is_subset(&self.parts);
+        turn.tell = self.look(parts, &here, computer, now);
         match note {
             Some(Note::All { things, answer }) => {
                 let (new, want) = self.merge(things);
@@ -222,22 +246,28 @@ impl Sync {
     }
 
     /// Take in what changed on this computer; whether anything did.
-    fn look(&mut self, here: &Here, computer: &Computer, now: u64) -> bool {
-        let first = !self.on && self.things.is_empty();
-        if !self.on {
-            self.on = true;
-            self.things.retain(|name, known| {
-                if !here.values.contains_key(name) && !here.skip.contains(name) {
-                    known.here = None;
-                }
-                // The files are asked for again.
-                known.here.is_some() || !matches!(known.newest.value, Some(Value::Files { .. }))
-            });
-        }
-        let mut changed = false;
+    fn look(
+        &mut self,
+        parts: BTreeSet<String>,
+        here: &Here,
+        computer: &Computer,
+        now: u64,
+    ) -> bool {
+        let before = std::mem::replace(&mut self.parts, parts);
+        let new: BTreeSet<String> = self.parts.difference(&before).cloned().collect();
+        let is_new = |name: &str| part_of(name).is_some_and(|part| new.contains(part));
+        let long_past = BEFORE - now / 1000;
+        self.things.retain(|name, known| {
+            if !is_new(name) || here.skip.contains(name) {
+                return true;
+            }
+            join(name, known, here.values.get(name), long_past, computer)
+        });
+        let mut changed = !new.is_empty();
         let names: BTreeSet<String> = self
             .things
             .keys()
+            .filter(|name| self.has_part(name))
             .chain(here.values.keys())
             .filter(|name| !here.skip.contains(*name))
             .cloned()
@@ -245,9 +275,8 @@ impl Sync {
         for name in names {
             let value = here.values.get(&name).cloned();
             let Some(known) = self.things.get_mut(&name) else {
-                let at = if first { BEFORE - now / 1000 } else { now };
                 let newest = Change {
-                    at,
+                    at: if is_new(&name) { long_past } else { now },
                     value: value.clone(),
                 };
                 let known = Known {
@@ -303,7 +332,10 @@ impl Sync {
             {
                 known.shared = true;
             }
-            if !is_known_kind(&name, newest.value.as_ref()) || !self.is_newer(&name, &newest) {
+            if !is_known_kind(&name, newest.value.as_ref())
+                || !self.has_part(&name)
+                || !self.is_newer(&name, &newest)
+            {
                 continue;
             }
             match self.things.get_mut(&name) {
@@ -345,7 +377,7 @@ impl Sync {
     /// one keeps it, and every computer comes to the same answer.
     fn settle(&mut self) -> bool {
         let mut changed = false;
-        for table in BY_ID {
+        for table in BY_ID.into_iter().filter(|part| self.parts.contains(*part)) {
             let mut owners: HashMap<String, (u64, String)> = HashMap::new();
             let mut losers = Vec::new();
             for (name, known) in &self.things {
@@ -389,6 +421,9 @@ impl Sync {
         pinned: &[String],
     ) -> anyhow::Result<()> {
         for (name, known) in &mut self.things {
+            if part_of(name).is_none_or(|part| !self.parts.contains(part)) {
+                continue;
+            }
             let value = match &known.newest.value {
                 Some(Value::Text(list)) if name == PINNED => {
                     let mut here = pins(list);
@@ -429,7 +464,7 @@ impl Sync {
 
     /// The files of a script or extension, if they are the newest.
     fn files(&self, name: &str, computer: &Computer) -> Option<Note> {
-        let known = self.things.get(name)?;
+        let known = self.things.get(name).filter(|_| self.has_part(name))?;
         let files = read(name, computer).ok()??;
         (known.newest.value == Some(value_of(&files))).then(|| Note::Files {
             name: name.into(),
@@ -464,7 +499,7 @@ impl Sync {
             at,
             value: value.clone(),
         };
-        if !self.is_newer(name, &newest) {
+        if !self.has_part(name) || !self.is_newer(name, &newest) {
             return Ok(false);
         }
         let path = computer.folder()?.join(name);
@@ -481,6 +516,39 @@ impl Sync {
         self.things.insert(name.into(), known);
         Ok(true)
     }
+}
+
+/// The part `name` is in is chosen again. What is here now counts as there before, like on a
+/// computer that joins; what isn't here comes back, as settings may have been started over.
+/// `false` when it is best forgotten.
+fn join(
+    name: &str,
+    known: &mut Known,
+    here: Option<&Value>,
+    long_past: u64,
+    computer: &Computer,
+) -> bool {
+    known.here = here.cloned();
+    match (here, &known.newest.value) {
+        (Some(here), old) => {
+            known.shared &= Some(here) == old.as_ref();
+            let value = match (here, old) {
+                (Value::Text(new), Some(Value::Text(old))) if name == PINNED => {
+                    Value::Text(with_those_elsewhere(new, old, computer))
+                }
+                _ => here.clone(),
+            };
+            known.newest = Change {
+                at: long_past,
+                value: Some(value),
+            };
+        }
+        // The files are asked for again.
+        (None, Some(Value::Files { .. })) => return false,
+        (None, Some(_)) => known.newest.at = long_past,
+        (None, None) => {}
+    }
+    true
 }
 
 /// Make a [`Turn`]'s changes in settings.toml.
@@ -511,6 +579,19 @@ pub fn put(doc: &mut Document, changes: &[(String, Option<String>)], computer: &
 /// "snippets/sig" → "snippets" and "sig".
 fn split(name: &str) -> (&str, &str) {
     name.split_once('/').unwrap_or((name, ""))
+}
+
+/// Which of the [`PARTS`] something belongs to.
+fn part_of(name: &str) -> Option<&'static str> {
+    let part = match split(name) {
+        ("set", "theme" | "accent") => "colours",
+        ("set", _) => "search",
+        (kind, _) => kind,
+    };
+    PARTS
+        .iter()
+        .map(|(name, _)| *name)
+        .find(|name| *name == part)
 }
 
 /// Whether this version keeps `name` alike, with such a value. It is from another computer.
@@ -585,7 +666,13 @@ fn with_those_elsewhere(new: &str, old: &str, computer: &Computer) -> String {
 // ---- this computer ---------------------------------------------------------------------
 
 impl Here {
-    fn of(doc: &Document, pinned: &[String], computer: &Computer) -> anyhow::Result<Self> {
+    /// Of the chosen `parts`.
+    fn of(
+        doc: &Document,
+        pinned: &[String],
+        computer: &Computer,
+        parts: &BTreeSet<String>,
+    ) -> anyhow::Result<Self> {
         let mut here = Self::default();
         for key in SINGLE {
             if let Some(text) = preferences::get_str(doc, key) {
@@ -614,7 +701,7 @@ impl Here {
             let list = serde_json::to_string(&pinned)?;
             here.values.insert(PINNED.into(), Value::Text(list));
         }
-        for folder in FOLDERS {
+        for folder in FOLDERS.into_iter().filter(|part| parts.contains(*part)) {
             let dir = computer.folder()?.join(folder);
             let entries = match std::fs::read_dir(&dir) {
                 Ok(entries) => entries,
@@ -642,6 +729,8 @@ impl Here {
                 }
             }
         }
+        let chosen = |name: &str| part_of(name).is_some_and(|part| parts.contains(part));
+        here.values.retain(|name, _| chosen(name));
         Ok(here)
     }
 }
@@ -773,6 +862,7 @@ mod tests {
         dir: tempfile::TempDir,
         apps: Vec<AppEntry>,
         pinned: Vec<String>,
+        parts: Vec<String>,
         sync: Sync,
     }
 
@@ -794,6 +884,7 @@ mod tests {
                     })
                     .collect(),
                 pinned: Vec::new(),
+                parts: PARTS.map(|(part, _)| part.to_string()).into(),
                 sync: Sync::default(),
             };
             pc.write("settings.toml", settings);
@@ -836,7 +927,10 @@ mod tests {
             };
             // As it goes over the network.
             let note = note.map(|note| Note::read(&note.write().unwrap()).unwrap());
-            let turn = self.sync.turn(note, &computer, &self.pinned, now).unwrap();
+            let turn = self
+                .sync
+                .turn(note, &self.parts, &computer, &self.pinned, now)
+                .unwrap();
             if !turn.settings.is_empty() {
                 self.change(|doc| put(doc, &turn.settings, &computer));
             }
@@ -844,7 +938,10 @@ mod tests {
                 self.pinned = pinned.clone();
             }
             // Nothing is left to do, and it isn't taken for a change of the user's.
-            let again = self.sync.turn(None, &computer, &self.pinned, now).unwrap();
+            let again = self
+                .sync
+                .turn(None, &self.parts, &computer, &self.pinned, now)
+                .unwrap();
             assert_eq!(again, Turn::default());
             let file = self.dir.path().join("sync.json");
             self.sync.save(&file).unwrap();
@@ -1000,6 +1097,51 @@ mod tests {
     }
 
     #[test]
+    fn each_part_is_chosen_by_itself() {
+        let text = |sig: &str, lock: &str, accent: &str| {
+            format!(
+                "accent = \"{accent}\"\n[snippets]\nsig = \"{sig}\"\n[hotkeys]\n\"cmd:lock\" = \"{lock}\"\n"
+            )
+        };
+        let mut a = Pc::new(&text("A", "Alt+A", "blue"), &[]);
+        let mut b = Pc::new(&text("B", "Alt+B", "rose"), &[]);
+        a.write("scripts/a.sh", "echo");
+        b.parts = vec!["snippets".into(), "colours".into()];
+        a.turn(None, T);
+        meet(&mut a, &mut b, T + 60_000);
+        let of = |pc: &Pc| {
+            let lock = pc.get("hotkeys", "cmd:lock").unwrap();
+            (
+                pc.get("snippets", "sig").unwrap(),
+                lock,
+                pc.get("", "accent").unwrap(),
+            )
+        };
+        let three = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(of(&a), three("A", "Alt+A", "blue"));
+        assert_eq!(of(&b), three("A", "Alt+B", "blue"));
+        assert_eq!(b.read("scripts/a.sh"), None);
+
+        // Another colour here, and no longer the same one.
+        b.parts.pop();
+        b.change(|doc| preferences::set_str(doc, "accent", "teal"));
+        b.change(|doc| preferences::set_entry(doc, "hotkeys", None, "cmd:lock", "Alt+C"));
+        meet(&mut a, &mut b, T + 120_000);
+        a.change(|doc| preferences::set_str(doc, "accent", "amber"));
+        meet(&mut a, &mut b, T + 180_000);
+        assert_eq!(of(&a), three("A", "Alt+A", "amber"));
+        assert_eq!(of(&b), three("A", "Alt+C", "teal"));
+
+        // Chosen again, it is as on the computer that had it all along.
+        b.change(|doc| preferences::set_str(doc, "accent", "purple"));
+        b.parts.extend(["colours".into(), "hotkeys".into()]);
+        meet(&mut a, &mut b, T + 240_000);
+        assert_eq!(of(&a), three("A", "Alt+A", "amber"));
+        assert_eq!(of(&b), three("A", "Alt+A", "amber"));
+        assert_eq!(b.read("scripts/a.sh"), None);
+    }
+
+    #[test]
     fn nothing_is_lost_by_joining_or_starting_over() {
         let mut a = Pc::new("[snippets]\nsig = \"A\"\nx = \"X\"\n", &[]);
         let mut b = Pc::new("", &[]);
@@ -1013,7 +1155,9 @@ mod tests {
         assert_eq!(a.get("snippets", "sig").unwrap(), "C");
 
         // Off, everything deleted, on again.
-        b.sync.stop();
+        let parts = std::mem::take(&mut b.parts);
+        b.turn(None, T + 2500);
+        b.parts = parts;
         b.write("settings.toml", "");
         std::fs::remove_dir_all(b.dir.path().join("scripts")).unwrap();
         meet(&mut a, &mut b, T + 3000);

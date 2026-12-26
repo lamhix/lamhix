@@ -169,24 +169,26 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
         [ "$(grep -c "it is here already" "$laptop_log")" = 1 ] && result OK "the same file again" "it isn't sent twice" || result FAIL "the same file again" "see lamhix-laptop.log"
         rm -f "$note"
     fi
-    # The same settings on both: turned on on Desk first, then on Laptop.
+    # The same snippets and scripts on both, and nothing else: chosen on Desk first, in the file,
+    # then on Laptop, in the settings.
     laptop hide
-    { echo "keep_alike = true"; grep -v "^accent" "$desk_settings"; } >"$desk_settings.new"; mv "$desk_settings.new" "$desk_settings"
+    { echo 'keep_alike = ["snippets", "scripts"]'; grep -v "^accent" "$desk_settings"; } >"$desk_settings.new"; mv "$desk_settings.new" "$desk_settings"
     printf '#!/usr/bin/env bash\n# @lamhix.title From The Desk\necho hello\n' >"${desk_settings%/*}/scripts/desk.sh"
     desk search "cmd"; sleep 1.5; desk hide
-    { echo "keep_alike = true"; echo 'accent = "teal"'; sed 's/^sig = .*/sig = "From the laptop"\nmine = "only on the laptop"/' "$laptop_settings"; } >"$laptop_settings.new"; mv "$laptop_settings.new" "$laptop_settings"
-    laptop search "cmd"
-    wait_for "$laptop_log" "from another computer: .*scripts/desk.sh" 8; sleep 1; laptop hide
-    grep -q "^mine = " "$desk_settings" && grep -q '^accent = "teal"' "$desk_settings" && grep -q "Best regards" "$laptop_settings" && ! grep -q "From the laptop" "$laptop_settings" \
-        && result OK "the same settings" "both have both's; of what both had, Desk's" || result FAIL "the same settings" "compare $desk_settings and $laptop_settings"
+    { echo 'accent = "teal"'; sed 's/^sig = .*/sig = "From the laptop"\nmine = "only on the laptop"/' "$laptop_settings"; } >"$laptop_settings.new"; mv "$laptop_settings.new" "$laptop_settings"
+    laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.6
+    press Up Up Return Down Return Down Down Down Down Down Return; sleep 0.4
+    capture "$out/features-alike.png" "$laptop_log"
+    wait_for "$laptop_log" "from another computer: .*scripts/desk.sh" 8; sleep 1; press Escape; sleep 0.4; capture "$out/features-alike-row.png" "$laptop_log"; laptop hide
+    grep -q "^mine = " "$desk_settings" && ! grep -q teal "$desk_settings" && grep -q "Best regards" "$laptop_settings" && ! grep -q "From the laptop" "$laptop_settings" \
+        && result OK "the same settings" "the snippets are, the colour isn't" || result FAIL "the same settings" "compare $desk_settings and $laptop_settings"
     laptop search "from the desk"; sleep 1; laptop hide
     grep -q 'results for "from the desk": From The Desk' "$laptop_log" && result OK "the same scripts" "a script came over" || result FAIL "the same scripts" "see lamhix-laptop.log"
     grep -v "^mine = " "$laptop_settings" >"$laptop_settings.new"; mv "$laptop_settings.new" "$laptop_settings"; rm -f "${laptop_settings%/*}/scripts/desk.sh"
     laptop search "cmd"; sleep 2; laptop hide
     ! grep -q "^mine = " "$desk_settings" && [ ! -e "${desk_settings%/*}/scripts/desk.sh" ] && ls "${desk_settings%/*}"/backups/*/scripts/desk.sh >/dev/null 2>&1 \
         && result OK "removed on both" "and kept in backups" || result FAIL "removed on both" "Desk still has the snippet or the script, or no backup"
-    laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.6
-    capture "$out/features-alike.png" "$laptop_log"; press Delete Delete; sleep 2
+    laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.6; press Delete Delete; sleep 2
     laptop hide
     left=$(ls "$data/lamhix-test/"clipboard-*.json "$data/lamhix-test2/"clipboard-*.json 2>/dev/null | wc -l | tr -d ' ')
     [ "$left" = 0 ] && result OK "disconnect" "its copies are gone from both" || result FAIL "disconnect" "$left lists are left"

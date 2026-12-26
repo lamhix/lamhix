@@ -97,20 +97,20 @@ async fn work(mut state: Sync, job: Job, file: &Path, cx: &mut AsyncApp) -> anyh
         if matches!(job, Job::Look) {
             cx.global_mut::<Jobs>().looking = false;
         }
-        let settings = config::path(cx).filter(|_| config::get(cx).keep_alike)?;
+        let parts = config::get(cx).keep_alike.clone();
+        let settings = config::path(cx).filter(|_| !parts.is_empty())?;
         let catalog = catalog::get(cx);
         let catalog = catalog.read(cx);
         let pinned = catalog.frecency.pinned().to_vec();
-        Some((settings, catalog.apps.clone(), pinned))
+        Some((settings, parts, catalog.apps.clone(), pinned))
     });
-    let Some((settings, apps, pinned)) = here else {
+    let Some((settings, parts, apps, pinned)) = here else {
         if state.is_on() {
             state.stop();
             state.save(file)?;
         }
         return Ok(state);
     };
-    let first = !state.is_on();
     let (met, from, note) = match job {
         Job::Look => (None, None, None),
         Job::Met(device) => (Some(device), None, None),
@@ -127,7 +127,7 @@ async fn work(mut state: Sync, job: Job, file: &Path, cx: &mut AsyncApp) -> anyh
                     apps: &apps,
                 };
                 let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
-                let turn = state.turn(note, &computer, &pinned, now)?;
+                let turn = state.turn(note, &parts, &computer, &pinned, now)?;
                 anyhow::Ok((state, turn))
             }
         })
@@ -139,9 +139,12 @@ async fn work(mut state: Sync, job: Job, file: &Path, cx: &mut AsyncApp) -> anyh
     if let Some(from) = from {
         notes.extend(turn.answers.into_iter().map(|note| (from.clone(), note)));
     }
-    if turn.tell || first {
+    if turn.tell {
         let all = cx.update(|cx| connected(cx));
-        notes.extend(all.into_iter().map(|device| (device, state.all(first))));
+        notes.extend(
+            all.into_iter()
+                .map(|device| (device, state.all(turn.joined))),
+        );
     }
     if let Some(met) = met {
         notes.push((met, state.all(true)));

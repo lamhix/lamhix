@@ -276,18 +276,20 @@ try {
     Copy-This "while paused"; Start-Sleep 1
     Result "paused" ((Read-Log $laptop).Substring($from) -notmatch "characters from Desk" -and [IO.File]::ReadAllText($desk.Settings) -match "share_copies = false") ""
 
-    # The same settings on both: turned on on Desk first, then on Laptop.
+    # The same snippets and scripts on both, and nothing else: chosen on Desk first, in the file,
+    # then on Laptop, in the settings.
     $deskScript = "$Root\target\scripts\desk.ps1"; $laptopScript = "$Root\target\laptop\scripts\desk.ps1"
     [IO.File]::WriteAllText($deskScript, "# @lamhix.title From The Desk`nWrite-Output hello`n")
-    [IO.File]::WriteAllText($desk.Settings, "keep_alike = true`n" + [IO.File]::ReadAllText($desk.Settings))
+    [IO.File]::WriteAllText($desk.Settings, "keep_alike = [`"snippets`", `"scripts`"]`n" + [IO.File]::ReadAllText($desk.Settings))
     Open-Copy $desk "cmd" ""; Start-Sleep 1
     $theirs = [IO.File]::ReadAllText($laptop.Settings) -replace '(?m)^sig = .*', "sig = `"From the laptop`"`nmine = `"only on the laptop`""
-    [IO.File]::WriteAllText($laptop.Settings, "keep_alike = true`naccent = `"teal`"`n$theirs")
+    [IO.File]::WriteAllText($laptop.Settings, "accent = `"teal`"`n$theirs")
     $from = (Read-Log $laptop).Length
-    Open-Copy $laptop "cmd" ""
+    Open-Copy $laptop "connect another computer" "{ENTER}"
+    Send-LamhixKeys "{UP 2}{ENTER}{DOWN}{ENTER}{DOWN 5}{ENTER}"; Save-LamhixWindow "$Out\devices-alike.png"
     $came = Wait-Log $laptop "from another computer: .*scripts/desk.ps1" $from; Start-Sleep 1
     $here = [IO.File]::ReadAllText($desk.Settings); $there = [IO.File]::ReadAllText($laptop.Settings)
-    Result "the same settings" ($here -match '(?m)^mine = ' -and $here -match '(?m)^accent = "teal"' -and $there -match "Best regards" -and $there -notmatch "From the laptop") "both have both's; of what both had, Desk's"
+    Result "the same settings" ($here -match '(?m)^mine = ' -and $here -notmatch 'teal' -and $there -match "Best regards" -and $there -notmatch "From the laptop") "the snippets are, the colour isn't"
     Open-Copy $laptop "from the desk" ""
     Result "the same scripts" ($came -and (Last-Results $laptop) -match "From The Desk") (Last-Results $laptop)
     [IO.File]::WriteAllText($laptop.Settings, ($there -replace '(?m)^mine = .*\r?\n', ""))

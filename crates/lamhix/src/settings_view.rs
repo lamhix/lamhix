@@ -96,6 +96,8 @@ struct Picker {
     key: &'static str,
     label: &'static str,
     options: Vec<(String, String)>,
+    /// Each is turned on and off by itself. The first one stands for all of them.
+    several: bool,
     selected: usize,
     scroll: ScrollHandle,
 }
@@ -183,6 +185,25 @@ fn new_input(placeholder: &str, value: &str, cx: &mut Context<SettingsView>) -> 
         input.set_text(value, cx);
         input
     })
+}
+
+fn check_box(on: bool) -> impl IntoElement {
+    let t = theme::get();
+    div()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgb(if on { t.accent } else { t.faint }))
+        .when(on, |tick| {
+            tick.bg(rgb(t.accent))
+                .text_size(px(11.))
+                .text_color(rgb(t.panel_solid))
+                .child("✓")
+        })
 }
 
 impl SettingsView {
@@ -395,6 +416,16 @@ impl SettingsView {
     }
 
     fn activate(&mut self, _: &Activate, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(picker) = self.picker.take_if(|picker| picker.several) {
+            // It stays open for the next one.
+            if let Some((value, _)) = picker.options.get(picker.selected) {
+                self.write(cx, |doc| {
+                    prefs::toggle_in_list(doc, picker.key, &picker.options[1..], value)
+                });
+            }
+            self.picker = Some(picker);
+            return;
+        }
         if let Some(picker) = self.picker.take() {
             if let Some((value, _)) = picker.options.get(picker.selected) {
                 let (key, value) = (picker.key, value.clone());
@@ -447,8 +478,21 @@ impl SettingsView {
                         key: field.key,
                         label: field.label,
                         options,
+                        several: false,
                         selected,
                         scroll,
+                    });
+                    cx.notify();
+                }
+                Kind::Several { options } => {
+                    let everything = (String::new(), "Everything".to_string());
+                    self.picker = Some(Picker {
+                        key: field.key,
+                        label: field.label,
+                        options: [everything].into_iter().chain(options()).collect(),
+                        several: true,
+                        selected: 0,
+                        scroll: ScrollHandle::new(),
                     });
                     cx.notify();
                 }
@@ -1004,7 +1048,7 @@ impl SettingsView {
                     (Kind::Toggle { .. }, Some(doc)) => {
                         switch(prefs::current(doc, field) == "true").into_any_element()
                     }
-                    (Kind::Choice { .. }, Some(doc)) => {
+                    (Kind::Choice { .. } | Kind::Several { .. }, Some(doc)) => {
                         value_button(prefs::current_label(doc, field)).into_any_element()
                     }
                     (Kind::Hotkey { .. }, Some(_)) if self.recording_for(None) => {
@@ -1531,12 +1575,21 @@ impl SettingsView {
                     .map(|f| prefs::current(doc, f))
             })
             .unwrap_or_default();
+        let on = match &self.doc {
+            Ok(doc) if picker.several => prefs::get_list(doc, picker.key),
+            _ => Vec::new(),
+        };
+        let all = picker.options.iter().skip(1).all(|(v, _)| on.contains(v));
         let rows = picker
             .options
             .iter()
             .enumerate()
             .map(|(ix, (value, label))| {
-                let chosen = value.eq_ignore_ascii_case(&current);
+                let chosen = match picker.several {
+                    true if value.is_empty() => all,
+                    true => on.contains(value),
+                    false => value.eq_ignore_ascii_case(&current),
+                };
                 div()
                     .id(("option", ix))
                     .h(px(32.))
@@ -1556,8 +1609,16 @@ impl SettingsView {
                         }
                         this.activate(&Activate, window, cx);
                     }))
-                    .child(div().truncate().child(label.clone()))
-                    .when(chosen, |row| {
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2p5()
+                            .min_w_0()
+                            .when(picker.several, |row| row.child(check_box(chosen)))
+                            .child(div().truncate().child(label.clone())),
+                    )
+                    .when(chosen && !picker.several, |row| {
                         row.child(div().text_color(rgb(theme::get().accent)).child("✓"))
                     })
             });
@@ -1585,7 +1646,7 @@ impl SettingsView {
                         .id("picker")
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .w(px(320.))
-                        .max_h(px(300.))
+                        .max_h(px(if picker.several { 372. } else { 300. }))
                         .p_1()
                         .flex()
                         .flex_col()

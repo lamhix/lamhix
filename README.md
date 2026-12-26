@@ -315,21 +315,23 @@ that do this, `snow` and `spake2`, have had no formal audit.
 
 ## The same settings on your computers
 
-With two of your computers [connected](#copying-between-computers), turn on **Same settings on
-my computers** in Settings › Clipboard, first on the one that is set up as you like it, then
-on the others. From then on they have the same snippets, quicklinks, hotkeys, short names,
-pins, scripts and extensions, the same colours and search engine. Change something on one and
-it changes on the others; one that is off catches up when both are on again.
+With two of your computers [connected](#copying-between-computers), open **Same settings on my
+computers** in Settings › Clipboard and choose what they share: snippets, aliases and
+quicklinks, hotkeys, short names, pins, scripts, extensions, the theme and accent colour, the
+search engine and translation. Each is chosen by itself, so the snippets can be the same
+everywhere and the hotkeys differ. Do it first on the computer that is set up as you like it,
+then on the others. From then on a change on one is made on the others; one that is off
+catches up when both are on again.
 
 - What only one of them had goes to all. Of what they had differently, that of the computer
-  where you turned it on first counts.
+  where you chose it first counts.
 - After that the newest change counts, removing something too. What is replaced or removed is
   kept in the `backups` folder beside `settings.toml`.
 - A hotkey or a pin for an app that isn't on a computer waits there until it is.
 - The hotkey of Lamhix itself, workspaces, the clipboard history and what you share stay each
   computer's own. So do scripts and extensions over 8 MB.
 - Scripts and extensions are programs: whoever uses one of these computers can put them on the
-  others. Turn it on only between computers that are yours.
+  others. Choose those only between computers that are yours.
 
 It goes straight from one to the other, encrypted, with no account.
 

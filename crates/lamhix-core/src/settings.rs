@@ -41,8 +41,8 @@ pub struct Settings {
     /// Send what is copied to the paired computers. Unset: on where private copies can be
     /// detected (Windows and macOS).
     pub share_copies: Option<bool>,
-    /// Be set up like the paired computers that have this on too (see `sync`).
-    pub keep_alike: bool,
+    /// What is kept the same as on the paired computers (see `sync::PARTS`).
+    pub keep_alike: Vec<String>,
     /// Apps whose copies are never sent, separated by commas.
     pub share_not_from: String,
     /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
@@ -71,7 +71,7 @@ impl Default for Settings {
             accent: "olive".into(),
             clipboard_history: None,
             share_copies: None,
-            keep_alike: false,
+            keep_alike: Vec::new(),
             share_not_from: String::new(),
             aliases: BTreeMap::new(),
             hotkeys: BTreeMap::new(),
@@ -116,9 +116,9 @@ accent = "olive"
 # from these apps. Unset means on for Windows and macOS.
 # share_copies = true
 # share_not_from = "KeePassXC, Signal"
-# Have the same snippets, quicklinks, hotkeys, short names, pins, scripts, extensions,
-# colours and search engine on the paired computers that have this on (off unless set).
-# keep_alike = true
+# What is kept the same on the paired computers that have it here too. Any of: "snippets",
+# "aliases", "hotkeys", "short_names", "pinned", "scripts", "extensions", "colours", "search".
+# keep_alike = ["snippets", "scripts"]
 
 # Look for new versions of Lamhix and of extensions from the store, and install them while
 # it is hidden (on unless set to false). "Check for Updates" in Lamhix and `lamhix update` work either way.
