@@ -31,9 +31,14 @@ impl Launcher {
         self.refresh(cx);
     }
 
-    /// Tab: the clipboard history's next list, or the next row where there is one list.
+    /// Tab: the rest of the name that is offered, the clipboard history's next list, or the
+    /// next row where there is neither.
     pub(super) fn next_list(&mut self, _: &NextList, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_list(1, cx) {
+        if let Some(rest) = self.completion(cx) {
+            self.input.update(cx, |input, cx| {
+                input.set_text(&format!("{}{rest}", input.text()), cx)
+            });
+        } else if !self.step_list(1, cx) {
             self.select_next(&SelectNext, window, cx);
         }
     }

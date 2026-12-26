@@ -837,6 +837,19 @@ impl Launcher {
         cx.notify();
     }
 
+    /// The rest of the selected row's name, offered after what is typed.
+    fn completion(&self, cx: &App) -> Option<String> {
+        // Rows that are no search results: a script's output, settings to import, the
+        // replies of an extension.
+        let other = self.output.is_some() || self.import.is_some() || self.plugin.is_some();
+        let input = self.input.read(cx);
+        if other || self.panel.is_some() || !input.at_end() {
+            return None;
+        }
+        let item = self.items.get(self.selected)?;
+        lamhix_core::completion::rest(input.text(), item).map(Into::into)
+    }
+
     /// Select the row with this id and take its first Enter as given.
     fn arm(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(ix) = self.items.iter().position(|item| item.id == id) {

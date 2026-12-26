@@ -61,6 +61,15 @@ if (-not $StoreOnly) {
     Send-Lamhix $Exe "timer 3s" "{ENTER}"; Start-Sleep 5
     Result "timer" ([bool](Select-String -Path $log -Pattern "timer \d+ done" -Quiet)) "a notification should have appeared"
 
+    # The rest of a name is offered after what is typed: Tab takes it, and so does Right.
+    foreach ($case in @("{TAB}", "lock scr", "lock screen"), @("{RIGHT}", "sle", "sleep")) {
+        Send-Lamhix $Exe $case[1] ""; Save-LamhixWindow "$Out\interactive-completion-$($case[2]).png"
+        Send-LamhixKeys $case[0]; Start-Sleep -Milliseconds 600
+        $whole = Select-String -Path $log -Pattern "results for `"$($case[2])`"" -Quiet
+        Result "completion, $($case[0])" ([bool]$whole) "`"$($case[1])`" became `"$($case[2])`""
+        & $Exe hide
+    }
+
     # Pin is the fourth action from the end: before Set hotkey, Set short name and Uninstall.
     Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide; Start-Sleep -Milliseconds 400
     Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\interactive-pinned.png"; & $Exe hide

@@ -7,6 +7,7 @@ pub mod bookmarks;
 pub mod calc;
 pub mod clipboard;
 pub mod commands;
+pub mod completion;
 pub mod currency;
 pub mod emoji;
 pub mod files;

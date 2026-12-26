@@ -61,6 +61,18 @@ press Escape Escape
 result "LOOK" "action panel" "interactive-panel.png: Open, Show in folder, Copy path, Pin to top"
 
 
+# The rest of a name is offered after what is typed: Tab takes it, and so does Right.
+for key in Tab Right; do
+    [ $key = Tab ] && typed="lock scr" || typed="sle"
+    [ $key = Tab ] && whole="lock screen" || whole="sleep"
+    "$exe" search "$typed"; wait_for_results "$log" "$typed" 5; sleep 0.4
+    capture "$out/interactive-completion-$key.png" "$log"
+    press $key
+    if wait_for_results "$log" "$whole" 5; then result OK "completion, $key" "\"$typed\" became \"$whole\""
+    else result FAIL "completion, $key" "no search for '$whole' in the log"; fi
+    "$exe" hide; sleep 0.3
+done
+
 # Pin is the third action from the end, before Set hotkey and Set short name.
 # On Linux it is the first app Lamhix found: there is none that every desktop has.
 first_app() { grep -F 'results for "": ' "$log" | head -1 | sed 's/.*results for "": //; s/ | .*//'; }

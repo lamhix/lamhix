@@ -82,6 +82,8 @@ impl Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rest = self.completion(cx);
+        self.input.update(cx, |input, _| input.set_completion(rest));
         let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();

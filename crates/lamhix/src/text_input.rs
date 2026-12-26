@@ -82,6 +82,8 @@ pub struct TextInput {
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
+    /// Drawn faintly after the text; Right at its end takes it in.
+    completion: SharedString,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
@@ -104,6 +106,7 @@ impl TextInput {
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
+            completion: SharedString::default(),
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
@@ -126,8 +129,21 @@ impl TextInput {
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
+        self.completion = SharedString::default();
         cx.emit(InputEdited);
         cx.notify();
+    }
+
+    /// Offer `rest` after the text, until it changes. Drawn with the next frame: this is
+    /// for the view around the field to call while it renders.
+    pub fn set_completion(&mut self, rest: Option<String>) {
+        self.completion = rest.unwrap_or_default().into();
+    }
+
+    /// Whether text can be offered after what is typed: the cursor is at its end.
+    pub fn at_end(&self) -> bool {
+        self.marked_range.is_none()
+            && self.selected_range == (self.content.len()..self.content.len())
     }
 
     /// Empty the field (used when the launcher is shown again).
@@ -139,6 +155,7 @@ impl TextInput {
         self.selected_range = 0..0;
         self.selection_reversed = false;
         self.marked_range = None;
+        self.completion = SharedString::default();
         cx.emit(InputEdited);
         cx.notify();
     }
@@ -152,7 +169,9 @@ impl TextInput {
     }
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
+        if self.at_end() && !self.completion.is_empty() {
+            self.set_text(&format!("{}{}", self.content, self.completion), cx);
+        } else if self.selected_range.is_empty() {
             self.move_to(self.next_boundary(self.selected_range.end), window, cx);
         } else {
             self.move_to(self.selected_range.end, window, cx)
@@ -431,6 +450,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
+        self.completion = SharedString::default();
         cx.emit(InputEdited);
         cx.notify();
     }
@@ -466,6 +486,7 @@ impl EntityInputHandler for TextInput {
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         self.selection_reversed = false;
         window.notify_text_input_changed(&self.focus_handle);
+        self.completion = SharedString::default();
         cx.emit(InputEdited);
         cx.notify();
     }
@@ -542,6 +563,7 @@ struct TextElement {
 
 struct PrepaintState {
     line: Option<ShapedLine>,
+    completion: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
 }
@@ -601,6 +623,15 @@ impl Element for TextElement {
             underline: None,
             strikethrough: None,
         };
+        let completion = (!content.is_empty() && !input.completion.is_empty() && input.at_end())
+            .then(|| {
+                let run = TextRun {
+                    len: input.completion.len(),
+                    color: placeholder_color,
+                    ..run.clone()
+                };
+                (SharedString::from(one_line(&input.completion)), run)
+            });
         let runs = if let Some(marked_range) = input.marked_range.as_ref() {
             vec![
                 TextRun {
@@ -632,6 +663,12 @@ impl Element for TextElement {
         let line = window
             .text_system()
             .shape_line(display_text, font_size, &runs, None);
+
+        let completion = completion.map(|(text, run)| {
+            window
+                .text_system()
+                .shape_line(text, font_size, &[run], None)
+        });
 
         let cursor_pos = line.x_for_index(cursor);
         let (selection, cursor) = if selected_range.is_empty() {
@@ -665,6 +702,7 @@ impl Element for TextElement {
         };
         PrepaintState {
             line: Some(line),
+            completion,
             cursor,
             selection,
         }
@@ -701,6 +739,17 @@ impl Element for TextElement {
             cx,
         ) {
             log::error!("painting input text: {err:#}");
+        }
+        if let Some(completion) = prepaint.completion.take() {
+            let after = point(bounds.left() + line.width(), bounds.top());
+            let mask = Some(gpui::ContentMask { bounds });
+            window.with_content_mask(mask, |window| {
+                let height = window.line_height();
+                let align = gpui::TextAlign::Left;
+                if let Err(err) = completion.paint(after, height, align, None, window, cx) {
+                    log::error!("painting the completion: {err:#}");
+                }
+            });
         }
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()

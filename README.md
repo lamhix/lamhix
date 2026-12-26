@@ -161,7 +161,8 @@ update it shows what is new.
 | Key | Action |
 |---|---|
 | Alt+Space (Cmd+Space on macOS) | Show / hide |
-| ↑ ↓, Tab | Move the selection (Tab changes the list in clipboard history, with another computer connected) |
+| ↑ ↓ | Move the selection |
+| Tab, → | Take the rest of the name, shown faintly after what you typed. Where there is none, Tab goes to the next result (in the clipboard history to the other computer's list, with one connected) |
 | Enter | Open, copy or run the selected result |
 | Alt+1 … Alt+9 | Open one of the first nine results |
 | Ctrl+K (Cmd+K), or right-click | More actions: run as administrator, quit, restart, uninstall, show in folder, pin to top, set a hotkey… |
