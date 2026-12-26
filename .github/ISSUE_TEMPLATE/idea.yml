@@ -1,0 +1,22 @@
+name: An idea
+description: Something Lamhix could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: What you are after, and how you do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Lamhix help?
+      description: What you would type, and what you would see.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you make it?
+      options:
+        - label: I would like to try

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/lamhix/lamhix/security/advisories/new
+    about: Privately, so that it can be fixed before everyone knows.
+  - name: An extension in the store
+    url: https://github.com/lamhix/extensions/issues
+    about: A problem with one, or an idea for a new one.

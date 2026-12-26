@@ -325,8 +325,10 @@ cd lamhix
 cargo run --release -p lamhix
 ```
 
-What you need for each system, the layout of the code, the checks CI runs and how releases
-are made: [docs/development.md](docs/development.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to help, with or without Rust, and
+[SECURITY.md](SECURITY.md) how to report a security problem. What you need for each system,
+the layout of the code, the checks CI runs and how releases are made:
+[docs/development.md](docs/development.md).
 
 ## License
 

@@ -1,0 +1,56 @@
+name: Something is broken
+description: Lamhix does something wrong, or nothing at all.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what should happen instead. A picture helps if it can be seen.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Open Lamhix
+        2. Type …
+        3. Press …
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      multiple: true
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: Its version
+      description: On Linux also the desktop, and whether it is Wayland or X11.
+      placeholder: Fedora 43, KDE, Wayland
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Lamhix
+      description: At the bottom of its settings.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What Lamhix says about it
+      description: >-
+        Not always needed. Quit Lamhix, start it in a terminal with RUST_LOG=lamhix=debug, make
+        it happen, and paste what it prints. Look through it first: names of your files and
+        apps may be in it.
+      render: text
