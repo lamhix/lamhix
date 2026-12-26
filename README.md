@@ -64,10 +64,17 @@ Download the file for your system from the
 rest in a short tour, and lets you give the clipboard history, text from the screen and the
 wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 
-- **Linux:** unpack the `.tar.gz` and run `./install.sh`. It installs to `~/.local/bin`
-  with a menu entry, and says what is left to do on your distribution and desktop;
-  `./install.sh --uninstall` removes it. Tested on Ubuntu, Debian, Fedora, Arch, Manjaro,
-  openSUSE and Omarchy, with GNOME, KDE, Xfce, i3, sway, Hyprland and dwm.
+- **Linux:** run this line. It downloads the latest release, checks its signature and
+  installs it to `~/.local/bin` with a menu entry, then says what is left to do on your
+  distribution and desktop:
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/lamhix/lamhix/main/packaging/linux/get.sh | sh
+  ```
+
+  Or unpack the `.tar.gz` and run `./install.sh`; with `--uninstall` it removes Lamhix.
+  Tested on Ubuntu, Debian, Fedora, Arch, Manjaro, openSUSE and Omarchy, with GNOME, KDE,
+  Xfce, i3, sway, Hyprland and dwm.
   [More about Linux](docs/linux.md).
 - **macOS:** open the `.dmg` and drag Lamhix to Applications. It isn't notarized yet, so the
   first time macOS refuses to open it: go to System Settings > Privacy & Security and

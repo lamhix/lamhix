@@ -341,6 +341,18 @@ mod tests {
     }
 
     #[test]
+    fn the_linux_installer_has_the_same_keys() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/linux/get.sh");
+        let script = std::fs::read_to_string(script).unwrap();
+        let keys = |text: &str| -> Vec<String> {
+            let lines = text.lines().filter(|line| line.starts_with("RW"));
+            lines.map(|line| line.trim().to_string()).collect()
+        };
+        assert!(!keys(KEYS).is_empty());
+        assert_eq!(keys(&script), keys(KEYS));
+    }
+
+    #[test]
     fn package_managers_ask_for_files_the_release_has() {
         let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
         // The version of the last release: theirs may be older than this one, never newer.

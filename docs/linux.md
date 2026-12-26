@@ -1,7 +1,17 @@
 # Lamhix on Linux
 
-There is one archive for all distributions. `./install.sh` looks which one you have, and which
-desktop, and tells you what is left to do there: the command for a package that is missing,
+One line installs it on all distributions, and brings a newer one over it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lamhix/lamhix/main/packaging/linux/get.sh | sh
+```
+
+[The script](../packaging/linux/get.sh) downloads the latest release, checks with `openssl` that
+it is signed by the people who make Lamhix, and runs the `install.sh` in it. With
+`sh -s -- --uninstall` at the end in place of `sh` it removes Lamhix. You can do the same by
+hand: there is one archive for all distributions, with `./install.sh` in it.
+
+`install.sh` looks which distribution you have, and which desktop, and tells you what is left to do there: the command for a package that is missing,
 or the line that starts Lamhix when you sign in. It installs no packages and changes none of
 your settings itself.
 

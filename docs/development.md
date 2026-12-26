@@ -117,8 +117,8 @@ is `crates/lamhix-core/src/update.pub`, built into Lamhix.
   place: without them no installed copy can be updated, and everyone has to download Lamhix
   again.
 - **Another key**: make it with `LAMHIX_SIGNING_KEY` set to a new place and `update.pub`
-  empty, then put both public keys in `update.pub`. Sign the release that brings the new
-  one with the old one.
+  empty, then put both public keys in `update.pub` and `packaging/linux/get.sh`. Sign the
+  release that brings the new one with the old one.
 - The files and signatures are [minisign](https://jedisct1.github.io/minisign/)'s, so its
   own program can check a download too.
 

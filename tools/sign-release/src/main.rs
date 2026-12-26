@@ -346,6 +346,57 @@ mod tests {
         assert!(update::verify_with(&both, sums, &signature).is_ok());
     }
 
+    /// `packaging/linux/get.sh` checks signatures with openssl, so it has to read these.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_signed_here_is_installed_by_the_line_for_linux() {
+        let mine = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
+        let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let name = update::asset_name(update::Os::Linux, "9.0.0");
+
+        // A release whose install.sh only says that it ran.
+        for folder in ["lamhix", "latest/download", "download/v9.0.0"] {
+            std::fs::create_dir_all(at(folder)).unwrap();
+        }
+        std::fs::write(at("lamhix/install.sh"), "echo it ran\n").unwrap();
+        let archive = at("download/v9.0.0").join(&name);
+        let mut tar = Command::new("tar");
+        tar.arg("czf").arg(&archive).arg("-C").arg(dir.path());
+        assert!(tar.arg("lamhix").status().unwrap().success());
+        let sums = format!("{}  {name}\n", update::sha256_file(&archive).unwrap());
+        std::fs::write(at("latest/download").join(SUMS), &sums).unwrap();
+
+        // The script, with this key in place of the real one.
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/linux/get.sh");
+        let script = std::fs::read_to_string(script).unwrap();
+        let real = include_str!("../../../crates/lamhix-core/src/update.pub");
+        let real = real.lines().find(|line| line.starts_with("RW")).unwrap();
+        assert!(script.contains(real));
+        std::fs::write(at("get.sh"), script.replace(real, &mine.pk.to_base64())).unwrap();
+
+        let run = |key: &SecretKey| {
+            let signature = sign(key, &sums, "Lamhix release").unwrap();
+            std::fs::write(at("latest/download").join(SIGNATURE), signature).unwrap();
+            let out = Command::new("sh")
+                .arg(at("get.sh"))
+                .env(
+                    "LAMHIX_RELEASES",
+                    format!("file://{}", dir.path().display()),
+                )
+                .env_remove("SUDO_USER")
+                .output()
+                .unwrap();
+            let said = [out.stdout, out.stderr].concat();
+            (out.status.success(), String::from_utf8(said).unwrap())
+        };
+        let (done, said) = run(&mine.sk);
+        assert!(done && said.contains("it ran"), "{said}");
+        let (done, said) = run(&other.sk);
+        assert!(!done && said.contains("isn't signed by"), "{said}");
+    }
+
     #[test]
     fn a_signed_list_is_taken_once_and_never_an_older_one() {
         let mine = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
