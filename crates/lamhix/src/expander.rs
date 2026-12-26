@@ -534,9 +534,10 @@ mod mac_impl {
                         log::warn!("snippet keywords need Accessibility for Lamhix");
                         crate::native::notify(
                             "Lamhix can't expand snippets yet".into(),
-                            "Allow Lamhix in System Settings > Privacy & Security > \
-                             Accessibility; ;name then turns into the snippet in any app."
-                                .into(),
+                            format!(
+                                "{} Then ;name turns into the snippet in any app.",
+                                crate::native::how_to_allow()
+                            ),
                         );
                     }
                     std::thread::sleep(Duration::from_secs(5));

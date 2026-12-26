@@ -16,7 +16,7 @@ fix-layout	all	Type hgsghl in a text editor and select it. In Lamhix, type "fix 
 fix-layout-more	all	Add a Ukrainian keyboard in the system's settings and move it above any other but English. Restart Lamhix. Do the same with ghbdsn, then type срщьу in Lamhix.	It turns into привіт, and Lamhix finds Chrome.
 transfer	all	Type "export settings", Enter, and save the file. Then "import settings", Enter, and choose it.	It shows what is in the file and changes nothing until you press Enter.
 update	all	Type "check for updates" and press Enter.	It says that Lamhix is up to date, or offers the newer one.
-allowed-stays	mac	Once allowed under Accessibility, install Lamhix again (packaging/macos/build.sh --install) and paste a snippet.	It pastes, and macOS asks for nothing.
+allowed-stays	mac	Once allowed under Privacy & Security, install Lamhix again (packaging/macos/build.sh --install) and paste a snippet.	It pastes, and macOS asks for nothing.
 timer	all	Type: timer 5s	A notification with a sound after five seconds.
 volume	all	Type "volume up" and Enter, then "mute" and Enter, twice.	The volume changes, is muted, and comes back.
 dark	all	Type "dark mode" and Enter, twice.	The system goes dark and back, and Lamhix with it.
@@ -31,3 +31,4 @@ app-actions	all	Open an app, find it in Lamhix, {key}+K, Quit completely. Then R
 editor-folders	all	Type "p" and a space (with VS Code or Zed).	The folders you opened there; Enter opens one in that editor.
 new-hotkey	all	In the settings, change the hotkey that opens Lamhix. Change it back after. (Not on Wayland.)	The new one works at once from another app, and the old one no longer does.
 disk-image	mac	Run packaging/macos/disk-image.sh and then: open target/lamhix.dmg. Look at it in light and in dark mode.	A green window: Lamhix, a row of balls and Applications, with their names readable, and below it three steps in a dark part that ends with the window.
+access-page	mac	Take Lamhix off the list where macOS allows it to paste, then type welcome in Lamhix and go to "Let Lamhix type for you".	The page it names is what System Settings calls it, the button opens it, and once Lamhix is added again the tour says it is allowed.

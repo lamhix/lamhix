@@ -314,7 +314,7 @@ mod mac_keys {
     const HID_EVENT_TAP: u32 = 0;
     const HID_SYSTEM_STATE: i32 = 1;
 
-    /// Whether Lamhix is allowed in Privacy & Security > Accessibility.
+    /// Whether Lamhix is allowed on `super::access_page`.
     pub fn trusted() -> bool {
         unsafe { AXIsProcessTrusted() }
     }
@@ -330,9 +330,10 @@ mod mac_keys {
             log::warn!("could not paste: Accessibility is not allowed for Lamhix");
             super::notify(
                 "Lamhix can't paste yet".into(),
-                "Allow Lamhix in System Settings > Privacy & Security > Accessibility. \
-                 The text is on the clipboard: press Cmd+V."
-                    .into(),
+                format!(
+                    "{} The text is on the clipboard: press Cmd+V.",
+                    super::how_to_allow()
+                ),
             );
             return;
         }
@@ -346,7 +347,7 @@ mod mac_keys {
             log::warn!("could not copy: Accessibility is not allowed for Lamhix");
             super::notify(
                 "Lamhix can't read the selection yet".into(),
-                "Allow Lamhix in System Settings > Privacy & Security > Accessibility.".into(),
+                super::how_to_allow(),
             );
         }
     }
@@ -729,7 +730,55 @@ pub fn accessibility_allowed() -> bool {
     true
 }
 
-/// Privacy & Security > Accessibility in System Settings, on macOS.
+/// What the page of System Settings is called where macOS allows that.
+pub fn access_page() -> &'static str {
+    #[cfg(target_os = "macos")]
+    return lamhix_core::system_settings::access_page(&macos_version());
+    #[cfg(not(target_os = "macos"))]
+    lamhix_core::system_settings::access_page("")
+}
+
+/// Where to allow Lamhix, for a message that says something didn't work without it.
+pub fn how_to_allow() -> String {
+    format!(
+        "Allow Lamhix in System Settings > Privacy & Security > {}.",
+        access_page()
+    )
+}
+
+/// Such as "27.1", or nothing if macOS doesn't say.
+#[cfg(target_os = "macos")]
+fn macos_version() -> String {
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const std::ffi::c_char,
+            old: *mut std::ffi::c_void,
+            old_len: *mut usize,
+            new: *mut std::ffi::c_void,
+            new_len: usize,
+        ) -> i32;
+    }
+    let mut version = [0u8; 32];
+    let mut len = version.len();
+    // SAFETY: macOS writes at most `len` bytes into `version`, and how many into `len`.
+    let failed = unsafe {
+        sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            version.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if failed != 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(&version[..len])
+        .trim_end_matches('\0')
+        .to_string()
+}
+
+/// `access_page` in System Settings, on macOS. The link has its first name still.
 pub const ACCESSIBILITY_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
@@ -760,7 +809,10 @@ pub fn needed_for_windows() -> Option<lamhix_core::items::Item> {
             "Allow Lamhix to see your windows",
             Action::Open(ACCESSIBILITY_SETTINGS.into()),
         )
-        .subtitle("System Settings > Privacy & Security > Accessibility")
+        .subtitle(format!(
+            "System Settings > Privacy & Security > {}",
+            access_page()
+        ))
         .kind("Settings")
     })
 }

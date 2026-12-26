@@ -156,7 +156,7 @@ pub fn open(name: &str, cx: &mut App) -> anyhow::Result<()> {
     if !crate::native::accessibility_allowed() {
         crate::native::notify(
             "Lamhix can't move windows yet".into(),
-            "Allow Lamhix in System Settings > Privacy & Security > Accessibility.".into(),
+            crate::native::how_to_allow(),
         );
         anyhow::bail!("Accessibility is not allowed for Lamhix");
     }

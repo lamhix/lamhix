@@ -268,6 +268,21 @@ pub const PAGES: &[Page] = &[
     ),
 ];
 
+/// What macOS calls the page under Privacy & Security where an app is allowed to press keys
+/// and move windows, by its version. Its Accessibility page is only for assistive apps since
+/// 27.3.
+pub fn access_page(macos: &str) -> &'static str {
+    let mut parts = macos.split('.').map(|part| part.parse().unwrap_or(0));
+    let version: (u32, u32) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    if version >= (27, 3) {
+        "System & App Protection Override"
+    } else if version >= (27, 0) {
+        "Device Control and Data Access"
+    } else {
+        "Accessibility"
+    }
+}
+
 /// How this platform opens `page`, or `None` if it has no such page.
 fn action(page: &Page) -> Option<Action> {
     if cfg!(target_os = "windows") {
@@ -343,6 +358,20 @@ pub fn matching(
 #[cfg(test)]
 mod tests {
     use crate::results::tests::{app, titles};
+
+    #[test]
+    fn the_access_page_has_the_name_of_its_macos() {
+        use super::access_page;
+        for old in ["", "15.6.1", "26.2", "26.10"] {
+            assert_eq!(access_page(old), "Accessibility", "{old}");
+        }
+        for version in ["27.0", "27", "27.2.1"] {
+            assert_eq!(access_page(version), "Device Control and Data Access");
+        }
+        for version in ["27.3", "27.10", "28.0"] {
+            assert_eq!(access_page(version), "System & App Protection Override");
+        }
+    }
 
     #[test]
     fn finds_pages_by_name_keyword_and_arabic() {

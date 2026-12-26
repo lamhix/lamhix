@@ -24,7 +24,8 @@ are pressed.
 ## What it needs
 
 - **macOS:** Screen Recording and Accessibility for the app the terminal runs in (System
-  Settings, Privacy & Security).
+  Settings, Privacy & Security). macOS 27 calls the second Device Control and Data Access,
+  and 27.3 System & App Protection Override.
 - **Linux on X11:** `xdotool`, `xclip`, and `maim` or ImageMagick.
 - **Linux on Wayland:** `wtype`, `wl-clipboard`, and `grim` or `gnome-screenshot`. Apps can't
   have hotkeys there, so those checks are skipped.

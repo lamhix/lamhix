@@ -426,14 +426,17 @@ impl WelcomeView {
                 };
                 page(
                     "Let Lamhix type for you",
-                    "To paste into other apps, turn ;keywords into text and move windows, \
-                     macOS asks you to allow Lamhix in Privacy & Security > Accessibility.",
+                    &format!(
+                        "To paste into other apps, turn ;keywords into text and move windows, \
+                         macOS asks you to allow Lamhix in Privacy & Security > {}.",
+                        crate::native::access_page()
+                    ),
                 )
                 .child(status)
                 .when(!self.allowed, |page| {
                     page.child(
                         div().flex().child(
-                            button("open-access", "Open Accessibility settings", false)
+                            button("open-access", "Open that page", false)
                                 .on_click(|_, _, _| crate::native::open_settings_page(crate::native::ACCESSIBILITY_SETTINGS)),
                         ),
                     )

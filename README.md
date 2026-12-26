@@ -74,7 +74,8 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   choose **Open Anyway** next to Lamhix. Cmd+Space opens Spotlight until you turn
   that off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight, or you pick other
   keys in Lamhix. To paste snippets and expand them in other apps, allow Lamhix under
-  Privacy & Security > Accessibility. The tour takes you to both.
+  Privacy & Security > Accessibility, which macOS 27 calls Device Control and Data Access and
+  27.3 System & App Protection Override. The tour takes you to both.
 - **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
   administrator rights) and starts Lamhix when you sign in, unless you untick that.
   Windows may say it "protected your PC", because the installer isn't signed yet: choose

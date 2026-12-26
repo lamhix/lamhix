@@ -486,7 +486,7 @@ pub fn place_previous(placement: Placement) {
         log::warn!("could not move the window: Accessibility is not allowed for Lamhix");
         crate::native::notify(
             "Lamhix can't move windows yet".into(),
-            "Allow Lamhix in System Settings > Privacy & Security > Accessibility.".into(),
+            crate::native::how_to_allow(),
         );
         return;
     }

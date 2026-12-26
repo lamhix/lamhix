@@ -111,7 +111,8 @@ if $install; then
     echo "once more, run packaging/macos/signing.sh and then this again."
   fi
   echo "If pasting or moving windows stopped working: in System Settings > Privacy & Security >"
-  echo "Accessibility, remove Lamhix with the minus button and add it again."
+  echo "Accessibility (macOS 27: Device Control and Data Access, 27.3: System & App Protection"
+  echo "Override), remove Lamhix with the minus button and add it again."
 else
   dmg=dist/lamhix-$version-macos-universal.dmg
   packaging/macos/disk-image.sh "$app" "$dmg"
