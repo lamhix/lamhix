@@ -66,6 +66,7 @@ fi
 rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log"
 rm -rf "$out/store"
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
+step "version" test "$("$exe" --version)" = "lamhix $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 [ "$(uname)" = Darwin ] && step "disk image" bash "$here/check-disk-image.sh"
 step "bench" env LAMHIX_INSTANCE=bench "$exe" bench "$out/bench.json"
 step "visual cases" bash "$here/run-visual.sh"

@@ -19,6 +19,7 @@ lamhix toggle                               # show/hide the running copy (also: 
 lamhix search "5 km to mi"                  # show it with text already typed
 lamhix autostart on                         # start at login (off, or no argument to check)
 lamhix update                               # install the latest release now
+lamhix --version                            # which one this is
 lamhix bench out.json                       # time opens and searches, measure memory
 ```
 

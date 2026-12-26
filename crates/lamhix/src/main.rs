@@ -8,6 +8,7 @@
 //! - `lamhix search <text>`: show it with `<text>` already typed.
 //! - `lamhix update`: install the latest release (through the running copy if there is one).
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
+//! - `lamhix --version`: print the version.
 //! - `lamhix bench [file]`: measure opening, searching and memory, write them as JSON.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
@@ -88,6 +89,10 @@ fn main() {
     if args.next().is_some_and(|arg| arg == plugin_host::EXTENSION) {
         let dir = args.next().unwrap_or_default();
         std::process::exit(lamhix_js::run(std::path::Path::new(&dir)));
+    }
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!("lamhix {}", updater::VERSION);
+        return;
     }
     env_logger::Builder::from_env(
         env_logger::Env::default()
