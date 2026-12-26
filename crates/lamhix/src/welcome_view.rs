@@ -440,6 +440,11 @@ impl WelcomeView {
                                 .on_click(|_, _, _| crate::native::open_settings_page(crate::native::ACCESSIBILITY_SETTINGS)),
                         ),
                     )
+                    // macOS doesn't take the switch of a Lamhix that was signed differently.
+                    .child(hint(
+                        "Not in the list? Add it with the plus button. On there already? Remove \
+                         it with the minus button and add it again.",
+                    ))
                 })
             }
             Step::Search => page(
