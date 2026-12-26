@@ -99,6 +99,15 @@ press Escape; "$exe" hide
 grep -q "script output: Hello, Sam!" "$log" \
     && result OK "script command" "interactive-script.png shows Hello, Sam! and مرحبا" \
     || result FAIL "script command" "no 'script output: Hello, Sam!' in the log"
+# A script put in the folder while Lamhix runs is there the next time it opens.
+sed 's/Test Greeting/Late Arrival/' "$root/scripts/test/scripts/greet.sh" >"$root/target/scripts/late.sh"; chmod +x "$root/target/scripts/late.sh"
+"$exe" search "late arrival"
+if wait_for_results "$log" "late arrival" 5 && grep -qF 'results for "late arrival": Late Arrival' "$log"; then
+    result OK "a new script" "found without starting Lamhix again"
+else
+    result FAIL "a new script" "a script added while Lamhix runs is not found"
+fi
+"$exe" hide; rm -f "$root/target/scripts/late.sh"
 # The store: Enter installs Notes, a note is written, and the panel removes it again.
 notes="$root/target/extensions/notes"
 "$exe" search "store notes"; sleep 0.7; press Return; sleep 1

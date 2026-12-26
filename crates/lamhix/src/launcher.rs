@@ -384,7 +384,19 @@ fn kind() -> WindowKind {
     WindowKind::PopUp
 }
 
+/// Take in what changed while the launcher was closed: settings.toml, scripts, extensions
+/// and the paired computers.
+fn look_again(cx: &mut App) {
+    crate::config::reload_if_changed(cx);
+    crate::script_runner::reload_if_changed(cx);
+    crate::plugin_host::reload_if_changed(cx);
+    crate::devices::wake(cx);
+}
+
 fn open(requested_at: Instant, show: bool, cx: &mut App) {
+    if show {
+        look_again(cx);
+    }
     let (bounds, _) = home_on(None, cx);
 
     let options = WindowOptions {
@@ -642,10 +654,7 @@ impl Launcher {
 
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
         self.trim = None;
-        crate::config::reload_if_changed(cx);
-        crate::script_runner::reload_if_changed(cx);
-        crate::plugin_host::reload_if_changed(cx);
-        crate::devices::wake(cx);
+        look_again(cx);
         self.settings = None;
         self.device = None;
         self.output = None;

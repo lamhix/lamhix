@@ -90,6 +90,12 @@ if (-not $StoreOnly) {
     Send-LamhixKeys "{ESC}"; & $Exe hide
     $line = Select-String -Path $log -Pattern "script output: (.*)" | Select-Object -Last 1
     $said = if ($line) { $line.Matches[0].Groups[1].Value } else { "nothing" }
+    # One put in the folder while Lamhix runs is there the next time it opens.
+    $late = "$Root\target\scripts\late.ps1"
+    [IO.File]::WriteAllText($late, [IO.File]::ReadAllText("$Root\scripts\test\scripts\greet.ps1").Replace("Test Greeting", "Late Arrival"), (New-Object Text.UTF8Encoding $true))
+    Send-Lamhix $Exe "late arrival" ""; & $Exe hide; Remove-Item $late
+    $found = Select-String -Path $log -Pattern 'results for "late arrival": Late Arrival' -Quiet
+    Result "a new script" ([bool]$found) "found without starting Lamhix again"
     Result "script command" ($said -eq "Hello, Sam!") "output: $said; interactive-script.png shows it and مرحبا"
 }
 # The store: Enter installs Notes, it works at once, and Ctrl+K, Remove takes it away again
