@@ -63,8 +63,9 @@ Filename: "{app}\lamhix.exe"; Description: "Open Lamhix now (then press Alt+Spac
 ; Lamhix updating itself runs this installer silently: start the new version again.
 Filename: "{app}\lamhix.exe"; Parameters: "--hidden --updated"; Flags: nowait; Check: WizardSilent
 
-[UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM lamhix.exe /F"; Flags: runhidden; RunOnceId: "StopLamhix"
+[UninstallDelete]
+; Also when it was there before the first install.
+Type: dirifempty; Name: "{app}"
 
 [Code]
 var
@@ -80,4 +81,21 @@ end;
 function IsUpdate: Boolean;
 begin
   Result := Installed and WizardSilent;
+end;
+
+// Close Lamhix before its files go. Windows holds on to the program for a moment after it
+// was closed, and what can't be deleted then would stay.
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code, Tries: Integer;
+begin
+  if Step <> usUninstall then
+    Exit;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM lamhix.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for Tries := 1 to 50 do
+  begin
+    if DeleteFile(ExpandConstant('{app}\lamhix.exe')) then
+      Break;
+    Sleep(200);
+  end;
 end;
