@@ -61,7 +61,9 @@ cargo test -p lamhix-core
 cargo test -p lamhix-link
 cargo test -p lamhix-js
 cargo test -p lamhix
+cargo test -p licenses
 cargo test -p sign-release
+cargo run -p licenses          # whether every library has a license that fits
 ```
 
 CI runs them on Linux, macOS and Windows, so code for one system only must be behind
@@ -90,7 +92,8 @@ CI runs the same bench on every system on each push and shows it in the run's su
 1. Bump `version` in the root `Cargo.toml` (`cargo check` updates `Cargo.lock`) and commit.
 2. Push, then tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds the
    Windows installer and zip, the macOS disk image and the Linux archive, checks that the
-   tag matches the version, and drafts the release with `SHA256SUMS`.
+   tag matches the version, and drafts the release with `SHA256SUMS`. With each go the
+   licenses of everything built in, which `cargo run -p licenses -- FILE.txt` collects.
 3. Sign the draft: `cargo run -p sign-release -- X.Y.Z` downloads its files, checks them
    against `SHA256SUMS`, asks for the key's password and adds `SHA256SUMS.minisig`.
 4. Write the notes, then publish the draft: that is what makes it an update.

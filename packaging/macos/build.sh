@@ -42,7 +42,9 @@ else
     "$target/aarch64-apple-darwin/release/lamhix" "$target/x86_64-apple-darwin/release/lamhix"
 fi
 sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-cp assets/lamhix.icns "$app/Contents/Resources/lamhix.icns"
+cp assets/lamhix.icns LICENSE "$app/Contents/Resources/"
+# What the libraries ask to go along with every copy that is given away.
+$install || cargo run -q -p licenses --locked -- "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
 # With a certificate of this Mac (signing.sh), a new build is the same app to macOS and what
 # you allowed stays allowed. Releases don't use it: it means nothing on another Mac.
 certificate="Lamhix Local Signing"

@@ -27,6 +27,8 @@ jobs:
         shell: bash
         run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
       - run: cargo build --release -p lamhix --locked
+      - name: Licenses of the libraries
+        run: cargo run -p licenses --locked -- THIRD-PARTY-LICENSES.txt
       - name: Installer and zip
         shell: pwsh
         run: |
@@ -34,7 +36,7 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc /Q "/DAppVersion=$env:VERSION" packaging\windows\lamhix.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Compress-Archive -Path target\release\lamhix.exe, LICENSE -DestinationPath "dist\lamhix-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path target\release\lamhix.exe, LICENSE, THIRD-PARTY-LICENSES.txt -DestinationPath "dist\lamhix-$env:VERSION-windows-x64.zip"
           Get-ChildItem dist
       - uses: actions/upload-artifact@v7
         with:
@@ -55,6 +57,8 @@ jobs:
         run: |
           cargo build --release -p lamhix --locked --target aarch64-apple-darwin
           cargo build --release -p lamhix --locked --target x86_64-apple-darwin
+      - name: Licenses of the libraries
+        run: cargo run -p licenses --locked -- THIRD-PARTY-LICENSES.txt
       - name: App bundle and disk image
         run: |
           app=stage/Lamhix.app
@@ -62,7 +66,7 @@ jobs:
           lipo -create -output "$app/Contents/MacOS/lamhix" \
             target/aarch64-apple-darwin/release/lamhix target/x86_64-apple-darwin/release/lamhix
           sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-          cp assets/lamhix.icns "$app/Contents/Resources/lamhix.icns"
+          cp assets/lamhix.icns LICENSE THIRD-PARTY-LICENSES.txt "$app/Contents/Resources/"
           # Not notarized yet: an ad-hoc signature, so the first open is right-click > Open.
           codesign --force --deep --sign - "$app"
           ln -s /Applications stage/Applications
@@ -89,11 +93,14 @@ jobs:
       - name: Read the version
         run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
       - run: cargo build --release -p lamhix --locked
+      - name: Licenses of the libraries
+        run: cargo run -p licenses --locked -- THIRD-PARTY-LICENSES.txt
       - name: Archive
         run: |
           name="lamhix-$VERSION-linux-x86_64"
           mkdir -p "$name" dist
-          cp target/release/lamhix packaging/linux/lamhix.desktop packaging/linux/install.sh LICENSE "$name/"
+          cp target/release/lamhix packaging/linux/lamhix.desktop packaging/linux/install.sh LICENSE \
+            THIRD-PARTY-LICENSES.txt "$name/"
           cp assets/lamhix-256.png "$name/lamhix.png"
           tar czf "dist/$name.tar.gz" "$name"
           ls -l dist

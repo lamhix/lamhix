@@ -331,4 +331,5 @@ are made: [docs/development.md](docs/development.md).
 ## License
 
 [GPL-3.0-or-later](LICENSE). On Linux systems without an emoji font that works it shows
-[Twemoji](crates/lamhix/resources/twemoji.md) (CC BY 4.0).
+[Twemoji](crates/lamhix/resources/twemoji.md) (CC BY 4.0). The licenses of the libraries in it
+go along with every release, in `THIRD-PARTY-LICENSES.txt`.

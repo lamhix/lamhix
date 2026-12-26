@@ -40,6 +40,9 @@ Name: "autostart"; Description: "Start Lamhix when I sign in (recommended: Alt+S
 
 [Files]
 Source: "{#Source}\lamhix.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; Made by `cargo run -p licenses -- THIRD-PARTY-LICENSES.txt`.
+Source: "..\..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Lamhix"; Filename: "{app}\lamhix.exe"

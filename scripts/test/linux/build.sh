@@ -13,6 +13,7 @@ cd /src
 cargo build --quiet --release -p lamhix --locked
 name=lamhix-linux-x86_64
 rm -rf "/tmp/$name"; mkdir -p "/tmp/$name"
+cargo run -q -p licenses --locked -- "/tmp/$name/THIRD-PARTY-LICENSES.txt"
 cp "$CARGO_TARGET_DIR/release/lamhix" packaging/linux/lamhix.desktop packaging/linux/install.sh LICENSE "/tmp/$name/"
 cp assets/lamhix-256.png "/tmp/$name/lamhix.png"
 tar czf "/out/$name.tar.gz" -C /tmp "$name"

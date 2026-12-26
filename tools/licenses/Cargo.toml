@@ -1,0 +1,12 @@
+[package]
+name = "licenses"
+description = "Collects the licenses of everything built into Lamhix, for its releases."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
