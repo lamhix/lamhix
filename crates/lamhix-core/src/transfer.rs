@@ -1,5 +1,5 @@
-//! Taking your Lamhix to another computer: one file with your settings, pins, scripts and
-//! extensions. It is JSON, so you can read what is in it.
+//! Taking your Lamhix to another computer: one file with your settings, pins, scripts,
+//! extensions and themes. It is JSON, so you can read what is in it.
 //!
 //! Clipboard history and what you open most stay out of it. Things that are named
 //! differently on another computer are translated: an app is found again by its name, and
@@ -29,7 +29,7 @@ const MOST_BYTES: usize = 20 * 1024 * 1024;
 /// Folders that are made again by a tool and belong to one computer.
 const LEFT_OUT: [&str; 5] = ["node_modules", ".git", "target", "__pycache__", ".venv"];
 /// The folders beside settings.toml that go along.
-const FOLDERS: [&str; 2] = ["scripts", "extensions"];
+const FOLDERS: [&str; 3] = ["scripts", "extensions", "themes"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
@@ -253,6 +253,8 @@ impl Bundle {
         add(scripts.len(), "script", "scripts", &scripts);
         let extensions = self.names_in("extensions");
         add(extensions.len(), "extension", "extensions", &extensions);
+        let themes = self.names_in("themes");
+        add(themes.len(), "theme", "themes", &themes);
         for name in &self.left_out {
             lines.push(format!("Without {name}: too big, or made again by a tool"));
         }
@@ -261,7 +263,7 @@ impl Bundle {
 
     /// Whether it brings programs, which are only as safe as who the file is from.
     pub fn has_programs(&self) -> bool {
-        !self.files.is_empty()
+        self.files.keys().any(|file| !file.starts_with("themes/"))
     }
 
     /// The files and folders right inside `folder`.

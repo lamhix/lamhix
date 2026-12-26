@@ -1,0 +1,11 @@
+# https://github.com/sainnhe/everforest
+name = "Everforest"
+
+[dark]
+background = "#2d353b"
+text = "#d3c6aa"
+accent = "#a7c080"
+muted = "#9da9a0"
+faint = "#859289"
+raised = "#3d484d"
+warning = "#e69875"

@@ -20,6 +20,8 @@ pub struct Sources<'a> {
     pub search_engine: &'a str,
     /// Language to translate into, by code, or "auto" (see [`crate::translate`]).
     pub translate_to: &'a str,
+    /// The theme in settings.toml.
+    pub theme: &'a str,
     /// Clipboard history, newest first (empty when it is off).
     pub clips: &'a [crate::clipboard::Clip],
     /// Whether another computer is paired.
@@ -69,6 +71,7 @@ impl<'a> Sources<'a> {
             now,
             search_engine: "google",
             translate_to: "auto",
+            theme: "system",
             clips: &[],
             paired: false,
             windows: &[],
@@ -114,6 +117,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::store::PREFIX,
+        crate::themes::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -190,6 +194,9 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         return items;
     }
     if let Some(items) = crate::store::search(query, sources.plugins) {
+        return items;
+    }
+    if let Some(items) = crate::themes::search(query, &crate::themes::get(), sources.theme) {
         return items;
     }
     let latest_clip = sources.latest_text();

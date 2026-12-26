@@ -116,6 +116,15 @@ impl Launcher {
                 }
                 return;
             }
+            Action::SetTheme(id) => {
+                // Stays open: the next one is an arrow and Enter away.
+                if let Err(err) = crate::config::change(cx, |doc| prefs::set_str(doc, "theme", id))
+                {
+                    failed("Could not save the settings".into(), &err);
+                }
+                self.refresh_in_place(cx);
+                return;
+            }
             Action::RemoveExtension(id) => {
                 if let Err(err) = plugin_host::remove(id, cx) {
                     failed(format!("Could not remove {}", item.title), &err);
@@ -396,6 +405,14 @@ impl Launcher {
             Command::OpenExtensionsFolder => {
                 if let Err(err) = crate::plugin_host::open_dir(cx) {
                     failed("Could not open the extensions folder".into(), &err);
+                }
+                self.hide(window, cx);
+            }
+            Command::OpenThemesFolder => {
+                let opened = lamhix_core::themes::ensure_folder()
+                    .and_then(|dir| lamhix_core::open_target(&dir.to_string_lossy()));
+                if let Err(err) = opened {
+                    failed("Could not open the themes folder".into(), &err);
                 }
                 self.hide(window, cx);
             }

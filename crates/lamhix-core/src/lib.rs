@@ -36,6 +36,7 @@ pub mod spotlight;
 pub mod store;
 pub mod system_settings;
 pub mod text_tools;
+pub mod themes;
 pub mod timers;
 pub mod tools;
 pub mod transfer;

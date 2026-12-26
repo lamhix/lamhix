@@ -1,4 +1,5 @@
-//! Colours: dark or light (or whichever the system uses), with one accent colour.
+//! Colours: dark or light (or whichever the system uses) with one accent colour, or those
+//! of a theme (`lamhix_core::themes`).
 //!
 //! Views read the current palette with [`get`] while they draw; [`apply`] picks it from the
 //! settings and the system's appearance, at start, after settings change and when the
@@ -7,6 +8,7 @@
 use std::sync::RwLock;
 
 use gpui::{App, WindowAppearance};
+use lamhix_core::themes::{Colours, mix};
 
 /// Every colour the views use, as 0xRRGGBB or 0xRRGGBBAA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,6 +200,43 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// The colours of a theme, and those made from them.
+    fn themed(dark: bool, c: &Colours) -> Self {
+        // A light window needs more of the accent to show it.
+        let soft = |colour, on_dark, on_light| alpha(colour, if dark { on_dark } else { on_light });
+        let warn = c.warning.unwrap_or(if dark { 0xe0a96a } else { 0xa8621c });
+        Self {
+            dark,
+            panel: alpha(c.background, c.opacity.unwrap_or(0xeb)),
+            panel_solid: mix(c.background, c.text, 0.03),
+            border: soft(c.text, 0x1c, 0x20),
+            divider: soft(c.text, 0x12, 0x16),
+            footer: soft(c.text, 0x05, 0x07),
+            text: c.text,
+            muted: c.muted,
+            faint: c.faint,
+            accent: c.accent,
+            selected: soft(c.accent, 0x24, 0x26),
+            selected_border: soft(c.accent, 0x33, 0x44),
+            hover: soft(c.text, 0x0a, 0x0c),
+            selection: soft(c.accent, 0x55, 0x55),
+            tile: c.raised,
+            keycap: soft(c.text, 0x12, 0x14),
+            fast: c.accent,
+            warn,
+            warn_soft: soft(warn, 0x1c, 0x24),
+            warn_border: soft(warn, 0x40, 0x55),
+            scrim: if dark { 0x00000055 } else { 0x00000033 },
+            mark: [
+                mix(c.accent, c.background, 0.55),
+                mix(c.accent, c.background, 0.3),
+                c.accent,
+            ],
+        }
+    }
+}
+
 static CURRENT: RwLock<Palette> = RwLock::new(Palette {
     dark: true,
     panel: 0x121410eb,
@@ -240,12 +279,21 @@ pub fn is_dark(mode: &str, system: WindowAppearance) -> bool {
     }
 }
 
-/// Pick the palette from the settings and the system's appearance; true if it changed
-/// (the caller redraws).
+/// Pick the palette from the settings, the themes folder and the system's appearance; true
+/// if it changed (the caller redraws).
 pub fn apply(cx: &App) -> bool {
+    lamhix_core::themes::reload_if_changed();
     let settings = crate::config::get(cx);
     let dark = is_dark(&settings.theme, cx.window_appearance());
-    let palette = Palette::new(dark, &settings.accent);
+    let themes = lamhix_core::themes::get();
+    let named = themes.find(&settings.theme);
+    let palette = match named {
+        Some(theme) => {
+            let (colours, dark) = theme.colours(dark);
+            Palette::themed(dark, &colours)
+        }
+        None => Palette::new(dark, &settings.accent),
+    };
     let mut current = CURRENT.write().unwrap_or_else(|e| e.into_inner());
     if *current == palette {
         return false;
@@ -253,8 +301,8 @@ pub fn apply(cx: &App) -> bool {
     *current = palette;
     log::info!(
         "theme: {}, {}",
-        if dark { "dark" } else { "light" },
-        settings.accent
+        if palette.dark { "dark" } else { "light" },
+        named.map_or(&settings.accent, |theme| &theme.name)
     );
     true
 }

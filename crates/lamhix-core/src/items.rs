@@ -62,6 +62,8 @@ pub enum Action {
     /// Install the extension with this id from the store, or its newer version.
     InstallExtension(String),
     RemoveExtension(String),
+    /// Draw Lamhix in the theme with this id (see `themes`).
+    SetTheme(String),
     /// Ask a running extension to do one of its actions.
     Plugin {
         plugin: String,
@@ -91,6 +93,7 @@ impl Action {
             Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) | Self::RemoveExtension(_) => "remove",
             Self::InstallExtension(_) => "install",
+            Self::SetTheme(_) => "use",
             Self::DeleteClip(_) | Self::DeleteWorkspace(_) => "delete",
             Self::Kill(..) => "end",
             Self::Quit(_) => "quit",

@@ -84,6 +84,16 @@ if (-not $StoreOnly) {
     Send-LamhixKeys "{ESC}"; & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
     Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+    # A theme of one's own: a file in the themes folder, found by its name, in use after Enter.
+    New-Item -ItemType Directory -Force "$Root\target\themes" | Out-Null
+    [IO.File]::WriteAllText("$Root\target\themes\test-sea.toml", "name = `"Deep Sea`"`n[dark]`nbackground = `"#0b1d2a`"`ntext = `"#d6e6f2`"`naccent = `"#4fd1c5`"`n")
+    Send-Lamhix $Exe "theme sea" "{ENTER}"; Start-Sleep -Milliseconds 800
+    Save-LamhixWindow "$Out\interactive-theme.png"; & $Exe hide
+    $saved = Select-String -Path $script:TestSettings -Pattern '^theme = "test-sea"' -Quiet
+    $drawn = Select-String -Path $log -Pattern "theme: dark, Deep Sea" -Quiet
+    Result "theme" ($saved -and $drawn) "interactive-theme.png is dark blue, with a green accent"
+    Send-Lamhix $Exe "theme system" "{ENTER}"; & $Exe hide
+    Remove-Item "$Root\target\themes\test-sea.toml"
     # A script command that shows its output: Enter on "greet Sam" runs the test script.
     Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
     Save-LamhixWindow "$Out\interactive-script.png"

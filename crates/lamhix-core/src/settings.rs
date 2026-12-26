@@ -32,7 +32,7 @@ pub struct Settings {
     pub search_engine: String,
     /// Language `tr` translates into, by code ("es"), or auto.
     pub translate_to: String,
-    /// system (follow light or dark mode), dark or light.
+    /// system (follow light or dark mode), dark, light, or a theme (see `themes`).
     pub theme: String,
     /// The accent colour: olive, blue, purple, rose, teal, amber.
     pub accent: String,
@@ -100,9 +100,10 @@ search_engine = "google"
 # system or your keyboard is in.
 translate_to = "auto"
 
-# Colours: "system" follows the system's light or dark mode; or "dark", "light".
+# Colours: "system" follows the system's light or dark mode; or "dark", "light"; or a theme
+# such as "nord", or a file of yours in the themes folder. Type "theme " in Lamhix to see them.
 theme = "system"
-# The accent colour: olive, blue, purple, rose, teal, amber.
+# The accent colour of the first three: olive, blue, purple, rose, teal, amber.
 accent = "olive"
 
 # Keep a history of the text, images and files you copy (type "clip " to search it).

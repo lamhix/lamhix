@@ -92,6 +92,16 @@ press Escape; "$exe" hide
 grep -q '^tst = "Hello from settings"' "$test_settings" \
     && result OK "settings screen" "a snippet added there is in settings.toml" \
     || result FAIL "settings screen" "no tst snippet in $test_settings"
+# A theme of one's own: a file in the themes folder, found by its name, in use after Enter.
+mkdir -p "$root/target/themes"
+printf 'name = "Deep Sea"\n[dark]\nbackground = "#0b1d2a"\ntext = "#d6e6f2"\naccent = "#4fd1c5"\n' >"$root/target/themes/test-sea.toml"
+"$exe" search "theme sea"; wait_for_results "$log" "theme sea" 5; sleep 0.4; press Return; sleep 0.8
+capture "$out/interactive-theme.png" "$log"; "$exe" hide
+grep -q '^theme = "test-sea"' "$test_settings" && grep -q "theme: dark, Deep Sea" "$log" \
+    && result OK "theme" "interactive-theme.png is dark blue, with a green accent" \
+    || result FAIL "theme" "no Deep Sea in the log or in $test_settings"
+"$exe" search "theme system"; wait_for_results "$log" "theme system" 5; sleep 0.4; press Return; sleep 0.5; "$exe" hide
+rm -f "$root/target/themes/test-sea.toml"
 # A script command that shows its output: Enter on "greet Sam" runs the test script.
 "$exe" search "greet Sam"; sleep 0.7; press Return; sleep 3
 capture "$out/interactive-script.png" "$log"

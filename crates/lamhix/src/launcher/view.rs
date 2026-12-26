@@ -358,7 +358,7 @@ pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
 /// The mode a prefix switched on, shown as a chip in the search field.
 fn mode_label(query: &str) -> Option<&'static str> {
     use lamhix_core::{
-        bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets,
+        bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets, themes,
     };
     let query = query.trim_start();
     // "حافظة ": a language's word for "clip".
@@ -380,6 +380,7 @@ fn mode_label(query: &str) -> Option<&'static str> {
         (projects::PREFIX, "Projects"),
         (processes::KILL_PREFIX, "Processes"),
         (processes::PORT_PREFIX, "Ports"),
+        (themes::PREFIX, "Themes"),
     ]
     .into_iter()
     .find(|(prefix, _)| query.starts_with(prefix))

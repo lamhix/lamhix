@@ -1,0 +1,20 @@
+# https://ethanschoonover.com/solarized
+name = "Solarized"
+
+[dark]
+background = "#002b36"
+text = "#93a1a1"
+accent = "#268bd2"
+muted = "#839496"
+faint = "#657b83"
+raised = "#073642"
+warning = "#cb4b16"
+
+[light]
+background = "#fdf6e3"
+text = "#586e75"
+accent = "#268bd2"
+muted = "#657b83"
+faint = "#839496"
+raised = "#eee8d5"
+warning = "#cb4b16"
