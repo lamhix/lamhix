@@ -175,7 +175,7 @@ impl Devices {
 fn took_place(event: Event, cx: &mut App) {
     cx.global_mut::<Devices>().sync();
     match event {
-        Event::Changed => {}
+        Event::Changed | Event::Note { .. } => {}
         Event::Text { device, text, age } => {
             let clip = Clip::text(text, now_secs().saturating_sub(age));
             arrived(&device, clip, cx);

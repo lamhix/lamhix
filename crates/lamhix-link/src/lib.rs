@@ -41,6 +41,9 @@ pub const PORT: u16 = 25816;
 pub const MAX_CHARS: usize = 100_000;
 /// Larger images stay where they were copied; copied as a file they can still go.
 pub const MAX_IMAGE: usize = 40 << 20;
+/// The longest note between the apps, in bytes, and what goes in one message.
+pub const MAX_NOTE: usize = 64 << 20;
+const NOTE_PART: usize = 100_000;
 /// Names sent with copied files, to show before they are asked for.
 const NAMES: usize = 50;
 /// How long to look for the device whose code was typed.
@@ -99,6 +102,11 @@ pub enum Event {
         count: usize,
         bytes: Option<u64>,
         age: u64,
+    },
+    /// What [`Link::send_note`] sent there.
+    Note {
+        device: String,
+        text: String,
     },
     Paired(Device),
     /// The device removed this one, so it is no longer paired here either.
@@ -642,6 +650,32 @@ impl Link {
         }
     }
 
+    /// Send a text for the app on a device, if it is connected: nothing is kept for later.
+    pub fn send_note(&self, device: &str, text: &str) -> Result<()> {
+        ensure!(text.len() <= MAX_NOTE, "too large to send");
+        // The parts stay together, as nothing else is sent while the state is held.
+        let state = self.state();
+        let Some(connection) = state.connections.iter().rfind(|c| c.device == device) else {
+            return Ok(());
+        };
+        let mut rest = text;
+        loop {
+            let mut end = rest.len().min(NOTE_PART);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let (part, left) = rest.split_at(end);
+            let _ = connection.messages.send(Message::Note {
+                text: part.into(),
+                last: left.is_empty(),
+            });
+            if left.is_empty() {
+                return Ok(());
+            }
+            rest = left;
+        }
+    }
+
     /// The image with this token, while it waits for `device`.
     fn image(&self, device: &str, token: u64) -> Option<Arc<Vec<u8>>> {
         let state = self.state();
@@ -912,6 +946,7 @@ impl Link {
         if let Err(err) = receiver.set_timeout(SILENCE) {
             return err;
         }
+        let mut note = String::new();
         loop {
             let message = match receiver.receive() {
                 Ok(message) => message,
@@ -989,6 +1024,18 @@ impl Link {
                 Message::Listing { token, .. }
                 | Message::Piece { token, .. }
                 | Message::Gone { token, .. } => self.answered(serial, token, message),
+                Message::Note { text, last } => {
+                    if note.len() + text.len() > MAX_NOTE {
+                        return anyhow!("it sent too long a note");
+                    }
+                    note.push_str(&text);
+                    if last {
+                        self.tell(Event::Note {
+                            device: device.into(),
+                            text: std::mem::take(&mut note),
+                        });
+                    }
+                }
                 Message::Got { id } => {
                     if let Some(waiting) = self.state().waiting.get_mut(device) {
                         waiting.retain(|w| w.id != id);
@@ -1181,6 +1228,24 @@ mod tests {
         a.connected();
         b.connected();
         (a, b)
+    }
+
+    #[test]
+    fn notes_arrive_whole_and_in_order() {
+        let (a, b) = paired();
+        let device = a.link.devices()[0].0.id.clone();
+        let long = "\u{1}\u{1F600}x".repeat(200_000);
+        for text in ["", "short", &long, "after"] {
+            a.link.send_note(&device, text).unwrap();
+        }
+        a.link.send_note("nobody", "x").unwrap();
+        for text in ["", "short", &long, "after"] {
+            let got = b.wait("note", |event| match event {
+                Event::Note { text, .. } => Some(text),
+                _ => None,
+            });
+            assert!(got == text);
+        }
     }
 
     #[test]

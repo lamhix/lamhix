@@ -102,6 +102,11 @@ pub enum Message {
         token: u64,
         why: String,
     },
+    /// Part of a longer text between the apps, which the link doesn't look into.
+    Note {
+        text: String,
+        last: bool,
+    },
     /// The copy with this id arrived.
     Got {
         id: u64,
