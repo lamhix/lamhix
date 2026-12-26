@@ -399,6 +399,8 @@ pub const COMMANDS: &[Spec] = &[
             "devices",
             "universal clipboard",
             "link computer",
+            "sync settings",
+            "same settings",
         ],
         glyph: "⇄",
         target: Target::Run(Command::OpenSettings(Some("devices"))),

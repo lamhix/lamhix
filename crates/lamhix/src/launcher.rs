@@ -391,6 +391,7 @@ fn look_again(cx: &mut App) {
     crate::script_runner::reload_if_changed(cx);
     crate::plugin_host::reload_if_changed(cx);
     crate::devices::wake(cx);
+    crate::sync::look(cx);
 }
 
 fn open(requested_at: Instant, show: bool, cx: &mut App) {

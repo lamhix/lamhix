@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use gpui::{App, Global};
 use lamhix_core::settings::{self, Settings};
 
-struct Config {
+pub struct Config {
     settings: Settings,
     path: Option<PathBuf>,
     modified: Option<SystemTime>,
@@ -82,6 +82,7 @@ pub fn reload(cx: &mut App) {
     let old = std::mem::replace(&mut cx.global_mut::<Config>().settings, settings.clone());
     cx.global_mut::<Config>().modified = modified;
     log::info!("settings reloaded");
+    crate::sync::look(cx);
     if old.hotkey != settings.hotkey || old.hotkeys != settings.hotkeys {
         crate::hotkey::apply(cx);
     }

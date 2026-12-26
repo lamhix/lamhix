@@ -24,10 +24,12 @@ Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $s
 Start-Sleep -Milliseconds 500
 Copy-Item $Exe $secondExe -Force
 $desk = @{ Exe = (Resolve-Path $Exe).Path; Name = "Desk"; Instance = "test"; Keys = "^%+{F11}"; Settings = "$Root\target\test-settings.toml"; Log = "$Out\lamhix-desk.log" }
-$laptop = @{ Exe = $secondExe; Name = "Laptop"; Instance = "test2"; Keys = "^%+{F10}"; Settings = "$Root\target\test-settings-2.toml"; Log = "$Out\lamhix-laptop.log" }
+$laptop = @{ Exe = $secondExe; Name = "Laptop"; Instance = "test2"; Keys = "^%+{F10}"; Settings = "$Root\target\laptop\settings.toml"; Log = "$Out\lamhix-laptop.log" }
+Remove-Item "$Root\target\laptop", "$Root\target\backups" -Recurse -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$Root\target\laptop", "$Root\target\scripts" | Out-Null
 foreach ($one in $desk, $laptop) {
     $one.Data = "$env:APPDATA\lamhix-$($one.Instance)"
-    Remove-Item "$($one.Data)\devices.json", "$($one.Data)\clipboard*.json", "$($one.Data)\shared-files.json", "$($one.Data)\received", "$($one.Data)\clipboard" -Recurse -ErrorAction SilentlyContinue
+    Remove-Item "$($one.Data)\devices.json", "$($one.Data)\sync.json", "$($one.Data)\clipboard*.json", "$($one.Data)\shared-files.json", "$($one.Data)\received", "$($one.Data)\clipboard" -Recurse -ErrorAction SilentlyContinue
 }
 $base = [IO.File]::ReadAllText("$Root\scripts\test\settings.toml")
 [IO.File]::WriteAllText($desk.Settings, $base)
@@ -274,6 +276,25 @@ try {
     Copy-This "while paused"; Start-Sleep 1
     Result "paused" ((Read-Log $laptop).Substring($from) -notmatch "characters from Desk" -and [IO.File]::ReadAllText($desk.Settings) -match "share_copies = false") ""
 
+    # The same settings on both: turned on on Desk first, then on Laptop.
+    $deskScript = "$Root\target\scripts\desk.ps1"; $laptopScript = "$Root\target\laptop\scripts\desk.ps1"
+    [IO.File]::WriteAllText($deskScript, "# @lamhix.title From The Desk`nWrite-Output hello`n")
+    [IO.File]::WriteAllText($desk.Settings, "keep_alike = true`n" + [IO.File]::ReadAllText($desk.Settings))
+    Open-Copy $desk "cmd" ""; Start-Sleep 1
+    $theirs = [IO.File]::ReadAllText($laptop.Settings) -replace '(?m)^sig = .*', "sig = `"From the laptop`"`nmine = `"only on the laptop`""
+    [IO.File]::WriteAllText($laptop.Settings, "keep_alike = true`naccent = `"teal`"`n$theirs")
+    $from = (Read-Log $laptop).Length
+    Open-Copy $laptop "cmd" ""
+    $came = Wait-Log $laptop "from another computer: .*scripts/desk.ps1" $from; Start-Sleep 1
+    $here = [IO.File]::ReadAllText($desk.Settings); $there = [IO.File]::ReadAllText($laptop.Settings)
+    Result "the same settings" ($here -match '(?m)^mine = ' -and $here -match '(?m)^accent = "teal"' -and $there -match "Best regards" -and $there -notmatch "From the laptop") "both have both's; of what both had, Desk's"
+    Open-Copy $laptop "from the desk" ""
+    Result "the same scripts" ($came -and (Last-Results $laptop) -match "From The Desk") (Last-Results $laptop)
+    [IO.File]::WriteAllText($laptop.Settings, ($there -replace '(?m)^mine = .*\r?\n', ""))
+    Remove-Item $laptopScript -ErrorAction SilentlyContinue
+    Open-Copy $laptop "cmd" ""; Start-Sleep 2
+    Result "removed there too" ([IO.File]::ReadAllText($desk.Settings) -notmatch '(?m)^mine = ' -and -not (Test-Path $deskScript) -and (Test-Path "$Root\target\backups\*\scripts\desk.ps1")) "and kept in backups"
+
     # Removing Desk on Laptop (it asks twice) ends it on both, with the copies.
     Open-Copy $laptop "connect another computer" "{ENTER}"
     Save-LamhixWindow "$Out\devices-settings.png"
@@ -286,7 +307,7 @@ try {
 finally {
     foreach ($one in $desk, $laptop) { Stop-Copy $one }
     Remove-Item $secondExe -ErrorAction SilentlyContinue
-    Remove-Item $work, "$($laptop.Data)\received" -Recurse -ErrorAction SilentlyContinue
+    Remove-Item $work, "$Root\target\laptop", "$Root\target\backups", "$($laptop.Data)\received" -Recurse -ErrorAction SilentlyContinue
     if ($copiedBefore) { $Clip::SetText($copiedBefore) }
 }
 if ($script:fails) { exit 1 }

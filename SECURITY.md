@@ -26,6 +26,10 @@ These are the places where a mistake would matter most:
   store is taken only with a signature.
 - **Links.** A `lamhix://` link on a website may open Lamhix, and never installs or runs
   anything by itself (`crates/lamhix/src/links.rs`).
+- **The same settings on your computers.** Off until it is turned on, on both. A paired
+  computer that has it on can then put scripts and extensions, which are programs, on this
+  one (`crates/lamhix-core/src/sync.rs`). It can't write anywhere but in the `scripts` and
+  `extensions` folders, or change any other setting than those the README names.
 - **The clipboard history.** It is in files that only you can read, and leaves the computer
   only for one you paired. Copies that a password manager marks as private are left out.
 

@@ -175,7 +175,8 @@ impl Devices {
 fn took_place(event: Event, cx: &mut App) {
     cx.global_mut::<Devices>().sync();
     match event {
-        Event::Changed | Event::Note { .. } => {}
+        Event::Changed => crate::sync::meet(cx),
+        Event::Note { device, text } => crate::sync::heard(device, text, cx),
         Event::Text { device, text, age } => {
             let clip = Clip::text(text, now_secs().saturating_sub(age));
             arrived(&device, clip, cx);
@@ -346,6 +347,15 @@ pub fn join(typed: String, cx: &App) -> (Joining, Task<Result<String, JoinError>
 pub fn remove(id: &str, cx: &App) {
     if let Some(link) = link(cx) {
         link.remove(id);
+    }
+}
+
+/// Send something for Lamhix itself to a paired computer, if it is connected.
+pub fn send_note(device: &str, text: &str, cx: &App) {
+    if let Some(link) = link(cx)
+        && let Err(err) = link.send_note(device, text)
+    {
+        log::warn!("not sent to another computer: {err:#}");
     }
 }
 

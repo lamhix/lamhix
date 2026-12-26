@@ -81,6 +81,11 @@ impl Frecency {
         }
     }
 
+    /// Have exactly these pinned, in this order.
+    pub fn set_pinned(&mut self, ids: Vec<String>) {
+        self.pinned = ids;
+    }
+
     /// Forget how often `id` was used (its pin stays).
     pub fn forget(&mut self, id: &str) {
         self.entries.remove(id);

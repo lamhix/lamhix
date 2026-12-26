@@ -69,6 +69,7 @@ pub fn remove(id: &str, cx: &mut App) -> anyhow::Result<()> {
 fn reload(cx: &mut App) {
     cx.global_mut::<Plugins>().signature = None;
     reload_if_changed(cx);
+    crate::sync::look(cx);
 }
 
 /// Each extension's manifest and icon and when they changed.

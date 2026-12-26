@@ -27,7 +27,7 @@ const VERSION: u32 = 1;
 /// Scripts and small extensions; not somebody's downloaded packages.
 const MOST_BYTES: usize = 20 * 1024 * 1024;
 /// Folders that are made again by a tool and belong to one computer.
-const LEFT_OUT: [&str; 5] = ["node_modules", ".git", "target", "__pycache__", ".venv"];
+pub(crate) const LEFT_OUT: [&str; 5] = ["node_modules", ".git", "target", "__pycache__", ".venv"];
 /// The folders beside settings.toml that go along.
 const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 
@@ -51,13 +51,13 @@ pub struct Bundle {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
-enum File {
+pub enum File {
     Text(String),
     Binary { base64: String },
 }
 
 impl File {
-    fn new(bytes: Vec<u8>) -> Self {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
         match String::from_utf8(bytes) {
             Ok(text) => Self::Text(text),
             Err(err) => Self::Binary {
@@ -66,7 +66,7 @@ impl File {
         }
     }
 
-    fn bytes(&self) -> anyhow::Result<Vec<u8>> {
+    pub(crate) fn bytes(&self) -> anyhow::Result<Vec<u8>> {
         Ok(match self {
             Self::Text(text) => text.clone().into_bytes(),
             Self::Binary { base64 } => base64_decode(base64).context("the file is damaged")?,
@@ -381,15 +381,15 @@ impl Bundle {
 }
 
 /// Ids that are a path after this.
-const PATHS: [&str; 2] = ["file:", "project:"];
+pub(crate) const PATHS: [&str; 2] = ["file:", "project:"];
 
 impl Computer<'_> {
     /// Where settings.toml, scripts and extensions are.
-    fn folder(&self) -> anyhow::Result<&Path> {
+    pub(crate) fn folder(&self) -> anyhow::Result<&Path> {
         self.settings.parent().context("no settings folder")
     }
 
-    fn portable_id(&self, id: &str) -> String {
+    pub(crate) fn portable_id(&self, id: &str) -> String {
         for kind in PATHS {
             if let Some(path) = id.strip_prefix(kind) {
                 return format!("{kind}{}", self.portable_path(path));
@@ -399,7 +399,7 @@ impl Computer<'_> {
     }
 
     /// A path in the home folder as `~/…`; anything else as it is.
-    fn portable_path(&self, path: &str) -> String {
+    pub(crate) fn portable_path(&self, path: &str) -> String {
         let home = self.home.as_ref().map(|home| home.to_string_lossy());
         match home.and_then(|home| path.strip_prefix(&*home)) {
             Some(rest) if rest.starts_with(['/', '\\']) => {
@@ -409,7 +409,7 @@ impl Computer<'_> {
         }
     }
 
-    fn local_path(&self, path: &str) -> String {
+    pub(crate) fn local_path(&self, path: &str) -> String {
         match (path.strip_prefix("~/"), &self.home) {
             (Some(rest), Some(home)) => rest
                 .split('/')
@@ -422,7 +422,7 @@ impl Computer<'_> {
 }
 
 /// Whether a file's name stays inside [`FOLDERS`] on every system.
-fn is_inside(name: &str) -> bool {
+pub(crate) fn is_inside(name: &str) -> bool {
     let mut parts = name.split('/');
     parts.next().is_some_and(|first| FOLDERS.contains(&first))
         && name.contains('/')
@@ -462,7 +462,7 @@ fn merge(into: &mut Table, key: &str, item: &Item) {
     }
 }
 
-fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

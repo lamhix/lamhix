@@ -232,6 +232,15 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
+        section: Section::Clipboard,
+        key: "keep_alike",
+        label: "Same settings on my computers",
+        help: "Snippets, quicklinks, hotkeys, short names, pins, scripts, extensions, colours \
+               and search engine. Turn it on first where they are as you want them, then on \
+               the others. Only for computers that are yours: scripts are programs.",
+        kind: Kind::Toggle { default: false },
+    },
+    Field {
         section: Section::Snippets,
         key: "snippet_expansion",
         label: "Expand in any app",

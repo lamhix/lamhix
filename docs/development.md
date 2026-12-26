@@ -38,7 +38,8 @@ Starting Lamhix again shows the copy that is already running.
   connection (`channel.rs`), finding each other on the network (`find.rs`, UDP and TCP port
   25816), delivering what is copied (`lib.rs`) and fetching images and files piece by piece
   (`transfer.rs`, `files.rs`). It knows nothing of the app; `devices.rs` in
-  `crates/lamhix` decides what is sent and keeps what arrives. Nothing listens on the
+  `crates/lamhix` decides what is sent and keeps what arrives, and `sync.rs` (with the one in
+  `lamhix-core`) keeps the settings of paired computers the same. Nothing listens on the
   network until a computer is paired or a code is shown.
 - `crates/lamhix-js`: runs extensions written in JavaScript with the QuickJS engine
   (`engine.rs`), in a process of their own that `lamhix --extension <folder>` starts. What

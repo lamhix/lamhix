@@ -53,6 +53,7 @@ impl Launcher {
                         log::info!("{} {id}", if pinned { "pinned" } else { "unpinned" });
                     })
                 });
+                crate::sync::look(cx);
                 self.refresh(cx);
                 return;
             }

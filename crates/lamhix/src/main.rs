@@ -56,6 +56,7 @@ mod screen_text;
 mod script_runner;
 mod settings_view;
 mod store_list;
+mod sync;
 mod text_input;
 mod theme;
 mod timers;
@@ -218,6 +219,7 @@ fn main() {
             bench::run(started, out, cx);
             return;
         }
+        sync::init(cx);
         ipc::serve(cx);
         cx.background_executor()
             .spawn(async {

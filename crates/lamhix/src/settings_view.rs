@@ -145,6 +145,7 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     /// Paired computers come and go while they are shown.
     _devices: Subscription,
+    _config: Subscription,
 }
 
 impl EventEmitter<Close> for SettingsView {}
@@ -210,6 +211,10 @@ impl SettingsView {
             notice: None,
             scroll: ScrollHandle::new(),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
+            _config: cx.observe_global::<crate::config::Config>(|this, cx| {
+                this.read_again();
+                cx.notify();
+            }),
         };
         if at == Some("snippets") {
             this.section = Section::Snippets;
@@ -239,7 +244,7 @@ impl SettingsView {
                 let devices = crate::devices::paired(cx);
                 let paired = !devices.is_empty();
                 let mut rows: Vec<Row> = prefs::fields(Section::Clipboard)
-                    .filter(|field| paired || field.key != "share_copies")
+                    .filter(|field| paired || !["share_copies", "keep_alike"].contains(&field.key))
                     .map(Row::Field)
                     .collect();
                 if paired {
@@ -271,8 +276,16 @@ impl SettingsView {
         }
     }
 
+    /// The file may have been changed elsewhere: by hand, or by another computer.
+    fn read_again(&mut self) {
+        if let Some(path) = &self.path {
+            self.doc = prefs::load(path);
+        }
+    }
+
     /// Change the document, save it and apply it.
     fn write(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Document)) {
+        self.read_again();
         let (Ok(doc), Some(path)) = (&mut self.doc, &self.path) else {
             return;
         };
