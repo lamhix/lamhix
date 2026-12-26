@@ -132,6 +132,10 @@ Linux are in `release.yml`. Put them in one folder with their `SHA256SUMS`, sign
 files. The tag must be new, and all three
 systems should be there: an installed copy only updates to a file made for its system.
 
+The window of the disk image is in `packaging/macos/disk-image`: the picture in two sizes,
+and `DS_Store` with the places of the icons, which `layout.py` writes. To look at it without
+building, run `packaging/macos/disk-image.sh` and open `target/lamhix.dmg`.
+
 `packaging/macos/build.sh --install` builds for the Mac it runs on and replaces Lamhix in
 Applications, to try the newest code there without a release. Run
 `packaging/macos/signing.sh` once before it: it makes a certificate for that Mac, so macOS

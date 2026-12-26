@@ -113,9 +113,7 @@ if $install; then
   echo "If pasting or moving windows stopped working: in System Settings > Privacy & Security >"
   echo "Accessibility, remove Lamhix with the minus button and add it again."
 else
-  mkdir -p dist
-  ln -s /Applications "$stage/Applications"
   dmg=dist/lamhix-$version-macos-universal.dmg
-  hdiutil create -volname Lamhix -srcfolder "$stage" -ov -format UDZO "$dmg"
+  packaging/macos/disk-image.sh "$app" "$dmg"
   echo "Built $dmg"
 fi
