@@ -204,6 +204,9 @@ pub enum Install {
     WindowsInstaller(PathBuf),
     /// Linux: `install.sh`'s copy in `~/.local/bin`; the new binary replaces it.
     LinuxLocal(PathBuf),
+    /// Linux: a package of the distribution. Its package manager brings the new version, so
+    /// Lamhix only says that there is one.
+    LinuxPackage,
     /// Built from source (`cargo install`, `target/release`) or unpacked by hand: it tells
     /// you about new versions but never replaces itself.
     Other,
@@ -211,7 +214,7 @@ pub enum Install {
 
 impl Install {
     pub fn can_update(&self) -> bool {
-        !matches!(self, Self::Other)
+        !matches!(self, Self::Other | Self::LinuxPackage)
     }
 }
 
@@ -247,6 +250,13 @@ pub fn install_kind(
         },
         Os::Linux => match local_bin {
             Some(bin) if exe.parent() == Some(bin) => Install::LinuxLocal(exe.to_path_buf()),
+            // Not /usr/local: what is there was put there by hand.
+            _ if ["/usr/bin", "/usr/lib", "/opt", "/nix/store"]
+                .iter()
+                .any(|dir| exe.starts_with(dir)) =>
+            {
+                Install::LinuxPackage
+            }
             _ => Install::Other,
         },
     }
@@ -386,6 +396,15 @@ mod tests {
         let built = Path::new("/home/me/lamhix/target/release/lamhix");
         assert_eq!(
             install_kind(Os::Linux, built, false, Some(bin)),
+            Install::Other
+        );
+        // From a package, also for somebody who has ~/.local/bin too.
+        let packaged = install_kind(Os::Linux, Path::new("/usr/bin/lamhix"), false, Some(bin));
+        assert_eq!(packaged, Install::LinuxPackage);
+        assert!(!packaged.can_update());
+        let by_hand = Path::new("/usr/local/bin/lamhix");
+        assert_eq!(
+            install_kind(Os::Linux, by_hand, false, Some(bin)),
             Install::Other
         );
     }

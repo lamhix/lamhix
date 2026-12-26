@@ -3,8 +3,8 @@
 //! installer, the Linux archive's `install.sh`) downloads the new one, checks it against
 //! the release's `SHA256SUMS` and that against its signature (made with
 //! `tools/sign-release`) and, once the launcher is hidden and no timer is running,
-//! puts it in place and starts again. A copy built from source only says a new version is
-//! out. `auto_update = false` in settings turns the automatic part off; "Check for
+//! puts it in place and starts again. A copy built from source, or from a package of a Linux
+//! distribution, only says a new version is out. `auto_update = false` in settings turns the automatic part off; "Check for
 //! Updates" and `lamhix update` work either way.
 
 use std::path::{Path, PathBuf};
@@ -108,14 +108,19 @@ async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::R
         told.replace(version.clone()).as_deref() != Some(&version)
     });
     if !kind.can_update() {
+        let packaged = kind == Install::LinuxPackage;
         if asked || first_time {
             say(
                 &format!("Lamhix {version} is out"),
-                "This copy was not installed from a release, so it can't update itself. \
-                 The release page has the new one.",
+                if packaged {
+                    "It comes with the updates of your system."
+                } else {
+                    "This copy was not installed from a release, so it can't update itself. \
+                     The release page has the new one."
+                },
             );
         }
-        if asked {
+        if asked && !packaged {
             lamhix_core::open_target(&release.html_url).ok();
         }
         return Ok(());
@@ -342,6 +347,7 @@ pub fn put_in_place(kind: &Install, file: &Path, wait: bool) -> anyhow::Result<(
             Ok(())
         }
         Install::LinuxLocal(_) => install_linux(file),
+        Install::LinuxPackage => bail!("the package manager updates this copy"),
         Install::Other => bail!("this copy was not installed from a release"),
     }
 }
@@ -519,6 +525,13 @@ pub fn command_line() -> i32 {
             return Ok(());
         }
         let kind = this_install();
+        if kind == Install::LinuxPackage {
+            println!(
+                "Lamhix {} is out. It comes with the updates of your system.",
+                release.version()
+            );
+            return Ok(());
+        }
         if !kind.can_update() {
             println!(
                 "Lamhix {} is out. This copy was not installed from a release; get it from {}",
