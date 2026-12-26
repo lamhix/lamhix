@@ -1,6 +1,6 @@
 //! Lamhix: a fast, native, cross-platform launcher.
 //!
-//! Runs in the background; Alt+Space toggles the launcher window.
+//! Runs in the background; Alt+Space (Cmd+Space on macOS) toggles the launcher window.
 //!
 //! - `lamhix`: start (or show the already running one).
 //! - `lamhix --hidden`: start without showing the window (for autostart).

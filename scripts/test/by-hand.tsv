@@ -5,6 +5,7 @@ focus	all	In a text editor, open Lamhix, then press Esc. Type a letter.	The lett
 dock	mac	Look at the Dock and press Cmd+Tab while Lamhix is open.	It is in neither.
 paste	all	Type :fire in Lamhix with a text editor behind it, press Enter.	The emoji lands in the editor. On a Mac, Accessibility is asked for once.
 link-closed	all	Quit Lamhix ({key}+Q in it), then run in a terminal: open lamhix://store/notes (on Linux: xdg-open lamhix://store/notes)	Lamhix starts and shows Notes in the store.
+cmd-space	mac	In System Settings > Keyboard > Keyboard Shortcuts > Spotlight turn Show Spotlight search on, and open the settings of Lamhix with Cmd+Space as its hotkey. Then turn it off, and press Cmd+Space twice.	First a notification and the settings say that the keys open Spotlight. Then they open Lamhix and close it.
 settings	all	Open the settings (the gear), change the theme and an accent colour, close Lamhix and open it again.	They change at once and are still so.
 windows-list	all	Type "w" and a space.	Your open windows; Enter goes to one.
 layout	all	In a normal window, type: left half	The window takes the left half of the screen.

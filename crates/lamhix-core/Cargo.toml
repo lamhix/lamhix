@@ -27,6 +27,7 @@ toml = "1.2.3"
 toml_edit = "0.25"
 
 [dev-dependencies]
+plist = "1"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]

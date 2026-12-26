@@ -152,7 +152,7 @@ pub const FIELDS: &[Field] = &[
         label: "Hotkey",
         help: "Shows and hides Lamhix from anywhere.",
         kind: Kind::Hotkey {
-            default: "Alt+Space",
+            default: crate::settings::HOTKEY,
         },
     },
     Field {
@@ -254,9 +254,7 @@ pub fn fields(section: Section) -> impl Iterator<Item = &'static Field> {
 pub fn load(path: &Path) -> Result<DocumentMut, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            crate::settings::TEMPLATE.to_string()
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => crate::settings::template(),
         Err(err) => return Err(err.to_string()),
     };
     text.parse::<DocumentMut>()

@@ -780,17 +780,17 @@ pub fn allow_windows() {
     });
 }
 
-/// Open System Settings at Privacy & Security > Accessibility (macOS only).
-pub fn open_accessibility_settings() {
-    #[cfg(target_os = "macos")]
+/// Keyboard in System Settings, on macOS. Its shortcuts are behind a button there.
+pub const KEYBOARD_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
+
+/// Open one of these pages of System Settings (macOS only).
+pub fn open_settings_page(page: &str) {
+    use lamhix_core::Start as _;
+    if cfg!(target_os = "macos")
+        && let Err(err) = std::process::Command::new("open").arg(page).start()
     {
-        use lamhix_core::Start as _;
-        let settings = std::process::Command::new("open")
-            .arg(ACCESSIBILITY_SETTINGS)
-            .start();
-        if let Err(err) = settings {
-            log::warn!("could not open Accessibility settings: {err}");
-        }
+        log::warn!("could not open {page}: {err}");
     }
 }
 

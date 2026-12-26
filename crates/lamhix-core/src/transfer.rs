@@ -17,6 +17,7 @@ use toml_edit::{DocumentMut, Item, Table};
 
 use crate::AppEntry;
 use crate::preferences;
+use crate::settings::is_default_elsewhere;
 use crate::tools::{base64_decode, base64_encode};
 
 /// What the file is called when it is saved.
@@ -292,6 +293,8 @@ impl Bundle {
                         }
                     }
                 }
+                // Cmd+Space from a Mac is nothing to press on Windows.
+                "hotkey" if item.as_str().is_some_and(is_default_elsewhere) => {}
                 _ => merge(doc.as_table_mut(), key, item),
             }
         }
@@ -587,6 +590,27 @@ mod tests {
         let again = new.with(|pc| bundle.unpack(pc)).unwrap();
         assert_eq!(again.lines, ["Everything in the file was here already"]);
         assert!(!new.path("config/backups").exists());
+    }
+
+    #[test]
+    fn a_hotkey_nobody_chose_stays_behind() {
+        let (mac, other) = ("Cmd+Space", "Alt+Space");
+        let elsewhere = if cfg!(target_os = "macos") {
+            other
+        } else {
+            mac
+        };
+        for (sent, here, kept) in [
+            (elsewhere, "Ctrl+K", "Ctrl+K"),
+            (elsewhere, crate::settings::HOTKEY, crate::settings::HOTKEY),
+            ("Ctrl+Space", "Ctrl+K", "Ctrl+Space"),
+        ] {
+            let old = Pc::new(&format!("hotkey = \"{sent}\"\n"), vec![]);
+            let new = Pc::new(&format!("hotkey = \"{here}\"\n"), vec![]);
+            let bundle = old.file(&[]);
+            new.with(|pc| bundle.unpack(pc)).unwrap();
+            assert_eq!(new.settings().hotkey, kept, "{sent} to {here}");
+        }
     }
 
     #[test]

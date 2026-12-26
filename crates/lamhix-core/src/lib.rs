@@ -31,6 +31,7 @@ pub mod search;
 pub mod settings;
 pub mod shortcuts;
 pub mod snippets;
+pub mod spotlight;
 pub mod store;
 pub mod system_settings;
 pub mod text_tools;

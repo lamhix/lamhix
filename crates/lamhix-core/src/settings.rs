@@ -11,6 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::items::{Action, Glyph, Item};
 
+/// Shows and hides the launcher until another one is chosen.
+pub const HOTKEY: &str = if cfg!(target_os = "macos") {
+    "Cmd+Space"
+} else {
+    "Alt+Space"
+};
+
+/// Whether `hotkey` is only what Lamhix starts with on another system.
+pub fn is_default_elsewhere(hotkey: &str) -> bool {
+    hotkey != HOTKEY && ["Alt+Space", "Cmd+Space"].contains(&hotkey)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -50,7 +62,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            hotkey: "Alt+Space".into(),
+            hotkey: HOTKEY.into(),
             search_engine: "google".into(),
             translate_to: "auto".into(),
             theme: "system".into(),
@@ -70,12 +82,16 @@ impl Default for Settings {
 }
 
 /// Written the first time settings are opened, so every option is visible.
-pub const TEMPLATE: &str = r#"# Lamhix settings. Saved changes apply the next time the launcher opens.
+pub fn template() -> String {
+    TEMPLATE.replace("{hotkey}", HOTKEY)
+}
+
+const TEMPLATE: &str = r#"# Lamhix settings. Saved changes apply the next time the launcher opens.
 
 # Shows and hides the launcher. Examples: "Alt+Space", "Ctrl+Shift+K", "Super+Space".
 # On a Mac, Alt is the Option key and Super (or Cmd) the Command key: "Cmd+Space".
 # (On Wayland bind `lamhix toggle` in your compositor instead.)
-hotkey = "Alt+Space"
+hotkey = "{hotkey}"
 
 # Engine for the "Search … for" row: google, ddg, bing, brave, kagi.
 search_engine = "google"
@@ -178,13 +194,13 @@ impl Settings {
         (careful, error)
     }
 
-    /// Create `path` from [`TEMPLATE`] if it doesn't exist yet.
+    /// Create `path` from [`template`] if it doesn't exist yet.
     pub fn ensure_file(path: &Path) -> anyhow::Result<()> {
         if !path.exists() {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::write(path, TEMPLATE)?;
+            std::fs::write(path, template())?;
         }
         Ok(())
     }
@@ -318,7 +334,7 @@ mod tests {
 
     #[test]
     fn template_parses_to_the_defaults() {
-        assert_eq!(Settings::parse(TEMPLATE), (Settings::default(), None));
+        assert_eq!(Settings::parse(&template()), (Settings::default(), None));
     }
 
     #[test]
@@ -334,7 +350,7 @@ mod tests {
             Settings::parse("search_engine = \"ddg\"\n[aliases]\ngh = \"https://github.com\"\n");
         assert!(error.is_none());
         assert_eq!(settings.search_engine, "ddg");
-        assert_eq!(settings.hotkey, "Alt+Space");
+        assert_eq!(settings.hotkey, HOTKEY);
         assert_eq!(settings.aliases["gh"], "https://github.com");
     }
 

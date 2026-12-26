@@ -60,7 +60,7 @@ workspaces and your own commands, in one box. Native on Linux, macOS and Windows
 
 Download the file for your system from the
 [latest release](https://github.com/lamhix/lamhix/releases/latest), then press
-**Alt+Space** (**Option+Space** on macOS) anywhere. The first open walks you through the
+**Alt+Space** (**Cmd+Space** on macOS) anywhere. The first open walks you through the
 rest in a short tour, and lets you give the clipboard history, text from the screen and the
 wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 
@@ -71,8 +71,10 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   [More about Linux](docs/linux.md).
 - **macOS:** open the `.dmg` and drag Lamhix to Applications. It isn't notarized yet, so the
   first time macOS refuses to open it: go to System Settings > Privacy & Security and
-  choose **Open Anyway** next to Lamhix. To paste snippets and expand them in other apps,
-  allow Lamhix under Privacy & Security > Accessibility (the tour takes you there).
+  choose **Open Anyway** next to Lamhix. Cmd+Space opens Spotlight until you turn
+  that off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight, or you pick other
+  keys in Lamhix. To paste snippets and expand them in other apps, allow Lamhix under
+  Privacy & Security > Accessibility. The tour takes you to both.
 - **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
   administrator rights) and starts Lamhix when you sign in, unless you untick that.
   Windows may say it "protected your PC", because the installer isn't signed yet: choose
@@ -150,7 +152,7 @@ update it shows what is new.
 
 | Key | Action |
 |---|---|
-| Alt+Space (Option+Space on macOS) | Show / hide |
+| Alt+Space (Cmd+Space on macOS) | Show / hide |
 | ↑ ↓, Tab | Move the selection (Tab changes the list in clipboard history, with another computer connected) |
 | Enter | Open, copy or run the selected result |
 | Alt+1 … Alt+9 | Open one of the first nine results |

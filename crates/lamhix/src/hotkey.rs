@@ -1,5 +1,5 @@
-//! Global hotkeys: the one that shows the launcher (Alt+Space unless settings say
-//! otherwise), and the ones the user gave to single results (`[hotkeys]` in settings.toml).
+//! Global hotkeys: the one that shows the launcher (Alt+Space, on macOS Cmd+Space, unless
+//! settings say otherwise), and the ones the user gave to single results (`[hotkeys]` in settings.toml).
 //! Those can have two steps: "Alt+O then W" is Alt+O, let go, and W.
 //!
 //! On Windows, macOS and X11 Lamhix takes the keys itself. On Wayland only the desktop can,
@@ -13,13 +13,13 @@ use std::time::{Duration, Instant};
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use gpui::{App, Global, Keystroke, Subscription, Task};
+use gpui::{App, AppContext as _, Global, Keystroke, Subscription, Task};
+use lamhix_core::settings::HOTKEY as DEFAULT;
 pub use lamhix_core::shortcuts::THEN;
 
 #[cfg(target_os = "linux")]
 use crate::desktop_keys::DesktopKeys;
 
-const DEFAULT: &str = "Alt+Space";
 /// How long after its first step a hotkey waits for the second.
 const SECOND_STEP: Duration = Duration::from_secs(2);
 /// A hotkey just recorded is often still held down, and would act by repeating: hotkeys
@@ -142,6 +142,9 @@ struct Registration {
     failed: Vec<String>,
     /// Whether another app holds the launcher's.
     launcher_failed: bool,
+    /// Whether macOS gives the launcher's to Spotlight, and whether that was said.
+    spotlight: bool,
+    spotlight_told: bool,
     waiting: Option<Waiting>,
     /// Until when hotkeys do nothing, after one was recorded.
     quiet_until: Option<Instant>,
@@ -196,6 +199,8 @@ pub fn init(cx: &mut App) {
         bound: Vec::new(),
         failed: Vec::new(),
         launcher_failed: false,
+        spotlight: false,
+        spotlight_told: false,
         waiting: None,
         quiet_until: None,
     });
@@ -406,6 +411,58 @@ pub fn apply(cx: &mut App) {
         }
     }
     registration.manager.send();
+    look_for_spotlight(cx);
+}
+
+/// See whether Spotlight still has the launcher's keys, and take them once it let go.
+pub fn look_for_spotlight(cx: &mut App) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let asked = cx.background_spawn(async { lamhix_core::spotlight::has_cmd_space() });
+    cx.spawn(async move |cx| {
+        let has = asked.await;
+        cx.update(|cx| {
+            if !cx.has_global::<Registration>() {
+                return;
+            }
+            let registration = cx.global_mut::<Registration>();
+            // A new one is being recorded.
+            if registration.bound.is_empty() {
+                return;
+            }
+            let cmd_space = "Cmd+Space".parse::<HotKey>().map(|keys| keys.id()).ok();
+            let mut bound = registration.bound.iter();
+            let has = has
+                && bound.any(|(hotkey, target)| {
+                    *target == Target::Launcher && Some(hotkey.id()) == cmd_space
+                });
+            let changed = std::mem::replace(&mut registration.spotlight, has) != has;
+            let tell = has && !std::mem::replace(&mut registration.spotlight_told, has);
+            if changed {
+                log::info!("Spotlight has the launcher's hotkey: {has}");
+                cx.refresh_windows();
+            }
+            if changed && !has {
+                apply(cx);
+            }
+            if tell {
+                crate::native::notify(
+                    "Cmd + Space still opens Spotlight".into(),
+                    "Turn that off in System Settings > Keyboard > Keyboard Shortcuts > \
+                     Spotlight, and it opens Lamhix."
+                        .into(),
+                );
+            }
+        });
+    })
+    .detach();
+}
+
+/// Whether Spotlight has the hotkey that opens Lamhix.
+pub fn spotlight_has_it(cx: &App) -> bool {
+    cx.try_global::<Registration>()
+        .is_some_and(|registration| registration.spotlight)
 }
 
 /// Whether hotkeys work here at all: some Wayland desktops take them from their own
@@ -717,6 +774,16 @@ mod tests {
                 "Alt+Space"
             })
         );
+        let cmd = Modifiers {
+            platform: true,
+            ..Default::default()
+        };
+        if cfg!(target_os = "macos") {
+            assert_eq!(spec(&key("space", cmd)).as_deref(), Some(DEFAULT));
+        }
+        let parse = |spec: &str| spec.parse::<HotKey>().map(|keys| keys.id()).unwrap();
+        assert_eq!(parse("Cmd+Space"), parse("Super+Space"));
+        assert_ne!(parse("Cmd+Space"), parse("Alt+Space"));
         assert_eq!(spec(&key("k", ctrl_shift)).as_deref(), Some("Ctrl+Shift+K"));
         assert_eq!(
             spec(&key("f9", Modifiers::default())).as_deref(),

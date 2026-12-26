@@ -188,6 +188,7 @@ impl SettingsView {
     /// `at`: "snippets" for the snippets (from the welcome tour), or "devices" for the
     /// paired computers.
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::hotkey::look_for_spotlight(cx);
         let path = crate::config::path(cx);
         let doc = match &path {
             Some(path) => prefs::load(path),
@@ -1006,6 +1007,11 @@ impl SettingsView {
                 {
                     "Press the new combination. If nothing happens, another app already \
                      uses it; try another one. Esc cancels."
+                } else if matches!(field.kind, Kind::Hotkey { .. })
+                    && crate::hotkey::spotlight_has_it(cx)
+                {
+                    "Opens Spotlight until you turn that off in System Settings > Keyboard > \
+                     Keyboard Shortcuts > Spotlight."
                 } else {
                     field.help
                 };

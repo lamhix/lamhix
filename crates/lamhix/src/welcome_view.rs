@@ -182,6 +182,12 @@ pub fn tour_len() -> usize {
 }
 
 fn hotkey_note(hotkey: &str, cx: &App) -> String {
+    if crate::hotkey::spotlight_has_it(cx) {
+        return "These keys still open Spotlight. In System Settings > Keyboard, press \
+                Keyboard Shortcuts…, then Spotlight, and turn off Show Spotlight search. Or \
+                pick other keys here."
+            .into();
+    }
     if crate::hotkey::launcher_failed(cx) {
         return format!("{hotkey} is taken by another app or your desktop. Pick another one.");
     }
@@ -193,8 +199,7 @@ fn hotkey_note(hotkey: &str, cx: &App) -> String {
 }
 
 const HOTKEY_NOTE: &str = if cfg!(target_os = "macos") {
-    "If it opens Spotlight instead, turn off Spotlight's shortcut in System Settings > \
-     Keyboard > Keyboard Shortcuts > Spotlight, or pick another one."
+    "Press it to try: Lamhix closes, and opens again. You can pick another one."
 } else if cfg!(target_os = "windows") {
     "If another app (PowerToys Run, for one) already uses it, pick another one."
 } else {
@@ -251,7 +256,7 @@ impl WelcomeView {
     pub fn new(page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        // Show the permission as granted as soon as it is.
+        // Show the permission as granted as soon as it is, and the hotkey as Lamhix's.
         let watch = cfg!(target_os = "macos").then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
@@ -261,6 +266,9 @@ impl WelcomeView {
                         if this.allowed != allowed {
                             this.allowed = allowed;
                             cx.notify();
+                        }
+                        if this.recording.is_none() && crate::hotkey::spotlight_has_it(cx) {
+                            crate::hotkey::look_for_spotlight(cx);
                         }
                     });
                     if alive.is_err() {
@@ -389,7 +397,13 @@ impl WelcomeView {
                  from anywhere with:",
             )
             .child(self.keys_control(None, Some(&hotkey), cx))
-            .child(self.keys_hint(&hotkey_note(&hotkey, cx))),
+            .child(self.keys_hint(&hotkey_note(&hotkey, cx)))
+            .when(crate::hotkey::spotlight_has_it(cx), |page| {
+                let open = button("open-keyboard", "Open Keyboard settings", false);
+                page.child(div().flex().child(open.on_click(|_, _, _| {
+                    crate::native::open_settings_page(crate::native::KEYBOARD_SETTINGS)
+                })))
+            }),
             Step::Keys => page(
                 "One key for what you use most",
                 "These work in any app, without opening Lamhix first. Set the ones you want \
@@ -420,7 +434,7 @@ impl WelcomeView {
                     page.child(
                         div().flex().child(
                             button("open-access", "Open Accessibility settings", false)
-                                .on_click(|_, _, _| crate::native::open_accessibility_settings()),
+                                .on_click(|_, _, _| crate::native::open_settings_page(crate::native::ACCESSIBILITY_SETTINGS)),
                         ),
                     )
                 })
