@@ -152,7 +152,11 @@ part() { # $1 = its name, $2 = the script
 wanted() { case " ${PARTS:-$1} " in *" $1 "*) return 0 ;; esac; return 1; }
 if wanted visual; then
     part visual run-visual.sh
-    grep "^Checks:" /out/visual.txt | sed 's/ Screenshots.*//; s/^/OK    searches               /' >>"$checks"
+    passed=$(grep "^Checks:" /out/visual.txt | sed 's/ Screenshots.*//')
+    case "$passed" in
+    "") say FAIL "searches" "$(tail -1 /out/visual.txt)" ;;
+    *) if grep -q "^FAIL " /out/visual.txt; then say FAIL "searches" "$passed"; else say OK "searches" "$passed"; fi ;;
+    esac
 fi
 if $keys; then
     ! wanted keys || part keys run-interactive.sh

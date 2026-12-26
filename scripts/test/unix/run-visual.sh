@@ -17,6 +17,8 @@ failed=0
 checked=0
 run_cases() { # $1 = the cases, $2 = seconds to wait for results
     while IFS= read -r line; do
+        # A copy made on Windows may end its lines as Windows does.
+        line="${line%$'\r'}"
         [[ -z "$line" || "$line" == \#* ]] && continue
         # Split on tabs by hand: `read` with IFS=$'\t' merges two tabs in a row, which
         # shifts every field of a case with an empty query ("empty").

@@ -4,4 +4,5 @@ scripts/test/** linguist-vendored
 *.sh text eol=lf
 *.desktop text eol=lf
 Dockerfile text eol=lf
+*.tsv text eol=lf
 packaging/arch/* text eol=lf
