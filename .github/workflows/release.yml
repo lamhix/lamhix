@@ -51,28 +51,27 @@ jobs:
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Read the version
-        run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_ENV"
-      - name: Build for Apple silicon and Intel
+      # Made by packaging/macos/signing.sh --release. A fork has none and builds without it.
+      - name: The certificate of the releases
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          cargo build --release -p lamhix --locked --target aarch64-apple-darwin
-          cargo build --release -p lamhix --locked --target x86_64-apple-darwin
-      - name: Licenses of the libraries
-        run: cargo run -p licenses --locked -- THIRD-PARTY-LICENSES.txt
-      - name: App bundle and disk image
-        run: |
-          app=stage/Lamhix.app
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
-          lipo -create -output "$app/Contents/MacOS/lamhix" \
-            target/aarch64-apple-darwin/release/lamhix target/x86_64-apple-darwin/release/lamhix
-          sed "s/VERSION/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-          cp assets/lamhix.icns LICENSE THIRD-PARTY-LICENSES.txt "$app/Contents/Resources/"
-          # Not notarized yet: an ad-hoc signature, so the first open is right-click > Open.
-          codesign --force --deep --sign - "$app"
-          ln -s /Applications stage/Applications
-          hdiutil create -volname Lamhix -srcfolder stage -ov -format UDZO \
-            "dist/lamhix-$VERSION-macos-universal.dmg"
-          ls -l dist
+          [ -n "$CERTIFICATE" ] || exit 0
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          lock=$(uuidgen)
+          security create-keychain -p "$lock" "$keychain"
+          security set-keychain-settings "$keychain" # or it locks itself after a while
+          security unlock-keychain -p "$lock" "$keychain"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/release.p12"
+          security import "$RUNNER_TEMP/release.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign -x
+          rm "$RUNNER_TEMP/release.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$lock" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+      - name: App for Apple silicon and Intel, and its disk image
+        env:
+          LAMHIX_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+        run: packaging/macos/build.sh
       - uses: actions/upload-artifact@v7
         with:
           name: macos
