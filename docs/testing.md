@@ -57,6 +57,7 @@ itself.
 | `unix/check-disk-image.sh` | On macOS: what is in the disk image, and that its window finds the picture |
 | `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
 | `unix/store.py` | Every extension of the store, without the window (on Windows too) |
+| `linux/run-package.sh` | The package for Arch: that it builds from an archive, installs, asks for what it needs and leaves nothing when it is removed, in Docker |
 | `linux/run.sh` | The archive of a release on eight distributions and their desktops, in Docker, and on Hyprland and Omarchy in a virtual computer, from Linux, macOS or Windows: a table in `target/test-linux/report.md` |
 
 | Windows | |

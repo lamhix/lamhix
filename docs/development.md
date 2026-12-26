@@ -98,6 +98,8 @@ CI runs the same bench on every system on each push and shows it in the run's su
 3. Sign the draft: `cargo run -p sign-release -- X.Y.Z` downloads its files, checks them
    against `SHA256SUMS`, asks for the key's password and adds `SHA256SUMS.minisig`.
 4. Write the notes, then publish the draft: that is what makes it an update.
+5. The package for Arch: set `pkgver` in `packaging/arch/PKGBUILD` and run `updpkgsums`
+   there. `scripts/test/linux/run-package.sh` builds, installs and removes it in a container.
 
 Installed copies take only signed releases. The key is on the computer of whoever makes
 releases (`~/.lamhix-signing/lamhix.key`, or where `LAMHIX_SIGNING_KEY` says) and never on
