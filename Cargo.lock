@@ -5481,6 +5481,7 @@ dependencies = [
  "dirs 6.0.0",
  "lamhix-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

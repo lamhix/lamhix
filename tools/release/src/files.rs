@@ -1,7 +1,7 @@
 //! What a release changes in files: the version, what's new, and the package managers.
 
 use anyhow::{Context as _, ensure};
-use lamhix_core::update::{Os, asset_name, checksum_for};
+use lamhix_core::update::{Os, REPO, asset_name, checksum_for};
 
 /// A path in a repository and what is in it.
 pub type File = (String, String);
@@ -59,8 +59,9 @@ pub fn take_next(changelog: &str, version: &str) -> anyhow::Result<String> {
 }
 
 /// The files the package managers read, in this repository.
-pub const PACKAGES: [&str; 5] = [
+pub const PACKAGES: [&str; 6] = [
     "packaging/arch/PKGBUILD",
+    "packaging/arch/.SRCINFO",
     CASK,
     "packaging/winget/Lamhix.Lamhix.installer.yaml",
     "packaging/winget/Lamhix.Lamhix.locale.en-US.yaml",
@@ -82,6 +83,15 @@ pub fn set_package(path: &str, text: &str, version: &str, sums: &str) -> anyhow:
         let text = set(text, "pkgver=", version.into())?;
         let text = set(&text, "pkgrel=", "1".into())?;
         return set(&text, "sha256sums=", format!("(\"{}\")", sum(Os::Linux)?));
+    }
+    // What `makepkg --printsrcinfo` says of the one above, which only Arch can ask.
+    if path.ends_with(".SRCINFO") {
+        let archive = asset_name(Os::Linux, version);
+        let source = format!("https://github.com/{REPO}/releases/download/v{version}/{archive}");
+        let text = set(text, "\tpkgver = ", version.into())?;
+        let text = set(&text, "\tpkgrel = ", "1".into())?;
+        let text = set(&text, "\tsource = ", source)?;
+        return set(&text, "\tsha256sums = ", sum(Os::Linux)?);
     }
     if path.ends_with(".rb") {
         let text = set(text, "  version ", format!("\"{version}\""))?;
@@ -178,7 +188,7 @@ mod tests {
             .zip(["1", "2", "3"])
             .map(|(os, n)| format!("{}  {}\n", n.repeat(64), asset_name(os, "99.1.2")))
             .collect();
-        for (path, sum) in PACKAGES.into_iter().zip(["1", "2", "3", "", ""]) {
+        for (path, sum) in PACKAGES.into_iter().zip(["1", "1", "2", "3", "", ""]) {
             let text = here(path);
             let new = set_package(path, &text, "99.1.2", &sums).unwrap();
             assert!(new.contains("99.1.2"), "{path}");
