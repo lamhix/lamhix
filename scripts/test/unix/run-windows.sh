@@ -99,7 +99,7 @@ else
     fi
     sleep 5
     [[ "$(clipboard)" == *"Reading the screen works"* ]] && result OK "text from the screen" "$(grep -o "read at .*" "$log" | tail -1)" \
-        || result FAIL "text from the screen" "$(grep -iE "screen|tesseract|read at" "$log" | tail -1); the clipboard has: $(clipboard | head -3 | tr '\n' '|')"
+        || result FAIL "text from the screen" "$(grep -iE "screen|tesseract|read at" "$log" | tail -1); the clipboard has: $(clipboard | head -12 | tr '\n' '|')"
     open_with "w gamma"; press ctrl+k Down Return; sleep 1.5
 fi
 
