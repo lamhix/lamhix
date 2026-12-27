@@ -1,7 +1,7 @@
 # Asking the AI, on Windows: a question and one more, copying the answer, a command on
-# selected text, and Claude Code. Those who answer are made up (scripts\test\ai.py), so it
+# selected text, several conversations, and Claude Code. Those who answer are made up (scripts\test\ai.py), so it
 # needs no account and sends nothing; it needs Python. Hands off the keyboard while it runs
-# (about 40 seconds): it types into a window of its own and into the test copy, never
+# (about a minute): it types into a window of its own and into the test copy, never
 # anywhere else.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-ai.ps1
 param([string]$Exe = "", [string]$Out = "")
@@ -12,7 +12,8 @@ New-Item -ItemType Directory -Force "$Out\ai-bin" | Out-Null
 $log = "$Out\lamhix-ai.log"
 $asked = "$Out\ai-asked.jsonl"
 $state = "$Out\ai-form.txt"
-Remove-Item $asked, $state -ErrorAction SilentlyContinue
+$chats = "$env:APPDATA\lamhix-test\chats.json"
+Remove-Item $asked, $state, $chats -ErrorAction SilentlyContinue
 $script:fails = 0
 function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     if (-not $Ok) { $script:fails++ }
@@ -53,6 +54,24 @@ Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 600
 $got = [System.Windows.Forms.Clipboard]::GetText()
 Result "copy the answer" ($got -eq "That was question 2.") "the clipboard has: $got"
 
+# Another conversation, and between the two in the list on the left.
+Send-Lamhix $Exe "ai " "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 600
+Send-LamhixKeys "^n"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-new.png"
+Send-LamhixKeys "name three planets"; Send-LamhixKeys "{ENTER}"
+Wait-Answer 3; Save-LamhixWindow "$Out\ai-chats.png"
+$last = Get-Content $asked -Tail 1
+Result "a new chat" ($last.Contains("name three planets") -and -not $last.Contains("and at night")) "it knows nothing of the other"
+Send-LamhixKeys "{TAB}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-other.png"
+Send-LamhixKeys "and in winter"; Send-LamhixKeys "{ENTER}"
+Wait-Answer 4; Start-Sleep -Milliseconds 500
+Result "the other chat" ((Get-Content $asked -Tail 1).Contains("and at night")) "Tab goes to it, and it goes on"
+$kept = Get-Content $chats -Raw -Encoding UTF8
+Result "kept" ($kept.Contains("and in winter") -and $kept.Contains("name three planets")) "both are on the disk"
+Send-LamhixKeys "^k"; Send-LamhixKeys "{UP}{ENTER}"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-delete.png"
+Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 700
+$kept = Get-Content $chats -Raw -Encoding UTF8
+Result "delete a chat" (-not $kept.Contains("and in winter") -and $kept.Contains("name three planets")) "one is gone, the other stays"
+
 # A command on the text selected in another window, and the answer in its place.
 [System.Windows.Forms.Clipboard]::SetText("copied before")
 $form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
@@ -65,7 +84,7 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
     [System.Windows.Forms.SendKeys]::SendWait("teh sky is blue"); Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait("+{HOME}"); Start-Sleep -Milliseconds 300
     Send-Lamhix $Exe "fix spelling" "{ENTER}"
-    Wait-Answer 3; Save-LamhixWindow "$Out\ai-selected.png"
+    Wait-Answer 5; Save-LamhixWindow "$Out\ai-selected.png"
     Result "the selected text" ((Read-Log).Contains("the AI answered: the sky is blue")) "it was read, and the answer shown"
     Send-LamhixKeys "{ENTER}"; Start-Sleep 1.5
     $text = (Get-Content $state -Encoding UTF8 | Select-Object -Skip 1) -join " "

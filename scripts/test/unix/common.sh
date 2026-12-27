@@ -144,7 +144,7 @@ lamhix_in_front() {
     exit 1
 }
 
-# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, Delete, ctrl+k and ctrl+comma
+# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, Delete, ctrl+k, ctrl+n and ctrl+comma
 # (cmd on macOS).
 press() {
     if [ "$(uname)" = Darwin ]; then
@@ -162,6 +162,7 @@ press() {
                 Delete) script+=$'\n key code 117' ;;
                 Escape) script+=$'\n key code 53' ;;
                 ctrl+k) script+=$'\n keystroke "k" using command down' ;;
+                ctrl+n) script+=$'\n keystroke "n" using command down' ;;
                 ctrl+comma) script+=$'\n keystroke "," using command down' ;;
             esac
             script+=$'\n delay 0.3'
@@ -171,6 +172,7 @@ press() {
         for key in "$@"; do
             case "$key" in
                 ctrl+k) wtype -M ctrl k -m ctrl ;;
+                ctrl+n) wtype -M ctrl n -m ctrl ;;
                 ctrl+comma) wtype -M ctrl , -m ctrl ;;
                 *) wtype -k "$key" ;;
             esac

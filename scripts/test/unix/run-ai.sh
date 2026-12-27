@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Asking the AI, on macOS and Linux: a question and one more, copying the answer, a command
-# on selected text, and Claude Code. Those who answer are made up (scripts/test/ai.py), so
+# on selected text, several conversations, and Claude Code. Those who answer are made up (scripts/test/ai.py), so
 # it needs no account and sends nothing. About a minute.
 #
 # It opens a text file in your text editor and changes it: leave the keyboard and the mouse
@@ -16,6 +16,7 @@ python3 "$fake" serve $port "$asked" & server=$!
 bin="$out/ai-bin"; mkdir -p "$bin"
 printf '#!/bin/sh\nexec python3 "%s" claude "%s" "$@"\n' "$fake" "$asked" >"$bin/claude"; chmod +x "$bin/claude"
 export OLLAMA_HOST="127.0.0.1:$port" PATH="$bin:$PATH"
+kept="$data/lamhix-test/chats.json"; rm -f "$kept"
 start_lamhix "$log"
 
 answers_with() { # $1 = who answers from now on; the settings are read when Lamhix opens
@@ -47,6 +48,27 @@ press Return; sleep 0.8
 press Down Return; sleep 0.8
 [ "$(grep -c "conversation opened" "$log")" = 2 ] && result OK "go on with it" "the last conversation comes back" \
     || result FAIL "go on with it" "see ai-again.png"
+
+# Another conversation, and between the two in the list on the left.
+opened() { grep -c "conversation opened" "$log"; }
+press ctrl+n; sleep 0.6; capture "$out/ai-new.png" "$log"
+type_text "name three planets"; press Return; wait_for_answer 3; sleep 0.5; capture "$out/ai-chats.png" "$log"
+last_asked | grep -q "name three planets" && ! last_asked | grep -q "and at night" && result OK "a new chat" "it knows nothing of the other" \
+    || result FAIL "a new chat" "$(last_asked)"
+before=$(opened); press Tab; sleep 0.6; capture "$out/ai-other.png" "$log"
+type_text "and in winter"; press Return; wait_for_answer 4; sleep 0.5
+[ "$(opened)" = $((before + 1)) ] && last_asked | grep -q "and at night" && result OK "the other chat" "Tab goes to it, and it goes on" \
+    || result FAIL "the other chat" "$(last_asked)"
+"$exe" hide
+
+# They are there after a restart, and gone once deleted.
+start_lamhix "$log"; answers_with ollama
+"$exe" search "ai chats"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
+grep -q "conversation opened" "$log" && grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "kept" "both are there after a restart" \
+    || result FAIL "kept" "$(head -c 200 "$kept" 2>&1)"
+press ctrl+k Up Return; sleep 0.4; capture "$out/ai-delete.png" "$log"; press Return; sleep 0.8
+grep -q "conversation deleted" "$log" && ! grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "delete a chat" "one is gone, the other stays" \
+    || result FAIL "delete a chat" "$(grep -c "conversation deleted" "$log") deleted; $(head -c 200 "$kept" 2>&1)"
 "$exe" hide
 
 # A command on the text selected in an editor, and the answer in its place.
@@ -60,7 +82,7 @@ in_editor() { # $1 = a letter, pressed with Ctrl, or Cmd on macOS
 }
 in_editor a
 "$exe" search "fix spelling"; sleep 1; press Return
-wait_for_answer 3; sleep 0.8; capture "$out/ai-selected.png" "$log"
+wait_for_answer 1; sleep 0.8; capture "$out/ai-selected.png" "$log"
 if ! grep -q "the AI answered: the sky is blue" "$log"; then
     result FAIL "the selected text" "$(grep -E "nothing is selected|with [0-9]+ characters|the AI" "$log" | tail -1)"
 else

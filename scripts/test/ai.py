@@ -27,6 +27,8 @@ def answer(turns):
     if "teh" in last:
         inside = last.replace("<text>", "").replace("</text>", "").strip()
         return inside.replace("teh", "the")
+    if "planets" in last:
+        return "Three of the eight:\n\n1. **Mars**\n2. **Venus**\n3. **Saturn**\n"
     asked = sum(turn["role"] == "user" for turn in turns)
     return ANSWER if asked == 1 else f"That was question {asked}."
 
