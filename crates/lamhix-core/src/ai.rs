@@ -1,0 +1,647 @@
+//! Asking an AI: what to send to each provider and how to read what comes back.
+//!
+//! Nothing here goes on the network. The app sends a [`Request`], or runs the program of
+//! [`program`], and gives every line of the reply to [`read`].
+
+pub mod commands;
+pub mod sign_in;
+
+use serde_json::{Value, json};
+
+use crate::items::{Action, Glyph, Item};
+
+/// Whose AI answers, and how it is paid for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Provider {
+    /// A ChatGPT plan, signed in to in the browser.
+    ChatGpt,
+    /// OpenAI by key.
+    OpenAi,
+    /// Claude by key.
+    Claude,
+    /// Claude Code, when it is installed: it is signed in by itself.
+    ClaudeCode,
+    /// Gemini by key.
+    Gemini,
+    /// Models on this computer.
+    Ollama,
+}
+
+/// What the user has to do before a provider answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    SignIn,
+    /// Paste a key made on this page.
+    Key(&'static str),
+    /// Have this program installed.
+    Program(&'static str),
+}
+
+impl Provider {
+    pub const ALL: [Self; 6] = [
+        Self::ChatGpt,
+        Self::OpenAi,
+        Self::Claude,
+        Self::ClaudeCode,
+        Self::Gemini,
+        Self::Ollama,
+    ];
+
+    /// Its name in settings.toml.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "chatgpt",
+            Self::OpenAi => "openai",
+            Self::Claude => "claude",
+            Self::ClaudeCode => "claude-code",
+            Self::Gemini => "gemini",
+            Self::Ollama => "ollama",
+        }
+    }
+
+    pub fn by_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|provider| provider.id() == id)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "ChatGPT",
+            Self::OpenAi => "OpenAI",
+            Self::Claude => "Claude",
+            Self::ClaudeCode => "Claude Code",
+            Self::Gemini => "Gemini",
+            Self::Ollama => "Ollama",
+        }
+    }
+
+    pub fn access(self) -> Access {
+        match self {
+            Self::ChatGpt => Access::SignIn,
+            Self::OpenAi => Access::Key("https://platform.openai.com/api-keys"),
+            Self::Claude => Access::Key("https://platform.claude.com/settings/keys"),
+            Self::Gemini => Access::Key("https://aistudio.google.com/apikey"),
+            Self::ClaudeCode => Access::Program("claude"),
+            Self::Ollama => Access::Program("ollama"),
+        }
+    }
+
+    /// The model until the user picks one; `None` where the first of [`models`] is taken.
+    pub fn default_model(self) -> Option<&'static str> {
+        match self {
+            Self::OpenAi => Some("gpt-6.2-sol"),
+            Self::Claude => Some("claude-opus-5-6"),
+            Self::Gemini => Some("gemini-4-neon"),
+            // Whichever Claude Code is set to.
+            Self::ClaudeCode => Some(""),
+            Self::ChatGpt | Self::Ollama => None,
+        }
+    }
+}
+
+/// Starts a question: "ai why is the sky blue".
+pub const PREFIX: &str = "ai ";
+
+fn ask_item(provider: Provider, question: &str) -> Item {
+    Item::new(
+        "ai-ask",
+        format!("Ask {}: {question}", provider.title()),
+        Action::Ask(question.into()),
+    )
+    .kind("AI")
+    .glyph(Glyph::Text("✦".into()))
+}
+
+/// The only row for a question that starts with [`PREFIX`].
+pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
+    let question = typed.trim_start().strip_prefix(PREFIX)?.trim();
+    let provider = provider?;
+    let item = if question.is_empty() {
+        Item::new(
+            "ai-hint",
+            format!("Type a question for {}", provider.title()),
+            Action::SetQuery(PREFIX.into()),
+        )
+        .kind("AI")
+        .glyph(Glyph::Text("✦".into()))
+    } else {
+        ask_item(provider, question)
+    };
+    Some(vec![item])
+}
+
+/// The row that asks what is typed, among the results.
+pub fn offer(typed: &str, provider: Option<Provider>) -> Option<Item> {
+    let question = typed.trim();
+    // One letter is the start of something else.
+    question.chars().nth(1)?;
+    Some(ask_item(provider?, question))
+}
+
+/// Whether it ends the way questions do.
+pub fn is_question(query: &str) -> bool {
+    let query = query.trim_end();
+    query.contains(char::is_whitespace) && query.ends_with(['?', '؟', '？'])
+}
+
+/// One side's part of the conversation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turn {
+    pub mine: bool,
+    pub text: String,
+}
+
+impl Turn {
+    pub fn mine(text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self { mine: true, text }
+    }
+
+    pub fn theirs(text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self { mine: false, text }
+    }
+}
+
+/// A question with all that was said before it.
+#[derive(Debug, Clone)]
+pub struct Ask {
+    pub provider: Provider,
+    pub model: String,
+    /// How to answer; the user doesn't see it.
+    pub instructions: String,
+    pub turns: Vec<Turn>,
+}
+
+/// How to answer a question typed in Lamhix.
+pub const ANSWER: &str = "You answer inside a small launcher window. Be brief and direct: the \
+    answer first, then only what is needed to use it. Answer in the language of the question. \
+    Use Markdown sparingly, and no tables.";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub url: String,
+    pub headers: Vec<(&'static str, String)>,
+    /// `None` for a GET.
+    pub body: Option<String>,
+}
+
+const OPENAI: &str = "https://api.openai.com/v1";
+const CLAUDE: &str = "https://api.anthropic.com/v1";
+const GEMINI: &str = "https://generativelanguage.googleapis.com/v1beta";
+
+/// Where Ollama answers: this computer, or what `OLLAMA_HOST` says, as for its own program.
+fn ollama(host: Option<&str>) -> String {
+    let host = host
+        .map(str::trim)
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    let (scheme, rest) = host.split_once("://").unwrap_or(("http", host));
+    // The address it listens on may stand for all of this computer's.
+    let rest = rest.replacen("0.0.0.0", "127.0.0.1", 1);
+    match rest.as_str() {
+        "" => "http://127.0.0.1:11434/api".into(),
+        port if port.starts_with(':') => format!("{scheme}://127.0.0.1{port}/api"),
+        place if place.contains(':') || host.contains("://") => format!("{scheme}://{place}/api"),
+        name => format!("{scheme}://{name}:11434/api"),
+    }
+}
+
+fn ollama_here() -> String {
+    ollama(std::env::var("OLLAMA_HOST").ok().as_deref())
+}
+
+/// The headers that say who asks; `secret` is a key, or the token of a sign-in.
+fn headers(provider: Provider, secret: &str) -> Vec<(&'static str, String)> {
+    match provider {
+        Provider::ChatGpt | Provider::OpenAi => {
+            vec![("authorization", format!("Bearer {secret}"))]
+        }
+        Provider::Claude => vec![
+            ("x-api-key", secret.into()),
+            ("anthropic-version", "2026-10-21".into()),
+        ],
+        Provider::Gemini => vec![("x-goog-api-key", secret.into())],
+        Provider::ClaudeCode | Provider::Ollama => Vec::new(),
+    }
+}
+
+/// Models that can hand a question they turn down to another one.
+const FALLBACKS: [&str; 7] = [
+    "claude-opus-5-6",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5-6",
+    "claude-sonnet-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+];
+
+/// The request that asks; `None` for Claude Code, which is a program (see [`program`]).
+pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
+    let mut headers = headers(ask.provider, secret);
+    let role = |turn: &Turn, theirs: &'static str| if turn.mine { "user" } else { theirs };
+    let messages: Vec<Value> = ask
+        .turns
+        .iter()
+        .map(|turn| json!({ "role": role(turn, "assistant"), "content": turn.text }))
+        .collect();
+    let (url, body) = match ask.provider {
+        Provider::ChatGpt | Provider::OpenAi => (
+            format!("{OPENAI}/responses"),
+            json!({
+                "model": ask.model,
+                "instructions": ask.instructions,
+                "input": messages,
+                "store": false,
+                "stream": true,
+            }),
+        ),
+        Provider::Claude => {
+            let mut body = json!({
+                "model": ask.model,
+                "max_tokens": 32000,
+                "system": ask.instructions,
+                "messages": messages,
+                "stream": true,
+            });
+            if FALLBACKS.contains(&ask.model.as_str()) {
+                body["fallbacks"] = "default".into();
+                headers.push(("anthropic-beta", "server-side-fallback-2026-07-01".into()));
+            }
+            (format!("{CLAUDE}/messages"), body)
+        }
+        Provider::Gemini => {
+            let contents: Vec<Value> = ask
+                .turns
+                .iter()
+                .map(
+                    |turn| json!({ "role": role(turn, "model"), "parts": [{ "text": turn.text }] }),
+                )
+                .collect();
+            let model = crate::web::encode(&ask.model);
+            (
+                format!("{GEMINI}/models/{model}:streamGenerateContent?alt=sse"),
+                json!({
+                    "systemInstruction": { "parts": [{ "text": ask.instructions }] },
+                    "contents": contents,
+                }),
+            )
+        }
+        Provider::Ollama => {
+            let mut all = vec![json!({ "role": "system", "content": ask.instructions })];
+            all.extend(messages);
+            (
+                format!("{}/chat", ollama_here()),
+                json!({ "model": ask.model, "messages": all, "stream": true }),
+            )
+        }
+        Provider::ClaudeCode => return None,
+    };
+    headers.push(("content-type", "application/json".into()));
+    Some(Request {
+        url,
+        headers,
+        body: Some(body.to_string()),
+    })
+}
+
+/// How to run Claude Code: its arguments, and what to write to it. It gets no tools, so it
+/// can only answer, and none of the user's own set-up, which is for their projects.
+pub fn program(ask: &Ask) -> (Vec<String>, String) {
+    let mut args: Vec<String> = [
+        "--print",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--tools",
+        "",
+        "--system-prompt",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.push(ask.instructions.clone());
+    if !ask.model.is_empty() {
+        args.extend(["--model".into(), ask.model.clone()]);
+    }
+    // It takes one text: what was said before is told in it.
+    let input = match ask.turns.as_slice() {
+        [only] => only.text.clone(),
+        turns => {
+            let said: Vec<String> = turns
+                .iter()
+                .map(|turn| {
+                    let who = if turn.mine { "User" } else { "You" };
+                    format!("{who}: {}", turn.text)
+                })
+                .collect();
+            format!(
+                "The conversation so far. Answer the last message.\n\n{}",
+                said.join("\n\n")
+            )
+        }
+    };
+    (args, input)
+}
+
+/// What a line of the reply says.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// More of the answer.
+    Text(String),
+    Done,
+    /// It ended here because it got too long.
+    Cut,
+    /// It won't come; why, for the user.
+    Problem(String),
+}
+
+const REFUSED: &str = "It won't answer that.";
+
+/// Read one line of a reply. `None` for a line that says nothing of interest.
+pub fn read(provider: Provider, line: &str) -> Option<Event> {
+    let line = line.trim();
+    let data = match provider {
+        Provider::Ollama | Provider::ClaudeCode => line,
+        _ => line.strip_prefix("data:")?.trim_start(),
+    };
+    let value: Value = serde_json::from_str(data).ok()?;
+    match provider {
+        Provider::ChatGpt | Provider::OpenAi => read_openai(provider, &value),
+        Provider::Claude => read_claude(&value),
+        Provider::ClaudeCode => match value["type"].as_str()? {
+            "stream_event" => match read_claude(&value["event"])? {
+                // More may follow; "result" is the end.
+                Event::Done => None,
+                event => Some(event),
+            },
+            "result" if value["is_error"] == true => Some(Event::Problem(
+                text_of(&value["result"]).unwrap_or_else(|| "Claude Code stopped.".into()),
+            )),
+            "result" => Some(Event::Done),
+            _ => None,
+        },
+        Provider::Gemini => read_gemini(&value),
+        Provider::Ollama => {
+            if let Some(error) = text_of(&value["error"]) {
+                return Some(Event::Problem(error));
+            }
+            match text_of(&value["message"]["content"]) {
+                Some(text) => Some(Event::Text(text)),
+                None if value["done_reason"] == "length" => Some(Event::Cut),
+                None => (value["done"] == true).then_some(Event::Done),
+            }
+        }
+    }
+}
+
+fn text_of(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(Into::into)
+}
+
+fn read_openai(provider: Provider, value: &Value) -> Option<Event> {
+    match value["type"].as_str()? {
+        "response.output_text.delta" | "response.refusal.delta" => {
+            text_of(&value["delta"]).map(Event::Text)
+        }
+        "response.completed" => Some(Event::Done),
+        "response.incomplete" => Some(
+            match value["response"]["incomplete_details"]["reason"].as_str() {
+                Some("content_filter") => Event::Problem(REFUSED.into()),
+                _ => Event::Cut,
+            },
+        ),
+        "response.failed" => Some(Event::Problem(explain(
+            provider,
+            0,
+            &json!({ "error": value["response"]["error"] }).to_string(),
+        ))),
+        "error" => {
+            let error = if value["error"].is_object() {
+                &value["error"]
+            } else {
+                value
+            };
+            let error = json!({ "error": error });
+            Some(Event::Problem(explain(provider, 0, &error.to_string())))
+        }
+        _ => None,
+    }
+}
+
+fn read_claude(value: &Value) -> Option<Event> {
+    match value["type"].as_str()? {
+        "content_block_delta" if value["delta"]["type"] == "text_delta" => {
+            text_of(&value["delta"]["text"]).map(Event::Text)
+        }
+        "message_delta" => match value["delta"]["stop_reason"].as_str()? {
+            "refusal" => Some(Event::Problem(REFUSED.into())),
+            "max_tokens" | "model_context_window_exceeded" => Some(Event::Cut),
+            _ => None,
+        },
+        "message_stop" => Some(Event::Done),
+        "error" => Some(Event::Problem(explain(
+            Provider::Claude,
+            0,
+            &value.to_string(),
+        ))),
+        _ => None,
+    }
+}
+
+fn read_gemini(value: &Value) -> Option<Event> {
+    if value["error"].is_object() {
+        return Some(Event::Problem(explain(
+            Provider::Gemini,
+            0,
+            &value.to_string(),
+        )));
+    }
+    if value["promptFeedback"]["blockReason"].is_string() {
+        return Some(Event::Problem(REFUSED.into()));
+    }
+    let candidate = &value["candidates"][0];
+    let text: String = candidate["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|part| part["thought"] != true)
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    if !text.is_empty() {
+        // The last piece says why it ended too: see [`ends`].
+        return Some(Event::Text(text));
+    }
+    gemini_end(candidate)
+}
+
+fn gemini_end(candidate: &Value) -> Option<Event> {
+    Some(match candidate["finishReason"].as_str()? {
+        "STOP" => Event::Done,
+        "MAX_TOKENS" => Event::Cut,
+        _ => Event::Problem(REFUSED.into()),
+    })
+}
+
+/// How the reply ends, when the line that [`read`] took text from says that too.
+pub fn ends(provider: Provider, line: &str) -> Option<Event> {
+    let value = |text: &str| serde_json::from_str::<Value>(text).ok();
+    match provider {
+        Provider::Gemini => {
+            let value = value(line.trim().strip_prefix("data:")?)?;
+            gemini_end(&value["candidates"][0])
+        }
+        Provider::Ollama => {
+            let value = value(line)?;
+            (value["done"] == true).then_some(Event::Done)
+        }
+        _ => None,
+    }
+}
+
+/// Why a request was turned down, in words for the user. `status` is 0 when the problem
+/// came in the middle of a reply.
+pub fn explain(provider: Provider, status: u16, body: &str) -> String {
+    let title = provider.title();
+    let body: Value = serde_json::from_str(body).unwrap_or_default();
+    // Gemini may put it in a list; ChatGPT may say only {"detail": …}; Ollama a plain text.
+    let body = body.get(0).unwrap_or(&body);
+    let error = &body["error"];
+    let code = [&error["code"], &error["type"], &error["status"]]
+        .into_iter()
+        .find_map(Value::as_str)
+        .unwrap_or_default();
+    match code {
+        "subscription_sharing_usage_limit_exceeded" => {
+            return "Your ChatGPT plan has no more for Lamhix now. See ChatGPT › Settings › Usage."
+                .into();
+        }
+        "subscription_sharing_user_not_eligible" => {
+            return "This ChatGPT account can't be used here. It takes Plus or Pro.".into();
+        }
+        _ => {}
+    }
+    let said = [&error["message"], &body["detail"], error]
+        .into_iter()
+        .find_map(text_of);
+    let bad_key = status == 401
+        || code == "authentication_error"
+        || said
+            .as_deref()
+            .is_some_and(|said| said.contains("API key not valid"));
+    if bad_key {
+        return match provider {
+            Provider::ChatGpt => "Sign in to ChatGPT again, in Settings › AI.".into(),
+            _ => format!("{title} doesn't take this key. Put another in Settings › AI."),
+        };
+    }
+    match (status, said) {
+        (429, _) => format!("{title} says it's too much for now. Try again in a while."),
+        (500.., _) => format!("{title} has a problem now. Try again in a while."),
+        (_, Some(said)) => said,
+        (0, None) => format!("{title} stopped answering."),
+        (_, None) => format!("{title} answered with error {status}."),
+    }
+}
+
+/// A model to pick in the settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub title: String,
+}
+
+/// The request that lists the models; `None` when they are known already.
+pub fn models_request(provider: Provider, secret: &str) -> Option<Request> {
+    let url = match provider {
+        Provider::ChatGpt | Provider::OpenAi => format!("{OPENAI}/models"),
+        Provider::Claude => format!("{CLAUDE}/models?limit=100"),
+        Provider::Gemini => format!("{GEMINI}/models?pageSize=200"),
+        Provider::Ollama => format!("{}/tags", ollama_here()),
+        Provider::ClaudeCode => return None,
+    };
+    Some(Request {
+        url,
+        headers: headers(provider, secret),
+        body: None,
+    })
+}
+
+/// The models in the reply to [`models_request`]: those that answer in text.
+pub fn models(provider: Provider, body: &str) -> Vec<Model> {
+    let body: Value = serde_json::from_str(body).unwrap_or_default();
+    let model = |id: &Value, title: &Value| {
+        let id = text_of(id)?;
+        let title = text_of(title).unwrap_or_else(|| id.clone());
+        Some(Model { id, title })
+    };
+    let list = |name: &str| body[name].as_array().cloned().unwrap_or_default();
+    // Those that speak, draw or listen say so in their names.
+    let writes = |model: &Model| {
+        ![
+            "audio", "embed", "image", "instruct", "live", "realtime", "robotics", "search",
+            "speech",
+        ]
+        .iter()
+        .chain(&["transcribe", "tts", "computer", "banana", "moderation"])
+        .any(|other| model.id.contains(other))
+    };
+    match provider {
+        Provider::ClaudeCode => [
+            ("", "As in Claude Code"),
+            ("opus", "Opus"),
+            ("sonnet", "Sonnet"),
+        ]
+        .iter()
+        .chain(&[("haiku", "Haiku")])
+        .map(|(id, title)| Model {
+            id: (*id).into(),
+            title: (*title).into(),
+        })
+        .collect(),
+        Provider::ChatGpt => list("models")
+            .iter()
+            .filter(|entry| entry["visibility"] == "list")
+            .filter_map(|entry| model(&entry["slug"], &entry["display_name"]))
+            .collect(),
+        Provider::OpenAi => {
+            let mut all = list("data");
+            all.sort_by_key(|entry| std::cmp::Reverse(entry["created"].as_i64()));
+            all.iter()
+                .filter_map(|entry| model(&entry["id"], &Value::Null))
+                .filter(|model| model.id.starts_with("gpt-") && writes(model))
+                .collect()
+        }
+        Provider::Claude => list("data")
+            .iter()
+            .filter_map(|entry| model(&entry["id"], &entry["display_name"]))
+            .collect(),
+        Provider::Gemini => list("models")
+            .iter()
+            .filter(|entry| {
+                let can = entry["supportedGenerationMethods"].as_array();
+                can.is_some_and(|can| can.iter().any(|way| way == "generateContent"))
+            })
+            .filter_map(|entry| {
+                let mut model = model(&entry["name"], &entry["displayName"])?;
+                model.id = model.id.trim_start_matches("models/").into();
+                Some(model)
+            })
+            .filter(|model| model.id.starts_with("gemini-") && writes(model))
+            .collect(),
+        Provider::Ollama => list("models")
+            .iter()
+            .filter_map(|entry| model(&entry["name"], &Value::Null))
+            .filter(writes)
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -3628,6 +3628,7 @@ name = "lamhix-core"
 version = "0.2.1"
 dependencies = [
  "anyhow",
+ "base64",
  "dirs 6.0.0",
  "emojis",
  "freedesktop-icons",
@@ -3640,6 +3641,7 @@ dependencies = [
  "nucleo-matcher",
  "open",
  "plist",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

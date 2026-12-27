@@ -62,6 +62,10 @@ pub enum Action {
     /// Install the extension with this id from the store, or its newer version.
     InstallExtension(String),
     RemoveExtension(String),
+    /// Ask the AI this, in the launcher.
+    Ask(String),
+    /// Do the AI command with this name with the text selected in the app in front.
+    AskAbout(String),
     /// Ask a running extension to do one of its actions.
     Plugin {
         plugin: String,
@@ -78,7 +82,8 @@ impl Action {
             Self::RenameWorkspace(_) => "rename",
             Self::Copy(_) | Self::CopyClip(_) => "copy",
             Self::SetQuery(_) => "go",
-            Self::Run(_) | Self::Script(_) | Self::Plugin { .. } => "run",
+            Self::Run(_) | Self::Script(_) | Self::AskAbout(_) | Self::Plugin { .. } => "run",
+            Self::Ask(_) => "ask",
             Self::Focus(_) => "switch",
             Self::Paste(_) | Self::PasteClip(_) => "paste",
             Self::StartTimer(..) => "start",

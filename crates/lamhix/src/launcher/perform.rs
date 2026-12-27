@@ -247,6 +247,7 @@ impl Launcher {
                 }
                 return;
             }
+            Action::Ask(_) | Action::AskAbout(_) => return,
             Action::Script(run) => {
                 self.run_script(run.clone(), window, cx);
                 self.catalog

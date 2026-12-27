@@ -57,6 +57,12 @@ pub struct Settings {
     pub snippet_expansion: Option<bool>,
     /// Windows kept together under a name (see `workspaces`).
     pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
+    /// Whose AI answers (see `ai::Provider::id`). Unset: none, and nothing is asked.
+    pub ai: Option<String>,
+    /// The model picked for each provider, by its id.
+    pub ai_models: BTreeMap<String, String>,
+    /// Your own AI commands: name to what is done with the selected text.
+    pub ai_commands: BTreeMap<String, String>,
     /// Look for new releases and install them while Lamhix is hidden. Unset: on.
     pub auto_update: Option<bool>,
 }
@@ -79,6 +85,9 @@ impl Default for Settings {
             snippets: BTreeMap::new(),
             snippet_expansion: None,
             workspaces: BTreeMap::new(),
+            ai: None,
+            ai_models: BTreeMap::new(),
+            ai_commands: BTreeMap::new(),
             auto_update: None,
         }
     }
@@ -153,6 +162,17 @@ accent = "olive"
 # addr = "Your address"
 # stamp = "Checked on {datetime}"
 
+# Whose AI answers questions and does the AI commands: "chatgpt", "openai", "claude",
+# "claude-code", "gemini" or "ollama". Settings > AI signs in or takes a key; keys are kept
+# in the system's own store, never in this file. Unset means none.
+# ai = "ollama"
+
+# Your own AI commands for the text you select in any app: the name you type, and what to do
+# with the text. The answer replaces it, or is only shown with "show:" in front.
+# [ai_commands]
+# "To bullet points" = "Turn it into short bullet points."
+# "Suggest a reply" = "show: Suggest a short reply to this message."
+
 # Windows that open together, each in its place. Type "ws " and a name in Lamhix to save the
 # windows open now; "at" is x, y, width and height in percent of the display.
 # [workspaces]
@@ -163,6 +183,11 @@ accent = "olive"
 "#;
 
 impl Settings {
+    /// Whose AI answers, once the user chose one.
+    pub fn ai_provider(&self) -> Option<crate::ai::Provider> {
+        crate::ai::Provider::by_id(self.ai.as_deref()?)
+    }
+
     /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
     /// `LAMHIX_SETTINGS` if set (tests use their own file), else
     /// `<config dir>/lamhix/settings.toml`.

@@ -53,6 +53,10 @@ pub struct Sources<'a> {
     pub scripts: &'a [crate::script_commands::ScriptCommand],
     /// Installed extensions, offered by name.
     pub plugins: &'a [crate::plugins::Plugin],
+    /// Whose AI answers, once the user chose one.
+    pub ai: Option<crate::ai::Provider>,
+    /// The user's own AI commands.
+    pub ai_commands: &'a std::collections::BTreeMap<String, String>,
 }
 
 static NO_ALIASES: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
@@ -86,6 +90,8 @@ impl<'a> Sources<'a> {
             bookmarks: &[],
             scripts: &[],
             plugins: &[],
+            ai: None,
+            ai_commands: &NO_ALIASES,
         }
     }
 
@@ -114,6 +120,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::store::PREFIX,
+        crate::ai::PREFIX,
     ]
     .iter()
     .find_map(|prefix| start.strip_prefix(prefix))
@@ -190,6 +197,9 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         return items;
     }
     if let Some(items) = crate::store::search(query, sources.plugins) {
+        return items;
+    }
+    if let Some(items) = crate::ai::asked(typed, sources.ai) {
         return items;
     }
     let latest_clip = sources.latest_text();
@@ -282,6 +292,15 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
             sources.frecency,
             sources.now,
         ));
+        if sources.ai.is_some() {
+            ranked.extend(crate::ai::commands::matching(
+                searcher,
+                query,
+                sources.ai_commands,
+                sources.frecency,
+                sources.now,
+            ));
+        }
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
@@ -291,6 +310,15 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items.splice(below..below, more_extensions.into_iter().chain(hint));
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
+    }
+    if let Some(ask) = crate::ai::offer(typed, sources.ai) {
+        // A question is asked; anything else is more likely looked for.
+        let at = if crate::ai::is_question(query) {
+            0
+        } else {
+            items.len()
+        };
+        items.insert(at, ask);
     }
     items
 }

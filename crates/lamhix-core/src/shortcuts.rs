@@ -39,6 +39,7 @@ pub const SUGGESTED: &[&str] = if cfg!(any(windows, target_os = "macos")) {
 pub fn allowed(item: &Item) -> bool {
     match &item.action {
         Action::Launch(_) | Action::Script(_) | Action::Run(_) | Action::OpenWorkspace(_) => true,
+        Action::AskAbout(_) => true,
         Action::Paste(_) => item.id.starts_with("snippet:"),
         Action::SetQuery(_) => ["mode:", "alias:", "script:"]
             .iter()
@@ -66,6 +67,10 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
             crate::snippets::get(rest, sources.snippets, clip)
         }
         "alias" => crate::settings::alias(rest, sources.aliases),
+        "ai" => sources
+            .ai
+            .and_then(|_| crate::ai::commands::find(rest, sources.ai_commands))
+            .map(|command| crate::ai::commands::item(&command)),
         "settings" => crate::system_settings::find(rest),
         "workspace" => crate::workspaces::find(rest, sources.workspaces),
         "script" => sources

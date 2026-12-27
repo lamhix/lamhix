@@ -45,11 +45,12 @@ pub const PARTS: [(&str, &str); 9] = [
     ("search", "Search engine and translation"),
 ];
 /// Ids that mean the same on another computer. An app's is replaced by its name.
-const SAME: [&str; 11] = [
+const SAME: [&str; 12] = [
     "cmd:",
     "mode:",
     "alias:",
     "snippet:",
+    "ai:",
     "script:",
     "settings:",
     "plugin:",

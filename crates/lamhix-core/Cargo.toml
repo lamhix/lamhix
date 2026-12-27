@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.23"
 dirs.workspace = true
 emojis = "0.9.1"
 getrandom = "0.3"
@@ -17,6 +18,8 @@ md5 = { package = "md-5", version = "0.11" }
 minisign-verify = "0.3"
 nucleo-matcher.workspace = true
 open.workspace = true
+# Checks who signed in; TLS brings it along anyway.
+ring = "0.17"
 # Editors keep their recent folders in SQLite; bundled so no system library is needed.
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde.workspace = true
