@@ -8,10 +8,10 @@ use gpui::{
     FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
     StyledText, Window, div, point, prelude::*, px, rgb, rgba,
 };
-use lamhix_core::ai::Provider;
 use lamhix_core::ai::markdown::{self, Block, Kind, Style};
+use lamhix_core::ai::{Provider, commands};
 use lamhix_core::commands::Command;
-use lamhix_core::{Action, Glyph, Item};
+use lamhix_core::{Action, Item};
 
 use super::panel::{ActionPanel, PanelMode};
 use super::view::{keycap, mark};
@@ -48,6 +48,53 @@ fn code_font() -> SharedString {
 }
 
 impl Launcher {
+    /// The commands for a text that is selected in the app in front.
+    pub(super) fn open_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.on_text = Some(text);
+        self.output = None;
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder("Pick one, or say what to do with it…");
+            input.clear(cx);
+        });
+        self.refresh(cx);
+    }
+
+    pub(super) fn leave_text(&mut self, cx: &mut Context<Self>) {
+        if self.on_text.take().is_some() {
+            self.input
+                .update(cx, |input, _| input.set_placeholder(PLACEHOLDER));
+        }
+    }
+
+    /// Above the commands: the text they are for.
+    pub(super) fn render_text(&self) -> Option<AnyElement> {
+        let text = self.on_text.as_ref()?;
+        let t = theme::get();
+        // One line of it is enough to know it by.
+        let start: String = text.trim().chars().take(200).collect();
+        let start = start.split_whitespace().collect::<Vec<_>>().join(" ");
+        let rtl = markdown::right_to_left(&start);
+        Some(
+            div()
+                .flex_none()
+                .mx_3()
+                .mt_2p5()
+                .px_3()
+                .py_2()
+                .rounded(px(10.))
+                .bg(rgba(t.selected))
+                .border_l_2()
+                .border_color(rgb(t.accent))
+                .child(
+                    div()
+                        .truncate()
+                        .when(rtl, |line| line.text_right())
+                        .child(start),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn open_chat(&mut self, chat: Entity<Chat>, cx: &mut Context<Self>) {
         let watch = cx.observe(&chat, |_, _, cx| cx.notify());
         if self.chat.as_ref().is_some_and(|(open, _)| *open != chat) {
@@ -55,11 +102,13 @@ impl Launcher {
         }
         let empty = chat.update(cx, |chat, _| {
             chat.draw();
+            chat.scroll.scroll_to_bottom();
             chat.turns.is_empty()
         });
         let at = crate::chat::all(cx).iter().position(|one| *one == chat);
         self.chats.scroll_to_item(at.unwrap_or(0));
         self.chat = Some((chat, watch));
+        self.on_text = None;
         self.panel = None;
         self.armed = None;
         self.output = None;
@@ -148,7 +197,7 @@ impl Launcher {
             let title = format!("Go on: {}", chat.read(cx).title());
             let item = Item::new("ai-last", title, Action::Ask(String::new()));
             self.items
-                .push(item.kind("AI").glyph(Glyph::Text("✦".into())));
+                .push(item.kind("AI").glyph(commands::icon("chats")));
         }
     }
 
@@ -167,10 +216,8 @@ impl Launcher {
         let chat = self.chat.as_ref()?.0.read(cx);
         Some(if chat.is_busy() {
             "Stop"
-        } else if !self.input.read(cx).text().trim().is_empty() {
+        } else if chat.turns.is_empty() || !self.input.read(cx).text().trim().is_empty() {
             "Ask"
-        } else if chat.turns.is_empty() {
-            return None;
         } else if chat.replacement().is_some() {
             "Replace"
         } else if chat.answer().is_some() {

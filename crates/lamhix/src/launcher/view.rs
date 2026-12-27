@@ -132,10 +132,12 @@ impl Render for Launcher {
             .map(|item| title_case(item.action.verb()));
         let primary = match self.chat_verb(cx) {
             Some(verb) => Some(verb.to_string()),
+            None if self.on_text.is_some() => Some("Run on selection".into()),
             None => primary,
         };
         let mode = self
             .chat_label(cx)
+            .or_else(|| self.on_text.as_ref().map(|_| "Selected text".into()))
             .or_else(|| self.output.clone())
             .or_else(|| mode_label(&query).map(Into::into))
             .map(|label| {
@@ -293,6 +295,7 @@ impl Render for Launcher {
                 .child(header)
                 .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
                 .children(self.render_lists(cx))
+                .children(self.render_text())
                 .child(
                     div()
                         .relative()

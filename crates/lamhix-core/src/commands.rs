@@ -39,6 +39,8 @@ pub enum Command {
     ApplyImport,
     /// Fix the text selected in the app in front, typed with the wrong keyboard layout on.
     FixLayout,
+    /// The AI commands, on the text selected in the app in front.
+    SelectedText,
     ScreenText,
     /// Look for a newer release and install it.
     CheckForUpdates,
@@ -76,6 +78,9 @@ pub enum Target {
     /// Switch to a mode by typing its prefix.
     Mode(&'static str),
 }
+
+/// Id of [`Command::SelectedText`].
+pub const SELECTED_TEXT: &str = "cmd:aitext";
 
 pub struct Spec {
     pub id: &'static str,
@@ -334,6 +339,15 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "⇄",
         target: Target::Run(Command::FixLayout),
+        confirm: false,
+    },
+    Spec {
+        id: SELECTED_TEXT,
+        title: "AI on Selected Text",
+        subtitle: "Select the text first. Best with a hotkey of its own",
+        keywords: &["rewrite", "selected", "selection", "ذكاء", "نص محدد"],
+        glyph: "✦",
+        target: Target::Run(Command::SelectedText),
         confirm: false,
     },
     Spec {
@@ -634,6 +648,9 @@ pub fn item(spec: &Spec) -> Item {
         .subtitle(spec.subtitle)
         .highlighted();
     item.confirm = spec.confirm;
+    if spec.id == SELECTED_TEXT {
+        item.glyph = crate::ai::commands::icon("");
+    }
     item
 }
 

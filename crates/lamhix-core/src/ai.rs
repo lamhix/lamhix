@@ -10,7 +10,7 @@ pub mod sign_in;
 
 use serde_json::{Value, json};
 
-use crate::items::{Action, Glyph, Item};
+use crate::items::{Action, Item};
 
 /// Whose AI answers, and how it is paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -110,7 +110,7 @@ fn ask_item(provider: Provider, question: &str) -> Item {
         Action::Ask(question.into()),
     )
     .kind("AI")
-    .glyph(Glyph::Text("✦".into()))
+    .glyph(commands::icon(""))
 }
 
 /// The only row for a question that starts with [`PREFIX`].
@@ -124,14 +124,17 @@ pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
             Action::SetQuery(PREFIX.into()),
         )
         .kind("AI")
-        .glyph(Glyph::Text("✦".into()))
+        .glyph(commands::icon(""))
     } else {
         ask_item(provider, question)
     };
-    // "ai chats" is the name of the row that opens them.
-    let chats = ["chat", "chats"].contains(&question.to_lowercase().as_str());
-    let chats = chats.then(commands::chats);
-    Some(chats.into_iter().chain([item]).collect())
+    // Rows whose own names begin with "ai ", once enough of one is typed.
+    let typed = typed.trim().to_lowercase();
+    let named = [commands::chats(), commands::on_selected()];
+    let named = named.into_iter().filter(|row| {
+        question.chars().nth(1).is_some() && row.title.to_lowercase().starts_with(&typed)
+    });
+    Some(named.chain([item]).collect())
 }
 
 /// The row that asks what is typed, among the results.

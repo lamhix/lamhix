@@ -133,6 +133,7 @@ struct LauncherWindow {
     pending_query: Option<String>,
     /// A conversation for it.
     pending_chat: Option<Entity<Chat>>,
+    pending_text: Option<String>,
 }
 impl Global for LauncherWindow {}
 
@@ -213,6 +214,21 @@ pub fn show_chat(chat: Entity<Chat>, cx: &mut App) {
             .ok();
     } else {
         cx.default_global::<LauncherWindow>().pending_chat = Some(chat);
+    }
+}
+
+/// Show the launcher with the AI commands for `text`, which is selected in the app in front.
+pub fn show_for_text(text: String, cx: &mut App) {
+    show(Instant::now(), cx);
+    if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        handle
+            .update(cx, |launcher, window, cx| {
+                launcher.uncover_search(window, cx);
+                launcher.open_text(text, cx);
+            })
+            .ok();
+    } else {
+        cx.default_global::<LauncherWindow>().pending_text = Some(text);
     }
 }
 
@@ -498,6 +514,11 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                             .update(cx, |launcher, _, cx| launcher.open_chat(chat, cx))
                             .ok();
                     }
+                    if let Some(text) = cx.default_global::<LauncherWindow>().pending_text.take() {
+                        handle
+                            .update(cx, |launcher, _, cx| launcher.open_text(text, cx))
+                            .ok();
+                    }
                     if show {
                         cx.activate(true);
                         #[cfg(all(unix, not(target_os = "macos")))]
@@ -578,6 +599,8 @@ pub struct Launcher {
     script: Option<Task<()>>,
     /// The conversation with the AI shown in place of the rows.
     chat: Option<(Entity<Chat>, Subscription)>,
+    /// A text selected in another app, to pick an AI command for.
+    on_text: Option<String>,
     /// The list of conversations beside it.
     chats: ScrollHandle,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
@@ -702,6 +725,7 @@ impl Launcher {
             import: None,
             script: None,
             chat: None,
+            on_text: None,
             chats: ScrollHandle::new(),
             pictures: gpui::RetainAllImageCache::new(cx),
             drawn: HashMap::new(),
@@ -772,6 +796,7 @@ impl Launcher {
         self.device = None;
         self.output = None;
         self.close_chat(cx);
+        self.leave_text(cx);
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         if self.intro.is_none() {
@@ -843,6 +868,7 @@ impl Launcher {
             self.outside = None;
         }
         self.import = None;
+        self.leave_text(cx);
         // An extension runs only while it is being used.
         self.plugin = None;
         self.previews.clear();
@@ -891,7 +917,9 @@ impl Launcher {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).text().to_owned();
         let plugins = crate::plugin_host::list(cx);
-        if let Some((plugin, rest)) = lamhix_core::plugins::mode(&query, plugins) {
+        if self.on_text.is_none()
+            && let Some((plugin, rest)) = lamhix_core::plugins::mode(&query, plugins)
+        {
             let (plugin, rest) = (plugin.clone(), rest.to_string());
             self.ask_plugin(plugin, &rest, cx);
             return;
@@ -932,7 +960,16 @@ impl Launcher {
         {
             sources.clips = crate::devices::clips(device, cx);
         }
-        self.items = results::build(&mut self.searcher, &query, &sources);
+        self.items = match &self.on_text {
+            Some(_) => lamhix_core::ai::commands::for_text(
+                &mut self.searcher,
+                &query,
+                sources.ai_commands,
+                sources.frecency,
+                sources.now,
+            ),
+            None => results::build(&mut self.searcher, &query, &sources),
+        };
         self.offer_last_chat(&query, cx);
         if self.device.is_some() {
             for item in &mut self.items {
@@ -975,6 +1012,7 @@ impl Launcher {
         let other = self.output.is_some()
             || self.import.is_some()
             || self.plugin.is_some()
+            || self.on_text.is_some()
             || self.chat.is_some();
         let input = self.input.read(cx);
         if other || self.panel.is_some() || !input.at_end() {
@@ -1122,6 +1160,7 @@ impl Launcher {
             }
         }
         self.close_chat(cx);
+        self.leave_text(cx);
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }

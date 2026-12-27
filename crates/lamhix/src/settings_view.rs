@@ -12,6 +12,7 @@ use gpui::{
     actions, div, prelude::*, px, rgb, rgba, svg,
 };
 use lamhix_core::ai::{Access, Provider, sign_in::USAGE_URL};
+use lamhix_core::commands::SELECTED_TEXT;
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
@@ -305,6 +306,11 @@ impl SettingsView {
                         rows.push(Row::AiModel(provider));
                         rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
                     }
+                    // The hotkey that shows the commands for a selected text.
+                    let hotkey = self.shortcuts(cx).into_iter();
+                    rows.extend(hotkey.filter(
+                        |row| matches!(row, Row::Shortcut(one) if one.id == SELECTED_TEXT),
+                    ));
                     rows.push(Row::Add);
                 }
                 let commands = prefs::entries(doc, "ai_commands").into_iter();
@@ -991,6 +997,7 @@ impl SettingsView {
                 shortcuts::SUGGESTED
                     .iter()
                     .copied()
+                    .chain(self.provider().map(|_| SELECTED_TEXT))
                     .filter(|id| !ids.contains(id)),
             )
             .map(|id| {

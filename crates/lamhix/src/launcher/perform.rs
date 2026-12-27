@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, ClipboardItem, Context, ScrollStrategy, SharedString, Window};
+use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::preferences as prefs;
@@ -18,6 +19,15 @@ use crate::selection;
 use crate::welcome_view::Page;
 
 impl Launcher {
+    /// Do an AI command with the text that is selected, and show the answer.
+    fn do_with_text(&mut self, command: commands::AiCommand, cx: &mut Context<Self>) {
+        if let Some(text) = self.on_text.take() {
+            log::info!("{} with {} characters", command.name, text.chars().count());
+            let chat = crate::chat::about(command, text, cx);
+            self.open_chat(chat, cx);
+        }
+    }
+
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.is_some() || self.chat.is_some() {
             return;
@@ -249,6 +259,10 @@ impl Launcher {
                 }
                 return;
             }
+            Action::Ask(wish) if self.on_text.is_some() => {
+                self.do_with_text(commands::typed(wish), cx);
+                return;
+            }
             Action::Ask(question) => {
                 let chat = match question.as_str() {
                     "" => match crate::chat::all(cx).first() {
@@ -265,8 +279,14 @@ impl Launcher {
                 return;
             }
             Action::AskAbout(name) => {
-                self.hide(window, cx);
-                ask_about(name.clone(), true, cx);
+                let theirs = &crate::config::get(cx).ai_commands;
+                match commands::find(name, theirs).filter(|_| self.on_text.is_some()) {
+                    Some(command) => self.do_with_text(command, cx),
+                    None => {
+                        self.hide(window, cx);
+                        ask_about(name.clone(), true, cx);
+                    }
+                }
                 self.catalog
                     .update(cx, |catalog, _| catalog.record_launch(&item.id));
                 return;
@@ -444,6 +464,10 @@ impl Launcher {
                 })
                 .detach();
             }
+            Command::SelectedText => {
+                self.hide(window, cx);
+                pick_for_text(true, cx);
+            }
             Command::ScreenText => {
                 self.hide(window, cx);
                 pick_screen_text(true, cx);
@@ -531,6 +555,12 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             let shown = is_visible(cx);
             hide(cx);
             pick_screen_text(shown, cx);
+            Ok(())
+        }
+        Action::Run(Command::SelectedText) => {
+            let shown = is_visible(cx);
+            hide(cx);
+            pick_for_text(shown, cx);
             Ok(())
         }
         Action::Run(Command::FixLayout) => {
@@ -627,13 +657,38 @@ fn pick_screen_text(shown: bool, cx: &mut App) {
     .detach();
 }
 
-/// Do an AI command with the text selected in the app in front, once the launcher (if it
-/// was `shown`) is out of the way, and show the answer.
+/// Do an AI command with the text selected in the app in front, and show the answer.
 fn ask_about(name: String, shown: bool, cx: &mut App) {
     let theirs = &crate::config::get(cx).ai_commands;
-    let Some(command) = lamhix_core::ai::commands::find(&name, theirs) else {
+    let Some(command) = commands::find(&name, theirs) else {
         return;
     };
+    with_selection(shown, cx, move |text, cx| {
+        log::info!("{} with {} characters", command.name, text.chars().count());
+        let chat = crate::chat::about(command, text, cx);
+        super::show_chat(chat, cx);
+    });
+}
+
+/// Show the AI commands for the text selected in the app in front.
+fn pick_for_text(shown: bool, cx: &mut App) {
+    if crate::config::get(cx).ai_provider().is_none() {
+        // Nobody answers yet: that is chosen first.
+        search(String::new(), Instant::now(), cx);
+        with_launcher(cx, |launcher, window, cx| {
+            launcher.open_settings(Some("ai"), window, cx)
+        });
+        return;
+    }
+    with_selection(shown, cx, |text, cx| {
+        log::info!("commands for {} characters", text.chars().count());
+        super::show_for_text(text, cx);
+    });
+}
+
+/// Read what is selected in the app in front, once the launcher (if it was `shown`) is out
+/// of the way, and go on with it. Without any, the user is told.
+fn with_selection(shown: bool, cx: &mut App, then: impl FnOnce(String, &mut App) + 'static) {
     if !selection::begin(cx) {
         return;
     }
@@ -645,13 +700,9 @@ fn ask_about(name: String, shown: bool, cx: &mut App) {
         cx.update(|cx| {
             selection::end(cx);
             match text {
-                Some(text) => {
-                    log::info!("{} with {} characters", command.name, text.chars().count());
-                    let chat = crate::chat::about(command, text, cx);
-                    super::show_chat(chat, cx);
-                }
+                Some(text) => then(text, cx),
                 None => {
-                    log::info!("{}: nothing is selected", command.name);
+                    log::info!("nothing is selected");
                     native::notify("Nothing selected".into(), "Select some text first.".into());
                 }
             }

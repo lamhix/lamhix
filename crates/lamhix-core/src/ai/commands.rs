@@ -126,6 +126,70 @@ pub fn keywords(name: &str) -> &'static [&'static str] {
         .map_or(&[], |(.., words)| words)
 }
 
+/// The icon of a command; one for all that are not ours.
+pub fn icon(name: &str) -> Glyph {
+    Glyph::Svg(
+        match name {
+            "fix" => include_str!("icons/fix.svg"),
+            "shorter" => include_str!("icons/shorter.svg"),
+            "friendlier" => include_str!("icons/friendlier.svg"),
+            "formal" => include_str!("icons/formal.svg"),
+            "translate" => include_str!("icons/translate.svg"),
+            "summarize" => include_str!("icons/summarize.svg"),
+            "explain" => include_str!("icons/explain.svg"),
+            "chats" => include_str!("icons/chats.svg"),
+            _ => include_str!("icons/own.svg"),
+        }
+        .into(),
+    )
+}
+
+/// What the user typed to have done with the text. A question is only answered.
+pub fn typed(wish: &str) -> AiCommand {
+    AiCommand {
+        name: String::new(),
+        title: wish.into(),
+        prompt: wish.into(),
+        replaces: !wish.trim_end().ends_with(['?', '؟', '？']),
+    }
+}
+
+/// The rows while a text is selected to do something with: the commands, those used most
+/// first, or what `query` finds of them and `query` itself as something to do.
+pub fn for_text(
+    searcher: &mut Searcher,
+    query: &str,
+    theirs: &BTreeMap<String, String>,
+    frecency: &Frecency,
+    now: u64,
+) -> Vec<Item> {
+    let query = query.trim();
+    let commands = all(theirs);
+    let mut rows: Vec<(Item, f32)> = commands
+        .iter()
+        .filter_map(|command| {
+            let mut item = item(command);
+            item.subtitle = None;
+            item.kind = "";
+            let score = if query.is_empty() {
+                frecency.score(&item.id, now)
+            } else {
+                let texts = std::iter::once(command.title.as_str())
+                    .chain(keywords(&command.name).iter().copied());
+                searcher.score(query, texts, &item.id, frecency, now)?
+            };
+            Some((item, score))
+        })
+        .collect();
+    rows.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    let wish = (!query.is_empty()).then(|| {
+        Item::new("ai-wish", query, Action::Ask(query.into()))
+            .kind("AI")
+            .glyph(icon(""))
+    });
+    rows.into_iter().map(|(item, _)| item).chain(wish).collect()
+}
+
 pub fn item(command: &AiCommand) -> Item {
     Item::new(
         format!("{ID}{}", command.name),
@@ -134,19 +198,26 @@ pub fn item(command: &AiCommand) -> Item {
     )
     .subtitle("With the text you selected")
     .kind("AI")
-    .glyph(Glyph::Text("✦".into()))
+    .glyph(icon(&command.name))
     .highlighted()
 }
 
 /// Id of the row that opens the conversations.
 pub const CHATS: &str = "ai:chats";
 
+/// Shows the commands for the text that is selected.
+pub fn on_selected() -> Item {
+    let mut specs = crate::commands::COMMANDS.iter();
+    let spec = specs.find(|spec| spec.id == crate::commands::SELECTED_TEXT);
+    crate::commands::item(spec.expect("a command of ours"))
+}
+
 /// Opens the conversations at the latest one.
 pub fn chats() -> Item {
     Item::new(CHATS, "AI Chats", Action::Ask(String::new()))
         .subtitle("Your conversations, and a new one")
         .kind("AI")
-        .glyph(Glyph::Text("✦".into()))
+        .glyph(icon("chats"))
         .highlighted()
 }
 
@@ -235,12 +306,29 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_text_has_the_commands_and_what_you_type() {
+        let mut searcher = Searcher::default();
+        let mut frecency = Frecency::default();
+        frecency.record("ai:explain", 1);
+        let none = BTreeMap::new();
+        let mut rows = |query: &str| for_text(&mut searcher, query, &none, &frecency, 1);
+        let all = rows("");
+        assert_eq!((all.len(), all[0].id.as_str()), (OWN.len(), "ai:explain"));
+        assert_eq!(all[1].id, "ai:fix");
+        assert_eq!(rows("shorter")[0].id, "ai:shorter");
+        let wish = rows("in the style of a letter").pop().unwrap();
+        assert_eq!(wish.action, Action::Ask("in the style of a letter".into()));
+        assert!(typed("make it rhyme").replaces && !typed("is it true?").replaces);
+    }
+
+    #[test]
     fn the_conversations_open_by_name() {
         let first = |typed: &str| {
             let rows = crate::ai::asked(typed, Some(crate::ai::Provider::Ollama)).unwrap();
             rows[0].action.clone()
         };
         assert_eq!(first("ai chats"), Action::Ask(String::new()));
+        assert_eq!(first("ai on"), on_selected().action);
         assert_eq!(
             first("ai chats of cats"),
             Action::Ask("chats of cats".into())
