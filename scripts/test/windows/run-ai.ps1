@@ -83,7 +83,9 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
 } else {
     [System.Windows.Forms.SendKeys]::SendWait("teh sky is blue"); Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait("+{HOME}"); Start-Sleep -Milliseconds 300
-    Send-Lamhix $Exe "fix spelling" "{ENTER}"
+    Send-Lamhix $Exe "ai on" "{ENTER}"; Start-Sleep 1.5; Save-LamhixWindow "$Out\ai-text.png"
+    Result "commands for a text" ((Read-Log).Contains("commands for 15 characters")) "they are shown for what is selected"
+    Send-LamhixKeys "fix"; Start-Sleep -Milliseconds 400; Send-LamhixKeys "{ENTER}"
     Wait-Answer 5; Save-LamhixWindow "$Out\ai-selected.png"
     Result "the selected text" ((Read-Log).Contains("the AI answered: the sky is blue")) "it was read, and the answer shown"
     Send-LamhixKeys "{ENTER}"; Start-Sleep 1.5

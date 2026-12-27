@@ -34,6 +34,7 @@ last_asked() { tail -1 "$asked"; }
 ! grep -F 'results for "why is the sky blue"' "$log" | grep -q "Ollama" && result OK "off at first" "nobody is offered until one is chosen" \
     || result FAIL "off at first" "$(grep -F 'results for "why is the sky blue"' "$log" | tail -1)"
 
+printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"
 answers_with ollama
 "$exe" search "ai why is the sky blue"; sleep 1; press Return
 wait_for_answer 1; sleep 0.5; capture "$out/ai-answer.png" "$log"
@@ -62,7 +63,8 @@ type_text "and in winter"; press Return; wait_for_answer 4; sleep 0.5
 "$exe" hide
 
 # They are there after a restart, and gone once deleted.
-start_lamhix "$log"; answers_with ollama
+start_lamhix "$log"
+printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"; answers_with ollama
 "$exe" search "ai chats"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
 grep -q "conversation opened" "$log" && grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "kept" "both are there after a restart" \
     || result FAIL "kept" "$(head -c 200 "$kept" 2>&1)"
@@ -80,8 +82,17 @@ in_editor() { # $1 = a letter, pressed with Ctrl, or Cmd on macOS
     elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl "$1" -m ctrl; else xdotool key "ctrl+$1"; fi
     sleep 0.6
 }
-in_editor a
-"$exe" search "fix spelling"; sleep 1; press Return
+# The commands for the selected text: by their hotkey, or by name where a hotkey is the
+# desktop's to give.
+commands_for_text() {
+    in_editor a
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then "$exe" search "ai on"; sleep 1; press Return; else chord F10; fi
+    sleep 2
+}
+commands_for_text; capture "$out/ai-text.png" "$log"
+grep -q "commands for 1[56] characters" "$log" && grep -q 'results for "": .*Fix Spelling and Grammar' "$log" && result OK "commands for a text" "they are shown for what is selected" \
+    || result FAIL "commands for a text" "$(grep -E "nothing is selected|commands for" "$log" | tail -1)"
+type_text "fix"; sleep 0.5; capture "$out/ai-text-typed.png" "$log"; press Return
 wait_for_answer 1; sleep 0.8; capture "$out/ai-selected.png" "$log"
 if ! grep -q "the AI answered: the sky is blue" "$log"; then
     result FAIL "the selected text" "$(grep -E "nothing is selected|with [0-9]+ characters|the AI" "$log" | tail -1)"
@@ -104,6 +115,12 @@ answers_with claude-code
 wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-claude.png" "$log"
 [ "$(answered)" = $((before + 1)) ] && last_asked | grep -q -- "--print" && result OK "Claude Code" "its program was asked" \
     || result FAIL "Claude Code" "$(grep "the AI" "$log" | tail -1)"
+
+# Both again in the dark, to look at.
+"$exe" hide; { echo 'theme = "dark"'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
+"$exe" search "ai chats"; sleep 1; press Return; sleep 0.8; capture "$out/ai-dark-chats.png" "$log"; "$exe" hide; sleep 0.5
+commands_for_text; capture "$out/ai-dark-text.png" "$log"; "$exe" hide
+result LOOK "in the dark" "ai-dark-chats.png and ai-dark-text.png"
 
 kill $server 2>/dev/null; wait $server 2>/dev/null
 answers_with ollama; "$exe" search "ai is anyone there"; sleep 1; press Return; sleep 1.5; capture "$out/ai-problem.png" "$log"
