@@ -4,6 +4,7 @@
 //! [`program`], and gives every line of the reply to [`read`].
 
 pub mod commands;
+pub mod markdown;
 pub mod sign_in;
 
 use serde_json::{Value, json};
