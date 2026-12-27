@@ -41,7 +41,10 @@ the saved ones and keep new ones only until Lamhix closes.
 
 ## The text you selected
 
-Select text in any app, open Lamhix and type what to do with it:
+Select text in any app and press the hotkey of **AI on Selected Text**: they show with
+the text above them. Pick one, or type what you want done with it in your own words. You choose
+the hotkey in Settings › AI. Without one, type `ai on` in Lamhix. Nothing shows by itself
+when you select text.
 
 | Command | What you get |
 |---|---|
@@ -49,7 +52,7 @@ Select text in any app, open Lamhix and type what to do with it:
 | Summarize, Explain This | An answer to read |
 
 You see the answer before anything is replaced, and can ask for changes first: “shorter”,
-“without the last line”. Give the ones you use a hotkey: Ctrl+K (Cmd+K), **Set hotkey…**.
+“without the last line”. Give the ones you use most a hotkey of their own: Ctrl+K (Cmd+K), **Set hotkey…**.
 
 Your own are in Settings › AI too, or in `settings.toml`:
 
