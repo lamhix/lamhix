@@ -35,7 +35,8 @@ can add without a change to Lamhix.
    cargo test --workspace
    ```
 
-5. Open a pull request. Say what changes for the person using Lamhix, on which systems you
+5. If people will notice it, add a line under **Next** in [CHANGELOG.md](CHANGELOG.md).
+6. Open a pull request. Say what changes for the person using Lamhix, on which systems you
    tried it, and add a picture if it can be seen.
 
 GitHub runs the same checks on Linux, macOS and Windows. You don't need all three: say which
