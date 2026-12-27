@@ -13,6 +13,8 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[allow(dead_code)]
+mod ai;
 mod app_control;
 mod assets;
 mod autostart;
@@ -57,6 +59,7 @@ mod projects;
 mod rates;
 mod screen_text;
 mod script_runner;
+mod secrets;
 mod settings_view;
 mod store_list;
 mod sync;

@@ -1,0 +1,258 @@
+//! The AI the user chose: its key or sign-in, its models, and asking it.
+//!
+//! What to say to each provider is in `lamhix_core::ai`; nothing is sent until the user
+//! asks something.
+
+pub mod sign_in;
+pub mod wire;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gpui::{App, AppContext as _, AsyncApp, Global, Task};
+use lamhix_core::ai::sign_in::Account;
+use lamhix_core::ai::{Access, Ask, Model, Provider, Turn};
+
+use crate::secrets;
+
+const ACCOUNT: &str = "ai-chatgpt";
+
+#[derive(Default)]
+struct Ai {
+    /// Keys read so far; `None` for a provider that has none.
+    keys: HashMap<Provider, Option<String>>,
+    models: HashMap<Provider, Vec<Model>>,
+}
+impl Global for Ai {}
+
+fn entry(provider: Provider) -> &'static str {
+    match provider {
+        Provider::OpenAi => "ai-openai",
+        Provider::Claude => "ai-claude",
+        Provider::Gemini => "ai-gemini",
+        Provider::ChatGpt => ACCOUNT,
+        // They need none.
+        Provider::ClaudeCode => "ai-claude-code",
+        Provider::Ollama => "ai-ollama",
+    }
+}
+
+/// The key of `provider`, from the system's store the first time.
+async fn key(provider: Provider, cx: &mut AsyncApp) -> Option<String> {
+    let known = cx.update(|cx| cx.default_global::<Ai>().keys.get(&provider).cloned());
+    if let Some(key) = known {
+        return key;
+    }
+    let read = cx.update(|cx| secrets::read(entry(provider), cx));
+    let key = read.await.filter(|key| !key.is_empty());
+    cx.update(|cx| cx.default_global::<Ai>().keys.insert(provider, key.clone()));
+    key
+}
+
+/// The ChatGPT account, from the system's store the first time.
+async fn account(cx: &mut AsyncApp) -> Account {
+    if let Some(account) = sign_in::current() {
+        return account;
+    }
+    let read = cx.update(|cx| secrets::read(ACCOUNT, cx));
+    let kept = read.await.and_then(|text| Account::from_text(&text));
+    let account = kept.unwrap_or_default();
+    sign_in::set(account.clone());
+    account
+}
+
+/// What to show who is asking: a key, or an access token that works now.
+async fn secret(provider: Provider, cx: &mut AsyncApp) -> Result<String, String> {
+    match provider.access() {
+        Access::Program(_) => Ok(String::new()),
+        Access::Key(_) => key(provider, cx).await.ok_or_else(|| {
+            let title = provider.title();
+            format!("{title} needs a key first: Settings › AI.")
+        }),
+        Access::SignIn => {
+            account(cx).await;
+            let token = cx.background_spawn(async { sign_in::token() });
+            let (token, renewed) = token.await?;
+            if let Some(account) = renewed {
+                let kept = cx.update(|cx| secrets::write(ACCOUNT, account.to_text(), cx));
+                if let Err(err) = kept.await {
+                    log::error!("could not keep the sign-in: {err:#}");
+                }
+            }
+            Ok(token)
+        }
+    }
+}
+
+/// Whether `provider` is ready to be asked, and who with: an account, or nothing to say.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ready {
+    Yes(Option<String>),
+    /// No key yet, or not signed in.
+    No,
+    /// Its program isn't here.
+    Missing,
+}
+
+pub fn ready(provider: Provider, cx: &App) -> Task<Ready> {
+    cx.spawn(async move |cx| match provider.access() {
+        Access::SignIn => {
+            let account = account(cx).await;
+            match account.signed_in() {
+                true => Ready::Yes(Some(account.email)),
+                false => Ready::No,
+            }
+        }
+        Access::Key(_) => match key(provider, cx).await {
+            Some(_) => Ready::Yes(None),
+            None => Ready::No,
+        },
+        Access::Program(_) if provider == Provider::ClaudeCode => {
+            let found = cx.background_spawn(async { wire::claude_code() }).await;
+            found.map_or(Ready::Missing, |_| Ready::Yes(None))
+        }
+        Access::Program(_) => {
+            let models = cx.background_spawn(async move { wire::models(provider, "") });
+            match models.await {
+                Ok(_) => Ready::Yes(None),
+                Err(_) => Ready::Missing,
+            }
+        }
+    })
+}
+
+/// Keep `key` for `provider`, once it has shown that it works; an empty one removes it.
+pub fn set_key(provider: Provider, new: String, cx: &App) -> Task<Result<(), String>> {
+    cx.spawn(async move |cx| {
+        if new.is_empty() {
+            cx.update(|cx| secrets::remove(entry(provider), cx)).await;
+            cx.update(|cx| {
+                let ai = cx.default_global::<Ai>();
+                ai.keys.insert(provider, None);
+                ai.models.remove(&provider);
+            });
+            return Ok(());
+        }
+        let tried = new.clone();
+        let models = cx.background_spawn(async move { wire::models(provider, &tried) });
+        let models = models.await?;
+        let kept = cx.update(|cx| secrets::write(entry(provider), new.clone(), cx));
+        kept.await
+            .map_err(|err| format!("Could not keep it: {err:#}"))?;
+        cx.update(|cx| {
+            let ai = cx.default_global::<Ai>();
+            ai.keys.insert(provider, Some(new));
+            ai.models.insert(provider, models);
+        });
+        log::info!("{} has a key", provider.id());
+        Ok(())
+    })
+}
+
+/// A sign-in under way; dropping it ends the wait.
+pub struct SigningIn(Arc<AtomicBool>);
+
+impl Drop for SigningIn {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn sign_in(cx: &App) -> (SigningIn, Task<Result<(), String>>) {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let ours = cancelled.clone();
+    let task = cx.spawn(async move |cx| {
+        let before = account(cx).await;
+        let (sender, done) = async_channel::bounded(1);
+        // It waits for the user: on a thread of its own, not one that others need.
+        std::thread::spawn(move || {
+            let _ = sender.send_blocking(sign_in::sign_in(before, &ours));
+        });
+        let account = done.recv().await.map_err(|err| err.to_string())?;
+        let account = account.map_err(|err| {
+            log::warn!("not signed in: {err:#}");
+            err.to_string()
+        })?;
+        let kept = cx.update(|cx| secrets::write(ACCOUNT, account.to_text(), cx));
+        kept.await
+            .map_err(|err| format!("Could not keep the sign-in: {err:#}"))?;
+        sign_in::set(account);
+        cx.update(|cx| cx.default_global::<Ai>().models.remove(&Provider::ChatGpt));
+        log::info!("signed in to ChatGPT");
+        Ok(())
+    });
+    (SigningIn(cancelled), task)
+}
+
+pub fn sign_out(cx: &App) -> Task<()> {
+    cx.spawn(async move |cx| {
+        let account = account(cx).await;
+        let over = account.clone();
+        cx.background_spawn(async move {
+            if let Err(err) = sign_in::revoke(&over) {
+                log::warn!("ChatGPT was not told of the sign-out: {err:#}");
+            }
+        })
+        .detach();
+        let left = account.signed_out();
+        let kept = cx.update(|cx| secrets::write(ACCOUNT, left.to_text(), cx));
+        if kept.await.is_err() {
+            cx.update(|cx| secrets::remove(ACCOUNT, cx)).await;
+        }
+        sign_in::set(left);
+        cx.update(|cx| cx.default_global::<Ai>().models.remove(&Provider::ChatGpt));
+    })
+}
+
+/// The models of `provider`, asked for once.
+pub fn models(provider: Provider, cx: &App) -> Task<Result<Vec<Model>, String>> {
+    cx.spawn(async move |cx| list_models(provider, cx).await)
+}
+
+async fn list_models(provider: Provider, cx: &mut AsyncApp) -> Result<Vec<Model>, String> {
+    let known = cx.update(|cx| cx.default_global::<Ai>().models.get(&provider).cloned());
+    if let Some(models) = known {
+        return Ok(models);
+    }
+    let secret = secret(provider, cx).await?;
+    let models = cx.background_spawn(async move { wire::models(provider, &secret) });
+    let models = models.await?;
+    // Ollama's change as they are pulled and removed.
+    if provider != Provider::Ollama && !models.is_empty() {
+        cx.update(|cx| {
+            let ai = cx.default_global::<Ai>();
+            ai.models.insert(provider, models.clone())
+        });
+    }
+    Ok(models)
+}
+
+/// Ask the chosen AI. `turns` ends with what is asked now.
+pub fn ask(instructions: String, turns: Vec<Turn>, cx: &App) -> Task<Result<wire::Answer, String>> {
+    let settings = crate::config::get(cx);
+    let provider = settings.ai_provider();
+    let chosen = provider.and_then(|provider| settings.ai_models.get(provider.id()).cloned());
+    cx.spawn(async move |cx| {
+        let provider = provider.ok_or("Choose an AI first, in Settings › AI.")?;
+        let model = match chosen.or(provider.default_model().map(Into::into)) {
+            Some(model) => model,
+            None => match list_models(provider, cx).await?.into_iter().next() {
+                Some(model) => model.id,
+                None if provider == Provider::Ollama => {
+                    return Err("Ollama has no models yet. Get one with: ollama pull".into());
+                }
+                None => return Err(format!("{} offers no models here.", provider.title())),
+            },
+        };
+        let secret = secret(provider, cx).await?;
+        log::info!("asking {} ({model})", provider.id());
+        let ask = Ask {
+            provider,
+            model,
+            instructions,
+            turns,
+        };
+        Ok(wire::send(ask, secret))
+    })
+}
