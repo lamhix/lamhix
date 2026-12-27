@@ -386,9 +386,15 @@ pub fn read(provider: Provider, line: &str) -> Option<Event> {
                 Event::Done => None,
                 event => Some(event),
             },
-            "result" if value["is_error"] == true => Some(Event::Problem(
-                text_of(&value["result"]).unwrap_or_else(|| "Claude Code stopped.".into()),
-            )),
+            "result" if value["is_error"] == true => {
+                Some(Event::Problem(match text_of(&value["result"]) {
+                    // "Not logged in · Please run /login", which can't be done here.
+                    Some(said) if said.contains("/login") => {
+                        "Sign in to Claude first, in Settings › AI.".into()
+                    }
+                    said => said.unwrap_or_else(|| "Claude Code stopped.".into()),
+                }))
+            }
             "result" => Some(Event::Done),
             _ => None,
         },

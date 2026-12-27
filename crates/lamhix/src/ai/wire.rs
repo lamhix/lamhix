@@ -1,13 +1,14 @@
 //! Sends a question and hands on the answer as it comes, on a thread of its own.
 
 use std::io::{BufRead, BufReader, Read, Write as _};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_channel::{Receiver, Sender};
 use lamhix_core::ai::{self, Ask, Event, Model, Provider, Request};
+
+use super::claude_code;
 
 /// An answer on its way; dropping it ends it.
 pub struct Answer {
@@ -127,40 +128,8 @@ fn hand_on(
     Err(cut_off())
 }
 
-/// Claude Code, where it is installed. An app started from the desktop doesn't get the PATH
-/// of a terminal, so its usual places are looked at too.
-pub fn claude_code() -> Option<PathBuf> {
-    let mut places: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
-    if let Some(home) = dirs::home_dir() {
-        places.extend(
-            [
-                ".local/bin",
-                ".claude/local",
-                ".npm-global/bin",
-                ".bun/bin",
-                "AppData/Roaming/npm",
-            ]
-            .map(|place| home.join(place)),
-        );
-    }
-    if cfg!(unix) {
-        places.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["claude.exe", "claude.cmd"]
-    } else {
-        &["claude"]
-    };
-    places
-        .iter()
-        .flat_map(|place| names.iter().map(move |name| place.join(name)))
-        .find(|file| file.is_file())
-}
-
 fn run_program(ask: &Ask, sender: &Sender<Event>, stop: &Stop) -> Result<(), String> {
-    let program = claude_code().ok_or("Claude Code isn't installed on this computer.")?;
+    let program = claude_code::find().ok_or("Install Claude Code first, in Settings › AI.")?;
     let (mut args, input) = ai::program(ask);
     // A batch file takes no line breaks in what it is given.
     if program.extension().is_some_and(|kind| kind == "cmd") {
@@ -168,20 +137,12 @@ fn run_program(ask: &Ask, sender: &Sender<Event>, stop: &Stop) -> Result<(), Str
             *arg = arg.replace(['\r', '\n'], " ");
         }
     }
-    let mut command = Command::new(&program);
+    let mut command = claude_code::quietly(&program);
     command
         .args(&args)
-        // Not in a project of the user's, whose notes it would read.
-        .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     let mut child = command.spawn().map_err(|err| {
         log::warn!("{}: {err}", program.display());
         "Claude Code could not be started.".to_string()

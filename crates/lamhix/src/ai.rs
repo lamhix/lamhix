@@ -3,6 +3,7 @@
 //! What to say to each provider is in `lamhix_core::ai`; nothing is sent until the user
 //! asks something.
 
+mod claude_code;
 pub mod sign_in;
 pub mod wire;
 
@@ -93,7 +94,14 @@ pub enum Ready {
     No,
     /// Its program isn't here.
     Missing,
+    /// Its program is being installed.
+    Installing,
 }
+
+/// Whether Claude Code is being installed, which goes on while the settings are closed.
+#[derive(Default)]
+pub struct Installing(bool);
+impl Global for Installing {}
 
 pub fn ready(provider: Provider, cx: &App) -> Task<Ready> {
     cx.spawn(async move |cx| match provider.access() {
@@ -109,8 +117,17 @@ pub fn ready(provider: Provider, cx: &App) -> Task<Ready> {
             None => Ready::No,
         },
         Access::Program(_) if provider == Provider::ClaudeCode => {
-            let found = cx.background_spawn(async { wire::claude_code() }).await;
-            found.map_or(Ready::Missing, |_| Ready::Yes(None))
+            if cx.update(|cx| cx.try_global::<Installing>().is_some_and(|now| now.0)) {
+                return Ready::Installing;
+            }
+            let account = cx.background_spawn(async {
+                claude_code::find().map(|program| claude_code::account(&program))
+            });
+            match account.await {
+                None => Ready::Missing,
+                Some(Ok(who)) => Ready::Yes(who),
+                Some(Err(())) => Ready::No,
+            }
         }
         Access::Program(_) => {
             let models = cx.background_spawn(async move { wire::models(provider, "") });
@@ -159,10 +176,36 @@ impl Drop for SigningIn {
     }
 }
 
-pub fn sign_in(cx: &App) -> (SigningIn, Task<Result<(), String>>) {
+/// Install the program of Claude Code. `Installing` tells when it begins and ends.
+pub fn install_claude_code(cx: &mut App) -> Task<Result<(), String>> {
+    cx.set_global(Installing(true));
+    let (sender, done) = async_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = sender.send_blocking(claude_code::install());
+    });
+    let (tell, told) = async_channel::bounded(1);
+    // On its own, so that it is known to be over whoever still waits.
+    cx.spawn(async move |cx| {
+        let done = done.recv().await.unwrap_or_else(|err| Err(err.to_string()));
+        cx.update(|cx| cx.set_global(Installing(false)));
+        let _ = tell.send(done).await;
+    })
+    .detach();
+    cx.spawn(async move |_| told.recv().await.unwrap_or(Ok(())))
+}
+
+/// Sign in to `provider` in the browser.
+pub fn sign_in(provider: Provider, cx: &App) -> (SigningIn, Task<Result<(), String>>) {
     let cancelled = Arc::new(AtomicBool::new(false));
     let ours = cancelled.clone();
     let task = cx.spawn(async move |cx| {
+        if provider == Provider::ClaudeCode {
+            let (sender, done) = async_channel::bounded(1);
+            std::thread::spawn(move || {
+                let _ = sender.send_blocking(claude_code::sign_in(&ours));
+            });
+            return done.recv().await.map_err(|err| err.to_string())?;
+        }
         let before = account(cx).await;
         let (sender, done) = async_channel::bounded(1);
         // It waits for the user: on a thread of its own, not one that others need.

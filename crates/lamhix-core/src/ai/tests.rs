@@ -201,7 +201,9 @@ fn reads_claude_code() {
     let out = r#"{"type":"result","is_error":true,"result":"Please run /login"}"#;
     assert_eq!(
         read(Provider::ClaudeCode, out),
-        Some(Event::Problem("Please run /login".into()))
+        Some(Event::Problem(
+            "Sign in to Claude first, in Settings › AI.".into()
+        ))
     );
 }
 

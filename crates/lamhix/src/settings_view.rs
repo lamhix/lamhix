@@ -162,6 +162,7 @@ pub struct SettingsView {
     /// The browser is open to sign in to ChatGPT.
     signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
     /// Paired computers come and go while they are shown.
+    _installing: Subscription,
     _devices: Subscription,
     _config: Subscription,
 }
@@ -250,6 +251,7 @@ impl SettingsView {
             ai: None,
             ai_lookup: None,
             signing_in: None,
+            _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
                 this.read_again();
@@ -349,6 +351,10 @@ impl SettingsView {
         let Some(provider) = self.provider().filter(|_| self.section == Section::Ai) else {
             return;
         };
+        // A sign-in under way is for the one chosen before.
+        if self.ai.as_ref().is_some_and(|(of, _)| *of != provider) {
+            self.signing_in = None;
+        }
         let ready = crate::ai::ready(provider, cx);
         self.ai_lookup = Some(cx.spawn(async move |this, cx| {
             let ready = ready.await;
@@ -360,11 +366,11 @@ impl SettingsView {
         }));
     }
 
-    /// Open the browser to sign in to ChatGPT, or stop waiting for it.
-    fn sign_in(&mut self, cx: &mut Context<Self>) {
+    /// Open the browser to sign in to `provider`, or stop waiting for it.
+    fn sign_in(&mut self, provider: Provider, cx: &mut Context<Self>) {
         self.notice = None;
         if self.signing_in.take().is_none() {
-            let (signing_in, done) = crate::ai::sign_in(cx);
+            let (signing_in, done) = crate::ai::sign_in(provider, cx);
             let task = cx.spawn(async move |this, cx| {
                 let done = done.await;
                 this.update(cx, |this, cx| {
@@ -378,6 +384,20 @@ impl SettingsView {
             self.signing_in = Some((signing_in, task));
         }
         cx.notify();
+    }
+
+    fn install_claude_code(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        let done = crate::ai::install_claude_code(cx);
+        cx.spawn(async move |this, cx| {
+            let done = done.await;
+            this.update(cx, |this, cx| {
+                this.notice = done.err().map(Into::into);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Forget the key, or sign out.
@@ -666,8 +686,13 @@ impl SettingsView {
             Row::AiAccess(provider, ready) => match (provider.access(), ready) {
                 (_, None) => {}
                 (Access::SignIn, Some(Ready::Yes(_))) => {}
-                (Access::SignIn, _) => self.sign_in(cx),
+                (Access::SignIn, _) => self.sign_in(provider, cx),
                 (Access::Key(_), _) => self.open_line(LineFor::AiKey(provider), "", window, cx),
+                (Access::Program(_), Some(Ready::Installing)) => {}
+                (Access::Program(_), Some(Ready::No)) => self.sign_in(provider, cx),
+                (Access::Program(_), Some(Ready::Missing)) if provider == Provider::ClaudeCode => {
+                    self.install_claude_code(cx)
+                }
                 (Access::Program(_), _) => self.look_up_ai(cx),
             },
             Row::AiModel(provider) => self.pick_model(provider, cx),
@@ -1532,11 +1557,15 @@ impl SettingsView {
                         who.clone().unwrap_or_default(),
                         "",
                     ),
-                    (Access::SignIn, _) if self.signing_in.is_some() => (
-                        "Continue in the browser".into(),
-                        "Sign in there and allow Lamhix. Then come back.".into(),
-                        "Cancel",
-                    ),
+                    (Access::SignIn | Access::Program(_), Some(Ready::No))
+                        if self.signing_in.is_some() =>
+                    {
+                        (
+                            "Continue in the browser".into(),
+                            "Sign in there and allow Lamhix. Then come back.".into(),
+                            "Cancel",
+                        )
+                    }
                     (Access::SignIn, _) => (
                         "Continue with ChatGPT".into(),
                         "Opens your browser to sign in. Plus and Pro plans, with no key.".into(),
@@ -1558,21 +1587,36 @@ impl SettingsView {
                         },
                         "Add",
                     ),
-                    (Access::Program(_), Some(Ready::Yes(_))) => (
+                    (Access::Program(_), Some(Ready::Yes(who))) => (
                         format!("{title} is ready"),
-                        if provider == &Provider::ClaudeCode {
-                            "Answers with the account you are signed in to there.".into()
-                        } else {
-                            "Nothing you ask leaves this computer.".into()
+                        match (provider, who) {
+                            (_, Some(who)) => who.clone(),
+                            (Provider::ClaudeCode, None) => {
+                                "Answers with the account you are signed in to there.".into()
+                            }
+                            _ => "Nothing you ask leaves this computer.".into(),
                         },
                         "",
                     ),
+                    (Access::Program(_), Some(Ready::Installing)) => (
+                        format!("Installing {title}…"),
+                        "This can take a few minutes, also with Lamhix hidden.".into(),
+                        "",
+                    ),
+                    (Access::Program(_), Some(Ready::No)) => (
+                        "Sign in to Claude".into(),
+                        "Opens your browser. Lamhix never sees your password.".into(),
+                        "Sign in ↗",
+                    ),
+                    (Access::Program(_), _) if provider == &Provider::ClaudeCode => (
+                        format!("Install {title}"),
+                        "Gets Claude's own program from claude.ai, about 330 MB. It answers \
+                         with your Claude plan."
+                            .into(),
+                        "Install",
+                    ),
                     (Access::Program(_), _) => (
-                        if provider == &Provider::ClaudeCode {
-                            "Claude Code isn't installed".into()
-                        } else {
-                            "Ollama isn't running".into()
-                        },
+                        "Ollama isn't running".into(),
                         "Lamhix uses it once it is here.".into(),
                         "Look again",
                     ),
