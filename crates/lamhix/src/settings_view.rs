@@ -11,9 +11,11 @@ use gpui::{
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
     actions, div, prelude::*, px, rgb, rgba, svg,
 };
+use lamhix_core::ai::{Access, Provider, sign_in::USAGE_URL};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
+use crate::ai::Ready;
 use crate::hotkey::Recorded;
 use crate::launcher::keycap;
 use crate::text_input::TextInput;
@@ -70,6 +72,12 @@ enum Row {
     Store,
     /// The extensions folder: what is installed, and a way to open it.
     Installed,
+    /// The key, sign-in or program of the AI; `None` while that is looked up.
+    AiAccess(Provider, Option<Ready>),
+    /// Which of its models answers.
+    AiModel(Provider),
+    /// What Lamhix takes of a ChatGPT plan.
+    AiUsage,
 }
 
 #[derive(Clone)]
@@ -119,6 +127,8 @@ enum LineFor {
     Code,
     /// The apps whose copies stay here.
     NotFrom,
+    /// The key of an AI.
+    AiKey(Provider),
 }
 
 /// Typing one line under its section's title.
@@ -126,8 +136,8 @@ struct LineEditor {
     what: LineFor,
     input: Entity<TextInput>,
     error: Option<String>,
-    /// Looking for the computer that shows the code.
-    busy: Option<(crate::devices::Joining, Task<()>)>,
+    /// Looking for the computer that shows the code, or trying the key.
+    busy: Option<(Option<crate::devices::Joining>, Task<()>)>,
 }
 
 pub struct SettingsView {
@@ -145,6 +155,11 @@ pub struct SettingsView {
     armed: Option<String>,
     notice: Option<SharedString>,
     scroll: ScrollHandle,
+    /// Whether the AI last looked up is ready.
+    ai: Option<(Provider, Ready)>,
+    ai_lookup: Option<Task<()>>,
+    /// The browser is open to sign in to ChatGPT.
+    signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
     /// Paired computers come and go while they are shown.
     _devices: Subscription,
     _config: Subscription,
@@ -207,8 +222,8 @@ fn check_box(on: bool) -> impl IntoElement {
 }
 
 impl SettingsView {
-    /// `at`: "snippets" for the snippets (from the welcome tour), or "devices" for the
-    /// paired computers.
+    /// `at`: "snippets" for the snippets (from the welcome tour), "devices" for the
+    /// paired computers, or "ai".
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::hotkey::look_for_spotlight(cx);
         let path = crate::config::path(cx);
@@ -231,9 +246,13 @@ impl SettingsView {
             armed: None,
             notice: None,
             scroll: ScrollHandle::new(),
+            ai: None,
+            ai_lookup: None,
+            signing_in: None,
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
                 this.read_again();
+                this.look_up_ai(cx);
                 cx.notify();
             }),
         };
@@ -241,7 +260,10 @@ impl SettingsView {
             this.section = Section::Snippets;
         } else if at == Some("devices") {
             this.section = Section::Computers;
+        } else if at == Some("ai") {
+            this.section = Section::Ai;
         }
+        this.look_up_ai(cx);
         this
     }
 
@@ -272,6 +294,23 @@ impl SettingsView {
                     )
                     .collect()
             }
+            Section::Ai => {
+                let mut rows: Vec<Row> = prefs::fields(Section::Ai).map(Row::Field).collect();
+                if let Some(provider) = self.provider() {
+                    let ready = self.ai.as_ref().filter(|(of, _)| *of == provider);
+                    let ready = ready.map(|(_, ready)| ready.clone());
+                    let usable = matches!(ready, Some(Ready::Yes(_)));
+                    rows.push(Row::AiAccess(provider, ready));
+                    if usable {
+                        rows.push(Row::AiModel(provider));
+                        rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
+                    }
+                    rows.push(Row::Add);
+                }
+                let commands = prefs::entries(doc, "ai_commands").into_iter();
+                rows.extend(commands.map(|(name, text)| Row::Entry(name, text)));
+                rows
+            }
             Section::Extensions => {
                 vec![Row::Store, Row::Installed, Row::Scripts]
             }
@@ -292,6 +331,103 @@ impl SettingsView {
                 rows
             }
         }
+    }
+
+    /// The AI chosen in the file.
+    fn provider(&self) -> Option<Provider> {
+        Provider::by_id(&prefs::get_str(self.doc.as_ref().ok()?, "ai")?)
+    }
+
+    /// Look up whether the chosen AI can answer, while its section shows.
+    fn look_up_ai(&mut self, cx: &mut Context<Self>) {
+        let Some(provider) = self.provider().filter(|_| self.section == Section::Ai) else {
+            return;
+        };
+        let ready = crate::ai::ready(provider, cx);
+        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
+            let ready = ready.await;
+            this.update(cx, |this, cx| {
+                this.ai = Some((provider, ready));
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Open the browser to sign in to ChatGPT, or stop waiting for it.
+    fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        if self.signing_in.take().is_none() {
+            let (signing_in, done) = crate::ai::sign_in(cx);
+            let task = cx.spawn(async move |this, cx| {
+                let done = done.await;
+                this.update(cx, |this, cx| {
+                    this.signing_in = None;
+                    this.notice = done.err().map(Into::into);
+                    this.look_up_ai(cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+            self.signing_in = Some((signing_in, task));
+        }
+        cx.notify();
+    }
+
+    /// Forget the key, or sign out.
+    fn remove_ai_access(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        let gone = match provider.access() {
+            Access::SignIn => crate::ai::sign_out(cx),
+            _ => {
+                let removed = crate::ai::set_key(provider, String::new(), cx);
+                cx.background_spawn(async move { removed.await.unwrap_or_default() })
+            }
+        };
+        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
+            gone.await;
+            this.update(cx, |this, cx| this.look_up_ai(cx)).ok();
+        }));
+    }
+
+    /// Get the models and let the user pick one.
+    fn pick_model(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        let models = crate::ai::models(provider, cx);
+        self.notice = None;
+        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
+            let models = models.await;
+            this.update(cx, |this, cx| {
+                match models {
+                    Ok(models) if !models.is_empty() => {
+                        let options: Vec<(String, String)> =
+                            models.into_iter().map(|m| (m.id, m.title)).collect();
+                        let current = this.model(provider);
+                        let selected = options.iter().position(|(id, _)| *id == current);
+                        let selected = selected.unwrap_or(0);
+                        let scroll = ScrollHandle::new();
+                        scroll.scroll_to_item(selected);
+                        this.picker = Some(Picker {
+                            key: model_key(provider),
+                            label: "Model",
+                            options,
+                            several: false,
+                            selected,
+                            scroll,
+                        });
+                    }
+                    Ok(_) => this.notice = Some("There are no models to choose from.".into()),
+                    Err(problem) => this.notice = Some(problem.into()),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The model picked for `provider`, or the one used until then.
+    fn model(&self, provider: Provider) -> String {
+        let doc = self.doc.as_ref().ok();
+        doc.and_then(|doc| prefs::get_str(doc, model_key(provider)))
+            .unwrap_or_else(|| provider.default_model().unwrap_or_default().into())
     }
 
     /// The file may have been changed elsewhere: by hand, or by another computer.
@@ -336,6 +472,7 @@ impl SettingsView {
         self.armed = None;
         self.selected = 0;
         self.scroll.scroll_to_item(0);
+        self.look_up_ai(cx);
         cx.notify();
     }
 
@@ -520,6 +657,20 @@ impl SettingsView {
                 }
                 cx.notify();
             }
+            Row::AiAccess(provider, ready) => match (provider.access(), ready) {
+                (_, None) => {}
+                (Access::SignIn, Some(Ready::Yes(_))) => {}
+                (Access::SignIn, _) => self.sign_in(cx),
+                (Access::Key(_), _) => self.open_line(LineFor::AiKey(provider), "", window, cx),
+                (Access::Program(_), _) => self.look_up_ai(cx),
+            },
+            Row::AiModel(provider) => self.pick_model(provider, cx),
+            Row::AiUsage => {
+                if let Err(err) = lamhix_core::open_target(USAGE_URL) {
+                    self.notice = Some(format!("Could not open the browser: {err}").into());
+                    cx.notify();
+                }
+            }
             Row::Device(_) => {}
             Row::ShowCode(Some(_)) => crate::devices::hide_code(cx),
             Row::ShowCode(None) => {
@@ -546,6 +697,9 @@ impl SettingsView {
         let name = match self.rows(cx).get(self.selected).cloned() {
             Some(Row::Entry(name, _)) => name,
             Some(Row::Device(device)) => device.id,
+            Some(Row::AiAccess(provider, Some(Ready::Yes(_)))) if removable(provider) => {
+                AI_ACCESS.into()
+            }
             Some(Row::Shortcut(s)) if s.hotkey.is_some() || s.name.is_some() => s.id,
             _ => return,
         };
@@ -559,7 +713,11 @@ impl SettingsView {
 
     fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
         self.armed = None;
-        if self.section == Section::Computers {
+        if name == AI_ACCESS {
+            if let Some(provider) = self.provider() {
+                self.remove_ai_access(provider, cx);
+            }
+        } else if self.section == Section::Computers {
             crate::devices::remove(name, cx);
         } else if self.section == Section::Hotkeys {
             self.write(cx, |doc| {
@@ -583,10 +741,10 @@ impl SettingsView {
         let Some(table) = self.section.table() else {
             return;
         };
-        let (name_hint, text_hint) = if table == "snippets" {
-            ("sig", "Best regards,\\nSam")
-        } else {
-            ("gh", "https://github.com/notifications")
+        let (name_hint, text_hint) = match table {
+            "snippets" => ("sig", "Best regards,\\nSam"),
+            "ai_commands" => ("To bullet points", "Turn it into short bullet points."),
+            _ => ("gh", "https://github.com/notifications"),
         };
         let name = new_input(name_hint, old.as_deref().unwrap_or_default(), cx);
         let text = new_input(text_hint, &to_one_line(&text), cx);
@@ -612,6 +770,7 @@ impl SettingsView {
         let hint = match what {
             LineFor::Code => "482 913",
             LineFor::NotFrom => "KeePassXC, Signal",
+            LineFor::AiKey(_) => "Paste the key",
         };
         let input = new_input(hint, text, cx);
         window.focus(&input.focus_handle(cx), cx);
@@ -636,6 +795,37 @@ impl SettingsView {
                 self.line = None;
                 window.focus(&self.focus, cx);
                 self.write(cx, |doc| prefs::set_str(doc, "share_not_from", &text));
+            }
+            LineFor::AiKey(provider) => {
+                if text.is_empty() {
+                    line.error = Some("Paste the key first.".into());
+                    cx.notify();
+                    return;
+                }
+                line.error = None;
+                let tried = crate::ai::set_key(provider, text, cx);
+                let task = cx.spawn_in(window, async move |this, cx| {
+                    let tried = tried.await;
+                    this.update_in(cx, |this, window, cx| {
+                        match tried {
+                            Ok(()) => {
+                                this.line = None;
+                                this.look_up_ai(cx);
+                                window.focus(&this.focus, cx);
+                            }
+                            Err(problem) => {
+                                if let Some(line) = &mut this.line {
+                                    line.busy = None;
+                                    line.error = Some(problem);
+                                }
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                });
+                line.busy = Some((None, task));
+                cx.notify();
             }
             LineFor::Code => {
                 line.error = None;
@@ -666,7 +856,7 @@ impl SettingsView {
                     })
                     .ok();
                 });
-                line.busy = Some((joining, task));
+                line.busy = Some((Some(joining), task));
                 cx.notify();
             }
         }
@@ -686,10 +876,10 @@ impl SettingsView {
         let error = if name.is_empty() {
             Some("Give it a name.".to_string())
         } else if text.is_empty() {
-            Some(if editor.table == "snippets" {
-                "Write the text to paste.".to_string()
-            } else {
-                "Write what it opens.".to_string()
+            Some(match editor.table {
+                "snippets" => "Write the text to paste.".to_string(),
+                "ai_commands" => "Write what to do with the text.".to_string(),
+                _ => "Write what it opens.".to_string(),
             })
         } else if taken {
             Some(format!("There is already one called \"{name}\"."))
@@ -819,6 +1009,26 @@ impl SettingsView {
             (unset, s.title.to_lowercase())
         });
         set.into_iter().map(Row::Shortcut).collect()
+    }
+}
+
+/// Stands for the key or sign-in where an entry's name does.
+const AI_ACCESS: &str = "@ai";
+
+/// Whether there is a key or a sign-in of Lamhix's to remove.
+fn removable(provider: Provider) -> bool {
+    !matches!(provider.access(), Access::Program(_))
+}
+
+/// Where the model picked for `provider` is in settings.toml.
+fn model_key(provider: Provider) -> &'static str {
+    match provider {
+        Provider::ChatGpt => "ai_models.chatgpt",
+        Provider::OpenAi => "ai_models.openai",
+        Provider::Claude => "ai_models.claude",
+        Provider::ClaudeCode => "ai_models.claude-code",
+        Provider::Gemini => "ai_models.gemini",
+        Provider::Ollama => "ai_models.ollama",
     }
 }
 
@@ -1074,10 +1284,10 @@ impl SettingsView {
                     .into_any_element()
             }
             Row::Add => {
-                let what = if self.section == Section::Snippets {
-                    "Add a snippet"
-                } else {
-                    "Add an alias"
+                let what = match self.section {
+                    Section::Snippets => "Add a snippet",
+                    Section::Ai => "Add a command of your own",
+                    _ => "Add an alias",
                 };
                 base.text_color(rgb(theme::get().accent))
                     .child(
@@ -1303,6 +1513,103 @@ impl SettingsView {
                 )
                 .into_any_element()
             }
+            Row::AiAccess(provider, ready) => {
+                let armed = self.armed.as_deref() == Some(AI_ACCESS);
+                let title = provider.title();
+                let yes = matches!(ready, Some(Ready::Yes(_)));
+                let (label, help, action) = match (provider.access(), ready) {
+                    (_, None) => (title.to_string(), "Looking…".to_string(), ""),
+                    _ if armed => (title.into(), "Press Delete again to remove it".into(), ""),
+                    (Access::SignIn, Some(Ready::Yes(who))) => (
+                        "Using ChatGPT plan".into(),
+                        who.clone().unwrap_or_default(),
+                        "",
+                    ),
+                    (Access::SignIn, _) if self.signing_in.is_some() => (
+                        "Continue in the browser".into(),
+                        "Sign in there and allow Lamhix. Then come back.".into(),
+                        "Cancel",
+                    ),
+                    (Access::SignIn, _) => (
+                        "Continue with ChatGPT".into(),
+                        "Opens your browser to sign in. Plus and Pro plans, with no key.".into(),
+                        "Sign in ↗",
+                    ),
+                    (Access::Key(_), Some(Ready::Yes(_))) => (
+                        format!("{title} key"),
+                        "Kept with your system's passwords, never in settings.toml.".into(),
+                        "Change",
+                    ),
+                    (Access::Key(_), _) => (
+                        format!("Add your {title} key"),
+                        if provider == &Provider::Claude {
+                            "From the Claude Console. Max, Ultra and Team plans come with \
+                             monthly credits for it."
+                                .into()
+                        } else {
+                            "You make it on their site; what you use is billed there.".into()
+                        },
+                        "Add",
+                    ),
+                    (Access::Program(_), Some(Ready::Yes(_))) => (
+                        format!("{title} is ready"),
+                        if provider == &Provider::ClaudeCode {
+                            "Answers with the account you are signed in to there.".into()
+                        } else {
+                            "Nothing you ask leaves this computer.".into()
+                        },
+                        "",
+                    ),
+                    (Access::Program(_), _) => (
+                        if provider == &Provider::ClaudeCode {
+                            "Claude Code isn't installed".into()
+                        } else {
+                            "Ollama isn't running".into()
+                        },
+                        "Lamhix uses it once it is here.".into(),
+                        "Look again",
+                    ),
+                };
+                base.when(armed, |row| {
+                    row.bg(rgba(theme::get().warn_soft))
+                        .border_color(rgba(theme::get().warn_border))
+                })
+                .child(label_block(label, help))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(theme::get().muted))
+                        .child(action),
+                )
+                .when(yes && removable(*provider), |row| {
+                    row.child(remove_button(ix).on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_entry(AI_ACCESS, cx);
+                    })))
+                })
+                .into_any_element()
+            }
+            Row::AiModel(provider) => {
+                let model = self.model(*provider);
+                let shown = if model.is_empty() {
+                    "Its own choice".into()
+                } else {
+                    model
+                };
+                base.child(label_block(
+                    "Model",
+                    "Larger ones know more, smaller ones are faster.",
+                ))
+                .child(value_button(shown))
+                .into_any_element()
+            }
+            Row::AiUsage => base
+                .child(label_block(
+                    "Manage usage",
+                    "See and limit what Lamhix takes of your plan, on ChatGPT's site.",
+                ))
+                .child(div().text_color(rgb(theme::get().muted)).child("Open ↗"))
+                .into_any_element(),
             Row::Device(device) => {
                 let armed = self.armed.as_deref() == Some(device.id.as_str());
                 let help = match (armed, device.connected) {
@@ -1409,13 +1716,19 @@ impl SettingsView {
     fn render_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.editor.as_ref()?;
         let snippets = editor.table == "snippets";
+        let ai = editor.table == "ai_commands";
         let title = match (&editor.old, snippets) {
+            (None, _) if ai => "New AI command",
+            (Some(_), _) if ai => "Change AI command",
             (None, true) => "New snippet",
             (None, false) => "New alias",
             (Some(_), true) => "Change snippet",
             (Some(_), false) => "Change alias",
         };
-        let hint = if snippets && !crate::expander::works() {
+        let hint = if ai {
+            "What to do with the text you select. The answer takes its place; begin with show: \
+             to only read it. {language} is the one you translate into."
+        } else if snippets && !crate::expander::works() {
             "Type its name in Lamhix and Enter pastes it. \\n is a new line; {date}, {time} and {clipboard} are filled in."
         } else if snippets {
             "Type its name in Lamhix and Enter pastes it, or type ; and the name in any app. \\n is a new line; {date}, {time} and {clipboard} are filled in."
@@ -1437,7 +1750,11 @@ impl SettingsView {
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(input_field("Name", &editor.name))
                 .child(input_field(
-                    if snippets { "Text" } else { "Opens" },
+                    match editor.table {
+                        "snippets" => "Text",
+                        "ai_commands" => "What to do",
+                        _ => "Opens",
+                    },
                     &editor.text,
                 ))
                 .child(
@@ -1527,6 +1844,23 @@ impl SettingsView {
                  your other computers.",
                 "Save",
             ),
+            LineFor::AiKey(provider) => (
+                "Add a key",
+                provider.title(),
+                "It is tried first, then kept with your system's passwords.",
+                if line.busy.is_some() {
+                    "Trying…"
+                } else {
+                    "Save"
+                },
+            ),
+        };
+        let page = match line.what {
+            LineFor::AiKey(provider) => match provider.access() {
+                Access::Key(page) => Some(page),
+                _ => None,
+            },
+            _ => None,
         };
         Some(
             div()
@@ -1548,6 +1882,22 @@ impl SettingsView {
                         .text_color(rgb(theme::get().muted))
                         .child(hint),
                 )
+                .children(page.map(|page| {
+                    div()
+                        .id("key-page")
+                        .text_xs()
+                        .text_color(rgb(theme::get().accent))
+                        .cursor_pointer()
+                        .on_click(move |_, _, _| {
+                            if let Err(err) = lamhix_core::open_target(page) {
+                                log::error!("could not open {page}: {err:#}");
+                            }
+                        })
+                        .child(format!(
+                            "Make one at {} ↗",
+                            page.trim_start_matches("https://")
+                        ))
+                }))
                 .children(line.error.clone().map(|error| {
                     div()
                         .text_xs()
@@ -1570,6 +1920,7 @@ impl SettingsView {
                     .iter()
                     .find(|f| f.key == picker.key)
                     .map(|f| prefs::current(doc, f))
+                    .or_else(|| prefs::get_str(doc, picker.key))
             })
             .unwrap_or_default();
         let on = match &self.doc {

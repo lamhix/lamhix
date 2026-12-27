@@ -18,17 +18,19 @@ pub enum Section {
     Clipboard,
     Snippets,
     Aliases,
+    Ai,
     Extensions,
     Computers,
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::General,
         Section::Hotkeys,
         Section::Clipboard,
         Section::Snippets,
         Section::Aliases,
+        Section::Ai,
         Section::Extensions,
         Section::Computers,
     ];
@@ -40,6 +42,7 @@ impl Section {
             Section::Clipboard => "Clipboard",
             Section::Snippets => "Snippets",
             Section::Aliases => "Aliases",
+            Section::Ai => "AI",
             Section::Extensions => "Extensions",
             Section::Computers => "My Computers",
         }
@@ -66,6 +69,11 @@ impl Section {
             Section::Aliases => {
                 "Type the name, press Enter, and the target opens: a web address, a file or a folder."
             }
+            Section::Ai => {
+                "Ask in Lamhix, and have the text you select in any app corrected, shortened or \
+                 explained. Only what you ask, or the text you select for it, goes to the one \
+                 you choose here."
+            }
             Section::Extensions => "Add only what you use.",
             Section::Computers => {
                 "Share your clipboard and your settings between your computers. It goes straight \
@@ -79,6 +87,7 @@ impl Section {
         match self {
             Section::Snippets => Some("snippets"),
             Section::Aliases => Some("aliases"),
+            Section::Ai => Some("ai_commands"),
             _ => None,
         }
     }
@@ -132,6 +141,18 @@ fn engines() -> Vec<(String, String)> {
     ]
     .map(|(v, l)| (v.to_string(), l.to_string()))
     .to_vec()
+}
+
+fn ais() -> Vec<(String, String)> {
+    use crate::ai::{Access, Provider};
+    let nobody = (String::new(), "Nobody".to_string());
+    let label = |provider: Provider| match provider.access() {
+        Access::SignIn => format!("{}, with your plan", provider.title()),
+        Access::Key(_) => format!("{}, with a key", provider.title()),
+        Access::Program(_) => format!("{}, on this computer", provider.title()),
+    };
+    let ais = Provider::ALL.map(|provider| (provider.id().to_string(), label(provider)));
+    [nobody].into_iter().chain(ais).collect()
 }
 
 fn themes() -> Vec<(String, String)> {
@@ -226,6 +247,16 @@ pub const FIELDS: &[Field] = &[
         help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
                either way.",
         kind: Kind::Toggle { default: true },
+    },
+    Field {
+        section: Section::Ai,
+        key: "ai",
+        label: "Who answers",
+        help: "Questions you ask in Lamhix, and commands on the text you select.",
+        kind: Kind::Choice {
+            options: ais,
+            default: "",
+        },
     },
     Field {
         section: Section::Clipboard,
