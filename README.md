@@ -9,7 +9,7 @@
 Apps, files, maths, currencies, emoji, clipboard history, snippets, window layouts,
 workspaces and your own commands, in one box. Native on Linux, macOS and Windows, written in Rust.
 
-[![Latest release](https://img.shields.io/github/v/release/lamhix/lamhix?label=download&color=6b7a3a)](https://github.com/lamhix/lamhix/releases/latest)
+[![Latest release](https://img.shields.io/badge/download-latest%20release-6b7a3a)](https://github.com/lamhix/lamhix/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
 ![Linux, macOS, Windows](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-444)
 
