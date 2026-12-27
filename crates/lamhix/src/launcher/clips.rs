@@ -51,7 +51,7 @@ impl Launcher {
 
     fn step_list(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         let devices = self.clip_lists(cx);
-        if devices.is_empty() || self.panel.is_some() {
+        if devices.is_empty() || self.panel.is_some() || self.chat.is_some() {
             return false;
         }
         let lists: Vec<Option<String>> = std::iter::once(None)
@@ -66,7 +66,7 @@ impl Launcher {
     /// Above the clipboard history: this computer, and each paired one.
     pub(super) fn render_lists(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let devices = self.clip_lists(cx);
-        if devices.is_empty() {
+        if devices.is_empty() || self.chat.is_some() {
             return None;
         }
         let t = theme::get();
@@ -139,6 +139,9 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.chat.is_some() {
+            return None;
+        }
         let id = self.items.get(self.selected)?.id.clone();
         let clip = crate::clipboard_watch::clips(cx)
             .iter()

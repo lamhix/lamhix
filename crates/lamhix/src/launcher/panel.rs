@@ -298,7 +298,10 @@ impl Launcher {
         if self.settings.is_some() {
             return;
         }
-        if !self.close_panel(window, cx) {
+        if self.close_panel(window, cx) {
+        } else if self.chat.is_some() {
+            self.open_chat_panel(cx);
+        } else {
             self.open_panel(self.selected, None, cx);
         }
         cx.notify();

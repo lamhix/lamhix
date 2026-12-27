@@ -13,7 +13,6 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-#[allow(dead_code)]
 mod ai;
 mod app_control;
 mod assets;
@@ -21,6 +20,7 @@ mod autostart;
 mod bench;
 mod bookmarks;
 mod catalog;
+mod chat;
 mod clip_images;
 mod clipboard_watch;
 mod config;

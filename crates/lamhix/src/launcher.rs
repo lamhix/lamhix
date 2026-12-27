@@ -3,6 +3,7 @@
 //! The window is created once and then hidden and shown (where [`native::CAN_HIDE`]),
 //! so the hotkey only has to flip visibility and paint one frame.
 
+mod chat;
 mod clips;
 mod moving;
 mod panel;
@@ -28,6 +29,7 @@ use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
 
 use crate::catalog::{self, Catalog};
+use crate::chat::Chat;
 use crate::native;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
@@ -84,6 +86,8 @@ const ACTIONS_KEY: &str = "⌘K";
 #[cfg(not(target_os = "macos"))]
 const ACTIONS_KEY: &str = "Ctrl K";
 
+const PLACEHOLDER: &str = "Search apps, files, commands…";
+
 /// Rows of the clipboard history have ids that start with this.
 const CLIP_ID: &str = "clip:";
 
@@ -122,6 +126,8 @@ struct LauncherWindow {
     opening: bool,
     /// Text for a window that is still being created (`lamhix search` on a cold start).
     pending_query: Option<String>,
+    /// A conversation for it.
+    pending_chat: Option<Entity<Chat>>,
 }
 impl Global for LauncherWindow {}
 
@@ -190,6 +196,21 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
     }
 }
 
+/// Show the launcher with this conversation in it.
+pub fn show_chat(chat: Entity<Chat>, cx: &mut App) {
+    show(Instant::now(), cx);
+    if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        handle
+            .update(cx, |launcher, window, cx| {
+                launcher.uncover_search(window, cx);
+                launcher.open_chat(chat, cx);
+            })
+            .ok();
+    } else {
+        cx.default_global::<LauncherWindow>().pending_chat = Some(chat);
+    }
+}
+
 /// Everything results come from now. `windows` and `processes` only where a mode lists them.
 fn sources<'a>(
     catalog: &'a Catalog,
@@ -217,6 +238,8 @@ fn sources<'a>(
         workspaces: &settings.workspaces,
         scripts: crate::script_runner::list(cx),
         plugins: crate::plugin_host::list(cx),
+        ai: settings.ai_provider(),
+        ai_commands: &settings.ai_commands,
         ..results::Sources::new(&catalog.apps, &catalog.frecency, now_secs())
     }
 }
@@ -465,6 +488,11 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                             })
                             .ok();
                     }
+                    if let Some(chat) = cx.default_global::<LauncherWindow>().pending_chat.take() {
+                        handle
+                            .update(cx, |launcher, _, cx| launcher.open_chat(chat, cx))
+                            .ok();
+                    }
                     if show {
                         cx.activate(true);
                         #[cfg(all(unix, not(target_os = "macos")))]
@@ -543,6 +571,8 @@ pub struct Launcher {
     /// Settings from another computer, shown and waiting for Enter.
     import: Option<Bundle>,
     script: Option<Task<()>>,
+    /// The conversation with the AI shown in place of the rows.
+    chat: Option<(Entity<Chat>, Subscription)>,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
     /// Icons of extensions, drawn at this many pixels; `None` for one that is no SVG.
@@ -571,7 +601,7 @@ impl Launcher {
     ) -> Self {
         native::prepare(window);
         let input = cx.new(|cx| {
-            let mut input = TextInput::new("Search apps, files, commands…", input_colours, cx);
+            let mut input = TextInput::new(PLACEHOLDER, input_colours, cx);
             // Pasted text arrives as it was copied, in a translation for one.
             input.set_line_break("\n");
             input
@@ -579,6 +609,11 @@ impl Launcher {
         let catalog = catalog::get(cx);
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
+                // The next thing to say.
+                if this.chat.is_some() {
+                    cx.notify();
+                    return;
+                }
                 // Typing leaves a script's output for the search.
                 this.output = None;
                 this.script = None;
@@ -659,6 +694,7 @@ impl Launcher {
             output: None,
             import: None,
             script: None,
+            chat: None,
             pictures: gpui::RetainAllImageCache::new(cx),
             drawn: HashMap::new(),
             previews: Default::default(),
@@ -727,6 +763,7 @@ impl Launcher {
         self.settings = None;
         self.device = None;
         self.output = None;
+        self.close_chat(cx);
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         if self.intro.is_none() {
@@ -888,6 +925,7 @@ impl Launcher {
             sources.clips = crate::devices::clips(device, cx);
         }
         self.items = results::build(&mut self.searcher, &query, &sources);
+        self.offer_last_chat(&query, cx);
         if self.device.is_some() {
             for item in &mut self.items {
                 if let Some(progress) = crate::devices::progress(&item.id, cx) {
@@ -926,7 +964,10 @@ impl Launcher {
     fn completion(&self, cx: &App) -> Option<String> {
         // Rows that are no search results: a script's output, settings to import, the
         // replies of an extension.
-        let other = self.output.is_some() || self.import.is_some() || self.plugin.is_some();
+        let other = self.output.is_some()
+            || self.import.is_some()
+            || self.plugin.is_some()
+            || self.chat.is_some();
         let input = self.input.read(cx);
         if other || self.panel.is_some() || !input.at_end() {
             return None;
@@ -964,6 +1005,8 @@ impl Launcher {
             panel.selected = (panel.selected + 1) % panel.actions.len().max(1);
             panel.armed = false;
             cx.notify();
+        } else if self.chat.is_some() {
+            self.scroll_chat(1., cx);
         } else if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
             self.armed = None;
@@ -979,6 +1022,8 @@ impl Launcher {
             panel.selected = (panel.selected + count - 1) % count;
             panel.armed = false;
             cx.notify();
+        } else if self.chat.is_some() {
+            self.scroll_chat(-1., cx);
         } else if self.row_count() > 0 {
             self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
             self.armed = None;
@@ -1012,6 +1057,10 @@ impl Launcher {
             if let Some((_, action)) = panel.actions.into_iter().nth(panel.selected) {
                 self.perform(panel.item, action, window, cx);
             }
+            return;
+        }
+        if self.chat.is_some() {
+            self.confirm_chat(window, cx);
             return;
         }
         self.launch(self.selected, window, cx);
@@ -1064,6 +1113,7 @@ impl Launcher {
                 news => welcome_view::put_back(news, cx),
             }
         }
+        self.close_chat(cx);
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
     }
@@ -1117,6 +1167,9 @@ impl Launcher {
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_panel(window, cx) {
+            return;
+        }
+        if self.leave_chat(cx) {
             return;
         }
         self.hide(window, cx);

@@ -86,7 +86,9 @@ impl Render for Launcher {
         let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
-        let list = if count == 0 {
+        let list = if let Some(chat) = self.render_chat(cx) {
+            chat
+        } else if count == 0 {
             div()
                 .flex_1()
                 .flex()
@@ -128,9 +130,13 @@ impl Render for Launcher {
             .items
             .get(self.selected)
             .map(|item| title_case(item.action.verb()));
+        let primary = match self.chat_verb(cx) {
+            Some(verb) => Some(verb.to_string()),
+            None => primary,
+        };
         let mode = self
-            .output
-            .clone()
+            .chat_label(cx)
+            .or_else(|| self.output.clone())
             .or_else(|| mode_label(&query).map(Into::into))
             .map(|label| {
                 div()

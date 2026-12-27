@@ -193,6 +193,14 @@ fn asked(text: &str) -> Option<(&str, Language)> {
     Some((rest.trim_start(), language))
 }
 
+/// The English name of the language you translate into: the one chosen in the settings, or
+/// the main one you use besides English.
+pub fn yours_or(setting: &str) -> &'static str {
+    let yours = YOURS.read().unwrap_or_else(|err| err.into_inner());
+    let language = by_code(setting).or(yours.first().copied());
+    language.map_or("English", |language| language.1)
+}
+
 /// Rows for `tr` and a text (or a language's word: "ترجم مرحبا"). `setting` is the code
 /// of the language chosen in the settings, or "auto".
 pub fn rows(query: &str, setting: &str) -> Vec<Item> {

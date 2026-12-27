@@ -14,11 +14,12 @@ use crate::app_control::{Then, failed};
 use crate::catalog::{self, Catalog};
 use crate::native;
 use crate::plugin_host;
+use crate::selection;
 use crate::welcome_view::Page;
 
 impl Launcher {
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.is_some() {
+        if self.settings.is_some() || self.chat.is_some() {
             return;
         }
         let Some(item) = self.items.get(ix).cloned() else {
@@ -210,6 +211,7 @@ impl Launcher {
             }
             Action::SetQuery(text) => {
                 let text = text.clone();
+                self.close_chat(cx);
                 self.input.update(cx, |input, cx| input.set_text(&text, cx));
                 return;
             }
@@ -247,7 +249,28 @@ impl Launcher {
                 }
                 return;
             }
-            Action::Ask(_) | Action::AskAbout(_) => return,
+            Action::Ask(question) => {
+                let chat = match question.as_str() {
+                    "" => crate::chat::latest(cx),
+                    _ => Some(crate::chat::ask(question.clone(), cx)),
+                };
+                if let Some(chat) = chat {
+                    self.open_chat(chat, cx);
+                }
+                return;
+            }
+            Action::AskAbout(name) => {
+                self.hide(window, cx);
+                ask_about(name.clone(), true, cx);
+                self.catalog
+                    .update(cx, |catalog, _| catalog.record_launch(&item.id));
+                return;
+            }
+            Action::Replace(text) => {
+                self.hide(window, cx);
+                replace_selection(text.clone(), cx);
+                return;
+            }
             Action::Script(run) => {
                 self.run_script(run.clone(), window, cx);
                 self.catalog
@@ -531,6 +554,12 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             });
             return;
         }
+        Action::AskAbout(name) => {
+            let shown = is_visible(cx);
+            hide(cx);
+            ask_about(name.clone(), shown, cx);
+            Ok(())
+        }
         Action::OpenWorkspace(name) => {
             hide(cx);
             crate::workspace::open(name, cx)
@@ -581,6 +610,56 @@ fn pick_screen_text(shown: bool, cx: &mut App) {
                 .await;
         }
         cx.update(crate::screen_text::run);
+    })
+    .detach();
+}
+
+/// Do an AI command with the text selected in the app in front, once the launcher (if it
+/// was `shown`) is out of the way, and show the answer.
+fn ask_about(name: String, shown: bool, cx: &mut App) {
+    let theirs = &crate::config::get(cx).ai_commands;
+    let Some(command) = lamhix_core::ai::commands::find(&name, theirs) else {
+        return;
+    };
+    if !selection::begin(cx) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        if shown {
+            selection::pause(cx, 150).await;
+        }
+        let text = selection::read(cx).await;
+        cx.update(|cx| {
+            selection::end(cx);
+            match text {
+                Some(text) => {
+                    log::info!("{} with {} characters", command.name, text.chars().count());
+                    let chat = crate::chat::about(command, text, cx);
+                    super::show_chat(chat, cx);
+                }
+                None => {
+                    log::info!("{}: nothing is selected", command.name);
+                    native::notify("Nothing selected".into(), "Select some text first.".into());
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// Paste `text` over what is selected in the app that gets the focus back.
+fn replace_selection(text: String, cx: &mut App) {
+    if !selection::begin(cx) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        selection::pause(cx, 120).await;
+        log::info!(
+            "replaced the selection with {} characters",
+            text.chars().count()
+        );
+        selection::replace(text, cx).await;
+        cx.update(selection::end);
     })
     .detach();
 }
