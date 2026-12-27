@@ -1,5 +1,5 @@
 # Installs the released Lamhix the way package managers do, from the files in packaging.
-# After packaging/set-release.sh has put a new release into them.
+# tools/release puts a new release into them, and waits for this.
 name: Packages
 
 on:
@@ -59,7 +59,7 @@ jobs:
           mkdir -p "$(brew --repository lamhix/tap)/Casks"
           cp packaging/homebrew/Casks/lamhix.rb "$(brew --repository lamhix/tap)/Casks/"
           brew style --cask lamhix/tap/lamhix
-          brew install --cask lamhix/tap/lamhix
+          brew install lamhix/tap/lamhix
           codesign --verify --deep --strict /Applications/Lamhix.app
           version=$(sed -n 's/^  version "\(.*\)"/\1/p' packaging/homebrew/Casks/lamhix.rb)
           test "$(defaults read /Applications/Lamhix.app/Contents/Info CFBundleShortVersionString)" = "$version"

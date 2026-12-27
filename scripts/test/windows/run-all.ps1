@@ -32,7 +32,7 @@ Step "clippy" { cargo clippy --workspace --all-targets -- -D warnings }
 Step "core tests" { cargo test -p lamhix-core }
 Step "link tests" { cargo test -p lamhix-link }
 Step "extension tests" { cargo test -p lamhix-js }
-Step "signing tests" { cargo test -p sign-release }
+Step "release tests" { cargo test -p release -p sign-release }
 Step "app tests" { cargo test -p lamhix }
 Step "release build" { cargo build --release -p lamhix }
 # Python runs the store's extensions without the window, and puts them where the pictures
