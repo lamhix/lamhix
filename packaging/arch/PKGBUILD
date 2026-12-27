@@ -1,6 +1,7 @@
-# Lamhix from the archive of a release, for Arch and what is built on it.
+# Maintainer: Jameel Sawafta <97611802+JameelSawafta@users.noreply.github.com>
 #
-# tools/release sets the version and the sum.
+# Lamhix from the archive of a release, for Arch and what is built on it. It is written at
+# https://github.com/lamhix/lamhix, where tools/release sets the version and the sum.
 pkgname=lamhix-bin
 pkgver=0.2.0
 pkgrel=1
@@ -8,7 +9,7 @@ pkgdesc="Keyboard launcher: apps, files, windows, clipboard history, snippets, s
 arch=(x86_64)
 url="https://lamhix.com"
 license=(GPL-3.0-or-later)
-depends=(fontconfig glibc libgcc libglvnd libxcb libxkbcommon libxkbcommon-x11 vulkan-driver vulkan-icd-loader wayland)
+depends=(fontconfig glibc hicolor-icon-theme libgcc libglvnd libxcb libxkbcommon libxkbcommon-x11 vulkan-driver vulkan-icd-loader wayland)
 optdepends=(
   "xdotool: paste into other apps and expand snippets on X11"
   "wl-clipboard: copy on Wayland, and take the selected text"
