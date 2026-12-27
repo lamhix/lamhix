@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, DisplayId, Entity, FocusHandle, Focusable, Global,
-    ImageSource, KeyBinding, Pixels, ScrollStrategy, SharedString, Subscription, Task,
-    UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    ImageSource, KeyBinding, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription,
+    Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
     WindowKind, WindowOptions, actions, point, px, size,
 };
 use lamhix_core::transfer::Bundle;
@@ -52,6 +52,7 @@ actions!(
         Quit,
         Rescan,
         ToggleActions,
+        NewChat,
         OpenSettings,
         Quick1,
         Quick2,
@@ -66,6 +67,8 @@ actions!(
 );
 
 const CONTEXT: &str = "Launcher";
+/// Beside [`CONTEXT`] while a conversation is open.
+const CHAT_CONTEXT: &str = "Chat";
 const WIDTH: f32 = 720.;
 const HEIGHT: f32 = 468.;
 const ROW_HEIGHT: f32 = 48.;
@@ -111,6 +114,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("k"), ToggleActions, Some(CONTEXT)),
         KeyBinding::new(primary!(","), OpenSettings, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
+        // After Ctrl+N for the next row, which it takes the place of.
+        KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
     ]);
     cx.bind_keys(quick_bindings!(
         Quick1 => "1", Quick2 => "2", Quick3 => "3", Quick4 => "4", Quick5 => "5",
@@ -573,6 +578,8 @@ pub struct Launcher {
     script: Option<Task<()>>,
     /// The conversation with the AI shown in place of the rows.
     chat: Option<(Entity<Chat>, Subscription)>,
+    /// The list of conversations beside it.
+    chats: ScrollHandle,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
     /// Icons of extensions, drawn at this many pixels; `None` for one that is no SVG.
@@ -695,6 +702,7 @@ impl Launcher {
             import: None,
             script: None,
             chat: None,
+            chats: ScrollHandle::new(),
             pictures: gpui::RetainAllImageCache::new(cx),
             drawn: HashMap::new(),
             previews: Default::default(),

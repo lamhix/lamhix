@@ -226,6 +226,7 @@ fn main() {
             hotkey::init(cx);
             expander::init(cx);
         }
+        chat::init(cx);
         rates::init(cx);
         file_index::init(cx);
         bookmarks::init(cx);

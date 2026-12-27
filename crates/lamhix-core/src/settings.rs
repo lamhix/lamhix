@@ -63,6 +63,8 @@ pub struct Settings {
     pub ai_models: BTreeMap<String, String>,
     /// Your own AI commands: name to what is done with the selected text.
     pub ai_commands: BTreeMap<String, String>,
+    /// Keep conversations with the AI until they are deleted. Unset: on.
+    pub keep_chats: Option<bool>,
     /// Look for new releases and install them while Lamhix is hidden. Unset: on.
     pub auto_update: Option<bool>,
 }
@@ -88,6 +90,7 @@ impl Default for Settings {
             ai: None,
             ai_models: BTreeMap::new(),
             ai_commands: BTreeMap::new(),
+            keep_chats: None,
             auto_update: None,
         }
     }
@@ -166,6 +169,9 @@ accent = "olive"
 # "claude-code", "gemini" or "ollama". Settings > AI signs in or takes a key; keys are kept
 # in the system's own store, never in this file. Unset means none.
 # ai = "ollama"
+
+# Keep your last 50 conversations on this computer. false: they are gone when Lamhix closes.
+# keep_chats = true
 
 # Your own AI commands for the text you select in any app: the name you type, and what to do
 # with the text. The answer replaces it, or is only shown with "show:" in front.

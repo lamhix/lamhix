@@ -251,12 +251,17 @@ impl Launcher {
             }
             Action::Ask(question) => {
                 let chat = match question.as_str() {
-                    "" => crate::chat::latest(cx),
-                    _ => Some(crate::chat::ask(question.clone(), cx)),
+                    "" => match crate::chat::all(cx).first() {
+                        Some(chat) => chat.clone(),
+                        None => crate::chat::new(cx),
+                    },
+                    _ => crate::chat::ask(question.clone(), cx),
                 };
-                if let Some(chat) = chat {
-                    self.open_chat(chat, cx);
-                }
+                self.open_chat(chat, cx);
+                return;
+            }
+            Action::DeleteChat => {
+                self.delete_chat(cx);
                 return;
             }
             Action::AskAbout(name) => {
@@ -558,6 +563,14 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             let shown = is_visible(cx);
             hide(cx);
             ask_about(name.clone(), shown, cx);
+            Ok(())
+        }
+        Action::Ask(_) => {
+            let chat = match crate::chat::all(cx).first() {
+                Some(chat) => chat.clone(),
+                None => crate::chat::new(cx),
+            };
+            super::show_chat(chat, cx);
             Ok(())
         }
         Action::OpenWorkspace(name) => {

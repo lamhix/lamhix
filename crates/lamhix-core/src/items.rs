@@ -64,6 +64,8 @@ pub enum Action {
     RemoveExtension(String),
     /// Ask the AI this, in the launcher. Empty: go on with the last conversation.
     Ask(String),
+    /// Delete the conversation that is open.
+    DeleteChat,
     /// Paste this over the text selected in the app in front.
     Replace(String),
     /// Do the AI command with this name with the text selected in the app in front.
@@ -85,7 +87,9 @@ impl Action {
             Self::Copy(_) | Self::CopyClip(_) => "copy",
             Self::SetQuery(_) => "go",
             Self::Run(_) | Self::Script(_) | Self::AskAbout(_) | Self::Plugin { .. } => "run",
+            Self::Ask(text) if text.is_empty() => "open",
             Self::Ask(_) => "ask",
+            Self::DeleteChat => "delete",
             Self::Replace(_) => "replace",
             Self::Focus(_) => "switch",
             Self::Paste(_) | Self::PasteClip(_) => "paste",
@@ -115,6 +119,7 @@ impl Action {
         match self {
             Self::ForceQuit(_) => Some("Unsaved work is lost. Enter again"),
             Self::Uninstall(..) => Some("Enter again to uninstall"),
+            Self::DeleteChat => Some("Enter again to delete"),
             _ => None,
         }
     }

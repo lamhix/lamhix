@@ -9,7 +9,7 @@ use crate::search::Searcher;
 /// Ids of AI commands start with this.
 pub const ID: &str = "ai:";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AiCommand {
     /// Its id without [`ID`]: a word of ours, or the name the user gave it.
     pub name: String,
@@ -138,7 +138,19 @@ pub fn item(command: &AiCommand) -> Item {
     .highlighted()
 }
 
-/// The commands that `query` finds.
+/// Id of the row that opens the conversations.
+pub const CHATS: &str = "ai:chats";
+
+/// Opens the conversations at the latest one.
+pub fn chats() -> Item {
+    Item::new(CHATS, "AI Chats", Action::Ask(String::new()))
+        .subtitle("Your conversations, and a new one")
+        .kind("AI")
+        .glyph(Glyph::Text("✦".into()))
+        .highlighted()
+}
+
+/// The commands that `query` finds, and the conversations.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -146,16 +158,19 @@ pub fn matching(
     frecency: &Frecency,
     now: u64,
 ) -> Vec<(Item, f32)> {
-    all(theirs)
-        .iter()
-        .filter_map(|command| {
-            let item = item(command);
-            let texts = std::iter::once(command.title.as_str())
-                .chain(keywords(&command.name).iter().copied());
-            let score = searcher.score(query, texts, &item.id, frecency, now)?;
-            Some((item, score))
-        })
-        .collect()
+    let chats = chats();
+    let texts = [chats.title.as_str(), "conversations", "محادثات"];
+    let score = searcher.score(query, texts, CHATS, frecency, now);
+    let chats = score.map(|score| (chats, score));
+    let commands = all(theirs);
+    let commands = commands.iter().filter_map(|command| {
+        let item = item(command);
+        let texts =
+            std::iter::once(command.title.as_str()).chain(keywords(&command.name).iter().copied());
+        let score = searcher.score(query, texts, &item.id, frecency, now)?;
+        Some((item, score))
+    });
+    commands.chain(chats).collect()
 }
 
 /// What the AI is told. The text is something to work on, whatever it says.
@@ -217,6 +232,28 @@ mod tests {
             ("Suggest a reply.", false)
         );
         assert_eq!(item(&reply).id, "ai:Reply");
+    }
+
+    #[test]
+    fn the_conversations_open_by_name() {
+        let first = |typed: &str| {
+            let rows = crate::ai::asked(typed, Some(crate::ai::Provider::Ollama)).unwrap();
+            rows[0].action.clone()
+        };
+        assert_eq!(first("ai chats"), Action::Ask(String::new()));
+        assert_eq!(
+            first("ai chats of cats"),
+            Action::Ask("chats of cats".into())
+        );
+        let mut searcher = Searcher::default();
+        let found = matching(
+            &mut searcher,
+            "chats",
+            &BTreeMap::new(),
+            &Frecency::default(),
+            0,
+        );
+        assert_eq!(found[0].0.id, CHATS);
     }
 
     #[test]

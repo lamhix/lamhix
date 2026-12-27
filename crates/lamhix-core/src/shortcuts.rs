@@ -40,6 +40,7 @@ pub fn allowed(item: &Item) -> bool {
     match &item.action {
         Action::Launch(_) | Action::Script(_) | Action::Run(_) | Action::OpenWorkspace(_) => true,
         Action::AskAbout(_) => true,
+        Action::Ask(_) => item.id == crate::ai::commands::CHATS,
         Action::Paste(_) => item.id.starts_with("snippet:"),
         Action::SetQuery(_) => ["mode:", "alias:", "script:"]
             .iter()
@@ -67,6 +68,9 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
             crate::snippets::get(rest, sources.snippets, clip)
         }
         "alias" => crate::settings::alias(rest, sources.aliases),
+        "ai" if id == crate::ai::commands::CHATS => {
+            sources.ai.map(|_| crate::ai::commands::chats())
+        }
         "ai" => sources
             .ai
             .and_then(|_| crate::ai::commands::find(rest, sources.ai_commands))

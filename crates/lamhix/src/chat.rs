@@ -1,7 +1,8 @@
-//! A conversation with the AI. It goes on while the launcher is hidden, and the last one
-//! can be come back to until Lamhix is closed.
+//! Conversations with the AI. They go on while the launcher is hidden, several at once if
+//! you like, and can be come back to.
 
 use gpui::{App, AppContext as _, Context, Entity, Global, ScrollHandle, Task};
+use lamhix_core::ai::chats::{self, Saved};
 use lamhix_core::ai::commands::{self, AiCommand};
 use lamhix_core::ai::markdown::{self, Block};
 use lamhix_core::ai::{self, Event, Provider, Turn};
@@ -9,10 +10,13 @@ use lamhix_core::ai::{self, Event, Provider, Turn};
 pub struct Chat {
     instructions: String,
     pub turns: Vec<Turn>,
-    /// What each turn looks like, in step with `turns`.
+    /// What each turn looks like, in step with `turns` once it is shown (see `draw`).
     pub drawn: Vec<Vec<Block>>,
     /// The command this is, and the selected text it is about.
     pub command: Option<(AiCommand, String)>,
+    /// The text is still selected in the app in front, as far as we know: its place can be
+    /// taken. Not once the conversation was left.
+    pub in_place: bool,
     /// Who was asked last.
     pub provider: Option<Provider>,
     pub state: State,
@@ -31,13 +35,90 @@ pub enum State {
     Problem(String),
 }
 
-/// The last conversation.
+/// All conversations, the one something was said in last first.
 #[derive(Default)]
-struct Latest(Option<Entity<Chat>>);
-impl Global for Latest {}
+struct Chats {
+    all: Vec<Entity<Chat>>,
+    /// The kept ones were read: before that, saving would lose them.
+    read: bool,
+    saving: Option<Task<()>>,
+}
+impl Global for Chats {}
 
-pub fn latest(cx: &App) -> Option<Entity<Chat>> {
-    cx.try_global::<Latest>()?.0.clone()
+pub fn all(cx: &App) -> &[Entity<Chat>] {
+    cx.try_global::<Chats>().map_or(&[], |chats| &chats.all)
+}
+
+fn path() -> Option<std::path::PathBuf> {
+    lamhix_core::data_dir().map(|dir| dir.join("chats.json"))
+}
+
+fn are_kept(cx: &App) -> bool {
+    crate::config::get(cx).keep_chats.unwrap_or(true)
+}
+
+/// Read the conversations that were kept.
+pub fn init(cx: &mut App) {
+    cx.set_global(Chats::default());
+    if !are_kept(cx) {
+        cx.global_mut::<Chats>().read = true;
+        save(cx);
+        return;
+    }
+    let Some(path) = path() else { return };
+    let read = cx.background_spawn(async move { chats::load(&path) });
+    cx.spawn(async move |cx| {
+        let kept = read.await;
+        cx.update(|cx| {
+            let kept: Vec<_> = kept
+                .into_iter()
+                .map(|saved| cx.new(|_| Chat::kept(saved)))
+                .collect();
+            let chats = cx.global_mut::<Chats>();
+            let early = !chats.all.is_empty();
+            chats.all.extend(kept);
+            chats.read = true;
+            if early {
+                save(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Keep the conversations on the disk as they are now, or nothing where that is turned off.
+pub fn save(cx: &mut App) {
+    let Some(path) = path().filter(|_| cx.default_global::<Chats>().read) else {
+        return;
+    };
+    let kept: Vec<Saved> = if are_kept(cx) {
+        let all = all(cx).iter().take(chats::MOST);
+        all.map(|chat| chat.read(cx).to_keep()).collect()
+    } else {
+        Vec::new()
+    };
+    let before = cx.default_global::<Chats>().saving.take();
+    let task = cx.background_spawn(async move {
+        // One after the other, so that the latest is what stays.
+        if let Some(before) = before {
+            before.await;
+        }
+        if let Err(err) = chats::save(&path, &kept) {
+            log::error!("could not keep the conversations: {err:#}");
+        }
+    });
+    cx.default_global::<Chats>().saving = Some(task);
+}
+
+/// A conversation in which nothing was said yet. It is one of [`all`] once something is.
+pub fn new(cx: &mut App) -> Entity<Chat> {
+    cx.new(|_| Chat::new(ai::ANSWER.into(), None))
+}
+
+pub fn delete(chat: &Entity<Chat>, cx: &mut App) {
+    cx.default_global::<Chats>().all.retain(|one| one != chat);
+    chat.update(cx, |chat, _| chat.asking = None);
+    save(cx);
 }
 
 /// Start a conversation with a question typed in Lamhix.
@@ -59,25 +140,54 @@ fn start(
     question: String,
     cx: &mut App,
 ) -> Entity<Chat> {
-    let chat = cx.new(|cx| {
-        let mut chat = Chat {
+    let chat = cx.new(|_| Chat::new(instructions, command));
+    chat.update(cx, |chat, cx| chat.say(question, cx));
+    chat
+}
+
+impl Chat {
+    fn new(instructions: String, command: Option<(AiCommand, String)>) -> Self {
+        Self {
             instructions,
             turns: Vec::new(),
             drawn: Vec::new(),
+            in_place: command.is_some(),
             command,
             provider: None,
             state: State::Done,
             scroll: ScrollHandle::new(),
             asking: None,
-        };
-        chat.say(question, cx);
-        chat
-    });
-    cx.set_global(Latest(Some(chat.clone())));
-    chat
-}
+        }
+    }
 
-impl Chat {
+    fn kept(saved: Saved) -> Self {
+        let mut chat = Self::new(saved.instructions, saved.command);
+        chat.in_place = false;
+        chat.provider = saved.provider.as_deref().and_then(Provider::by_id);
+        // Lamhix was closed before the answer came.
+        if saved.turns.last().is_some_and(|turn| turn.mine) {
+            chat.state = State::Problem("No answer came.".into());
+        }
+        chat.turns = saved.turns;
+        chat
+    }
+
+    fn to_keep(&self) -> Saved {
+        Saved {
+            instructions: self.instructions.clone(),
+            turns: self.turns.clone(),
+            command: self.command.clone(),
+            provider: self.provider.map(|provider| provider.id().into()),
+        }
+    }
+
+    /// Before it is shown: a kept one has not been read yet.
+    pub fn draw(&mut self) {
+        for turn in &self.turns[self.drawn.len()..] {
+            self.drawn.push(draw(turn));
+        }
+    }
+
     pub fn is_busy(&self) -> bool {
         matches!(self.state, State::Waiting | State::Answering)
     }
@@ -92,28 +202,32 @@ impl Chat {
     pub fn replacement(&self) -> Option<String> {
         let (command, text) = self.command.as_ref()?;
         let answer = self.answer()?;
-        (command.replaces && self.state == State::Done).then(|| commands::replacement(text, answer))
+        let replaces = command.replaces && self.in_place && self.state == State::Done;
+        replaces.then(|| commands::replacement(text, answer))
     }
 
     /// What it is about, in a line.
     pub fn title(&self) -> &str {
-        match &self.command {
-            Some((command, _)) => &command.title,
-            None => self.turns.first().map_or("", |turn| &turn.text),
-        }
+        chats::title(self.command.as_ref(), &self.turns)
     }
 
     /// Say the next thing.
     pub fn say(&mut self, text: String, cx: &mut Context<Self>) {
         self.push(Turn::mine(text));
         self.send(cx);
+        let this = cx.entity();
+        cx.defer(move |cx| {
+            let all = &mut cx.default_global::<Chats>().all;
+            all.retain(|one| *one != this);
+            all.insert(0, this);
+            all.truncate(chats::MOST);
+            save(cx);
+        });
     }
 
     fn push(&mut self, turn: Turn) {
-        self.drawn.push(match turn.mine {
-            true => Vec::new(),
-            false => markdown::parse(&turn.text),
-        });
+        self.draw();
+        self.drawn.push(draw(&turn));
         self.turns.push(turn);
     }
 
@@ -121,7 +235,10 @@ impl Chat {
     pub fn again(&mut self, cx: &mut Context<Self>) {
         while self.turns.last().is_some_and(|turn| !turn.mine) {
             self.turns.pop();
-            self.drawn.pop();
+        }
+        self.drawn.truncate(self.turns.len());
+        if self.turns.is_empty() {
+            return;
         }
         self.send(cx);
     }
@@ -133,6 +250,7 @@ impl Chat {
             Some(turn) if !turn.mine => State::Cut,
             _ => State::Problem("Stopped.".into()),
         };
+        cx.defer(save);
         cx.notify();
     }
 
@@ -204,7 +322,18 @@ impl Chat {
             // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
             log::debug!("the AI answered: {}", self.answer().unwrap_or_default());
         }
+        if !self.is_busy() {
+            cx.defer(save);
+        }
         cx.notify();
         self.is_busy()
+    }
+}
+
+/// What it looks like. What you said is shown as you typed it.
+fn draw(turn: &Turn) -> Vec<Block> {
+    match turn.mine {
+        true => Vec::new(),
+        false => markdown::parse(&turn.text),
     }
 }

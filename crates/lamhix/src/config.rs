@@ -92,6 +92,9 @@ pub fn reload(cx: &mut App) {
     if old.snippets != settings.snippets || old.snippet_expansion != settings.snippet_expansion {
         crate::expander::apply(cx);
     }
+    if old.keep_chats != settings.keep_chats {
+        crate::chat::save(cx);
+    }
     if old.clipboard_history != settings.clipboard_history {
         crate::clipboard_watch::set_enabled(
             settings

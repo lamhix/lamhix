@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Context, Entity, FontStyle,
-    FontWeight, HighlightStyle, SharedString, StyledText, Window, div, point, prelude::*, px, rgb,
-    rgba,
+    FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
+    StyledText, Window, div, point, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::ai::Provider;
 use lamhix_core::ai::markdown::{self, Block, Kind, Style};
@@ -14,9 +14,16 @@ use lamhix_core::commands::Command;
 use lamhix_core::{Action, Glyph, Item};
 
 use super::panel::{ActionPanel, PanelMode};
-use super::{Launcher, PLACEHOLDER};
+use super::view::{keycap, mark};
+use super::{Launcher, NewChat, PLACEHOLDER};
 use crate::chat::{Chat, State};
 use crate::theme;
+
+const CHAT_LIST_WIDTH: f32 = 190.;
+#[cfg(target_os = "macos")]
+const NEW_CHAT_KEY: &str = "⌘N";
+#[cfg(not(target_os = "macos"))]
+const NEW_CHAT_KEY: &str = "Ctrl N";
 
 /// The font for code. On Linux it is the one chosen for "monospace", a name that GPUI
 /// doesn't look up itself.
@@ -43,21 +50,71 @@ fn code_font() -> SharedString {
 impl Launcher {
     pub(super) fn open_chat(&mut self, chat: Entity<Chat>, cx: &mut Context<Self>) {
         let watch = cx.observe(&chat, |_, _, cx| cx.notify());
+        if self.chat.as_ref().is_some_and(|(open, _)| *open != chat) {
+            self.close_chat(cx);
+        }
+        let empty = chat.update(cx, |chat, _| {
+            chat.draw();
+            chat.turns.is_empty()
+        });
+        let at = crate::chat::all(cx).iter().position(|one| *one == chat);
+        self.chats.scroll_to_item(at.unwrap_or(0));
         self.chat = Some((chat, watch));
         self.panel = None;
         self.armed = None;
         self.output = None;
         self.input.update(cx, |input, cx| {
-            input.set_placeholder("Ask more…");
+            input.set_placeholder(if empty {
+                "Ask anything…"
+            } else {
+                "Ask more…"
+            });
             input.clear(cx);
         });
         log::info!("conversation opened");
         cx.notify();
     }
 
+    pub(super) fn new_chat(&mut self, _: &NewChat, _: &mut Window, cx: &mut Context<Self>) {
+        let chat = crate::chat::new(cx);
+        self.open_chat(chat, cx);
+    }
+
+    /// Tab: the next conversation of the list, while one is open.
+    pub(super) fn step_chat(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let Some((chat, _)) = &self.chat else {
+            return false;
+        };
+        let all = crate::chat::all(cx);
+        if self.panel.is_none() && !all.is_empty() {
+            let next = match all.iter().position(|one| one == chat) {
+                Some(at) => (at as isize + by).rem_euclid(all.len() as isize) as usize,
+                None if by < 0 => all.len() - 1,
+                None => 0,
+            };
+            self.open_chat(all[next].clone(), cx);
+        }
+        true
+    }
+
+    /// Delete the open conversation, and show the one that takes its place.
+    pub(super) fn delete_chat(&mut self, cx: &mut Context<Self>) {
+        let Some((chat, _)) = self.chat.take() else {
+            return;
+        };
+        let at = crate::chat::all(cx).iter().position(|one| *one == chat);
+        crate::chat::delete(&chat, cx);
+        log::info!("conversation deleted");
+        let all = crate::chat::all(cx);
+        let next = all.get(at.unwrap_or(0)).or(all.last()).cloned();
+        let next = next.unwrap_or_else(|| crate::chat::new(cx));
+        self.open_chat(next, cx);
+    }
+
     /// Back to the search field and its rows.
     pub(super) fn close_chat(&mut self, cx: &mut Context<Self>) {
-        if self.chat.take().is_some() {
+        if let Some((chat, _)) = self.chat.take() {
+            chat.update(cx, |chat, _| chat.in_place = false);
             self.input
                 .update(cx, |input, _| input.set_placeholder(PLACEHOLDER));
             cx.notify();
@@ -70,7 +127,7 @@ impl Launcher {
         let Some((chat, _)) = &self.chat else {
             return false;
         };
-        if chat.read(cx).command.is_some() {
+        if chat.read(cx).in_place {
             return false;
         }
         self.close_chat(cx);
@@ -84,7 +141,7 @@ impl Launcher {
         if query.trim() != lamhix_core::ai::PREFIX.trim() || !query.ends_with(' ') {
             return;
         }
-        let Some(chat) = crate::chat::latest(cx) else {
+        let Some(chat) = crate::chat::all(cx).first() else {
             return;
         };
         if crate::config::get(cx).ai_provider().is_some() {
@@ -112,6 +169,8 @@ impl Launcher {
             "Stop"
         } else if !self.input.read(cx).text().trim().is_empty() {
             "Ask"
+        } else if chat.turns.is_empty() {
+            return None;
         } else if chat.replacement().is_some() {
             "Replace"
         } else if chat.answer().is_some() {
@@ -138,7 +197,10 @@ impl Launcher {
         }
         let text = self.input.read(cx).text().trim().to_string();
         if !text.is_empty() {
-            self.input.update(cx, |input, cx| input.clear(cx));
+            self.input.update(cx, |input, cx| {
+                input.set_placeholder("Ask more…");
+                input.clear(cx);
+            });
             chat.update(cx, |chat, cx| chat.say(text, cx));
             return;
         }
@@ -146,22 +208,23 @@ impl Launcher {
             Some((_, action @ (Action::Replace(_) | Action::Copy(_)))) => {
                 self.perform(answer_item(&action), action, window, cx)
             }
+            _ if chat.read(cx).turns.is_empty() => {}
             _ => chat.update(cx, |chat, cx| chat.again(cx)),
         }
     }
 
     /// Ctrl+K / Cmd+K: what can be done with the answer.
-    pub(super) fn open_chat_panel(&mut self, cx: &mut Context<Self>) {
+    /// A right-click in the list opens it `at` the mouse.
+    pub(super) fn open_chat_panel(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         let mut actions = chat_actions(chat.read(cx));
-        actions.push((
-            "New question".into(),
-            Action::SetQuery(lamhix_core::ai::PREFIX.into()),
-        ));
         actions.push((
             "Change who answers…".into(),
             Action::Run(Command::OpenSettings(Some("ai"))),
         ));
+        if !chat.read(cx).turns.is_empty() {
+            actions.push(("Delete this chat".into(), Action::DeleteChat));
+        }
         self.panel = Some(ActionPanel {
             item: answer_item(&actions[0].1),
             actions,
@@ -169,13 +232,14 @@ impl Launcher {
             error: None,
             selected: 0,
             armed: false,
-            at: None,
+            at,
         });
         cx.notify();
     }
 
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chat = self.chat.as_ref()?.0.clone();
+        let list = self.render_chat_list(cx).into_any_element();
         let chat = chat.read(cx);
         let t = theme::get();
         let turns = chat.turns.iter().zip(&chat.drawn).enumerate();
@@ -203,7 +267,7 @@ impl Launcher {
                 .justify_end()
                 .child(
                     div()
-                        .max_w(px(540.))
+                        .max_w(px(400.))
                         .px_3()
                         .py_2()
                         .rounded(px(12.))
@@ -261,23 +325,130 @@ impl Launcher {
             ),
             State::Answering | State::Done => None,
         };
-        Some(
+        let empty = chat.turns.is_empty().then(|| {
             div()
-                .id("chat")
                 .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&chat.scroll)
-                .px_5()
-                .py_4()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .line_height(px(21.))
-                .children(turns)
-                .children(below)
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(div().opacity(0.5).child(mark(48.)))
+                .child(
+                    div()
+                        .text_color(rgb(t.muted))
+                        .child("Type a question and press Enter"),
+                )
+        });
+        Some(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(list)
+                .child(
+                    div()
+                        .id("chat")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&chat.scroll)
+                        .px_5()
+                        .py_4()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .line_height(px(21.))
+                        .children(empty)
+                        .children(turns)
+                        .children(below),
+                )
                 .into_any_element(),
         )
+    }
+
+    /// The conversations beside the open one, with a button for another.
+    fn render_chat_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = theme::get();
+        let open = self.chat.as_ref().map(|(chat, _)| chat.clone());
+        let all = crate::chat::all(cx).to_vec();
+        let is_new = open.as_ref().is_some_and(|open| !all.contains(open));
+        let row = |on: bool| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .h(px(30.))
+                .px_2p5()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .when(on, |row| row.bg(rgba(t.selected)))
+                .when(!on, |row| row.hover(|row| row.bg(rgba(theme::get().hover))))
+        };
+        let rows = all.into_iter().enumerate().map(|(ix, chat)| {
+            let one = chat.read(cx);
+            let on = open.as_ref() == Some(&chat);
+            let title = one.title().to_string();
+            let busy = one.is_busy();
+            let clicked = chat.clone();
+            row(on)
+                .id(("one-chat", ix))
+                .text_color(rgb(if on { t.text } else { t.muted }))
+                .child(div().flex_1().min_w_0().truncate().child(title))
+                // Its answer is being written.
+                .when(busy, |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .size(px(6.))
+                            .rounded_full()
+                            .bg(rgb(t.accent)),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.open_chat(clicked.clone(), cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.open_chat(chat.clone(), cx);
+                        this.open_chat_panel(Some(event.position), cx);
+                    }),
+                )
+        });
+        let rows: Vec<_> = rows.collect();
+        div()
+            .w(px(CHAT_LIST_WIDTH))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .border_r_1()
+            .border_color(rgba(t.divider))
+            .text_size(px(13.))
+            .child(
+                row(is_new)
+                    .id("new-chat")
+                    .text_color(rgb(t.text))
+                    .child(div().text_color(rgb(t.accent)).child("+"))
+                    .child(div().flex_1().child("New chat"))
+                    .child(keycap(NEW_CHAT_KEY))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.new_chat(&NewChat, window, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("chats")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.chats)
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .children(rows),
+            )
     }
 }
 

@@ -3,6 +3,7 @@
 //! Nothing here goes on the network. The app sends a [`Request`], or runs the program of
 //! [`program`], and gives every line of the reply to [`read`].
 
+pub mod chats;
 pub mod commands;
 pub mod markdown;
 pub mod sign_in;
@@ -127,7 +128,10 @@ pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
     } else {
         ask_item(provider, question)
     };
-    Some(vec![item])
+    // "ai chats" is the name of the row that opens them.
+    let chats = ["chat", "chats"].contains(&question.to_lowercase().as_str());
+    let chats = chats.then(commands::chats);
+    Some(chats.into_iter().chain([item]).collect())
 }
 
 /// The row that asks what is typed, among the results.
@@ -145,7 +149,7 @@ pub fn is_question(query: &str) -> bool {
 }
 
 /// One side's part of the conversation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Turn {
     pub mine: bool,
     pub text: String,

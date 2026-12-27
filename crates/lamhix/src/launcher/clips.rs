@@ -38,13 +38,13 @@ impl Launcher {
             self.input.update(cx, |input, cx| {
                 input.set_text(&format!("{}{rest}", input.text()), cx)
             });
-        } else if !self.step_list(1, cx) {
+        } else if !self.step_chat(1, cx) && !self.step_list(1, cx) {
             self.select_next(&SelectNext, window, cx);
         }
     }
 
     pub(super) fn prev_list(&mut self, _: &PrevList, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.step_list(-1, cx) {
+        if !self.step_chat(-1, cx) && !self.step_list(-1, cx) {
             self.select_prev(&SelectPrev, window, cx);
         }
     }

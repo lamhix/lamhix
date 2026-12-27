@@ -259,6 +259,14 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
+        section: Section::Ai,
+        key: "keep_chats",
+        label: "Keep conversations",
+        help: "Your last 50, on this computer only. Turned off, the saved ones are deleted and \
+               new ones are gone when Lamhix closes.",
+        kind: Kind::Toggle { default: true },
+    },
+    Field {
         section: Section::Clipboard,
         key: "clipboard_history",
         label: "Clipboard history",

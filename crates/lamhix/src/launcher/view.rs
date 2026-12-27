@@ -242,7 +242,10 @@ impl Render for Launcher {
             );
 
         let root = div()
-            .key_context(CONTEXT)
+            .key_context(match self.chat {
+                Some(_) => "Launcher Chat",
+                None => CONTEXT,
+            })
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
@@ -252,6 +255,7 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
             .on_action(cx.listener(Self::toggle_actions))
+            .on_action(cx.listener(Self::new_chat))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 if this.settings.is_none() {
                     this.open_settings(None, window, cx);
