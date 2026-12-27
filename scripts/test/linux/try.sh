@@ -34,7 +34,8 @@ export TEXT_EDITOR=mousepad
 
 case "$desktop" in
 i3 | dwm | xfce)
-    Xvfb :9 -screen 0 1280x1024x24 >/out/screen.log 2>&1 &
+    # With small pixels, as a laptop: Lamhix still has the size of the other programs.
+    Xvfb :9 -screen 0 1280x1024x24 -dpi 144 >/out/screen.log 2>&1 &
     export DISPLAY=:9 XDG_SESSION_TYPE=x11
     for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.5; done
     ;;&
@@ -150,6 +151,21 @@ if grep -q "first frame" /out/first.log; then say OK "it opens" "$(grep -o 'firs
 else say FAIL "it opens" "$(tail -1 /out/first.log)"; fi
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then sleep 1; grim /out/first.png; else sleep 1; maim /out/first.png; fi 2>>/out/first.log
 kill $first 2>/dev/null
+# As large as other programs: only Xft.dpi makes them larger, not the pixels of the screen.
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    size() { grep -o "window at .*" "$1" | tail -1 | sed 's/.* scale //'; }
+    dpi=$(xrdb -query 2>/dev/null | sed -n 's/^Xft.dpi:[[:space:]]*//p')
+    should=$(awk "BEGIN { print ${dpi:-96} / 96 }")
+    [ "$(size /out/first.log)" = "$should" ] && say OK "its size" "scale $should" || say FAIL "its size" "scale $(size /out/first.log), not $should"
+    if command -v xrdb >/dev/null; then
+        echo "Xft.dpi: 144" | xrdb -merge
+        LAMHIX_INSTANCE=large RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>/out/large.log & large=$!
+        for _ in $(seq 40); do grep -q "first frame" /out/large.log && break; sleep 0.25; done
+        kill $large 2>/dev/null
+        [ "$(size /out/large.log)" = 1.5 ] && say OK "larger with Xft.dpi" "scale 1.5" || say FAIL "larger with Xft.dpi" "scale $(size /out/large.log), not 1.5"
+        if [ -n "$dpi" ]; then echo "Xft.dpi: $dpi" | xrdb -merge; else echo "Xft.dpi:" | xrdb -remove; fi
+    fi
+fi
 
 part() { # $1 = its name, $2 = the script
     timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1

@@ -37,6 +37,8 @@ mod ipc;
 mod launcher;
 mod links;
 #[cfg(all(unix, not(target_os = "macos")))]
+mod linux_scale;
+#[cfg(all(unix, not(target_os = "macos")))]
 mod linux_screen;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux_windows;
@@ -173,6 +175,8 @@ fn main() {
         log::warn!("{} may be open to others: {err}", dir.display());
     }
 
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let told_scale = linux_scale::tell();
     let app = gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -184,6 +188,11 @@ fn main() {
         }
     });
     app.run(move |cx: &mut App| {
+        // GPUI has read it by now, and not before.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if told_scale {
+            linux_scale::forget();
+        }
         // A launcher lives in the background: no Dock icon, no place in Cmd+Tab. GPUI
         // makes every windowed app a regular one, whatever Info.plist's LSUIElement says.
         #[cfg(target_os = "macos")]

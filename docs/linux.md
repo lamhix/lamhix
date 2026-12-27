@@ -67,6 +67,9 @@ other users and other computers can't. `./install.sh --uninstall` removes it too
 layout. In a workspace, windows that were in the layout go back into it, in the order the
 window manager gives them, and those that floated go to their place.
 
+**Larger or smaller.** On X11, Lamhix goes by `Xft.dpi` in `~/.Xresources`, like other programs:
+96 is the usual size, 144 half as large again.
+
 **Windows on dwm.** Moving works for windows that float (Mod+Shift+Space). Going to a window on
 another tag needs dwm's patch `focusonnetactive`; without it dwm marks the tag in its bar.
 
