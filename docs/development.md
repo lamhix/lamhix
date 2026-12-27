@@ -100,11 +100,11 @@ CI runs the same bench on every system on each push and shows it in the run's su
    against `SHA256SUMS`, asks for the key's password and adds `SHA256SUMS.minisig`.
 4. Write the notes, then publish the draft: that is what makes it an update.
 5. The package managers: `packaging/set-release.sh X.Y.Z SHA256SUMS` puts the version and the
-   sums into their files. Then
+   sums into their files. In a pull request, `.github/workflows/packages.yml` installs the
+   release with winget and Homebrew. Then
    - **Arch**: `scripts/test/linux/run-package.sh` builds, installs and removes the package in
      a container; `packaging/arch` goes to the AUR as `lamhix-bin`.
-   - **Homebrew**: `brew style packaging/homebrew/Casks/lamhix.rb` checks the cask, which goes to
-     the tap `lamhix/homebrew-tap`. Homebrew's own casks have to be notarized by Apple.
+   - **Homebrew**: the cask goes to the tap `lamhix/homebrew-tap`, without the comment on top. Homebrew's own casks have to be notarized by Apple.
    - **winget**: `winget validate --manifest packaging/winget`, then the three files go to
      `manifests/l/Lamhix/Lamhix/X.Y.Z` of microsoft/winget-pkgs, as a pull request.
 
