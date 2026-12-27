@@ -13,7 +13,7 @@ hand: there is one archive for all distributions, with `./install.sh` in it.
 
 `install.sh` looks which distribution you have, and which desktop, and tells you what is left to do there: the command for a package that is missing,
 or the line that starts Lamhix when you sign in. It installs no packages and changes none of
-your settings itself.
+your settings itself. Then it opens Lamhix.
 
 ## Tested on
 

@@ -106,6 +106,12 @@ hyprland) hint="$LAMHIX --hidden" ;;
 esac
 if grep -qF -- "$hint" /out/install.log; then say OK "after installing" "it says how $desktop starts Lamhix"
 else say FAIL "after installing" "no '$hint' in install.log"; fi
+# It opens Lamhix, which would answer in place of the test copy: it goes again.
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x lamhix >/dev/null && break; sleep 0.5; done
+sleep 2
+pgrep -x lamhix >/dev/null && say OK "opens by itself" "once it is installed" \
+    || say FAIL "opens by itself" "it isn't running: $(tail -1 /out/install.log)"
+pkill -x lamhix; sleep 1; "$LAMHIX" forget-hotkeys >/dev/null 2>&1
 # The keys come from a keyboard that stays, as a real one does, and what isn't sway takes
 # pictures in its own way.
 mkdir -p "$HOME/bin"; export PATH="$HOME/bin:$PATH"

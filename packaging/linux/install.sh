@@ -35,7 +35,7 @@ update-desktop-database "$data/applications" 2>/dev/null || true
 xdg-mime default lamhix.desktop x-scheme-handler/lamhix 2>/dev/null || true
 # An update (LAMHIX_UPDATING) leaves start-at-login as you set it.
 [ -n "$LAMHIX_UPDATING" ] || "$bin/lamhix" autostart on >/dev/null 2>&1 || true
-echo "Lamhix installed in $bin. Run 'lamhix' to start it now."
+echo "Lamhix installed in $bin."
 
 # What starts it when you sign in: desktops do by themselves, bare window managers don't.
 desktop="$XDG_CURRENT_DESKTOP"
@@ -75,7 +75,7 @@ else
     esac
 fi
 case "$desktop" in
-dwm | *GNOME*) echo "Alt+Space is taken by ${desktop##*:} here: run 'lamhix', then Ctrl+, to pick another hotkey." ;;
+dwm | *GNOME*) echo "Alt+Space is taken by ${desktop##*:} here: press Ctrl+, in Lamhix to pick another hotkey." ;;
 esac
 
 # Desktops have all it needs; next to a bare window manager some may be missing.
@@ -124,7 +124,18 @@ case "$distribution" in
 *" nixos "*) echo "Note: NixOS needs nix-ld for it, see docs/linux.md on https://github.com/lamhix/lamhix" ;;
 *" alpine "*) echo "Note: it can't run on Alpine, which has musl in place of glibc." ;;
 esac
+run=lamhix
 case ":$PATH:" in
     *":$bin:"*) ;;
-    *) echo "Note: $bin is not on your PATH." ;;
+    *) run="$bin/lamhix"; echo "Note: $bin is not on your PATH." ;;
 esac
+
+# Open it, as the installer on Windows does. It goes on when this terminal is closed.
+if pgrep -x -u "$(id -u)" lamhix >/dev/null 2>&1; then
+    echo "Lamhix is running already: quit it with Ctrl+Q and run '$run' to have this version."
+elif [ -z "$LAMHIX_UPDATING" ] && [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && ! ldd "$bin/lamhix" 2>&1 | grep -q "not found"; then
+    (cd "$HOME" && nohup "$bin/lamhix" >/dev/null 2>&1 </dev/null &)
+    echo "Lamhix is open now. Run '$run' to open it again."
+else
+    echo "Run '$run' to start it."
+fi
