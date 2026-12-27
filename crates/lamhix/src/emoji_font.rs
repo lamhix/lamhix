@@ -14,7 +14,8 @@ static FONT: &[u8] = include_bytes!("../resources/twemoji.ttf");
 const FAMILY: &str = "Twemoji Mozilla";
 
 /// The fonts GPUI takes for the interface, in its order. When the first is missing it takes
-/// another but forgets the fallbacks, so the one it would end with has to be asked for.
+/// another but forgets the fallbacks and that the text is bold or italic, so the one it
+/// would end with has to be asked for.
 const INTERFACE: [&str; 9] = [
     "IBM Plex Sans",
     "Lilex",
@@ -27,35 +28,36 @@ const INTERFACE: [&str; 9] = [
     "DejaVu Sans",
 ];
 
-/// The font of the interface, set when it needs Lamhix's emoji next to it.
-static BESIDE: OnceLock<SharedString> = OnceLock::new();
+/// The font of the interface, and whether it needs Lamhix's emoji next to it.
+static USED: OnceLock<(SharedString, bool)> = OnceLock::new();
 
-/// Adds the font if the system has none that works.
+/// Finds the font of the interface, and adds the emoji if the system has none that work.
 pub fn init(cx: &App) {
     let fonts = installed();
-    if !fonts.is_empty() && !fonts.contains(&false) {
-        return;
-    }
-    match cx.text_system().add_fonts(vec![FONT.into()]) {
-        Ok(()) => {
-            let names = cx.text_system().all_font_names();
-            let family = INTERFACE
-                .into_iter()
-                .find(|family| names.iter().any(|name| name == family));
-            log::info!("emoji from Lamhix's own font, next to {family:?}");
-            if let Some(family) = family {
-                BESIDE.set(family.into()).ok();
-            }
+    let mut added = false;
+    if fonts.is_empty() || fonts.contains(&false) {
+        match cx.text_system().add_fonts(vec![FONT.into()]) {
+            Ok(()) => added = true,
+            Err(err) => log::warn!("adding the emoji font: {err:#}"),
         }
-        Err(err) => log::warn!("adding the emoji font: {err:#}"),
+    }
+    let names = cx.text_system().all_font_names();
+    let family = INTERFACE
+        .into_iter()
+        .find(|family| names.iter().any(|name| name == family));
+    log::info!("the font is {family:?}, with emoji from Lamhix: {added}");
+    if let Some(family) = family {
+        USED.set((family.into(), added)).ok();
     }
 }
 
-/// Makes text take its emoji from the font that was added.
+/// Makes text take that font, and its emoji from the one that was added.
 pub fn apply(text: &mut TextStyleRefinement) {
-    if let Some(family) = BESIDE.get() {
+    if let Some((family, emoji)) = USED.get() {
         text.font_family = Some(family.clone());
-        text.font_fallbacks = Some(FontFallbacks::from_fonts(vec![FAMILY.into()]));
+        if *emoji {
+            text.font_fallbacks = Some(FontFallbacks::from_fonts(vec![FAMILY.into()]));
+        }
     }
 }
 
