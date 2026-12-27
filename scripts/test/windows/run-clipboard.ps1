@@ -12,7 +12,10 @@ $Clip = [System.Windows.Forms.Clipboard]
 $copiedBefore = $Clip::GetText()
 # The test copy's own history, not yours.
 $data = "$env:APPDATA\lamhix-test"
-Remove-Item "$data\clipboard.json" -ErrorAction SilentlyContinue
+# Written empty instead of deleted: when a packaged app runs the checks, Windows shows an
+# older file again in place of the one it deletes.
+New-Item -ItemType Directory -Force $data | Out-Null
+[IO.File]::WriteAllText("$data\clipboard.json", "[]")
 Start-Lamhix $Exe $log
 $script:fails = 0
 function Result([string]$Name, [bool]$Ok, [string]$Detail) {
