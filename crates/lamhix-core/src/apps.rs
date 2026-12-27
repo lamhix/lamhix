@@ -165,8 +165,8 @@ fn platform_discover() -> Vec<AppEntry> {
     for dir in xdg_application_dirs() {
         walk(&dir, 3, &mut |path| {
             if has_extension(path, "desktop")
-                && let Ok(text) = std::fs::read_to_string(path)
-                && let Some(entry) = parse_desktop_entry(&text, path)
+                && let Ok(text) = std::fs::read(path)
+                && let Some(entry) = parse_desktop_entry(&String::from_utf8_lossy(&text), path)
             {
                 apps.push(entry);
             }
@@ -178,21 +178,37 @@ fn platform_discover() -> Vec<AppEntry> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn xdg_application_dirs() -> Vec<PathBuf> {
-    let mut dirs_out = Vec::new();
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")));
-    if let Some(home) = data_home {
-        dirs_out.push(home.join("applications"));
+    let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    application_dirs(data_home.as_deref(), &data_dirs)
+}
+
+/// Where the entries of apps are, the first ones counting most. What `XDG_DATA_DIRS` says,
+/// and then the usual places: a bare window manager often starts without the login scripts
+/// that would add those of Flatpak and Snap to it.
+#[allow(dead_code)]
+fn application_dirs(data_home: Option<&Path>, data_dirs: &str) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = Vec::new();
+    let named = data_dirs.split(':').filter(|dir| !dir.is_empty());
+    let places = data_home
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(named.map(PathBuf::from))
+        .chain(["/usr/local/share".into(), "/usr/share".into()])
+        .chain(data_home.map(|home| home.join("flatpak/exports/share")))
+        .chain([
+            "/var/lib/flatpak/exports/share".into(),
+            "/var/lib/snapd/desktop".into(),
+        ]);
+    for place in places {
+        let dir = place.join("applications");
+        if !all.contains(&dir) {
+            all.push(dir);
+        }
     }
-    let data_dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    for d in data_dirs.split(':').filter(|d| !d.is_empty()) {
-        dirs_out.push(Path::new(d).join("applications"));
-    }
-    dirs_out
+    all
 }
 
 /// Parse the `[Desktop Entry]` group of a freedesktop `.desktop` file.
@@ -324,6 +340,38 @@ mod tests {
         assert!(parse_desktop_entry(hidden, Path::new("x.desktop")).is_none());
         let link = "[Desktop Entry]\nType=Link\nName=Site\nURL=https://example.com\n";
         assert!(parse_desktop_entry(link, Path::new("s.desktop")).is_none());
+    }
+
+    #[test]
+    fn looks_in_the_usual_places_too() {
+        let dirs = |home: Option<&str>, data: &str| -> Vec<String> {
+            application_dirs(home.map(Path::new), data)
+                .iter()
+                .map(|dir| dir.to_string_lossy().replace('\\', "/"))
+                .collect()
+        };
+        let usual = [
+            "/usr/local/share/applications",
+            "/usr/share/applications",
+            "/var/lib/flatpak/exports/share/applications",
+            "/var/lib/snapd/desktop/applications",
+        ];
+        assert_eq!(dirs(None, ""), usual);
+        let all = dirs(Some("/home/ann/.local/share"), "/opt/share:/usr/share");
+        assert_eq!(
+            all[..4],
+            [
+                "/home/ann/.local/share/applications",
+                "/opt/share/applications",
+                "/usr/share/applications",
+                "/usr/local/share/applications"
+            ]
+        );
+        assert_eq!(
+            all[4],
+            "/home/ann/.local/share/flatpak/exports/share/applications"
+        );
+        assert_eq!(all.len(), 7);
     }
 
     #[test]

@@ -143,6 +143,10 @@ export ANSWER_GNOME=1
 export PROBE=/tmp/probe-opened
 printf '[Desktop Entry]\nType=Application\nName=Hotkey Probe\nExec=touch %s\n' "$PROBE" \
     >"$HOME/.local/share/applications/hotkey-probe.desktop"
+# One of Flatpak's, whose folder a bare window manager says nothing of, in an old encoding.
+flatpak="$HOME/.local/share/flatpak/exports/share/applications"
+mkdir -p "$flatpak"
+printf '[Desktop Entry]\nType=Application\nName=Flatpak Probe\nComment=Caf\351\nExec=true\n' >"$flatpak/probe.desktop"
 
 # What the first start on a new computer looks like, from the menu entry's command.
 LAMHIX_INSTANCE=first RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>/out/first.log & first=$!
@@ -151,6 +155,8 @@ if grep -q "first frame" /out/first.log; then say OK "it opens" "$(grep -o 'firs
 else say FAIL "it opens" "$(tail -1 /out/first.log)"; fi
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then sleep 1; grim /out/first.png; else sleep 1; maim /out/first.png; fi 2>>/out/first.log
 kill $first 2>/dev/null
+grep -q '"Flatpak Probe"' "${XDG_CACHE_HOME:-$HOME/.cache}/lamhix/apps.json" && say OK "apps of Flatpak" "found" \
+    || say FAIL "apps of Flatpak" "not in apps.json"
 # As large as other programs: only Xft.dpi makes them larger, not the pixels of the screen.
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     size() { grep -o "window at .*" "$1" | tail -1 | sed 's/.* scale //'; }
