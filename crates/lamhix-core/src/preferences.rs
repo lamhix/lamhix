@@ -251,9 +251,9 @@ pub const FIELDS: &[Field] = &[
         section: Section::Computers,
         key: "keep_alike",
         label: "Share my settings",
-        help: "What you choose stays the same on the computers where it is chosen. Start with \
-               the one that is set up as you like it. Only for computers that are yours: \
-               scripts and extensions are programs.",
+        help: "Choose the same on each of your computers, first on the one that is set up as \
+               you like it. Nothing comes to a computer where it isn't chosen. Only for \
+               computers that are yours: scripts and extensions are programs.",
         kind: Kind::Several { options: alike },
     },
     Field {
