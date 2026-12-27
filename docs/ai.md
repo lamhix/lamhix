@@ -25,12 +25,19 @@ one; begin with `ai ` to ask anything else.
 |---|---|
 | Type, then Enter | Ask more |
 | Enter | Copy the answer; stop it while it is being written |
-| Ctrl+K (Cmd+K) | Paste the answer where you were typing, start a new question, change who answers |
+| Ctrl+N (Cmd+N) | A new chat |
+| Tab, Shift+Tab | The next or previous chat in the list |
+| Ctrl+K (Cmd+K) | Paste the answer where you were typing, change who answers, delete the chat |
 | ↑ ↓ | Scroll |
 | Esc | Back to the search |
 
-The answer goes on while Lamhix is closed. Type `ai` and a space to come back to the last
-conversation. Conversations are not saved: closing Lamhix for good forgets them.
+Your conversations are in a list on the left. Several can be answered at once: a dot marks
+the ones that are still being written, also while Lamhix is hidden. To come back to them,
+open **AI Chats**, or type `ai` and a space.
+
+The last 50 are kept on this computer, in `chats.json` beside the clipboard history, with the
+text you selected for a command. Turn off **Keep conversations** in Settings › AI to delete
+the saved ones and keep new ones only until Lamhix closes.
 
 ## The text you selected
 
