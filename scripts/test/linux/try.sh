@@ -34,7 +34,7 @@ export TEXT_EDITOR=mousepad
 
 case "$desktop" in
 i3 | dwm | xfce)
-    # With small pixels, as a laptop: Lamhix still has the size of the other programs.
+    # With small pixels, as a laptop.
     Xvfb :9 -screen 0 1280x1024x24 -dpi 144 >/out/screen.log 2>&1 &
     export DISPLAY=:9 XDG_SESSION_TYPE=x11
     for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.5; done
@@ -162,11 +162,13 @@ kill $first 2>/dev/null
 found() { grep -q "\"name\":\"$1\"" "${XDG_CACHE_HOME:-$HOME/.cache}/lamhix/apps.json"; }
 found "Flatpak Probe" && say OK "apps of Flatpak" "found" || say FAIL "apps of Flatpak" "not in apps.json"
 found Probe && found Unpacked && say OK "unpacked apps" "found" || say FAIL "unpacked apps" "not both in apps.json"
-# As large as other programs: only Xft.dpi makes them larger, not the pixels of the screen.
+# As Xft.dpi says, and without it a quarter larger on a screen with pixels this small. (Some
+# made-up screens say 339 millimetres whatever they are told.)
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     size() { grep -o "window at .*" "$1" | tail -1 | sed 's/.* scale //'; }
     dpi=$(xrdb -query 2>/dev/null | sed -n 's/^Xft.dpi:[[:space:]]*//p')
-    should=$(awk "BEGIN { print ${dpi:-96} / 96 }")
+    grep -q "millimetres: 339" /out/first.log && usual=96 || usual=120
+    should=$(awk "BEGIN { print ${dpi:-$usual} / 96 }")
     [ "$(size /out/first.log)" = "$should" ] && say OK "its size" "scale $should" || say FAIL "its size" "scale $(size /out/first.log), not $should"
     if command -v xrdb >/dev/null; then
         echo "Xft.dpi: 144" | xrdb -merge
@@ -177,7 +179,6 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
         if [ -n "$dpi" ]; then echo "Xft.dpi: $dpi" | xrdb -merge; else echo "Xft.dpi:" | xrdb -remove; fi
     fi
 fi
-
 part() { # $1 = its name, $2 = the script
     timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1
     grep -E "^(OK|FAIL|SKIP|STOP) " "/out/$1.txt" >>"$checks"
