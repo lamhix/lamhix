@@ -9,7 +9,7 @@ Nothing goes to an AI until you choose who answers, in **Settings › AI**.
 | **ChatGPT** | Your ChatGPT plan: choose **Continue with ChatGPT** and sign in in the browser |
 | **OpenAI** | A key from [platform.openai.com](https://platform.openai.com/api-keys) |
 | **Claude** | A key from [platform.claude.com](https://platform.claude.com/settings/keys) |
-| **Claude Code** | The `claude` program on this computer, signed in. It answers with your Claude plan, and Lamhix never sees the sign-in |
+| **Claude Code** | Your Claude plan, through Claude's own program: **Install** gets it from claude.ai, then **Sign in** opens your browser. Lamhix never sees the sign-in |
 | **Gemini** | A key from [aistudio.google.com](https://aistudio.google.com/apikey), which has a free tier |
 | **Ollama** | [Ollama](https://ollama.com) on this computer with a model, such as `ollama pull gemma3`. Nothing leaves the computer |
 
