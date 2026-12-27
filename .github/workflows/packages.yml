@@ -25,8 +25,13 @@ jobs:
           Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
           Repair-WinGetPackageManager -Latest -Force
           winget --version
+      # From a file and not from winget's own list, Windows asks about an installer without a
+      # certificate, in a window that nobody sees here. The variable leaves that out.
       - name: Check, install and remove
         shell: pwsh
+        timeout-minutes: 5
+        env:
+          SEE_MASK_NOZONECHECKS: 1
         run: |
           $agree = "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
           function Must($what) { if ($LASTEXITCODE) { throw "$what ended with $LASTEXITCODE" } }
