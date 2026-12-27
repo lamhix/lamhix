@@ -192,9 +192,12 @@ impl Chat {
                 }
             }
         }
-        if let (Some(turn), Some(drawn)) = (self.turns.last(), self.drawn.last_mut())
+        if let (Some(turn), Some(drawn)) = (self.turns.last_mut(), self.drawn.last_mut())
             && !turn.mine
         {
+            if self.command.is_some() && self.state == State::Done {
+                turn.text = commands::bare(&turn.text).into();
+            }
             *drawn = markdown::parse(&turn.text);
         }
         if self.state == State::Done {

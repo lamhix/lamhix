@@ -36,12 +36,17 @@ pub async fn read(cx: &mut AsyncApp) -> Option<String> {
     if cfg!(windows) && native::terminal_in_front() {
         return None;
     }
-    let token = native::clipboard_token();
-    let before = cx.update(native::save_clipboard);
-    let text = copy(cx).await;
-    if token.is_none() || native::clipboard_token() != token {
-        cx.update(|cx| native::restore_clipboard(before, cx));
-    }
+    let text = if cfg!(all(unix, not(target_os = "macos"))) {
+        copy(cx).await
+    } else {
+        let token = native::clipboard_token();
+        let before = cx.update(native::save_clipboard);
+        let text = copy(cx).await;
+        if native::clipboard_token() != token {
+            cx.update(|cx| native::restore_clipboard(before, cx));
+        }
+        text
+    };
     text.filter(|text| !text.trim().is_empty())
 }
 

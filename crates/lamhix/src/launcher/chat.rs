@@ -1,6 +1,8 @@
 //! The conversation with the AI, in the place of the rows. The search field is where the
 //! next thing is said.
 
+use std::sync::OnceLock;
+
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Context, Entity, FontStyle,
     FontWeight, HighlightStyle, SharedString, StyledText, Window, div, point, prelude::*, px, rgb,
@@ -16,13 +18,27 @@ use super::{Launcher, PLACEHOLDER};
 use crate::chat::{Chat, State};
 use crate::theme;
 
-const MONO: &str = if cfg!(target_os = "macos") {
-    "Menlo"
-} else if cfg!(windows) {
-    "Consolas"
-} else {
-    "monospace"
-};
+/// The font for code. On Linux it is the one chosen for "monospace", a name that GPUI
+/// doesn't look up itself.
+fn code_font() -> SharedString {
+    static FONT: OnceLock<SharedString> = OnceLock::new();
+    let find = || {
+        if cfg!(target_os = "macos") {
+            return "Menlo".into();
+        }
+        if cfg!(windows) {
+            return "Consolas".into();
+        }
+        let found = std::process::Command::new("fc-match")
+            .args(["--format=%{family[0]}", "monospace"])
+            .output();
+        let name = found.map(|found| String::from_utf8_lossy(&found.stdout).into_owned());
+        name.ok()
+            .filter(|name| !name.is_empty())
+            .map_or("DejaVu Sans Mono".into(), SharedString::from)
+    };
+    FONT.get_or_init(find).clone()
+}
 
 impl Launcher {
     pub(super) fn open_chat(&mut self, chat: Entity<Chat>, cx: &mut Context<Self>) {
@@ -351,7 +367,7 @@ fn render_block(id: usize, block: &Block) -> AnyElement {
                         .px_3()
                         .py_2()
                         .overflow_x_scroll()
-                        .font_family(MONO)
+                        .font_family(code_font())
                         .text_size(px(13.))
                         .children(block.text.lines().map(|line| {
                             // An empty line has no height of its own.

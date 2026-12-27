@@ -178,12 +178,17 @@ pub fn question(text: &str) -> String {
     format!("<text>\n{text}\n</text>")
 }
 
+/// The answer without the marks around the text, which small models say after us.
+pub fn bare(answer: &str) -> &str {
+    let answer = answer.trim();
+    let answer = answer.strip_prefix("<text>").unwrap_or(answer);
+    answer.strip_suffix("</text>").unwrap_or(answer).trim()
+}
+
 /// The answer as it goes in the place of `text`: with the blank space around it that the
 /// text had.
 pub fn replacement(text: &str, answer: &str) -> String {
-    let answer = answer.trim();
-    let answer = answer.strip_prefix("<text>").unwrap_or(answer);
-    let answer = answer.strip_suffix("</text>").unwrap_or(answer).trim();
+    let answer = bare(answer);
     let before = &text[..text.len() - text.trim_start().len()];
     let after = &text[text.trim_end().len()..];
     format!("{before}{answer}{after}")
