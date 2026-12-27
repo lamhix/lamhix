@@ -22,15 +22,16 @@ function Focus-Form {
     if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
 }
 function Press([string]$Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 900 }
-function Form-Text {
+function Form-Lines {
     # Empty while the window is writing it: look again.
     for ($i = 0; $i -lt 5; $i++) {
         $lines = @(Get-Content $state -Encoding UTF8 -ErrorAction SilentlyContinue)
         if ($lines.Count -gt 1) { break }
         Start-Sleep -Milliseconds 100
     }
-    (($lines | Select-Object -Skip 1) -join " ").Trim()
+    $lines
 }
+function Form-Text { ((Form-Lines | Select-Object -Skip 1) -join " ").Trim() }
 $script:fails = 0
 $copiedBefore = [System.Windows.Forms.Clipboard]::GetText()
 function Result([string]$Name, [bool]$Ok, [string]$Detail) {
@@ -115,7 +116,7 @@ Save-LamhixWindow "$Out\hotkeys-asks.png"
 Result "asks first" (-not (Select-String -Path $log -Pattern "run ClearClipboard" -Quiet)) "hotkeys-asks.png waits for a second Enter"
 & $Exe hide; Focus-Form
 Press "^%+{F7}"
-$b = (Get-Content $state -TotalCount 1) -split ","
+$b = (Form-Lines | Select-Object -First 1) -split ","
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Result "window layout" ([math]::Abs(([int]$b[0] + [int]$b[2]) - ($wa.X + $wa.Width / 2)) -le 10) "rect $($b -join ',')"
 
