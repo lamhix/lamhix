@@ -42,6 +42,7 @@ pub mod tools;
 pub mod transfer;
 pub mod translate;
 pub mod uninstall;
+pub mod unpacked_apps;
 pub mod update;
 pub mod web;
 pub mod welcome;

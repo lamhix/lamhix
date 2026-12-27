@@ -147,6 +147,10 @@ printf '[Desktop Entry]\nType=Application\nName=Hotkey Probe\nExec=touch %s\n' "
 flatpak="$HOME/.local/share/flatpak/exports/share/applications"
 mkdir -p "$flatpak"
 printf '[Desktop Entry]\nType=Application\nName=Flatpak Probe\nComment=Caf\351\nExec=true\n' >"$flatpak/probe.desktop"
+# Two that were only unpacked: one by JetBrains, and one whose program is named as its folder.
+mkdir -p "$HOME/opt/Editor/bin" "$HOME/opt/Unpacked"
+printf '{"name": "JetBrains Probe", "launch": [{"os": "Linux", "launcherPath": "bin/editor"}]}' >"$HOME/opt/Editor/product-info.json"
+for file in Editor/bin/editor Unpacked/unpacked; do printf '#!/bin/sh\n' >"$HOME/opt/$file"; chmod +x "$HOME/opt/$file"; done
 
 # What the first start on a new computer looks like, from the menu entry's command.
 LAMHIX_INSTANCE=first RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>/out/first.log & first=$!
@@ -155,8 +159,9 @@ if grep -q "first frame" /out/first.log; then say OK "it opens" "$(grep -o 'firs
 else say FAIL "it opens" "$(tail -1 /out/first.log)"; fi
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then sleep 1; grim /out/first.png; else sleep 1; maim /out/first.png; fi 2>>/out/first.log
 kill $first 2>/dev/null
-grep -q '"Flatpak Probe"' "${XDG_CACHE_HOME:-$HOME/.cache}/lamhix/apps.json" && say OK "apps of Flatpak" "found" \
-    || say FAIL "apps of Flatpak" "not in apps.json"
+found() { grep -q "\"name\":\"$1\"" "${XDG_CACHE_HOME:-$HOME/.cache}/lamhix/apps.json"; }
+found "Flatpak Probe" && say OK "apps of Flatpak" "found" || say FAIL "apps of Flatpak" "not in apps.json"
+found Probe && found Unpacked && say OK "unpacked apps" "found" || say FAIL "unpacked apps" "not both in apps.json"
 # As large as other programs: only Xft.dpi makes them larger, not the pixels of the screen.
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     size() { grep -o "window at .*" "$1" | tail -1 | sed 's/.* scale //'; }

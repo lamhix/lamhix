@@ -3,7 +3,8 @@
 //! - Windows: `shell:AppsFolder` (what the Start menu lists, Store apps included), falling
 //!   back to `.lnk` shortcuts in the Start Menu folders.
 //! - macOS: `.app` bundles in the standard Applications folders.
-//! - Linux/BSD: freedesktop `.desktop` entries in the XDG data dirs.
+//! - Linux/BSD: freedesktop `.desktop` entries in the XDG data dirs, and what was unpacked
+//!   into `/opt` without one (see `unpacked_apps`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -173,6 +174,9 @@ fn platform_discover() -> Vec<AppEntry> {
             false
         });
     }
+    let folders = crate::unpacked_apps::folders(dirs::home_dir().as_deref());
+    let unpacked = crate::unpacked_apps::find(&folders, &apps);
+    apps.extend(unpacked);
     apps
 }
 
