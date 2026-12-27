@@ -2,6 +2,7 @@
 //! [`FileIndex`] of the home folder and one of the rest of the computer in the background;
 //! searching them is in memory.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -156,9 +157,14 @@ impl FileIndex {
         path.to_string_lossy().into_owned()
     }
 
-    /// Walk `places` (depth-first, no hidden files, no links, skipping [`SKIP`]). Folders
-    /// in `known` are listed but not looked into: another index has them.
+    /// Walk `places` (no hidden files, no links, skipping [`SKIP`]). Folders in `known` are
+    /// listed but not looked into: another index has them. What is nearest to the top comes
+    /// first, so the limit leaves out what lies deepest, not whole folders.
     pub fn build(places: &[Place], known: &[Place]) -> Self {
+        Self::build_up_to(MAX_ENTRIES, places, known)
+    }
+
+    fn build_up_to(most: usize, places: &[Place], known: &[Place]) -> Self {
         let started = Instant::now();
         let mut index = Self {
             roots: places
@@ -167,14 +173,18 @@ impl FileIndex {
                 .collect(),
             ..Self::default()
         };
-        // The last is walked first, so the system disk is never what the limit leaves out.
-        let mut stack: Vec<(PathBuf, u8, u32, bool)> = places
+        // The system disk is walked first: it is never what the limit leaves out.
+        let mut places: Vec<(PathBuf, u8, u32, bool)> = places
             .iter()
             .enumerate()
             .map(|(i, place)| (place.root.clone(), 0, ROOT - i as u32, place.system))
             .collect();
-        stack.sort_by_key(|(_, _, _, system)| *system);
-        'walk: while let Some((dir, depth, parent, system)) = stack.pop() {
+        places.sort_by_key(|(_, _, _, system)| !*system);
+        let mut places = places.into_iter();
+        let mut next: VecDeque<(PathBuf, u8, u32, bool)> = VecDeque::new();
+        'walk: while let Some((dir, depth, parent, system)) =
+            next.pop_front().or_else(|| places.next())
+        {
             let Ok(read) = std::fs::read_dir(&dir) else {
                 continue;
             };
@@ -204,8 +214,8 @@ impl FileIndex {
                     parent,
                 });
                 index.names.push_str(name);
-                if index.entries.len() >= MAX_ENTRIES {
-                    log::warn!("file index full at {MAX_ENTRIES} entries");
+                if index.entries.len() >= most {
+                    log::warn!("file index full at {most} entries");
                     break 'walk;
                 }
                 // A Mac app is a folder too, but nobody looks for what is inside.
@@ -216,7 +226,7 @@ impl FileIndex {
                 if open {
                     let path = entry.path();
                     if !known.iter().any(|place| place.root == path) {
-                        stack.push((path, depth + 1, id, system));
+                        next.push_back((path, depth + 1, id, system));
                     }
                 }
             }
@@ -409,6 +419,30 @@ mod tests {
             search(&mut Searcher::default(), "f x", &[]).unwrap()[0].id,
             "files:indexing"
         );
+    }
+
+    #[test]
+    fn a_full_index_leaves_out_the_deepest() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["a", "b", "c"] {
+            let deep = dir.path().join(folder).join("deep");
+            std::fs::create_dir_all(&deep).unwrap();
+            std::fs::write(dir.path().join(folder).join(format!("{folder}.txt")), "").unwrap();
+            for file in 0..5 {
+                std::fs::write(deep.join(format!("{file}.o")), "").unwrap();
+            }
+        }
+        let place = Place {
+            root: dir.path().to_path_buf(),
+            system: false,
+        };
+        let index = FileIndex::build_up_to(9, &[place], &[]);
+        let mut names: Vec<&str> = index.names().collect();
+        names.sort();
+        let near = [
+            "a", "a.txt", "b", "b.txt", "c", "c.txt", "deep", "deep", "deep",
+        ];
+        assert_eq!(names, near);
     }
 
     #[test]
