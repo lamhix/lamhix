@@ -1,6 +1,5 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
-# packaging/set-release.sh sets the version and the sum. The sum below fits no file, so
-# nothing installs before that.
+# packaging/set-release.sh sets the version and the sum.
 PackageIdentifier: Lamhix.Lamhix
 PackageVersion: 0.2.0
 InstallerLocale: en-US

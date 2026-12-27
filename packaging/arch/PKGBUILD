@@ -1,13 +1,12 @@
 # Lamhix from the archive of a release, for Arch and what is built on it.
 #
-# packaging/set-release.sh sets the version and the sum. The sum below fits no file, so
-# nothing can be built from it before that.
+# packaging/set-release.sh sets the version and the sum.
 pkgname=lamhix-bin
 pkgver=0.2.0
 pkgrel=1
 pkgdesc="Keyboard launcher: apps, files, windows, clipboard history, snippets, sums and extensions in one box"
 arch=(x86_64)
-url="https://github.com/lamhix/lamhix"
+url="https://lamhix.com"
 license=(GPL-3.0-or-later)
 depends=(fontconfig glibc libgcc libglvnd libxcb libxkbcommon libxkbcommon-x11 vulkan-driver vulkan-icd-loader wayland)
 optdepends=(
@@ -25,7 +24,7 @@ conflicts=(lamhix)
 options=(!strip !debug)
 install=lamhix.install
 _name="lamhix-$pkgver-linux-x86_64"
-source=("$url/releases/download/v$pkgver/$_name.tar.gz")
+source=("https://github.com/lamhix/lamhix/releases/download/v$pkgver/$_name.tar.gz")
 sha256sums=("bcd3ef637aeee3e440cfd4798dc9b20fddb1d4f718bc3629b00fe9c466d72f19")
 
 package() {

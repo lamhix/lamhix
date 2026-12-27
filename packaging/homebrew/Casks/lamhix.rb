@@ -2,8 +2,7 @@
 # own (lamhix/homebrew-tap, as Casks/lamhix.rb): Homebrew's takes only apps that Apple
 # notarized.
 #
-# packaging/set-release.sh sets the version and the sum. The sum below fits no file, so
-# nothing installs before that.
+# packaging/set-release.sh sets the version and the sum.
 cask "lamhix" do
   version "0.2.0"
   sha256 "550b972d20754b46bc66686f2790bb6f15b77197ba14fff951f9c5507f26ad41"
@@ -11,7 +10,7 @@ cask "lamhix" do
   url "https://github.com/lamhix/lamhix/releases/download/v#{version}/lamhix-#{version}-macos-universal.dmg"
   name "Lamhix"
   desc "Keyboard launcher for apps, files, windows, clipboard history and extensions"
-  homepage "https://github.com/lamhix/lamhix"
+  homepage "https://lamhix.com"
 
   livecheck do
     url :url
