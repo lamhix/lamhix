@@ -303,7 +303,7 @@ What is sent, and what isn't:
   Lamhix makes. A password that you select and copy as ordinary text looks like any other
   text, so it is. On Linux not every password manager marks them, so there sending is off
   until you turn it on.
-- **Never from these apps**, in Settings > Clipboard, keeps the copies of the apps you name.
+- **Never from these apps**, in Settings › My Computers, keeps the copies of the apps you name.
 - **Pause or Resume Sharing Copies** stops sending for as long as you want.
 - What you copy while the other computer is off waits for it, up to a day, as long as Lamhix
   keeps running.
@@ -315,13 +315,13 @@ that do this, `snow` and `spake2`, have had no formal audit.
 
 ## The same settings on your computers
 
-With two of your computers [connected](#copying-between-computers), open **Same settings on my
-computers** in Settings › Clipboard and choose what they share: snippets, aliases and
-quicklinks, hotkeys, short names, pins, scripts, extensions, the theme and accent colour, the
-search engine and translation. Each is chosen by itself, so the snippets can be the same
-everywhere and the hotkeys differ. Do it first on the computer that is set up as you like it,
-then on the others. From then on a change on one is made on the others; one that is off
-catches up when both are on again.
+With two of your computers [connected](#copying-between-computers), open **Share my settings**
+in Settings › My Computers and choose what stays the same: snippets, aliases and quicklinks,
+hotkeys, short names, pins, scripts, extensions, the theme and accent colour, the search engine
+and translation. Each is chosen by itself, so the snippets can be the same everywhere and the
+hotkeys differ. Do it first on the computer that is set up as you like it, then on the others.
+From then on a change on one is made on the others; one that is off catches up when both are
+on again.
 
 - What only one of them had goes to all. Of what they had differently, that of the computer
   where you chose it first counts.

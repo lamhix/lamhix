@@ -240,13 +240,7 @@ impl SettingsView {
         if at == Some("snippets") {
             this.section = Section::Snippets;
         } else if at == Some("devices") {
-            this.section = Section::Clipboard;
-            this.selected = this
-                .rows(cx)
-                .iter()
-                .position(|row| matches!(row, Row::Device(_) | Row::ShowCode(_)))
-                .unwrap_or(0);
-            this.scroll.scroll_to_item(this.selected);
+            this.section = Section::Computers;
         }
         this
     }
@@ -261,23 +255,10 @@ impl SettingsView {
                 .chain([Row::OpenFile])
                 .collect(),
             Section::Hotkeys => self.shortcuts(cx),
-            Section::Clipboard => {
-                let devices = crate::devices::paired(cx);
-                let paired = !devices.is_empty();
-                let mut rows: Vec<Row> = prefs::fields(Section::Clipboard)
-                    .filter(|field| paired || !["share_copies", "keep_alike"].contains(&field.key))
-                    .map(Row::Field)
-                    .collect();
-                if paired {
-                    let apps = prefs::get_str(doc, "share_not_from").unwrap_or_default();
-                    rows.push(Row::NotFrom(apps));
-                }
-                rows.extend(devices.into_iter().map(Row::Device));
-                rows.push(Row::ShowCode(crate::devices::code(cx)));
-                rows.push(Row::TypeCode);
-                rows.push(Row::ClearClipboard);
-                rows
-            }
+            Section::Clipboard => prefs::fields(Section::Clipboard)
+                .map(Row::Field)
+                .chain([Row::ClearClipboard])
+                .collect(),
             Section::Snippets | Section::Aliases => {
                 let table = self.section.table().expect("a list section");
                 // The section's options (expanding snippets in any app), then the list.
@@ -293,6 +274,22 @@ impl SettingsView {
             }
             Section::Extensions => {
                 vec![Row::Store, Row::Installed, Row::Scripts]
+            }
+            Section::Computers => {
+                let devices = crate::devices::paired(cx);
+                let paired = !devices.is_empty();
+                let mut rows: Vec<Row> = devices.into_iter().map(Row::Device).collect();
+                // There is nothing to share before there is another computer.
+                for field in prefs::fields(Section::Computers).filter(|_| paired) {
+                    rows.push(Row::Field(field));
+                    if field.key == "share_copies" {
+                        let apps = prefs::get_str(doc, "share_not_from").unwrap_or_default();
+                        rows.push(Row::NotFrom(apps));
+                    }
+                }
+                rows.push(Row::ShowCode(crate::devices::code(cx)));
+                rows.push(Row::TypeCode);
+                rows
             }
         }
     }
@@ -562,7 +559,7 @@ impl SettingsView {
 
     fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
         self.armed = None;
-        if self.section == Section::Clipboard {
+        if self.section == Section::Computers {
             crate::devices::remove(name, cx);
         } else if self.section == Section::Hotkeys {
             self.write(cx, |doc| {
@@ -1342,8 +1339,8 @@ impl SettingsView {
             Row::ShowCode(None) => base
                 .child(label_block(
                     "Connect another computer",
-                    "What you copy on one can then be pasted on the other. This shows a code to \
-                     type there, in the same place.",
+                    "Copy on one and paste on the other, and keep their settings the same. This \
+                     shows a code to type there, in the same place.",
                 ))
                 .child(
                     div()
@@ -1358,8 +1355,8 @@ impl SettingsView {
                     .border_color(rgba(theme::get().selected_border))
                     .child(label_block(
                         "Type this on the other computer",
-                        "There: Settings > Clipboard > Type a code. The two find each other by \
-                         themselves.",
+                        "There: Settings > My Computers > Type a code. The two find each other \
+                         by themselves.",
                     ))
                     .child(
                         div()
@@ -1722,7 +1719,11 @@ impl Render for SettingsView {
                     .child("Changes save on their own"),
             );
 
+        let computers = crate::devices::paired(cx).len();
         let counts = |section: Section| -> Option<usize> {
+            if section == Section::Computers {
+                return Some(computers);
+            }
             let table = match section {
                 Section::Hotkeys => "hotkeys",
                 _ => section.table()?,

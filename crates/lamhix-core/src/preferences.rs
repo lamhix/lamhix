@@ -19,16 +19,18 @@ pub enum Section {
     Snippets,
     Aliases,
     Extensions,
+    Computers,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [
+    pub const ALL: [Section; 7] = [
         Section::General,
         Section::Hotkeys,
         Section::Clipboard,
         Section::Snippets,
         Section::Aliases,
         Section::Extensions,
+        Section::Computers,
     ];
 
     pub fn title(self) -> &'static str {
@@ -39,6 +41,7 @@ impl Section {
             Section::Snippets => "Snippets",
             Section::Aliases => "Aliases",
             Section::Extensions => "Extensions",
+            Section::Computers => "My Computers",
         }
     }
 
@@ -64,6 +67,10 @@ impl Section {
                 "Type the name, press Enter, and the target opens: a web address, a file or a folder."
             }
             Section::Extensions => "Add only what you use.",
+            Section::Computers => {
+                "Share your clipboard and your settings between your computers. It goes straight \
+                 from one to the other over your network, encrypted."
+            }
         }
     }
 
@@ -231,22 +238,22 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
-        section: Section::Clipboard,
+        section: Section::Computers,
         key: "share_copies",
-        label: "Send what I copy",
-        help: "What you copy here goes to your other computers. What password managers mark \
-               as secret never does.",
+        label: "Share my clipboard",
+        help: "What you copy here can be pasted on the others: type clip and a space there, then \
+               Tab. What password managers mark as secret is never sent.",
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),
         },
     },
     Field {
-        section: Section::Clipboard,
+        section: Section::Computers,
         key: "keep_alike",
-        label: "Same settings on my computers",
-        help: "Choose what they share: first on the one that is set up as you like it, then \
-               on the others. Only for computers that are yours: scripts and extensions are \
-               programs.",
+        label: "Share my settings",
+        help: "What you choose stays the same on the computers where it is chosen. Start with \
+               the one that is set up as you like it. Only for computers that are yours: \
+               scripts and extensions are programs.",
         kind: Kind::Several { options: alike },
     },
     Field {

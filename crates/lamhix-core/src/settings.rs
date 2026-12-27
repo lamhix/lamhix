@@ -112,7 +112,7 @@ accent = "olive"
 # Unset means on for Windows, which skips copies password managers mark private.
 # clipboard_history = true
 
-# With another computer paired (Settings > Clipboard): send it what you copy, except
+# With another computer paired (Settings > My Computers): send it what you copy, except
 # from these apps. Unset means on for Windows and macOS.
 # share_copies = true
 # share_not_from = "KeePassXC, Signal"
