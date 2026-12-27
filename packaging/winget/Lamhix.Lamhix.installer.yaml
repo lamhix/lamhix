@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 # packaging/set-release.sh sets the version and the sum.
 PackageIdentifier: Lamhix.Lamhix
 PackageVersion: 0.2.0
@@ -18,4 +18,4 @@ Installers:
   InstallerUrl: https://github.com/lamhix/lamhix/releases/download/v0.2.0/lamhix-0.2.0-windows-x64-setup.exe
   InstallerSha256: '6750803c98efdfbfa73cfe02321cbe0d588e67e81bbe932c408b978a22afe66f'
 ManifestType: installer
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0
