@@ -215,8 +215,10 @@ try {
     Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::GetText() -eq "copied on this one") "$($got.Count) copied; clipboard: $($Clip::GetText()); $((Why) -join '; ')"
 
     # Again: they are here, so nothing is sent.
+    # Desk saw them on the clipboard they share here while Laptop pasted, and sent their names as
+    # a copy of its own: that row is first now, and the one from before is under it.
     $from = (Read-Log $laptop).Length; Front
-    Open-Copy $laptop "clip " "{TAB}{DOWN}{ENTER}"; Wait-Paste
+    Open-Copy $laptop "clip " "{TAB}{DOWN 2}{ENTER}"; Wait-Paste
     $again = @($script:pasted)
     Result "files pasted again" ($again.Count -eq 2 -and $again[0] -eq $got[0] -and (Read-Log $laptop).Substring($from) -match "it is here already") "$((Why) -join '; ')"
 
