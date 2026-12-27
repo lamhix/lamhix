@@ -6,6 +6,8 @@ release takes them as its notes.
 ## Next
 
 - **Pairing is steadier.** Two computers keep each other from the moment the code is typed.
+- **Ask an AI.** Type a question and read the answer in the same box. It comes from your ChatGPT plan, Claude Code, a key for OpenAI, Claude or Gemini, or Ollama on your own computer. Nothing is sent until you choose one in Settings › AI.
+- **Rewrite the text you selected.** Fix its spelling, make it shorter, friendlier or more formal, translate, summarize or explain it, in any app. You see the answer before it takes the place of the text, and can add commands of your own.
 
 ## 0.2.1
 

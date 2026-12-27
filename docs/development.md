@@ -53,6 +53,10 @@ Starting Lamhix again shows the copy that is already running.
   doesn't expose yet (`native.rs`). `launcher.rs` is the window and its search, and the
   files in `launcher/` are its parts: a row, the action panel, the clipboard history, and
   what Enter does (`perform.rs`).
+- Asking an AI: `ai.rs` and `ai/` in `lamhix-core` know what each one is sent and how its
+  answer reads, with nothing of the network, so all of it has tests. `ai/` in `crates/lamhix`
+  sends it, signs in and keeps the keys (`secrets.rs`), `chat.rs` is a conversation and
+  `selection.rs` the text selected in another app. See [ai.md](ai.md).
 
 ## Checks
 

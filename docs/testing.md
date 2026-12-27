@@ -53,6 +53,7 @@ itself.
 | `unix/run-visual.sh` | The cases, with screenshots in `target/test-shots/` |
 | `unix/run-interactive.sh` | Pasting, the action panel, settings, script commands, the store, links, timers |
 | `unix/run-features.sh` | Clipboard history, hotkeys, short names, ending a program, imports, the welcome tour, copying between two computers |
+| `unix/run-ai.sh` | Questions, commands on selected text and Claude Code, with made-up answers from `ai.py`: no account, nothing sent |
 | `unix/run-windows.sh` | On Linux: switching to windows and moving them, workspaces, snippets as you type, text from the screen, quitting an app |
 | `unix/check-disk-image.sh` | On macOS: what is in the disk image, and that its window finds the picture |
 | `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
@@ -65,6 +66,7 @@ itself.
 |---|---|
 | `windows/run-visual.ps1` | The cases, with screenshots |
 | `windows/run-interactive.ps1` | Pasting, window layouts, the action panel, settings, script commands, the store, links, timers |
+| `windows/run-ai.ps1` | Questions, commands on selected text and Claude Code, with made-up answers from `ai.py`. Needs Python |
 | `windows/run-clipboard.ps1` | Clipboard history with images and files |
 | `windows/run-hotkeys.ps1` | Hotkeys, short names, and text typed in the wrong layout |
 | `windows/run-devices.ps1` | Copying between computers, with two copies on this one |

@@ -131,6 +131,17 @@ update it shows what is new.
 | `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
 | `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
 
+### Ask an AI
+
+Choose who answers in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
+Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/ai.md).
+
+| Type | Get |
+|---|---|
+| `why is the sky blue?`, `ai three names for a cat` | The answer in the same box; type on to ask more, Enter copies it |
+| `fix spelling`, `make shorter`, `make friendlier`, `translate selected` | The text you selected in any app, rewritten; Enter puts it in the place of the old one |
+| `summarize`, `explain this` | What the selected text says, in short or in simple words |
+
 ### Copy, paste and type
 
 | Type | Get |
