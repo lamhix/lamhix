@@ -338,6 +338,18 @@ fn languages() -> anyhow::Result<String> {
     Ok(chosen.join("+"))
 }
 
+/// How Tesseract looks for the lines. One block of text keeps every line of a paragraph or of
+/// code, down to a lone brace. But of windows side by side it loses whole lines, and a large
+/// part of the screen has those: there it looks for lines of any size, wherever they are.
+fn layout(width: u32, height: u32) -> &'static str {
+    const LARGE: u32 = 1_000_000;
+    if width.saturating_mul(height) < LARGE {
+        "6"
+    } else {
+        "4"
+    }
+}
+
 fn recognize(picture: &RgbaImage, languages: &str) -> anyhow::Result<String> {
     /// An empty edge: letters that touch the side are read badly.
     const BORDER: u32 = 16;
@@ -358,8 +370,8 @@ fn recognize(picture: &RgbaImage, languages: &str) -> anyhow::Result<String> {
         .save(&file)?;
     let read = Command::new("tesseract")
         .arg(&file)
-        // One block of text.
-        .args(["stdout", "-l", languages, "--psm", "6", "--dpi", "300"])
+        .args(["stdout", "-l", languages, "--dpi", "300"])
+        .args(["--psm", layout(width, height)])
         .output();
     let _ = std::fs::remove_file(&file);
     let read = read?;
@@ -380,6 +392,12 @@ mod tests {
         assert_eq!(between((10, 20), (110, 50)), (10, 20, 100, 30));
         assert_eq!(between((110, 50), (10, 20)), (10, 20, 100, 30));
         assert_eq!(between((-300, 5), (-100, 0)), (-300, 0, 200, 5));
+    }
+
+    #[test]
+    fn a_large_part_of_the_screen_is_more_than_one_block() {
+        assert_eq!(layout(600, 400), "6");
+        assert_eq!(layout(1280, 1024), "4");
     }
 
     #[test]
