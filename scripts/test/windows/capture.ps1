@@ -11,11 +11,17 @@ public static class LamhixTestWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
 }
 '@
 }
 [LamhixTestWin]::SetProcessDPIAware() | Out-Null
+# SendKeys finds the keys on this program's keyboard. On one without a K, Ctrl+K would arrive
+# as a typed k. (0x80: nobody else is told.) The keyboard you use stays as it is.
+$english = [LamhixTestWin]::LoadKeyboardLayout("00000409", 0x80)
+[LamhixTestWin]::ActivateKeyboardLayout($english, 0) | Out-Null
 
 $Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 # The test copy runs beside the Lamhix you use: its own socket (LAMHIX_INSTANCE) and
