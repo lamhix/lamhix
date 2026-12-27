@@ -90,7 +90,8 @@ elif [ -n "${WAYLAND_DISPLAY:-}" ] && { [ ! -x "$files/bin/slurp" ] || [[ "${XDG
     result SKIP "text from the screen" "the desktop picks the part, by hand"
 else
     copy "nothing yet"
-    printf 'Reading the screen works\n' >"$files/gamma.txt"; mousepad --opening-mode=window "$files/gamma.txt" >/dev/null 2>&1 & sleep 2
+    # Away from the text cursor, which stands on the first letter otherwise.
+    printf '\n  Reading the screen works\n' >"$files/gamma.txt"; mousepad --opening-mode=window "$files/gamma.txt" >/dev/null 2>&1 & sleep 2
     open_with "copy text from screen"; press Return; sleep 1
     if [ -z "${WAYLAND_DISPLAY:-}" ]; then
         read -r width height <<<"$(xdotool getdisplaygeometry)"
