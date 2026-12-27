@@ -21,6 +21,7 @@ timer	all	Type: timer 5s	A notification with a sound after five seconds.
 volume	all	Type "volume up" and Enter, then "mute" and Enter, twice.	The volume changes, is muted, and comes back.
 dark	all	Type "dark mode" and Enter, twice.	The system goes dark and back, and Lamhix with it.
 devices	all	Type "connect another computer" here, and the code on another computer with Lamhix. Copy a text, a picture and a folder there.	"clip", a space and Tab shows them here, and Enter pastes each. (Text only to and from Linux.)
+share-settings	all	With two computers connected, choose Snippets under Settings > My Computers > Share my settings on both. Add a snippet on one.	It is there on the other, whose theme and hotkeys stay as they were.
 autostart	all	Turn on "Start at login" in the settings, log out and in again.	Lamhix is running.
 memory	all	After using it for a while, look at its memory in Activity Monitor or the system monitor. Write the number as a note.	About 100 MB, and no processor time while it is closed.
 hide	all	Open Lamhix and click on another window.	It hides.
