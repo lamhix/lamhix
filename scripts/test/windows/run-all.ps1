@@ -51,6 +51,9 @@ if (-not $SkipInteractive) {
     Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
     Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
+    if ((python --version 2>$null) -match "^Python 3") {
+        Step "ask the AI" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-ai.ps1" -Out $out }
+    }
     Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
     # Without Inno Setup there is no installer to build.

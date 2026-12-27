@@ -216,6 +216,8 @@ if $keys; then
     ! wanted features || part features run-features.sh
     # The editor is still open from pasting into it.
     pkill -x mousepad; sleep 1
+    ! wanted ai || part ai run-ai.sh
+    pkill -x mousepad; sleep 1
     ! wanted windows || part windows run-windows.sh
 else
     say SKIP "keys" "$desktop takes none from a program: $(tail -1 /out/keys.log)"
