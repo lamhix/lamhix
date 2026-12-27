@@ -985,12 +985,19 @@ impl Launcher {
         if let Some((intro, _)) = self.intro.take() {
             intro.update(cx, |intro, cx| intro.stop_recording(cx));
             match intro.read(cx).page() {
-                Page::Tour(step) => self.tour_paused = Some(step),
+                Page::Tour(step) => self.pause_tour(step),
                 news => welcome_view::put_back(news, cx),
             }
         }
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
+    }
+
+    /// The user went off to try something. The footer leads back while Lamhix runs; the next
+    /// start doesn't begin the tour again.
+    fn pause_tour(&mut self, step: usize) {
+        welcome_view::tour_seen();
+        self.tour_paused = Some(step);
     }
 
     fn open_intro(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
@@ -1007,11 +1014,11 @@ impl Launcher {
                 match event {
                     WelcomeEvent::Done => {}
                     WelcomeEvent::Try { query, step } => {
-                        this.tour_paused = Some(*step);
+                        this.pause_tour(*step);
                         this.input.update(cx, |input, cx| input.set_text(query, cx));
                     }
                     WelcomeEvent::Settings { at, step } => {
-                        this.tour_paused = Some(*step);
+                        this.pause_tour(*step);
                         this.open_settings(Some(at), window, cx);
                         cx.notify();
                         return;

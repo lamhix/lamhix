@@ -47,6 +47,7 @@ Press "^%+{F10}"
 Save-LamhixWindow "$Out\welcome-used.png"
 $used = Select-String -Path $log -Pattern "hotkey for mode:clipboard$" -Quiet
 Result "used right away" ($used -and (Test-LamhixInFront)) "welcome-used.png shows the history, and the way back to the tour"
+Result "tour not again" (Select-String -Path "$data\welcome.json" -Pattern '"tour": true' -Quiet) "left to use Lamhix: the next start doesn't show it"
 & $Exe hide
 
 Get-TestLamhix | Stop-Process -Force

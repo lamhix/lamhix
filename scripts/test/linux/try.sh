@@ -179,6 +179,17 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
         if [ -n "$dpi" ]; then echo "Xft.dpi: $dpi" | xrdb -merge; else echo "Xft.dpi:" | xrdb -remove; fi
     fi
 fi
+# Who leaves the tour to use Lamhix doesn't get it again at the next start.
+tour() { LAMHIX_INSTANCE=tour LAMHIX_WELCOME=1 RUST_LOG=lamhix=debug "$LAMHIX" >/dev/null 2>"/out/tour-$1.log" & }
+tour first; tour=$!
+for _ in $(seq 40); do grep -q "first frame" /out/tour-first.log && break; sleep 0.25; done
+LAMHIX_INSTANCE=tour "$LAMHIX" search files; sleep 1; kill $tour 2>/dev/null; sleep 0.5
+tour again; tour=$!
+for _ in $(seq 40); do grep -q "welcome: " /out/tour-again.log && break; sleep 0.25; done
+kill $tour 2>/dev/null
+if grep -q "welcome: Tour" /out/tour-first.log && grep -q "welcome: Nothing" /out/tour-again.log; then say OK "the tour" "shown once"
+else say FAIL "the tour" "$(grep -ho "welcome: .*" /out/tour-first.log /out/tour-again.log | paste -sd ' ' -)"; fi
+
 part() { # $1 = its name, $2 = the script
     timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1
     grep -E "^(OK|FAIL|SKIP|STOP) " "/out/$1.txt" >>"$checks"

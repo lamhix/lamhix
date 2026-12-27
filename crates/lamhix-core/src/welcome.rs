@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// What the user has been shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
-    /// Finished or skipped the tour.
+    /// Finished or skipped the tour, or left it to use Lamhix.
     #[serde(default)]
     pub tour: bool,
     /// The version whose news the user has seen (or that was installed with the tour).

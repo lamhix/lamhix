@@ -117,9 +117,8 @@ pub fn put_back(page: Page, cx: &mut App) {
     cx.default_global::<Pending>().0 = Some(page);
 }
 
-/// The tour is over without going back to it (× on "Back to the tour").
-pub fn end_tour() {
-    log::info!("welcome tour ended from the footer");
+/// Not to be shown again by itself. The Welcome Tour command still opens it.
+pub fn tour_seen() {
     record(|seen| seen.tour = true);
 }
 
@@ -377,7 +376,7 @@ impl WelcomeView {
         match &self.page {
             Page::Tour(step) => {
                 log::info!("welcome tour done at step {}", step + 1);
-                record(|seen| seen.tour = true);
+                tour_seen();
             }
             Page::News { version, .. } => {
                 log::info!("what's new in {version} read");

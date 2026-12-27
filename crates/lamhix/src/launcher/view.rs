@@ -52,7 +52,6 @@ impl Launcher {
                     .cursor_pointer()
                     .text_color(rgb(t.muted))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        welcome_view::end_tour();
                         this.tour_paused = None;
                         cx.notify();
                     }))
