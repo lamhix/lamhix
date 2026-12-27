@@ -42,10 +42,9 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
     };
     if let Ok(fixed) = &result {
         log::info!("fix layout: {} characters", fixed.chars().count());
-        cx.update(|cx| native::copy_text(fixed.clone(), cx));
-        native::paste_keystroke();
-        // The app reads the clipboard when it gets to the key press.
-        selection::pause(cx, 300).await;
+        if !selection::paste(fixed.clone(), cx).await {
+            return Ok(());
+        }
     }
     if token.is_none() || native::clipboard_token() != token {
         cx.update(|cx| native::restore_clipboard(before, cx));

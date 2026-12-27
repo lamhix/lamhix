@@ -547,6 +547,16 @@ pub fn notify(title: String, body: String) {
     });
 }
 
+/// Whether the keys of the last [`paste_keystroke`] were pressed; `None` while a desktop
+/// asks the user whether they may be.
+pub fn pasted() -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    if on_wayland() {
+        return crate::wayland_paste::pasted();
+    }
+    Some(true)
+}
+
 /// Press the paste shortcut in whatever app is in front (after Lamhix hides).
 /// macOS needs Accessibility permission for this, X11 `xdotool`, and Wayland what
 /// `wayland_paste` says; without them the text is still on the clipboard.

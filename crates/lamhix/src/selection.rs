@@ -54,11 +54,27 @@ pub async fn read(cx: &mut AsyncApp) -> Option<String> {
 pub async fn replace(text: String, cx: &mut AsyncApp) {
     crate::launcher::keys_released(cx).await;
     let before = cx.update(native::save_clipboard);
+    if paste(text, cx).await {
+        cx.update(|cx| native::restore_clipboard(before, cx));
+    }
+}
+
+/// Paste `text`. True once the app has had time to read it from the clipboard; false when
+/// the keys could not be pressed and the user was told to press them, so it stays there.
+pub async fn paste(text: String, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| native::copy_text(text, cx));
     native::paste_keystroke();
-    // The app reads the clipboard when it gets to the key press.
-    pause(cx, 300).await;
-    cx.update(|cx| native::restore_clipboard(before, cx));
+    let pasted = loop {
+        match native::pasted() {
+            Some(pasted) => break pasted,
+            None => pause(cx, 50).await,
+        }
+    };
+    if pasted {
+        // The app reads the clipboard when it gets to the key press.
+        pause(cx, 300).await;
+    }
+    pasted
 }
 
 /// Copy what is selected and read it; `None` when nothing is.

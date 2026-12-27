@@ -5,7 +5,7 @@
 
 use std::io::Write as _;
 use std::os::fd::AsFd as _;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use ashpd::desktop::PersistMode;
@@ -54,14 +54,35 @@ const KEYMAP: &str = r#"xkb_keymap {
     };
 };"#;
 
+/// How the last paste went, from the moment it is asked for.
+static LAST: AtomicU8 = AtomicU8::new(DONE);
+const DONE: u8 = 0;
+const UNDER_WAY: u8 = 1;
+const FAILED: u8 = 2;
+
+/// Whether the keys of the last paste were pressed; `None` while that isn't known. The first
+/// time, GNOME waits for the user's answer.
+pub fn pasted() -> Option<bool> {
+    match LAST.load(Ordering::Relaxed) {
+        UNDER_WAY => None,
+        last => Some(last == DONE),
+    }
+}
+
 /// Returns at once: a thread does it.
 pub fn paste() {
+    LAST.store(UNDER_WAY, Ordering::Relaxed);
     std::thread::spawn(|| {
         let keys = crate::linux_windows::paste_keys();
         log::info!("pasting with {keys:?}");
-        if let Err(err) = press(presses(keys != PasteKeys::CtrlV)) {
+        let pressed = press(presses(keys != PasteKeys::CtrlV));
+        if let Err(err) = &pressed {
             log::warn!("could not paste: {err:#}");
         }
+        LAST.store(
+            if pressed.is_ok() { DONE } else { FAILED },
+            Ordering::Relaxed,
+        );
     });
 }
 

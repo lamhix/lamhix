@@ -65,7 +65,12 @@ if ! grep -q "the AI answered: the sky is blue" "$log"; then
     result FAIL "the selected text" "$(grep -E "nothing is selected|with [0-9]+ characters|the AI" "$log" | tail -1)"
 else
     result OK "the selected text" "it was read, and the answer shown"
-    press Return; sleep 2; in_editor s; sleep 0.5
+    press Return; sleep 2
+    # The first time, GNOME asks whether Lamhix may press keys.
+    if [ -n "${ANSWER_GNOME:-}" ] && [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ] && [ ! -f "$data/lamhix-test/paste-token" ]; then
+        press Tab; type_text " "; press Tab Tab Return; sleep 2.5
+    fi
+    in_editor s; sleep 0.5
     if grep -q "the sky is blue" "$text"; then result OK "replace it" "the file has the answer"
     elif grep -q "this desktop would ask each time" "$log"; then result SKIP "replace it" "this GNOME can't remember the answer to its question"
     else result FAIL "replace it" "the file says: $(head -c 80 "$text"); $(grep "could not paste\|replaced" "$log" | tail -1)"; fi
