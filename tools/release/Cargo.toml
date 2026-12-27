@@ -1,0 +1,14 @@
+[package]
+name = "release"
+description = "Makes a release of Lamhix, from the version number to the package managers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+lamhix-core.workspace = true
+serde_json.workspace = true

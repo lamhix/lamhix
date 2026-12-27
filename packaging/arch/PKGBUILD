@@ -1,6 +1,6 @@
 # Lamhix from the archive of a release, for Arch and what is built on it.
 #
-# packaging/set-release.sh sets the version and the sum.
+# tools/release sets the version and the sum.
 pkgname=lamhix-bin
 pkgver=0.2.0
 pkgrel=1

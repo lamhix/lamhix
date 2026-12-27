@@ -2,7 +2,7 @@
 # own (lamhix/homebrew-tap, as Casks/lamhix.rb): Homebrew's takes only apps that Apple
 # notarized.
 #
-# packaging/set-release.sh sets the version and the sum.
+# tools/release sets the version and the sum.
 cask "lamhix" do
   version "0.2.0"
   sha256 "550b972d20754b46bc66686f2790bb6f15b77197ba14fff951f9c5507f26ad41"

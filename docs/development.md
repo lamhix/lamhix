@@ -91,22 +91,40 @@ CI runs the same bench on every system on each push and shows it in the run's su
 
 ## Releases
 
-1. Bump `version` in the root `Cargo.toml` (`cargo check` updates `Cargo.lock`) and commit.
-2. Push, then tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds the
-   Windows installer and zip, the macOS disk image and the Linux archive, checks that the
-   tag matches the version, and drafts the release with `SHA256SUMS`. With each go the
-   licenses of everything built in, which `cargo run -p licenses -- FILE.txt` collects.
-3. Sign the draft: `cargo run -p sign-release -- X.Y.Z` downloads its files, checks them
-   against `SHA256SUMS`, asks for the key's password and adds `SHA256SUMS.minisig`.
-4. Write the notes, then publish the draft: that is what makes it an update.
-5. The package managers: `packaging/set-release.sh X.Y.Z SHA256SUMS` puts the version and the
-   sums into their files. In a pull request, `.github/workflows/packages.yml` installs the
-   release with winget and Homebrew. Then
-   - **Arch**: `scripts/test/linux/run-package.sh` builds, installs and removes the package in
-     a container; `packaging/arch` goes to the AUR as `lamhix-bin`.
-   - **Homebrew**: the cask goes to the tap `lamhix/homebrew-tap`, without the comment on top. Homebrew's own casks have to be notarized by Apple.
-   - **winget**: `winget validate --manifest packaging/winget`, then the three files go to
-     `manifests/l/Lamhix/Lamhix/X.Y.Z` of microsoft/winget-pkgs, as a pull request.
+One command makes a release, on any system:
+
+```sh
+cargo run -p release -- 0.3.0 --check    # what is ready and what isn't; changes nothing
+cargo run -p release -- 0.3.0
+```
+
+You need the GitHub CLI (`gh auth login`), your name and email in git, the key that signs
+releases, and lines under **Next** in [CHANGELOG.md](../CHANGELOG.md): they become the notes.
+It asks for the password of the key, and later whether to publish. The rest it does by itself:
+
+1. A pull request with the new version and its notes. When the checks pass, it is merged and
+   tagged.
+2. `.github/workflows/release.yml` builds the Windows installer and zip, the macOS disk image
+   and the Linux archive, each with the licenses of everything built in, and drafts the
+   release with `SHA256SUMS`. What GitHub cancels because no Mac is free is started again.
+3. The signature: `cargo run -p sign-release -- 0.3.0` checks the files against `SHA256SUMS`,
+   asks for the password and adds `SHA256SUMS.minisig`.
+4. **Publish?** Try the files of the draft first. Publishing makes it an update for everybody.
+5. The package managers. A pull request puts the version and the sums into `packaging`, where
+   `.github/workflows/packages.yml` installs the release with winget and Homebrew. Then the
+   cask goes to `lamhix/homebrew-tap`, and the files of winget to microsoft/winget-pkgs as a
+   pull request from your fork. Somebody there looks at it, and may ask something.
+
+If it stops, or you stop it, run the same line again: it sees on GitHub what is done and goes
+on from there. If a check fails because of Lamhix, close the pull request, fix it on `main`
+and run it again. If the build fails after the tag is made, fix it and take the next number.
+
+Not in the command:
+
+- **Arch**: `scripts/test/linux/run-package.sh` builds, installs and removes the package in a
+  container; `packaging/arch` goes to the AUR as `lamhix-bin`.
+- **crates.io** has only a page that says where Lamhix is, `packaging/crates-io`. It has no
+  version in it, so a release doesn't change it.
 
 Installed copies take only signed releases. The key is on the computer of whoever makes
 releases (`~/.lamhix-signing/lamhix.key`, or where `LAMHIX_SIGNING_KEY` says) and never on

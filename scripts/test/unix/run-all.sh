@@ -55,7 +55,7 @@ step "clippy" cargo clippy --workspace --all-targets ${features[@]+"${features[@
 step "core tests" cargo test -p lamhix-core
 step "link tests" cargo test -p lamhix-link
 step "extension tests" cargo test -p lamhix-js
-step "signing tests" cargo test -p sign-release
+step "release tests" cargo test -p release -p sign-release
 step "app tests" cargo test -p lamhix ${features[@]+"${features[@]}"}
 step "release build" cargo build --release -p lamhix ${features[@]+"${features[@]}"}
 if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
