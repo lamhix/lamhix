@@ -468,6 +468,10 @@ pub(crate) mod tests {
         ] {
             assert_eq!(titles(query, &apps)[0], title, "{query}");
         }
+        // Without an app called Settings, Lamhix's own.
+        for query in ["settings", "إعدادات", "einstellungen", "ajustes"] {
+            assert_eq!(titles(query, &apps)[0], "Lamhix Settings", "{query}");
+        }
         // Lamhix ends programs too, and the system's own app for it comes right after.
         assert_eq!(titles("task manager", &apps)[1], "Activity Monitor");
     }
