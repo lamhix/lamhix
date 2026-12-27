@@ -202,6 +202,5 @@ signs lists only, never Lamhix itself; its public part is `crates/lamhix-core/sr
 - Wayland has no global hotkey API for normal apps: bind `lamhix toggle` in your compositor.
   The window is a layer surface there, which tiling desktops leave where it is; GNOME has
   none, so it is an ordinary window on it. [Lamhix on Linux](linux.md) says what else differs.
-- The macOS release isn't notarized. Up to 0.1.1 it had no certificate either, so the update
-  from one of those makes macOS ask for the folders once more, and maybe for Accessibility:
-  remove Lamhix there and add it back.
+- The macOS release isn't notarized: Apple doesn't know the certificate it is signed with, so
+  macOS asks before it is opened the first time.
