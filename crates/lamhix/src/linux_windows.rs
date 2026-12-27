@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use lamhix_core::AppEntry;
-use lamhix_core::linux_apps;
+use lamhix_core::linux_apps::{self, PasteKeys};
 use lamhix_core::open_windows::OpenWindow;
 use lamhix_core::placement::{Placement, Rect, display_of, place};
 use lamhix_core::projects::Project;
@@ -268,6 +268,29 @@ pub fn place_previous(placement: Placement) {
             crate::native::notify("The window stayed where it is".into(), format!("{err:#}"));
         }
     });
+}
+
+/// The keys that paste in the window in front. It may have the keyboard back only in a
+/// moment; where the desktop doesn't tell, they are the usual ones.
+pub fn paste_keys() -> PasteKeys {
+    let ours = std::process::id();
+    let look = || -> anyhow::Result<PasteKeys> {
+        let mut desktop = connect()?;
+        for _ in 0..5 {
+            let front = desktop.windows()?.into_iter().find(|window| window.active);
+            if let Some(window) = front.filter(|window| window.pid != Some(ours)) {
+                let classes: Vec<&str> = window.classes.iter().map(String::as_str).collect();
+                let program = window.program();
+                return Ok(linux_apps::paste_keys(&classes, program.as_deref()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        anyhow::bail!("no window is in front")
+    };
+    look().unwrap_or_else(|err| {
+        log::debug!("pasting with Ctrl+V: {err:#}");
+        PasteKeys::CtrlV
+    })
 }
 
 fn place_front(placement: Placement) -> anyhow::Result<()> {

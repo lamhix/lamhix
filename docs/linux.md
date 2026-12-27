@@ -46,7 +46,8 @@ if need be.
 | Snippets as you type (`;sig`) | With `xdotool` | No | No | No |
 | Text from the screen | With Tesseract | With Tesseract, `slurp` and `grim` | With Tesseract | With Tesseract |
 
-Whatever Lamhix pastes is on the clipboard too, so Ctrl+V always works.
+Whatever Lamhix pastes is on the clipboard too, so Ctrl+V always works. In terminals Lamhix
+presses what they paste with, Ctrl+Shift+V; xterm has no key for the clipboard.
 
 **The hotkey.** Wayland has none for apps, so Lamhix asks the desktop for it, and gives it
 back when it quits. If the desktop or another app uses the key already, Lamhix leaves it to

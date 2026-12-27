@@ -38,6 +38,71 @@ const RUNNERS: &[&str] = &[
     "xterm",
 ];
 
+/// Terminals by the names of their windows and programs, without what is before a dot
+/// (`org.gnome.Console`). Ctrl+V means something else in them.
+const TERMINALS: &[&str] = &[
+    "alacritty",
+    "blackbox",
+    "console",
+    "contour",
+    "cool-retro-term",
+    "cosmicterm",
+    "deepin-terminal",
+    "foot",
+    "footclient",
+    "ghostty",
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "guake",
+    "kgx",
+    "kitty",
+    "konsole",
+    "lxterminal",
+    "mate-terminal",
+    "ptyxis",
+    "qterminal",
+    "rio",
+    "roxterm",
+    "sakura",
+    "st",
+    "st-256color",
+    "tabbed",
+    "terminal",
+    "terminator",
+    "terminology",
+    "termite",
+    "tilda",
+    "tilix",
+    "warp",
+    "wezterm",
+    "wezterm-gui",
+    "xfce4-terminal",
+    "yakuake",
+];
+
+/// What pastes from the clipboard in a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteKeys {
+    CtrlV,
+    CtrlShiftV,
+    /// Only rxvt.
+    CtrlAltV,
+}
+
+/// The keys that paste in a window with these classes (or app id), run by `program`.
+pub fn paste_keys(classes: &[&str], program: Option<&str>) -> PasteKeys {
+    let class = |class: &&str| class.rsplit('.').next().unwrap_or(class).to_lowercase();
+    let mut names: Vec<String> = classes.iter().map(class).collect();
+    names.extend(program.map(|program| file_name(program).to_lowercase()));
+    if names.iter().any(|name| name.contains("rxvt")) {
+        PasteKeys::CtrlAltV
+    } else if names.iter().any(|name| TERMINALS.contains(&&**name)) {
+        PasteKeys::CtrlShiftV
+    } else {
+        PasteKeys::CtrlV
+    }
+}
+
 fn is_runner(program: &str) -> bool {
     RUNNERS.contains(&program) || program.starts_with("python3.") || program.starts_with("electron")
 }
@@ -150,6 +215,25 @@ mod tests {
             program: None,
             window_class: class.map(Into::into),
         }
+    }
+
+    #[test]
+    fn terminals_paste_with_other_keys() {
+        for class in ["st-256color", "Alacritty", "org.gnome.Console", "kitty"] {
+            assert_eq!(paste_keys(&[class], None), PasteKeys::CtrlShiftV, "{class}");
+        }
+        let named = paste_keys(&["scratchpad"], Some("/usr/local/bin/st"));
+        assert_eq!(named, PasteKeys::CtrlShiftV);
+        assert_eq!(paste_keys(&["urxvt", "URxvt"], None), PasteKeys::CtrlAltV);
+        for class in [
+            "firefox",
+            "Steam",
+            "jetbrains-rider",
+            "org.gnome.TextEditor",
+        ] {
+            assert_eq!(paste_keys(&[class], None), PasteKeys::CtrlV, "{class}");
+        }
+        assert_eq!(paste_keys(&[], None), PasteKeys::CtrlV);
     }
 
     fn apps() -> Vec<AppEntry> {

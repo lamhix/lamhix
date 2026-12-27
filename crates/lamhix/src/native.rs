@@ -501,11 +501,19 @@ pub fn paste_keystroke() {
         if on_wayland() {
             return crate::wayland_paste::paste();
         }
-        use lamhix_core::Start as _;
-        let mut xdotool = std::process::Command::new("xdotool");
-        if let Err(err) = xdotool.args(["key", "--clearmodifiers", "ctrl+v"]).start() {
-            log::warn!("could not paste (xdotool missing?): {err}");
-        }
+        std::thread::spawn(|| {
+            use lamhix_core::{Start as _, linux_apps::PasteKeys};
+            let keys = match crate::linux_windows::paste_keys() {
+                PasteKeys::CtrlV => "ctrl+v",
+                PasteKeys::CtrlShiftV => "ctrl+shift+v",
+                PasteKeys::CtrlAltV => "ctrl+alt+v",
+            };
+            log::info!("pasting with {keys}");
+            let mut xdotool = std::process::Command::new("xdotool");
+            if let Err(err) = xdotool.args(["key", "--clearmodifiers", keys]).start() {
+                log::warn!("could not paste (xdotool missing?): {err}");
+            }
+        });
     }
 }
 
@@ -544,12 +552,14 @@ pub fn primary_selection() -> Option<String> {
 }
 
 /// Whether the app in front is a terminal, where the copy shortcut without a selection
-/// stops the running program, and text can't be replaced anyway. Known on Windows only.
+/// stops the running program, and text can't be replaced anyway. Not known on macOS.
 pub fn terminal_in_front() -> bool {
     #[cfg(target_os = "windows")]
     return windows_impl::terminal_in_front();
-    #[cfg(not(target_os = "windows"))]
-    false
+    #[cfg(target_os = "macos")]
+    return false;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return crate::linux_windows::paste_keys() != lamhix_core::linux_apps::PasteKeys::CtrlV;
 }
 
 /// The languages the system is shown in, by code and in the user's order, among whatever

@@ -5,5 +5,7 @@ FROM ${BASE}
 ARG DESKTOPS
 COPY setup.sh /setup.sh
 RUN sh /setup.sh ${DESKTOPS}
+COPY terminals.sh /terminals.sh
+RUN sh /terminals.sh ${DESKTOPS}
 ENV LANG=C.UTF-8
 WORKDIR /home/ann

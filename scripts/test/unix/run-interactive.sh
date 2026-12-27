@@ -55,6 +55,24 @@ fi
 grep -q "paste snippet:sig" "$log" && result OK "snippet paste" "Lamhix pasted (log)" \
     || result FAIL "snippet paste" "no 'paste snippet:sig' in the log"
 
+# Terminals paste with other keys. This one writes down each line that arrives.
+terminal=
+[ "$(uname)" = Darwin ] || for name in $([ -n "${WAYLAND_DISPLAY:-}" ] && echo foot || echo st stterm); do
+    ! command -v "$name" >/dev/null || terminal=$name
+done
+if [ -n "$terminal" ]; then
+    typed="$out/pasted-in-terminal.txt"; : >"$typed"
+    if [ "$terminal" = foot ]; then foot sh -c "cat >'$typed'" 2>/dev/null & else "$terminal" -e sh -c "cat >'$typed'" 2>/dev/null & fi
+    window=$!; sleep 2
+    "$exe" search "sig"; sleep 1; press Return; sleep 1.5
+    capture "$out/interactive-terminal.png" "$log"
+    kill $window 2>/dev/null
+    if grep -q "Best regards" "$typed"; then result OK "paste in a terminal" "$terminal got the snippet"
+    elif grep -q "this desktop would ask each time" "$log"; then
+        result SKIP "paste in a terminal" "this GNOME can't remember the answer to its question; Lamhix copies instead"
+    else result FAIL "paste in a terminal" "$terminal got '$(head -c 80 "$typed")'; $(grep "pasting with\|could not paste" "$log" | tail -1)"; fi
+fi
+
 "$exe" search "f downloads"; sleep 0.7; press ctrl+k; sleep 0.5
 capture "$out/interactive-panel.png" "$log"
 press Escape Escape
