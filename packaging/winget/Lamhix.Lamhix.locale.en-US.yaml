@@ -3,10 +3,10 @@ PackageIdentifier: Lamhix.Lamhix
 PackageVersion: 0.2.0
 PackageLocale: en-US
 Publisher: Lamhix
-PublisherUrl: https://github.com/lamhix
+PublisherUrl: https://lamhix.com
 PublisherSupportUrl: https://github.com/lamhix/lamhix/issues
 PackageName: Lamhix
-PackageUrl: https://github.com/lamhix/lamhix
+PackageUrl: https://lamhix.com
 License: GPL-3.0-or-later
 LicenseUrl: https://github.com/lamhix/lamhix/blob/v0.2.0/LICENSE
 ShortDescription: A keyboard launcher that opens before you finish pressing the key.
