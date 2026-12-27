@@ -78,8 +78,13 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   Tested on Ubuntu, Debian, Fedora, Arch, Manjaro, openSUSE and Omarchy, with GNOME, KDE,
   Xfce, i3, sway, Hyprland and dwm.
   [More about Linux](docs/linux.md).
-- **macOS:** open the `.dmg` and drag Lamhix to Applications. It isn't notarized yet, so the
-  first time macOS refuses to open it: go to System Settings > Privacy & Security and
+- **macOS:** open the `.dmg` and drag Lamhix to Applications, or use Homebrew:
+
+  ```sh
+  brew install --cask lamhix/tap/lamhix
+  ```
+
+  It isn't notarized yet, so the first time macOS refuses to open it: go to System Settings > Privacy & Security and
   choose **Open Anyway** next to Lamhix. Cmd+Space opens Spotlight until you turn
   that off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight, or you pick other
   keys in Lamhix. To paste snippets and expand them in other apps, allow Lamhix under
