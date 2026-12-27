@@ -75,7 +75,8 @@ else
     esac
 fi
 case "$desktop" in
-dwm | *GNOME*) echo "Alt+Space is taken by ${desktop##*:} here: press Ctrl+, in Lamhix to pick another hotkey." ;;
+dwm) echo "If Alt+Space doesn't open it, dwm has its own use for it: press Ctrl+, in Lamhix to pick another hotkey." ;;
+*GNOME*) echo "Alt+Space is taken by GNOME here: press Ctrl+, in Lamhix to pick another hotkey." ;;
 esac
 
 # Desktops have all it needs; next to a bare window manager some may be missing.
@@ -130,11 +131,18 @@ case ":$PATH:" in
     *) run="$bin/lamhix"; echo "Note: $bin is not on your PATH." ;;
 esac
 
-# Open it, as the installer on Windows does. It goes on when this terminal is closed.
+# Open it, as the installer on Windows does, in place of one that runs already. It goes on
+# when this terminal is closed. (After an update Lamhix does this itself.)
+if [ -z "$LAMHIX_UPDATING" ] && pkill -x -u "$(id -u)" lamhix 2>/dev/null; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -x -u "$(id -u)" lamhix >/dev/null 2>&1 || break
+        sleep 0.3
+    done
+fi
 if pgrep -x -u "$(id -u)" lamhix >/dev/null 2>&1; then
     echo "Lamhix is running already: quit it with Ctrl+Q and run '$run' to have this version."
 elif [ -z "$LAMHIX_UPDATING" ] && [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && ! ldd "$bin/lamhix" 2>&1 | grep -q "not found"; then
-    (cd "$HOME" && nohup "$bin/lamhix" >/dev/null 2>&1 </dev/null &)
+    (cd "$HOME"; nohup "$bin/lamhix" >/dev/null 2>&1 </dev/null &)
     echo "Lamhix is open now. Run '$run' to open it again."
 else
     echo "Run '$run' to start it."

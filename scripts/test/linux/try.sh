@@ -112,6 +112,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x lamhix >/dev/null && break; sleep 0.5
 sleep 2
 pgrep -x lamhix >/dev/null && say OK "opens by itself" "once it is installed" \
     || say FAIL "opens by itself" "it isn't running: $(tail -1 /out/install.log)"
+# Installed once more, the new one takes the place of the one that runs.
+before=$(pgrep -x lamhix); sh /tmp/lamhix-linux-x86_64/install.sh >/out/install-again.log 2>&1; sleep 3
+after=$(pgrep -x lamhix)
+[ -n "$after" ] && [ "$after" != "$before" ] && say OK "installed again" "the new one runs" \
+    || say FAIL "installed again" "was $before, is $after: $(tail -1 /out/install-again.log)"
 pkill -x lamhix; sleep 1; "$LAMHIX" forget-hotkeys >/dev/null 2>&1
 # The keys come from a keyboard that stays, as a real one does, and what isn't sway takes
 # pictures in its own way.
