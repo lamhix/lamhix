@@ -10,7 +10,7 @@ cask "lamhix" do
   url "https://github.com/lamhix/lamhix/releases/download/v#{version}/lamhix-#{version}-macos-universal.dmg"
   name "Lamhix"
   desc "Keyboard launcher for apps, files, windows, clipboard history and extensions"
-  homepage "https://lamhix.com"
+  homepage "https://lamhix.com/"
 
   livecheck do
     url :url
