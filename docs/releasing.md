@@ -25,18 +25,20 @@ It asks for the password of the key, and later whether to publish. The rest it d
 5. The package managers. A pull request puts the version and the sums into `packaging`, where
    `.github/workflows/packages.yml` installs the release with winget and Homebrew. Then the
    cask goes to `lamhix/homebrew-tap`, and the files of winget to microsoft/winget-pkgs as a
-   pull request from your fork. Somebody there looks at it, and may ask something.
+   pull request from your fork. Somebody there looks at it, and may ask something. Last,
+   `packaging/arch` goes to the AUR as `lamhix-bin`: your account there needs the SSH key of
+   the computer you do this on.
 
 If it stops, or you stop it, run the same line again: it sees on GitHub what is done and goes
 on from there. If a check fails because of Lamhix, close the pull request, fix it on `main`
 and run it again. If the build fails after the tag is made, fix it and take the next number.
 
-Not in the command:
+If `packaging/arch/PKGBUILD` changes otherwise, change its `.SRCINFO` too:
+`scripts/test/linux/run-package.sh` compares them, and builds, installs and removes the
+package in a container.
 
-- **Arch**: `scripts/test/linux/run-package.sh` builds, installs and removes the package in a
-  container; `packaging/arch` goes to the AUR as `lamhix-bin`.
-- **crates.io** has only a page that says where Lamhix is, `packaging/crates-io`. It has no
-  version in it, so a release doesn't change it.
+**crates.io** is not in the command. It has only a page that says where Lamhix is,
+`packaging/crates-io`, with no version in it, so a release doesn't change it.
 
 ## The key
 

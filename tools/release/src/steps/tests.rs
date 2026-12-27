@@ -22,6 +22,8 @@ struct Fake {
     ends: RefCell<Vec<&'static str>>,
     yes: Cell<bool>,
     no_key: Cell<bool>,
+    /// The files of the package in the AUR.
+    aur: RefCell<Vec<File>>,
     bad_signature: Cell<bool>,
     log: RefCell<Vec<String>>,
 }
@@ -36,6 +38,7 @@ impl Fake {
         };
         let mut files: BTreeMap<_, _> = files::PACKAGES.into_iter().map(here).collect();
         let cask = files::without_notes(&files[files::CASK]);
+        files.extend([here("packaging/arch/lamhix.install")]);
         files.insert("Cargo.toml".into(), "version = \"0.2.0\"\n".into());
         let lock = "\n[[package]]\nname = \"lamhix\"\nversion = \"0.2.0\"\n";
         files.insert("Cargo.lock".into(), lock.into());
@@ -264,6 +267,17 @@ impl World for Fake {
         .into())
     }
 
+    fn aur(&self, files: &[File], message: Option<&str>) -> anyhow::Result<bool> {
+        if *self.aur.borrow() == files {
+            return Ok(true);
+        }
+        if let Some(message) = message {
+            self.log.borrow_mut().push(format!("pushed {message}"));
+            *self.aur.borrow_mut() = files.into();
+        }
+        Ok(message.is_some())
+    }
+
     fn has_key(&self) -> bool {
         !self.no_key.get()
     }
@@ -315,6 +329,9 @@ fn a_release_goes_everywhere_and_only_once() {
         assert!(path.starts_with("manifests/l/Lamhix/Lamhix/0.3.0/Lamhix.Lamhix"));
         assert!(text.contains("PackageVersion: 0.3.0") && !text.contains("tools/release"));
     }
+    let aur = hub.aur.borrow().clone();
+    assert_eq!(aur.len(), 3);
+    assert!(aur[0].1.contains("\npkgver=0.3.0\n") && aur[1].1.contains("\tpkgver = 0.3.0\n"));
     let title = hub.pulls.borrow().last().unwrap()[2].clone();
     assert_eq!(title, "New version: Lamhix.Lamhix version 0.3.0");
 
@@ -323,6 +340,7 @@ fn a_release_goes_everywhere_and_only_once() {
     check(&hub, "0.3.0").unwrap();
     assert_eq!(hub.changes(), before);
     assert_eq!((hub.did("sign"), hub.did("the question")), (1, 1));
+    assert_eq!(hub.did("pushed lamhix-bin 0.3.0"), 1);
 }
 
 #[test]
@@ -336,6 +354,7 @@ fn nothing_is_published_without_a_yes() {
     assert!(!main[files::CASK].contains("0.3.0"));
     assert!(!hub.files(&format!("{TAP} main"))["Casks/lamhix.rb"].contains("0.3.0"));
     assert_eq!(hub.pulls.borrow().len(), 1);
+    assert!(hub.aur.borrow().is_empty());
 
     // Later, with a yes: it isn't built or signed again.
     hub.yes.set(true);

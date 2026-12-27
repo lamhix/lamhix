@@ -75,6 +75,7 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   ```
 
   Or unpack the `.tar.gz` and run `./install.sh`; with `--uninstall` it removes Lamhix.
+  On Arch it is also in the AUR, as [`lamhix-bin`](https://aur.archlinux.org/packages/lamhix-bin).
   Tested on Ubuntu, Debian, Fedora, Arch, Manjaro, openSUSE and Omarchy, with GNOME, KDE,
   Xfce, i3, sway, Hyprland and dwm.
   [More about Linux](docs/linux.md).

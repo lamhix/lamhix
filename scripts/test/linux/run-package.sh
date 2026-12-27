@@ -46,6 +46,14 @@ refuses() { ! make; }
 check "it refuses an archive with another sum" refuses
 sed -i "s/^sha256sums=.*/sha256sums=(\"$(sha256sum "$_name.tar.gz" | cut -d' ' -f1)\")/" PKGBUILD
 check "it builds" make
+# What the AUR shows is what the PKGBUILD says: tools/release changes both.
+says_the_same() {
+    diff <(cd "$1" && setpriv --reuid builder --regid "$(id -g builder)" --init-groups env HOME=/home/builder makepkg --printsrcinfo) \
+        <(sed 's/\r$//' /src/packaging/arch/.SRCINFO)
+}
+mkdir "$work/as-it-is"; for file in PKGBUILD lamhix.install; do sed 's/\r$//' "/src/packaging/arch/$file" >"$work/as-it-is/$file"; done
+chown -R builder "$work/as-it-is"
+check "its .SRCINFO says the same" says_the_same "$work/as-it-is"
 package=$(ls "$work"/*.pkg.tar.* 2>/dev/null | head -1)
 [ -n "$package" ] || exit 1
 

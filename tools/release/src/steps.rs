@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::files::{self, File};
 
 const TAP: &str = "lamhix/homebrew-tap";
+pub const AUR: &str = "lamhix-bin";
 const WINGET: &str = "microsoft/winget-pkgs";
 const WINGET_FOLDER: &str = "manifests/l/Lamhix/Lamhix";
 
@@ -15,6 +16,8 @@ pub trait World {
     /// Run the GitHub CLI.
     fn gh(&self, args: &[&str], input: Option<&str>) -> anyhow::Result<String>;
     fn git_config(&self, name: &str) -> anyhow::Result<String>;
+    /// Whether the package in the AUR has these files. With a message, it gets them.
+    fn aur(&self, files: &[File], message: Option<&str>) -> anyhow::Result<bool>;
     /// Whether the key that signs releases is on this computer.
     fn has_key(&self) -> bool;
     /// Sign the drafted release.
@@ -72,6 +75,10 @@ pub fn check(world: &dyn World, version: &str) -> anyhow::Result<()> {
         Winget::There => format!("winget: has {latest}"),
         Winget::Sent(url, state) => format!("winget: {latest} is {state}, {url}"),
         Winget::Missing { .. } => format!("winget: {latest} was not sent"),
+    });
+    world.say(match world.aur(&hub.arch()?, None)? {
+        true => "AUR: up to date",
+        false => "AUR: not up to date",
     });
     world.say("\nNothing was changed.");
     Ok(())
@@ -133,10 +140,9 @@ pub fn release(world: &dyn World, version: &str) -> anyhow::Result<()> {
             "\nLamhix {version} is built, signed and has its notes. Look at it and try the files:\n{}",
             release.url
         ));
-        let question = format!(
-            "Publish it? Everybody gets it as an update, and it goes to {TAP} and {WINGET}."
-        );
-        if !world.ask(&question)? {
+        let question = "Publish it? Everybody gets it as an update, and it goes to Homebrew, winget and \
+            the AUR.";
+        if !world.ask(question)? {
             world.say("Nothing was published. Run the same line again to go on.");
             return Ok(());
         }
@@ -484,7 +490,7 @@ impl<'a> Hub<'a> {
         Ok(changed)
     }
 
-    /// Give a published release to Homebrew and winget.
+    /// Give a published release to Homebrew, winget and the AUR.
     fn send_packages(&self, version: &str) -> anyhow::Result<()> {
         let sums = self.asset(version, SUMS)?;
         let changed = self.packages(version, &sums)?;
@@ -513,7 +519,23 @@ impl<'a> Hub<'a> {
                 ));
             }
         }
+
+        // Last, as it needs more than an account at GitHub.
+        self.world
+            .aur(&self.arch()?, Some(&format!("{AUR} {version}")))?;
+        self.world.say("The AUR has it.");
         Ok(())
+    }
+
+    /// The files of the package for Arch, under the names they have there.
+    fn arch(&self) -> anyhow::Result<Vec<File>> {
+        ["PKGBUILD", ".SRCINFO", "lamhix.install"]
+            .into_iter()
+            .map(|name| {
+                let text = self.read(REPO, &format!("packaging/arch/{name}"))?;
+                Ok((name.into(), text))
+            })
+            .collect()
     }
 
     fn winget(&self, version: &str) -> anyhow::Result<Winget> {

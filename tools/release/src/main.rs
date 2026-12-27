@@ -18,6 +18,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context as _, ensure};
+use files::File;
+use steps::AUR;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -75,6 +77,46 @@ impl steps::World for Real {
         let value = String::from_utf8(out.stdout)?.trim().to_owned();
         ensure!(!value.is_empty(), "git has no {name}: git config {name} …");
         Ok(value)
+    }
+
+    fn aur(&self, files: &[File], message: Option<&str>) -> anyhow::Result<bool> {
+        let dir = tempfile::tempdir()?;
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            // The files as they are, on Windows too.
+            git.args(["-c", "core.autocrlf=false"]).args(args);
+            git.current_dir(dir.path());
+            git
+        };
+        // Reading needs no key.
+        let from = format!("https://aur.archlinux.org/{AUR}.git");
+        let cloned = git(&["clone", "--quiet", &from, "."]).status()?;
+        ensure!(cloned.success(), "could not read {from}");
+        for (name, text) in files {
+            std::fs::write(dir.path().join(name), text)?;
+            ensure!(git(&["add", name]).status()?.success(), "git add {name}");
+        }
+        if git(&["diff", "--cached", "--quiet"]).status()?.success() {
+            return Ok(true);
+        }
+        let Some(message) = message else {
+            return Ok(false);
+        };
+        let name = format!("user.name={}", self.git_config("user.name")?);
+        let email = format!("user.email={}", self.git_config("user.email")?);
+        let commit = [
+            "-c", &name, "-c", &email, "commit", "--quiet", "-m", message,
+        ];
+        ensure!(git(&commit).status()?.success(), "git commit");
+        let to = format!("ssh://aur@aur.archlinux.org/{AUR}.git");
+        ensure!(
+            git(&["push", "--quiet", &to, "HEAD:master"])
+                .status()?
+                .success(),
+            "The AUR didn't take it. It needs the SSH key of this computer in your account \
+             there. Everything else is done: run the same line again when it has it"
+        );
+        Ok(true)
     }
 
     fn has_key(&self) -> bool {
