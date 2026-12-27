@@ -4,32 +4,21 @@
 //! No system lets another app read a selection directly, so it is copied, converted and
 //! pasted over itself, and what was on the clipboard is put back.
 
-use std::time::Duration;
+use gpui::{App, AsyncApp};
 
-use gpui::{App, AsyncApp, Global};
-
-use crate::{clipboard_watch, native};
-
-/// Set while one is under way: the hotkey pressed again waits for nothing new.
-struct Busy;
-impl Global for Busy {}
+use crate::{native, selection};
 
 /// Fix the selection in the app in front (Lamhix has just hidden, or was never shown).
 pub fn run(cx: &mut App) {
-    if cx.has_global::<Busy>() {
+    if !selection::begin(cx) {
         return;
     }
-    cx.set_global(Busy);
-    clipboard_watch::pause(cx);
     cx.spawn(async move |cx| {
         if let Err(problem) = fix_selection(cx).await {
             log::info!("fix layout: {problem}");
             native::notify("Nothing to fix".into(), problem.into());
         }
-        cx.update(|cx| {
-            cx.remove_global::<Busy>();
-            clipboard_watch::resume(cx);
-        });
+        cx.update(selection::end);
     })
     .detach();
 }
@@ -41,7 +30,7 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
     }
     let token = native::clipboard_token();
     let before = cx.update(native::save_clipboard);
-    let copied = copy_selection(cx).await;
+    let copied = selection::copy(cx).await;
     let installed = cx
         .background_executor()
         .spawn(async { native::keyboards_installed() })
@@ -56,45 +45,10 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
         cx.update(|cx| native::copy_text(fixed.clone(), cx));
         native::paste_keystroke();
         // The app reads the clipboard when it gets to the key press.
-        pause(cx, 300).await;
+        selection::pause(cx, 300).await;
     }
     if token.is_none() || native::clipboard_token() != token {
         cx.update(|cx| native::restore_clipboard(before, cx));
     }
     result.map(drop)
-}
-
-/// Copy what is selected and read it; `None` when nothing is.
-async fn copy_selection(cx: &mut AsyncApp) -> Option<String> {
-    // X11 and Wayland keep the selection where it can be read without copying.
-    if cfg!(all(unix, not(target_os = "macos"))) {
-        return cx
-            .background_executor()
-            .spawn(async { native::primary_selection() })
-            .await;
-    }
-    let token = native::clipboard_token();
-    native::copy_keystroke();
-    for _ in 0..60 {
-        pause(cx, 10).await;
-        if native::clipboard_token() == token {
-            continue;
-        }
-        // The app may still be writing it: try again a few times.
-        for _ in 0..10 {
-            let text = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
-            if let Some(text) = text.filter(|text| !text.is_empty()) {
-                return Some(text);
-            }
-            pause(cx, 20).await;
-        }
-        break;
-    }
-    None
-}
-
-async fn pause(cx: &AsyncApp, millis: u64) {
-    cx.background_executor()
-        .timer(Duration::from_millis(millis))
-        .await;
 }

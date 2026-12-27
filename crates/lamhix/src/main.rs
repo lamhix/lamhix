@@ -60,6 +60,7 @@ mod rates;
 mod screen_text;
 mod script_runner;
 mod secrets;
+mod selection;
 mod settings_view;
 mod store_list;
 mod sync;
