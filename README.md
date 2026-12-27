@@ -81,7 +81,7 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 - **macOS:** open the `.dmg` and drag Lamhix to Applications, or use Homebrew:
 
   ```sh
-  brew install --cask lamhix/tap/lamhix
+  brew install lamhix/tap/lamhix
   ```
 
   It isn't notarized yet, so the first time macOS refuses to open it: go to System Settings > Privacy & Security and
