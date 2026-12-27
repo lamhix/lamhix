@@ -13,6 +13,7 @@ on:
       - "!packaging/**"
       - "!.github/ISSUE_TEMPLATE/**"
       - "!.github/pull_request_template.md"
+      - "!.github/workflows/packages.yml"
       - "packaging/linux/get.sh"
   pull_request:
     paths: *code

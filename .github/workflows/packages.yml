@@ -1,0 +1,62 @@
+# Installs the released Lamhix the way package managers do, from the files in packaging.
+# After packaging/set-release.sh has put a new release into them.
+name: Packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/winget/**"
+      - "packaging/homebrew/**"
+      - ".github/workflows/packages.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The one on the runner is too old for the newest form of the files.
+      - name: Newest winget
+        shell: pwsh
+        run: |
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
+      - name: Check, install and remove
+        shell: pwsh
+        run: |
+          $agree = "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+          function Must($what) { if ($LASTEXITCODE) { throw "$what ended with $LASTEXITCODE" } }
+          winget validate --manifest packaging\winget --disable-interactivity; Must "validate"
+          winget settings --enable LocalManifestFiles; Must "settings"
+          winget install --manifest packaging\winget --silent @agree; Must "install"
+          $program = "$env:LOCALAPPDATA\Programs\Lamhix\lamhix.exe"
+          if (-not (Test-Path $program)) { throw "$program is not there" }
+          $list = winget list --name Lamhix @("--accept-source-agreements", "--disable-interactivity") | Out-String; $list
+          $version = (Select-String packaging\winget\Lamhix.Lamhix.yaml -Pattern "^PackageVersion: (.+)").Matches[0].Groups[1].Value.Trim()
+          if (-not $list.Contains($version)) { throw "winget doesn't list Lamhix $version" }
+          winget uninstall --manifest packaging\winget --silent --disable-interactivity; Must "uninstall"
+          for ($try = 0; (Test-Path $program) -and $try -lt 30; $try++) { Start-Sleep 1 }
+          if (Test-Path $program) { throw "$program is still there" }
+
+  homebrew:
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check, install and remove
+        run: |
+          brew tap-new --no-git lamhix/tap
+          mkdir -p "$(brew --repository lamhix/tap)/Casks"
+          cp packaging/homebrew/Casks/lamhix.rb "$(brew --repository lamhix/tap)/Casks/"
+          brew style --cask lamhix/tap/lamhix
+          brew install --cask lamhix/tap/lamhix
+          codesign --verify --deep --strict /Applications/Lamhix.app
+          version=$(sed -n 's/^  version "\(.*\)"/\1/p' packaging/homebrew/Casks/lamhix.rb)
+          test "$(defaults read /Applications/Lamhix.app/Contents/Info CFBundleShortVersionString)" = "$version"
+          brew uninstall --cask lamhix/tap/lamhix
+          test ! -e /Applications/Lamhix.app
