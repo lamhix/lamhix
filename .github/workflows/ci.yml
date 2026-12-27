@@ -1,9 +1,21 @@
 name: CI
 
+# Not for what no build or test reads. The last one that fits a file counts, and the tests
+# read get.sh.
 on:
   push:
     branches: [main]
+    paths: &code
+      - "**"
+      - "!*.md"
+      - "!docs/**"
+      - "!scripts/**"
+      - "!packaging/**"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "!.github/pull_request_template.md"
+      - "packaging/linux/get.sh"
   pull_request:
+    paths: *code
 
 permissions:
   contents: read
