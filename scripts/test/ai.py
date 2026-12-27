@@ -1,13 +1,15 @@
 """A stand-in for the AIs that Lamhix can ask, so the checks need no account and no network.
 
     python ai.py serve PORT LOG   answers as Ollama does, on this computer only
-    python ai.py claude LOG       answers as the program of Claude Code does
+    python ai.py claude LOG       answers as the program of Claude Code does; it is signed out
+                                  while there is a file LOG.signed-out
 
 LOG gets a line of JSON for each question. A text with "teh" in it comes back with "the".
 """
 
 import http.server
 import json
+import os
 import sys
 import time
 
@@ -73,7 +75,20 @@ class Ollama(http.server.BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+def account(log, wish):
+    out = log + ".signed-out"
+    if wish == "login":
+        print("Opening browser to sign in...", flush=True)
+        time.sleep(2)
+        os.remove(out)
+    signed_in = not os.path.exists(out)
+    print(json.dumps({"loggedIn": signed_in, "email": "sam@example.com" if signed_in else None}))
+    sys.exit(0 if signed_in else 1)
+
+
 def claude(log):
+    if sys.argv[3:4] == ["auth"]:
+        account(log, sys.argv[4])
     turns = [{"role": "user", "content": sys.stdin.buffer.read().decode("utf-8")}]
     note(log, turns, " ".join(sys.argv[3:]))
 

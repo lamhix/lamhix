@@ -109,6 +109,36 @@ else
     else result FAIL "replace it" "the file says: $(head -c 80 "$text"); $(grep "could not paste\|replaced" "$log" | tail -1)"; fi
 fi
 
+# Where Claude Code is missing, Lamhix installs it and lets it sign in. The installer is
+# made up: curl gives it for claude.ai, and works as ever for the rest.
+mv "$bin/claude" "$bin/claude.kept"; hash -r
+if [ -n "$(command -v claude)" ] || ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" \
+    "$HOME/.bun/bin/claude" /opt/homebrew/bin/claude /usr/local/bin/claude /usr/bin/claude >/dev/null 2>&1; then
+    result SKIP "install Claude Code" "it is on this computer"
+    mv "$bin/claude.kept" "$bin/claude"
+else
+    cat >"$bin/installer" <<EOF
+sleep 3; touch "$asked.signed-out"; mv "$bin/claude.kept" "$bin/claude"
+EOF
+    cat >"$bin/curl" <<EOF
+#!/bin/sh
+case "\$*" in
+    *claude.ai/install.sh*) cat "$bin/installer" ;;
+    *) exec "$(command -v curl || echo false)" "\$@" ;;
+esac
+EOF
+    chmod +x "$bin/curl"
+    answers_with claude-code
+    "$exe" search "lamhix settings"; sleep 1; press Return; sleep 1; press Tab Tab Tab Tab Tab; sleep 1; press Down Down; sleep 0.3; capture "$out/ai-install.png" "$log"
+    press Return; sleep 1; capture "$out/ai-installing.png" "$log"; sleep 5; capture "$out/ai-installed.png" "$log"
+    grep -q "Claude Code is installed" "$log" && result OK "install Claude Code" "from Settings, with its installer" \
+        || result FAIL "install Claude Code" "$(grep "Claude Code" "$log" | tail -1)"
+    press Return; sleep 1; capture "$out/ai-signing-in.png" "$log"; sleep 4; capture "$out/ai-signed-in.png" "$log"
+    grep -q "signed in to Claude Code" "$log" && [ ! -e "$asked.signed-out" ] && result OK "sign in to it" "with its own sign-in" \
+        || result FAIL "sign in to it" "$(grep "Claude Code" "$log" | tail -1)"
+    rm -f "$bin/curl" "$bin/installer" "$asked.signed-out"
+fi
+
 before=$(answered)
 answers_with claude-code
 "$exe" search "ai why is the sky blue"; sleep 1; press Return

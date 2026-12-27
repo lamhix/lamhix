@@ -96,6 +96,16 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
 }
 Stop-Process -Id $form.Id -ErrorAction SilentlyContinue
 
+# Signed out, Settings lets it sign in, with its own sign-in.
+[IO.File]::WriteAllText("$asked.signed-out", "")
+Set-Answers "claude-code"
+Send-Lamhix $Exe "lamhix settings" "{ENTER}"; Start-Sleep -Seconds 1
+Send-LamhixKeys "{TAB 5}"; Start-Sleep -Seconds 2
+Send-LamhixKeys "{DOWN 2}"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-signed-out.png"
+Send-LamhixKeys "{ENTER}"; Start-Sleep -Seconds 5; Save-LamhixWindow "$Out\ai-signed-in.png"
+Result "sign in to Claude Code" ((Read-Log).Contains("signed in to Claude Code") -and -not (Test-Path "$asked.signed-out")) "with its own sign-in"
+Remove-Item "$asked.signed-out" -ErrorAction SilentlyContinue
+
 $before = Count-Answers
 Set-Answers "claude-code"
 Send-Lamhix $Exe "ai why is the sky blue" "{ENTER}"
