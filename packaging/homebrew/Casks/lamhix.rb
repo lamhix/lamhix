@@ -6,7 +6,7 @@
 # nothing installs before that.
 cask "lamhix" do
   version "0.2.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "550b972d20754b46bc66686f2790bb6f15b77197ba14fff951f9c5507f26ad41"
 
   url "https://github.com/lamhix/lamhix/releases/download/v#{version}/lamhix-#{version}-macos-universal.dmg"
   name "Lamhix"
