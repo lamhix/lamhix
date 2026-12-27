@@ -13,7 +13,7 @@ workspaces and your own commands, in one box. Native on Linux, macOS and Windows
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
 ![Linux, macOS, Windows](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-444)
 
-[Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
+[Watch the demo](https://youtu.be/_pRmqv6nKw4) · [Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
 
 <img src="docs/screenshots/emoji.png" width="640" alt="Lamhix searching for heart emoji">
 
