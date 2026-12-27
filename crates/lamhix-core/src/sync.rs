@@ -531,7 +531,8 @@ fn join(
     known.here = here.cloned();
     match (here, &known.newest.value) {
         (Some(here), old) => {
-            known.shared &= Some(here) == old.as_ref();
+            // One that was removed elsewhere meanwhile stays: turning this on removes nothing.
+            known.shared = false;
             let value = match (here, old) {
                 (Value::Text(new), Some(Value::Text(old))) if name == PINNED => {
                     Value::Text(with_those_elsewhere(new, old, computer))
@@ -1164,6 +1165,17 @@ mod tests {
         for pc in [&a, &b] {
             assert_eq!(pc.get("snippets", "x").unwrap(), "X");
             assert_eq!(pc.read("scripts/a.sh").unwrap(), "echo");
+        }
+        // Off on one, removed on the other meanwhile, on again: turning it on removes nothing.
+        let parts = std::mem::take(&mut b.parts);
+        b.turn(None, T + 3200);
+        a.change(|doc| preferences::remove_entry(doc, "snippets", "x"));
+        meet(&mut a, &mut b, T + 3400);
+        assert_eq!(b.get("snippets", "x").unwrap(), "X");
+        b.parts = parts;
+        meet(&mut a, &mut b, T + 3600);
+        for pc in [&a, &b] {
+            assert_eq!(pc.get("snippets", "x").unwrap(), "X");
         }
         // The folder alone.
         std::fs::remove_dir_all(b.dir.path().join("scripts")).unwrap();

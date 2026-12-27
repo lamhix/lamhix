@@ -323,8 +323,8 @@ hotkeys differ. Do it first on the computer that is set up as you like it, then 
 From then on a change on one is made on the others; one that is off catches up when both are
 on again.
 
-- What only one of them had goes to all. Of what they had differently, that of the computer
-  where you chose it first counts.
+- Choosing something removes nothing: what only one of them had goes to all. Of what they had
+  differently, that of the computer where you chose it first counts.
 - After that the newest change counts, removing something too. What is replaced or removed is
   kept in the `backups` folder beside `settings.toml`.
 - A hotkey or a pin for an app that isn't on a computer waits there until it is.
