@@ -13,9 +13,11 @@ workspaces and your own commands, in one box. Native on Linux, macOS and Windows
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-6b7a3a)](LICENSE)
 ![Linux, macOS, Windows](https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-native-444)
 
-[Watch the demo](https://youtu.be/_pRmqv6nKw4) · [Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
+[Install](#install) · [What you can type](#what-you-can-type) · [Extensions](https://github.com/lamhix/extensions) · [Languages](docs/languages.md) · [Linux](docs/linux.md) · [Building from source](#building-from-source)
 
-<img src="docs/screenshots/emoji.png" width="640" alt="Lamhix searching for heart emoji">
+<a href="https://youtu.be/_pRmqv6nKw4"><img src="docs/screenshots/demo.jpg" width="640" alt="Play the demo: the weather in Lisbon in Lamhix, beside the icons of nine extensions"></a>
+
+[Watch the demo](https://youtu.be/_pRmqv6nKw4), two minutes, or [the short film](https://youtu.be/I8GIyTdjPMQ), 38 seconds
 
 </div>
 
