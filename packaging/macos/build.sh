@@ -53,11 +53,15 @@ $install && certificates+=("Lamhix Local Signing")
 signed=false
 for certificate in "${certificates[@]}"; do
   security find-certificate -c "$certificate" >/dev/null 2>&1 || continue
-  if codesign --force --deep --sign "$certificate" "$app"; then
-    signed=true
-    break
+  # Never with the next one instead: to macOS that is another app, and it would ask again
+  # for everything.
+  if ! codesign --force --deep --sign "$certificate" "$app"; then
+    echo "Could not sign with \"$certificate\", so nothing was installed or packed. If macOS asked" >&2
+    echo "whether codesign may use the key, run this again and choose Always Allow." >&2
+    exit 1
   fi
-  echo "Could not sign with \"$certificate\"."
+  signed=true
+  break
 done
 $signed || codesign --force --deep --sign - "$app"
 # macOS knows the releases by the fingerprint of their certificate.
