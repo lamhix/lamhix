@@ -1,0 +1,17 @@
+# The page of Lamhix on crates.io, which says where the program is. The program itself can't
+# be there: it takes GPUI from its repository, and crates.io allows only what it has itself.
+#
+#   cargo publish --manifest-path packaging/crates-io/Cargo.toml
+[package]
+name = "lamhix"
+version = "0.0.1"
+edition = "2024"
+description = "Lamhix is a keyboard launcher for Linux, macOS and Windows. Get it at lamhix.com: it is a program, not a library."
+license = "GPL-3.0-or-later"
+homepage = "https://lamhix.com"
+repository = "https://github.com/lamhix/lamhix"
+readme = "README.md"
+keywords = ["launcher", "gpui", "productivity", "clipboard", "desktop"]
+
+# Not a part of the workspace above.
+[workspace]
