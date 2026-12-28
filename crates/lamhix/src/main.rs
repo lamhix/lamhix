@@ -6,6 +6,7 @@
 //! - `lamhix --hidden`: start without showing the window (for autostart).
 //! - `lamhix toggle | show | hide`: control the running one, from a key of the desktop.
 //! - `lamhix search <text>`: show it with `<text>` already typed.
+//! - `lamhix convert <files> to <kind>`: turn files into another kind, without the window.
 //! - `lamhix update`: install the latest release (through the running copy if there is one).
 //! - `lamhix autostart [on|off]`: start at login, or check whether it does.
 //! - `lamhix --version`: print the version.
@@ -24,6 +25,7 @@ mod chat;
 mod clip_images;
 mod clipboard_watch;
 mod config;
+mod convert;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod desktop_ipc;
 #[cfg(target_os = "linux")]
@@ -108,6 +110,12 @@ fn main() {
         let dir = args.next().unwrap_or_default();
         std::process::exit(lamhix_js::run(std::path::Path::new(&dir)));
     }
+    // Nor this: a copy that turns one file into another kind.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == convert::work::ONE) {
+        let job = args.next().unwrap_or_default();
+        std::process::exit(convert::work::one(std::path::Path::new(&job)));
+    }
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!("lamhix {}", updater::VERSION);
         return;
@@ -143,6 +151,9 @@ fn main() {
     }
     if args.first().map(String::as_str) == Some("autostart") {
         std::process::exit(autostart_command(args.get(1).map(String::as_str)));
+    }
+    if args.first().map(String::as_str) == Some("convert") {
+        std::process::exit(convert::command_line(&args[1..]));
     }
     // What uninstalling does last.
     #[cfg(target_os = "linux")]

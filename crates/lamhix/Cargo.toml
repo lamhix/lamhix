@@ -18,11 +18,18 @@ async-channel.workspace = true
 unicode-segmentation.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+# Finds the few colours that fit a picture best.
+color_quant = "1.1"
 image.workspace = true
 log.workspace = true
+# The PNGs of few colours.
+png = "0.18"
 raw-window-handle = "0.6"
+# Reads drawings (SVG); GPUI has it too.
+resvg = "0.51"
 serde_json.workspace = true
 interprocess = "2"
+jpeg-encoder = "0.7"
 ureq = "3.6.0"
 
 # macOS posts notifications through osascript instead (native::notify says why).
