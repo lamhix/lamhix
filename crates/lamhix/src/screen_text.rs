@@ -1,5 +1,7 @@
-//! "Copy Text From Screen": drag over any part of the screen, and the text in it is on the
-//! clipboard. For error messages, videos, pictures and apps that don't let you select.
+//! Picking a part of the screen, for the text in it or to ask the AI about it.
+//!
+//! "Copy Text From Screen" is for error messages, videos, pictures and apps that don't let
+//! you select: the text is on the clipboard once you let go.
 //!
 //! On Windows each display is covered by a still picture of itself to drag on; macOS has
 //! its own way to pick a part of the screen, the one its screenshots use. Linux is in
@@ -8,6 +10,38 @@
 use gpui::App;
 
 use crate::native;
+
+/// What a part of the screen is picked for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum For {
+    Text,
+    Ai,
+}
+
+/// The picked part goes with a question, which is typed next.
+fn ask(kept: anyhow::Result<std::path::PathBuf>, cx: &mut App) {
+    match kept {
+        Ok(picture) => {
+            log::info!("a part of the screen to ask about");
+            let chat = crate::chat::with_files(vec![picture], cx);
+            crate::launcher::show_chat(chat, cx);
+        }
+        Err(err) => {
+            log::error!("could not take a picture of the screen: {err:#}");
+            native::notify("Could not see the screen".into(), format!("{err:#}"));
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keep(picture: image::RgbaImage) -> anyhow::Result<std::path::PathBuf> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    // Without the transparency: a screen has none, and some capture it as nothing at all.
+    image::DynamicImage::from(picture)
+        .to_rgb8()
+        .write_to(&mut png, image::ImageFormat::Png)?;
+    crate::ai::attach::keep(png.get_ref(), "Screen")
+}
 
 /// What was read, or why nothing was.
 fn finish(read: anyhow::Result<String>, cx: &mut App) {
@@ -40,7 +74,7 @@ fn finish(read: anyhow::Result<String>, cx: &mut App) {
 pub use overlay::run;
 
 #[cfg(target_os = "macos")]
-pub fn run(cx: &mut App) {
+pub fn run(purpose: For, cx: &mut App) {
     use gpui::AppContext as _;
 
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -60,7 +94,7 @@ pub fn run(cx: &mut App) {
         );
         return;
     }
-    let read = cx.background_spawn(async {
+    let read = cx.background_spawn(async move {
         let path = std::env::temp_dir().join(format!("lamhix-text-{}.png", std::process::id()));
         std::process::Command::new("/usr/sbin/screencapture")
             .args(["-i", "-x", "-o"])
@@ -70,28 +104,54 @@ pub fn run(cx: &mut App) {
         if !path.exists() {
             return Ok(None);
         }
-        let text = crate::ocr::read_file(&path);
+        let picked = match purpose {
+            For::Text => crate::ocr::read_file(&path).map(Picked::Text),
+            For::Ai => std::fs::read(&path)
+                .map_err(Into::into)
+                .and_then(|png| crate::ai::attach::keep(&png, "Screen"))
+                .map(Picked::Picture),
+        };
         let _ = std::fs::remove_file(&path);
-        text.map(Some)
+        picked.map(Some)
     });
+    done(read, purpose, cx);
+}
+
+#[cfg(not(target_os = "windows"))]
+enum Picked {
+    Text(String),
+    Picture(std::path::PathBuf),
+}
+
+/// Go on with what was picked, unless the user changed their mind.
+#[cfg(not(target_os = "windows"))]
+fn done(picked: gpui::Task<anyhow::Result<Option<Picked>>>, purpose: For, cx: &mut App) {
     cx.spawn(async move |cx| {
-        if let Some(read) = read.await.transpose() {
-            cx.update(|cx| finish(read, cx));
-        }
+        let picked = picked.await;
+        cx.update(|cx| match picked {
+            Ok(None) => {}
+            Ok(Some(Picked::Text(text))) => finish(Ok(text), cx),
+            Ok(Some(Picked::Picture(path))) => ask(Ok(path), cx),
+            Err(err) if purpose == For::Ai => ask(Err(err), cx),
+            Err(err) => finish(Err(err), cx),
+        });
     })
     .detach();
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn run(cx: &mut App) {
+pub fn run(purpose: For, cx: &mut App) {
     use gpui::AppContext as _;
-    let read = cx.background_spawn(async { crate::linux_screen::read() });
-    cx.spawn(async move |cx| {
-        if let Some(read) = read.await.transpose() {
-            cx.update(|cx| finish(read, cx));
-        }
-    })
-    .detach();
+    let read = cx.background_spawn(async move {
+        Ok(match purpose {
+            For::Text => crate::linux_screen::read()?.map(Picked::Text),
+            For::Ai => match crate::linux_screen::pick()? {
+                Some(picture) => Some(Picked::Picture(keep(picture)?)),
+                None => None,
+            },
+        })
+    });
+    done(read, purpose, cx);
 }
 
 #[cfg(target_os = "windows")]
@@ -106,6 +166,7 @@ mod overlay {
         point, prelude::*, px, rgb, rgba,
     };
 
+    use super::For;
     use crate::{launcher, native, theme};
 
     /// Smaller than this is a click, not a drag.
@@ -117,7 +178,7 @@ mod overlay {
     struct Covers(Vec<AnyWindowHandle>);
     impl Global for Covers {}
 
-    pub fn run(cx: &mut App) {
+    pub fn run(purpose: For, cx: &mut App) {
         if !cx.default_global::<Covers>().0.is_empty() {
             close(cx);
             return;
@@ -146,7 +207,7 @@ mod overlay {
             };
             let main = under_pointer == Some(id);
             let opening = cx.open_window(options, move |window, cx| {
-                cx.new(|cx| Cover::new(picture, main, window, cx))
+                cx.new(|cx| Cover::new(picture, purpose, main, window, cx))
             });
             cx.spawn(async move |cx| match opening.await {
                 Ok(handle) => cx.update(|cx| cx.default_global::<Covers>().0.push(handle.into())),
@@ -175,6 +236,7 @@ mod overlay {
     /// A display's picture, darker except for the part being picked.
     struct Cover {
         picture: native::Picture,
+        purpose: For,
         shown: Arc<RenderImage>,
         /// Where the drag started and is now.
         drag: Option<(Point<Pixels>, Point<Pixels>)>,
@@ -187,6 +249,7 @@ mod overlay {
     impl Cover {
         fn new(
             picture: native::Picture,
+            purpose: For,
             main: bool,
             window: &mut Window,
             cx: &mut Context<Self>,
@@ -221,6 +284,7 @@ mod overlay {
             Self {
                 shown: Arc::new(RenderImage::from_frames(frame.ok())),
                 picture,
+                purpose,
                 drag: None,
                 main,
                 focus,
@@ -251,6 +315,16 @@ mod overlay {
                 at(picked.size.width),
                 at(picked.size.height),
             );
+            if self.purpose == For::Ai {
+                let kept = cx.background_spawn(async move { super::keep(part.into_image()?) });
+                cx.spawn(async move |_, cx| {
+                    cx.update(close);
+                    let kept = kept.await;
+                    cx.update(|cx| super::ask(kept, cx));
+                })
+                .detach();
+                return;
+            }
             let read = cx.background_spawn(async move {
                 crate::ocr::read(&part.pixels, part.width, part.height, scale)
             });
@@ -345,7 +419,12 @@ mod overlay {
                                     .bg(rgb(t.panel_solid))
                                     .text_color(rgb(t.text))
                                     .text_sm()
-                                    .child("Drag over the text to copy it. Esc cancels."),
+                                    .child(match self.purpose {
+                                        For::Text => "Drag over the text to copy it. Esc cancels.",
+                                        For::Ai => {
+                                            "Drag over what you want to ask about. Esc cancels."
+                                        }
+                                    }),
                             ),
                     )
                 })

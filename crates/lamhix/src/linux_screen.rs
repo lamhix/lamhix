@@ -30,17 +30,21 @@ const ESCAPE: u32 = 0xff1b;
 pub fn read() -> anyhow::Result<Option<String>> {
     // Before they drag for nothing.
     let languages = languages()?;
-    let picture = if !crate::native::on_wayland() {
-        drag_on_x11()?
+    match pick()? {
+        Some(picture) => recognize(&picture, &languages).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Have the user pick a part of the screen: a picture of it.
+pub fn pick() -> anyhow::Result<Option<RgbaImage>> {
+    if !crate::native::on_wayland() {
+        drag_on_x11()
     } else if installed("slurp") && installed("grim") {
-        slurp()?
+        slurp()
     } else {
-        dialog()?
-    };
-    let Some(picture) = picture else {
-        return Ok(None);
-    };
-    recognize(&picture, &languages).map(Some)
+        dialog()
+    }
 }
 
 fn installed(program: &str) -> bool {

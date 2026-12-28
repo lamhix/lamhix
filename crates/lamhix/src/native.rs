@@ -751,6 +751,16 @@ pub struct Picture {
 
 #[cfg(target_os = "windows")]
 impl Picture {
+    pub fn into_image(self) -> anyhow::Result<image::RgbaImage> {
+        let mut pixels = self.pixels;
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        image::RgbaImage::from_raw(self.width, self.height, pixels)
+            .ok_or_else(|| anyhow::anyhow!("no picture"))
+    }
+
     /// A part of it, cut to what there is.
     pub fn part(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
         let (left, top) = (left.min(self.width), top.min(self.height));
