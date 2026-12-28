@@ -4,6 +4,7 @@
 
 pub mod ffmpeg;
 pub mod pictures;
+pub mod print;
 pub mod sheets;
 pub mod work;
 

@@ -98,6 +98,7 @@ foreach ($case in @(
     @("people.csv", "to json", "people.json", "[", 0),
     @("talk.srt", "to vtt", "talk.vtt", "WEBVTT", 0),
     @("letter.docx", "to text", "letter.txt", "Dear Sara,", 0),
+    @("letter.docx", "to pdf", "letter.pdf", "%PDF", 0),
     @("photo.pdf", "to png", "photo 2.png", "PNG", 1)
 )) {
     $told = Convert-Files (@("$files\$($case[0])") + $case[1].Split(" "))
@@ -113,6 +114,9 @@ Result "one PDF of two" ($code -eq 0 -and $told -match "\.pdf \(") ($told -repla
 $told = Convert-Files "$files\photo merged.pdf", "to", "jpg"
 $pages = (Get-ChildItem "$files\photo merged" -ErrorAction SilentlyContinue).Name -join ", "
 Result "a picture of each page" ($code -eq 0 -and $pages -eq "Page 1.jpg, Page 2.jpg") $pages
+Copy-Item "$files\letter.pdf" "$files\again.pdf"
+$told = Convert-Files "$files\again.pdf", "to", "text"
+Result "the letter is in it" ($code -eq 0 -and (Get-Content -Raw "$files\again.txt") -match "Dear Sara") ""
 Result "the original stays" ((Get-FileHash "$files\photo.png").Hash -eq $before) ""
 if ($NoScreen) { if ($script:fails) { exit 1 }; "All passed"; exit 0 }
 

@@ -11,9 +11,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use lamhix_core::convert::{self, Job, Kind, Target, documents, ffmpeg, pdf, subtitles, tables};
+use lamhix_core::convert::{
+    self, Job, Kind, Target, documents, ffmpeg, page, pdf, subtitles, tables,
+};
 
-use super::{pictures, sheets};
+use super::{pictures, print, sheets};
 
 /// The first argument of the copy of Lamhix that converts.
 pub const ONE: &str = "convert-one";
@@ -45,25 +47,34 @@ impl Stop {
         &self,
         command: Command,
         longest: Duration,
-        said: impl FnMut(&str),
+        is_done: impl Fn() -> bool + Send,
     ) -> Result<(), String> {
         let (over, waits) = std::sync::mpsc::channel::<()>();
         let started = Mutex::new(None);
         std::thread::scope(|scope| {
             let started = &started;
             scope.spawn(move || {
-                let late = waits.recv_timeout(longest);
-                if late != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                    return;
+                let since = std::time::Instant::now();
+                loop {
+                    let late = waits.recv_timeout(Duration::from_millis(250));
+                    if late != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                        return;
+                    }
+                    if is_done() {
+                        break;
+                    }
+                    if since.elapsed() > longest {
+                        log::warn!("it takes too long and is stopped");
+                        break;
+                    }
                 }
                 let mut running = self.running.lock().unwrap();
                 let id = *started.lock().unwrap();
                 if let Some(child) = running.iter_mut().find(|child| Some(child.id()) == id) {
-                    log::warn!("it takes too long and is stopped");
                     let _ = child.kill();
                 }
             });
-            let done = self.run_known(command, said, |id| *started.lock().unwrap() = Some(id));
+            let done = self.run_known(command, |_| {}, |id| *started.lock().unwrap() = Some(id));
             drop(over);
             done
         })
@@ -269,6 +280,17 @@ fn make(
         copy: copy.into(),
     };
     let source = &job.sources[0];
+    if convert::kind(source) == Some(Kind::Document) && job.wish.target == Target::Pdf {
+        let folder = unfinished(&std::env::temp_dir().join("print"), "");
+        steps.push(folder.clone());
+        return print::to_pdf(source, copy, stop, &folder, |page| {
+            let job = Job {
+                copy: page.into(),
+                ..job.clone()
+            };
+            itself(&job, stop, &mut |_| {})
+        });
+    }
     let in_steps = job.wish.target.joins(source) || job.wish.target == Target::Ico;
     if !in_steps && convert::needs_ffmpeg(&job.sources[0], job.wish) {
         return with_ffmpeg(job, program.ok_or(NO_PROGRAM)?, stop, copy, told);
@@ -354,7 +376,7 @@ pub fn first_page(source: &Path, size: (u32, u32)) -> Option<Note> {
     let mut command = in_background(&std::env::current_exe().ok()?);
     command.arg(LOOK).arg(source).arg(&picture.0);
     command.args([size.0.to_string(), size.1.to_string()]);
-    let drawn = Stop::default().run_for(command, Duration::from_secs(10), |_| {});
+    let drawn = Stop::default().run_for(command, Duration::from_secs(10), || false);
     drawn.is_ok().then_some(picture)
 }
 
@@ -428,6 +450,10 @@ fn convert_here(job: &Job) -> Result<(), String> {
                 std::fs::write(job.copy.join(name + ".csv"), text).map_err(failed)?;
             }
             Ok(())
+        }
+        // It is printed from this.
+        (Some(Kind::Document), Target::Pdf) => {
+            write(page::page(&read(source)?, &convert::ending(source))?.as_bytes())
         }
         (Some(Kind::Document), _) => {
             let text = documents::text(&read(source)?, &convert::ending(source))?;

@@ -7,6 +7,9 @@ pub mod details;
 pub mod documents;
 pub mod fetch;
 pub mod ffmpeg;
+mod markup;
+mod opendocument;
+pub mod page;
 pub mod pdf;
 mod reading;
 pub mod subtitles;
@@ -234,7 +237,7 @@ pub fn targets(path: &Path) -> Vec<Target> {
         Some(Kind::Sound) => &[Mp3, M4a, Wav, Flac, Ogg, Opus, Smaller],
         Some(Kind::Subtitles) => &[Srt, Vtt, Txt],
         Some(Kind::Table) => &[Csv, Json],
-        Some(Kind::Document) => &[Txt],
+        Some(Kind::Document) => &[Pdf, Txt],
         Some(Kind::Pdf) => &[Jpg, Png, Txt, Merged, Pages],
         None => &[],
     };
@@ -334,7 +337,7 @@ pub fn parse(text: &str) -> Option<Wish> {
         "split pdf" | "تقسيم pdf" => return plain(Target::Pages),
         "extract audio" | "extract sound" => return plain(Target::Mp3),
         "extract text" => return plain(Target::Txt),
-        "images to pdf" | "photos to pdf" | "pictures to pdf" => {
+        "images to pdf" | "photos to pdf" | "pictures to pdf" | "word to pdf" => {
             return plain(Target::Pdf);
         }
         "pdf to images" | "pdf to photos" | "pdf to pictures" => return plain(Target::Jpg),
@@ -687,6 +690,7 @@ mod tests {
             ("under 8", wish(Target::Smaller, Some(8_000_000))),
             ("merge pdfs", wish(Target::Merged, None)),
             ("split pdf", wish(Target::Pages, None)),
+            ("word to pdf", wish(Target::Pdf, None)),
             ("pdf to jpg", wish(Target::Jpg, None)),
             ("remove location", wish(Target::NoDetails, None)),
             ("حول الى pdf", wish(Target::Pdf, None)),
@@ -771,6 +775,7 @@ mod tests {
         assert!(!of(&["a.png", "b.mp4"]).contains(&Target::Webp));
         assert!(!of(&["a.pdf"]).contains(&Target::Merged));
         assert!(of(&["a.pdf"]).contains(&Target::Jpg));
+        assert!(of(&["a.docx", "b.docx"]).contains(&Target::Pdf));
         assert!(!of(&["a.docx", "b.png"]).contains(&Target::Pdf));
         assert!(of(&["a.pdf", "b.pdf"]).contains(&Target::Merged));
         assert_eq!(of(&["a.xlsx"]), [Target::Csv, Target::Json]);

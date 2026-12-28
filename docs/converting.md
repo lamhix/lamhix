@@ -19,7 +19,7 @@ opens the window to choose what they become: with the arrow keys, by a click, or
 | Sound: MP3, WAV, M4A, FLAC, OGG, Opus and more | MP3, M4A, WAV, FLAC, OGG, Opus |
 | Subtitles: SRT, VTT | SRT, VTT, text |
 | Tables: Excel, OpenDocument, CSV, JSON | CSV, JSON. A workbook with several sheets becomes a folder of CSV files |
-| Documents: Word, OpenDocument | Only their text |
+| Documents: Word, OpenDocument | PDF, or only their text |
 | PDF | JPG or PNG, a picture of each page. Only the text. One of several, or one for each page |
 
 Several files at once become the same kind; each has its own progress.
@@ -33,11 +33,19 @@ Several files at once become the same kind; each has its own progress.
 | `under 10 mb`, `to mp4 under 25 mb` | No larger than that, as good as it can be |
 | `remove location` | The same picture or video, without where and with what it was taken |
 | `extract audio` | The sound of a video |
-| `pdf to jpg` | A picture of each page |
+| `word to pdf`, `pdf to jpg` | A PDF of a document, a picture of each page |
 | `merge pdf`, `split pdf` | One PDF of several, one PDF for each page |
 
 A long conversion goes on when you close Lamhix, and a notification says when it is ready. Open
 Lamhix again to see how far it is, or to stop it.
+
+## Word to PDF
+
+[LibreOffice](https://www.libreoffice.org) makes the PDF if it is on your computer. If not, a
+browser that you have does: Chrome, Chromium, Edge, Brave or Vivaldi. It works in the background
+with nothing of yours, and the document stays on your computer. Letters, lists, tables, pictures
+and what is at the top and bottom of the pages look as they do in Word. Lines may end elsewhere
+where a font is missing, and charts take LibreOffice.
 
 A PDF of one page becomes one picture, one of several pages a folder with `Page 1.jpg`,
 `Page 2.jpg` and so on.

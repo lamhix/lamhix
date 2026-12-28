@@ -41,7 +41,14 @@ with zipfile.ZipFile(folder + "letter.docx", "w") as letter:
 PY
 
 # From a terminal: its words are in $told, its exit code in $code.
-convert() { told=$(RUST_LOG=off "$exe" convert "$@" 2>&1); code=$?; told=${told//"$files/"/}; }
+# All that the log says about it goes to convert-why.txt.
+why="$out/convert-why.txt"; : >"$why"
+convert() {
+    told=$("$exe" convert "$@" 2>"$files/said"); code=$?
+    [ -n "$told" ] || told=$(tail -n 1 "$files/said")
+    cat "$files/said" >>"$why"; rm -f "$files/said"
+    told=${told//"$files/"/}
+}
 bytes() { wc -c <"$1" 2>/dev/null | tr -d ' '; }
 wait_file() { # $1 = the file, $2 = seconds
     local i
@@ -87,6 +94,18 @@ check people.csv "to json" people.json "^\["
 check talk.srt "to vtt" talk.vtt "^WEBVTT"
 check letter.docx "to text" letter.txt "^Dear Sara,"
 check photo.pdf "to png" "photo 2.png" PNG
+# It takes LibreOffice or a browser, and says so where there is none.
+convert "$files/letter.docx" to pdf
+if [ $code = 0 ] && head -c 4 "$files/letter.pdf" | grep -aq "%PDF"; then
+    result OK "letter.docx to pdf" "$told"
+    cp "$files/letter.pdf" "$files/again.pdf"
+    convert "$files/again.pdf" to text; grep -q "Dear Sara" "$files/again.txt" \
+        && result OK "the letter is in it" "" || result FAIL "the letter is in it" "$told"
+elif [[ "$told" == *"takes LibreOffice"* ]]; then
+    result SKIP "letter.docx to pdf" "neither LibreOffice nor a browser is installed"
+else
+    result FAIL "letter.docx to pdf" "$told $(grep -A 3 "not printed\|too long" "$why" | tail -n 4 | tr '\n' ' ')"
+fi
 convert "$files/photo.jpg" to jpg under 60 kb
 [ $code = 0 ] && [ "$(bytes "$files/photo smaller.jpg")" -le 60000 ] && result OK "under a size" "$told" || result FAIL "under a size" "$told"
 convert "$files/short.mov" to mp3

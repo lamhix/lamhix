@@ -17,7 +17,7 @@ release takes them as its notes.
 - **An app that opens after Lamhix has the keyboard, on i3 too.** Also when no other window was open.
 - **Place windows with the mouse.** Hold the keys you choose over a window and move it to a side of the screen, a corner or the top: a shadow shows the place, and the window goes there when you let go. The bottom puts it back. On Linux it needs X11.
 - **More places for windows.** The corners, a reasonable size in the middle, full screen, the display before, the next desktop on Linux, any part of the screen on a grid of squares, and places of your own with a name. All are in Settings › Window Places, with a set of ready hotkeys if you want one, a gap between windows, and the next size when you press a hotkey again.
-- **Convert files.** Select them in your file manager and type `to mp4`: photos, videos, sound, subtitles, Excel tables, Word and PDF, several at once. The copy is beside the original, with how much smaller it is. Say a size, `under 10 mb`, and it stays under it. It also makes a GIF or the sound of a video, one PDF of your pictures, turns the pages of a PDF into pictures, joins and splits PDFs, and takes the location out of photos. No file leaves your computer.
+- **Convert files.** Select them in your file manager and type `to mp4`: photos, videos, sound, subtitles, Excel tables, Word and PDF, several at once. The copy is beside the original, with how much smaller it is. Say a size, `under 10 mb`, and it stays under it. It also makes a GIF or the sound of a video, one PDF of your pictures, turns Word into PDF and the pages of a PDF into pictures, joins and splits PDFs, and takes the location out of photos. No file leaves your computer.
 
 ## 0.2.1
 
