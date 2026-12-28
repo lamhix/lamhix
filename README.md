@@ -131,6 +131,17 @@ update it shows what is new.
 | `uuid`, `password 24`, `ip` | Generate or look up; Enter copies |
 | `b64 …`, `urlencode …`, `json {…}`, `sha256 …`, `case my text`, `count …` | Encode, format, hash, change case, count. Typed alone they use the last copied text |
 
+### Convert files
+
+Select files in your file manager, or copy them. The copy is beside the original, with how much
+smaller it is, and nothing leaves your computer. [More](docs/converting.md).
+
+| Type | Get |
+|---|---|
+| `to jpg`, `to mp4`, `to csv` | Photos, videos, sound, subtitles, Excel tables, Word and PDF as another kind, several at once |
+| `compress`, `under 10 mb`, `to mp4 under 25 mb` | Smaller, or no larger than you say |
+| `extract audio`, `to gif`, `images to pdf`, `merge pdf`, `split pdf`, `remove location` | The sound of a video, a GIF of it, one PDF of pictures, PDFs joined or split, photos without where they were taken |
+
 ### Ask an AI
 
 Choose who answers in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
