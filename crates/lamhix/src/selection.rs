@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{App, AsyncApp, ClipboardEntry, Global};
+use lamhix_core::convert;
 
 use crate::{clipboard_watch, native};
 
@@ -59,6 +60,78 @@ pub async fn read(cx: &mut AsyncApp) -> Option<Selected> {
         Selected::Text(text) => !text.trim().is_empty(),
         Selected::Files(files) => !files.is_empty(),
     })
+}
+
+/// The files selected in the file manager in front, else those that were copied. Neither
+/// changes the clipboard.
+pub async fn files(cx: &mut AsyncApp) -> Vec<PathBuf> {
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    if let Some(Selected::Files(files)) = read(cx).await {
+        return files;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(files) = linux_files(cx).await {
+        return files;
+    }
+    let item = cx.update(|cx| native::read_copied(cx));
+    let entries = item.iter().flat_map(|item| item.entries());
+    let mut files = Vec::new();
+    for entry in entries {
+        match entry {
+            ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().to_vec()),
+            ClipboardEntry::String(text) => files.extend(convert::paths(&text.text)),
+            ClipboardEntry::Image(_) => {}
+        }
+    }
+    // They come as text too on some systems.
+    let mut seen = std::collections::HashSet::new();
+    files.retain(|file| seen.insert(file.clone()));
+    files
+}
+
+/// File managers don't put files where [`native::primary_selection`] is, so they are copied.
+/// The clipboard is asked off the main thread: it may be Lamhix's own.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn linux_files(cx: &mut AsyncApp) -> Option<Vec<PathBuf>> {
+    crate::launcher::keys_released(cx).await;
+    let aside = cx.background_executor().clone();
+    let before = aside.spawn(async { native::copied_files() }).await;
+    let in_front = || aside.spawn(async { crate::linux_windows::file_manager_in_front() });
+    if !in_front().await {
+        // Lamhix was in front of it just now.
+        pause(cx, 100).await;
+        if !in_front().await {
+            return before;
+        }
+    }
+    let text = cx
+        .update(|cx| native::read_copied(cx))
+        .and_then(|item| item.text());
+    for turn in 0..45 {
+        // Once more if nothing came of it: some take a moment to have the keyboard again.
+        if turn % 15 == 0 {
+            native::copy_keystroke();
+        }
+        pause(cx, 20).await;
+        let now = aside.spawn(async { native::copied_files() }).await;
+        if now.is_none() || now == before {
+            continue;
+        }
+        match (before, text) {
+            (Some(before), _) => {
+                let before: Vec<_> = before
+                    .iter()
+                    .map(|file| file.display().to_string())
+                    .collect();
+                native::copy_as_files(&before);
+            }
+            (None, Some(text)) => cx.update(|cx| native::copy_text(text, cx)),
+            (None, None) => {}
+        }
+        return now;
+    }
+    // Those that were copied, or nothing is selected.
+    before
 }
 
 /// Paste `text` over the selection, with the clipboard as it was.

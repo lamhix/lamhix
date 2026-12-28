@@ -272,24 +272,31 @@ pub fn raise(ids: &[u64]) {
 /// The keys that paste in the window in front. It may have the keyboard back only in a
 /// moment; where the desktop doesn't tell, they are the usual ones.
 pub fn paste_keys() -> PasteKeys {
-    let ours = std::process::id();
-    let look = || -> anyhow::Result<PasteKeys> {
-        let mut desktop = connect()?;
-        for _ in 0..5 {
-            let front = desktop.windows()?.into_iter().find(|window| window.active);
-            if let Some(window) = front.filter(|window| window.pid != Some(ours)) {
-                let classes: Vec<&str> = window.classes.iter().map(String::as_str).collect();
-                let program = window.program();
-                return Ok(linux_apps::paste_keys(&classes, program.as_deref()));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        anyhow::bail!("no window is in front")
-    };
-    look().unwrap_or_else(|err| {
+    in_window_in_front(linux_apps::paste_keys).unwrap_or_else(|err| {
         log::debug!("pasting with Ctrl+V: {err:#}");
         PasteKeys::CtrlV
     })
+}
+
+/// Whether the window in front shows files.
+pub fn file_manager_in_front() -> bool {
+    in_window_in_front(linux_apps::is_file_manager).unwrap_or(false)
+}
+
+/// What `find` makes of the classes and the program of the window in front.
+fn in_window_in_front<T>(find: fn(&[&str], Option<&str>) -> T) -> anyhow::Result<T> {
+    let ours = std::process::id();
+    let mut desktop = connect()?;
+    for _ in 0..5 {
+        let front = desktop.windows()?.into_iter().find(|window| window.active);
+        if let Some(window) = front.filter(|window| window.pid != Some(ours)) {
+            let classes: Vec<&str> = window.classes.iter().map(String::as_str).collect();
+            let program = window.program();
+            return Ok(find(&classes, program.as_deref()));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    anyhow::bail!("no window is in front")
 }
 
 /// How many pixels one of Lamhix's is on X11, times a thousand. Wayland has done that sum.

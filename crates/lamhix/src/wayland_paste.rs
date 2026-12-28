@@ -25,6 +25,10 @@ use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKd
 const CTRL: u32 = 29;
 const SHIFT: u32 = 42;
 const V: u32 = 47;
+const C: u32 = 46;
+
+/// Ctrl+C.
+const COPY: &[(u32, u32)] = &[(CTRL, 1), (C, 1), (C, 0), (CTRL, 0)];
 
 /// Which keys go down (1) and up (0), one after the other.
 fn presses(in_terminal: bool) -> &'static [(u32, u32)] {
@@ -38,12 +42,13 @@ fn presses(in_terminal: bool) -> &'static [(u32, u32)] {
 /// them GTK takes Ctrl+V for a plain V. X11 counts keys from 8.
 const KEYMAP: &str = r#"xkb_keymap {
     xkb_keycodes "lamhix" { minimum = 8; maximum = 255; 
-        <CTRL> = 37; <V> = 55; <SHIFT> = 50; <ALT> = 64; <SUPER> = 133; };
+        <CTRL> = 37; <V> = 55; <C> = 54; <SHIFT> = 50; <ALT> = 64; <SUPER> = 133; };
     xkb_types "lamhix" { include "complete" };
     xkb_compatibility "lamhix" { include "complete" };
     xkb_symbols "lamhix" {
         key <CTRL> { [ Control_L ] };
         key <V> { [ v, V ] };
+        key <C> { [ c, C ] };
         key <SHIFT> { [ Shift_L ] };
         key <ALT> { [ Alt_L ] };
         key <SUPER> { [ Super_L ] };
@@ -83,6 +88,16 @@ pub fn paste() {
             if pressed.is_ok() { DONE } else { FAILED },
             Ordering::Relaxed,
         );
+    });
+}
+
+/// Copy what is selected in the app in front. Where the desktop would ask the user first,
+/// it isn't done: that question is for pasting.
+pub fn copy() {
+    std::thread::spawn(|| {
+        if let Err(err) = press(COPY) {
+            log::info!("could not copy: {err:#}");
+        }
     });
 }
 
@@ -173,14 +188,21 @@ static REFUSED: AtomicBool = AtomicBool::new(false);
 /// As an app that controls the computer from afar does. The desktop asks the user the first
 /// time and gives a token, with which it doesn't ask again.
 async fn press_as_remote(presses: &[(u32, u32)]) -> anyhow::Result<()> {
+    let copies = presses == COPY;
     if REFUSED.load(Ordering::Relaxed) {
-        tell_copied();
+        if !copies {
+            tell_copied();
+        }
         anyhow::bail!("the user did not allow it");
     }
     let file = lamhix_core::data_dir().map(|folder| folder.join("paste-token"));
     let token = file
         .as_ref()
         .and_then(|file| std::fs::read_to_string(file).ok());
+
+    if copies && token.is_none() {
+        anyhow::bail!("the desktop would ask first");
+    }
 
     let portal = RemoteDesktop::new().await?;
     if portal.version() < 2 {
@@ -223,6 +245,7 @@ async fn press_as_remote(presses: &[(u32, u32)]) -> anyhow::Result<()> {
         let key = match key {
             CTRL => 0xFFE3,
             SHIFT => 0xFFE1,
+            C => 0x63,
             _ => 0x76,
         };
         let state = match down {

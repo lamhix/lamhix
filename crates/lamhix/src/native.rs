@@ -605,8 +605,21 @@ pub fn paste_keystroke() {
     }
 }
 
-/// Press the copy shortcut in the app in front. Linux reads [`primary_selection`] instead.
+/// Press the copy shortcut in the app in front. For text Linux has [`primary_selection`]
+/// instead.
 pub fn copy_keystroke() {
+    #[cfg(target_os = "linux")]
+    if on_wayland() {
+        return crate::wayland_paste::copy();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use lamhix_core::Start as _;
+        let mut xdotool = std::process::Command::new("xdotool");
+        if let Err(err) = xdotool.args(["key", "--clearmodifiers", "ctrl+c"]).start() {
+            log::warn!("could not copy (xdotool missing?): {err}");
+        }
+    }
     #[cfg(target_os = "windows")]
     windows_impl::copy_keystroke();
     #[cfg(target_os = "macos")]
@@ -827,6 +840,52 @@ pub fn write_files(files: &[String], cx: &mut App) {
     });
     #[cfg(all(unix, not(target_os = "macos")))]
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(files.join("\n")));
+}
+
+/// Files that a file manager copied: GPUI has only their names as text on Linux.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn copied_files() -> Option<Vec<std::path::PathBuf>> {
+    let mut ask = if on_wayland() {
+        let mut ask = std::process::Command::new("wl-paste");
+        ask.args(["--no-newline", "--type", "text/uri-list"]);
+        ask
+    } else {
+        let mut ask = std::process::Command::new("xclip");
+        ask.args(["-o", "-selection", "clipboard", "-t", "text/uri-list"]);
+        ask
+    };
+    let told = ask.output().ok().filter(|told| told.status.success())?;
+    let files = lamhix_core::convert::paths(&String::from_utf8_lossy(&told.stdout));
+    (!files.is_empty()).then_some(files)
+}
+
+/// Copy `files` as a file manager does, so that one can paste them. False where the tool
+/// for it is missing.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn copy_as_files(files: &[String]) -> bool {
+    use std::io::Write as _;
+    let mut tell = if on_wayland() {
+        let mut tell = std::process::Command::new("wl-copy");
+        tell.args(["--type", "text/uri-list"]);
+        tell
+    } else {
+        let mut tell = std::process::Command::new("xclip");
+        tell.args(["-i", "-selection", "clipboard", "-t", "text/uri-list"]);
+        tell
+    };
+    let list = lamhix_core::convert::uris(files);
+    let started = tell
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    // It stays behind to hand them over.
+    started.is_ok_and(|mut tool| {
+        let told = tool.stdin.take();
+        let told = told.is_some_and(|mut told| told.write_all(list.as_bytes()).is_ok());
+        std::thread::spawn(move || tool.wait());
+        told
+    })
 }
 
 /// Whether Lamhix may send key presses to other apps: macOS asks for Accessibility (for
