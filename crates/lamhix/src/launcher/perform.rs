@@ -8,6 +8,7 @@ use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::preferences as prefs;
+use lamhix_core::tasks::TaskDo;
 use lamhix_core::undo::Kind;
 use lamhix_core::{Action, Glyph, Item, plugins};
 
@@ -387,6 +388,42 @@ impl Launcher {
             }
             Action::Undo(id) => {
                 self.undo(*id, window, cx);
+                return;
+            }
+            Action::Schedule(task) => {
+                crate::tasks::add((**task).clone(), self.changing.take(), cx);
+                // In sight, with its time.
+                let list = lamhix_core::tasks::PREFIX;
+                self.input.update(cx, |input, cx| input.set_text(list, cx));
+                return;
+            }
+            Action::Task(id, what) => {
+                let id = *id;
+                match what {
+                    TaskDo::Run => {
+                        self.hide(window, cx);
+                        crate::tasks::run_now(id, cx);
+                        return;
+                    }
+                    TaskDo::Read => {
+                        match crate::chat::of_task(id, cx) {
+                            Some(chat) => self.open_chat(chat, cx),
+                            None => log::info!("the answers of task {id} are gone"),
+                        }
+                        return;
+                    }
+                    TaskDo::Change(query) => {
+                        let query = query.clone();
+                        self.input
+                            .update(cx, |input, cx| input.set_text(&query, cx));
+                        self.changing = Some(id);
+                        return;
+                    }
+                    TaskDo::Pause(paused) => crate::tasks::pause(id, *paused, cx),
+                    TaskDo::SkipLate(skip) => crate::tasks::skip_late(id, *skip, cx),
+                    TaskDo::Delete => crate::tasks::delete(id, cx),
+                }
+                self.refresh_in_place(cx);
                 return;
             }
             Action::ForgetChanges => {

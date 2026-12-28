@@ -346,6 +346,11 @@ impl Launcher {
         {
             actions.insert(place, more);
         }
+        if let Action::Task(id, _) = item.action
+            && let Some(task) = crate::tasks::list(cx).iter().find(|task| task.id == id)
+        {
+            actions.extend(task.actions(lamhix_core::now_secs() as i64));
+        }
         if let Some(more) = lamhix_core::convert::action_for(&item) {
             actions.insert(place, more);
         }

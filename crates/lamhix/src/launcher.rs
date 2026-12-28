@@ -306,6 +306,7 @@ fn sources<'a>(
         snippets: &settings.snippets,
         rates: crate::rates::get(cx),
         timers: crate::timers::running(cx),
+        tasks: crate::tasks::list(cx),
         changes: crate::undo::list(cx),
         files: crate::file_index::get(cx),
         bookmarks: crate::bookmarks::get(cx),
@@ -697,6 +698,8 @@ pub struct Launcher {
     shown: u64,
     /// When that was, in seconds since the Unix epoch.
     shown_at: u64,
+    /// The scheduled task that what is typed takes the place of.
+    changing: Option<u64>,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
     /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
@@ -850,6 +853,7 @@ impl Launcher {
             was_active: false,
             shown: 0,
             shown_at: 0,
+            changing: None,
             last_open: None,
             measured: None,
             trim: None,
@@ -1100,6 +1104,9 @@ impl Launcher {
         }
         self.plugin = None;
         crate::undo::gather(cx);
+        if query.is_empty() || query.starts_with(lamhix_core::tasks::PREFIX) {
+            self.changing = None;
+        }
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {

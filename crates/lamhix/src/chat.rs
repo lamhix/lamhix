@@ -42,7 +42,18 @@ pub struct Chat {
     pub state: State,
     pub scroll: ScrollHandle,
     asking: Option<Task<()>>,
+    /// The scheduled task that asks in it.
+    task: Option<u64>,
+    /// What is said next has nothing to do with what was said before.
+    alone: bool,
+    /// Told the answer, or what went wrong, once.
+    when_done: Option<WhenDone>,
 }
+
+type WhenDone = Box<dyn FnOnce(Result<String, String>, &mut App)>;
+
+/// So many questions and answers of a scheduled task stay in its conversation.
+const OF_A_TASK: usize = 40;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
@@ -179,8 +190,9 @@ pub fn delete(chat: &Entity<Chat>, cx: &mut App) {
     let all = &mut cx.default_global::<Chats>().all;
     let place = all.iter().position(|one| one == chat);
     all.retain(|one| one != chat);
-    let saved = chat.update(cx, |chat, _| {
+    let saved = chat.update(cx, |chat, cx| {
         chat.asking = None;
+        chat.is_done(Err("Its chat was deleted.".into()), cx);
         chat.to_keep()
     });
     save(cx);
@@ -233,6 +245,37 @@ pub fn ask(question: String, cx: &mut App) -> Entity<Chat> {
     start(ai::ANSWER.into(), None, question, cx)
 }
 
+/// The conversation in which the scheduled task with this id asks.
+pub fn of_task(id: u64, cx: &App) -> Option<Entity<Chat>> {
+    let mut all = all(cx).iter();
+    all.find(|chat| chat.read(cx).task == Some(id)).cloned()
+}
+
+/// Have a scheduled task ask its question, by itself, in the conversation with its other
+/// answers. `done` is told the answer, or what went wrong.
+pub fn ask_for_task(
+    id: u64,
+    question: String,
+    cx: &mut App,
+    done: impl FnOnce(Result<String, String>, &mut App) + 'static,
+) {
+    let chat = of_task(id, cx).unwrap_or_else(|| new(cx));
+    if chat.read(cx).is_busy() {
+        done(Err("Its chat is still busy with an answer.".into()), cx);
+        return;
+    }
+    chat.update(cx, |chat, cx| {
+        chat.task = Some(id);
+        chat.alone = true;
+        chat.when_done = Some(Box::new(done));
+        let old = chat.turns.len().saturating_sub(OF_A_TASK);
+        chat.turns.drain(..old);
+        let old = old.min(chat.drawn.len());
+        chat.drawn.drain(..old);
+        chat.say(question, cx);
+    });
+}
+
 /// Do `command` with the selected `text`.
 pub fn about(command: AiCommand, text: String, cx: &mut App) -> Entity<Chat> {
     let to = lamhix_core::translate::yours_or(&crate::config::get(cx).translate_to);
@@ -277,6 +320,9 @@ impl Chat {
             state: State::Done,
             scroll: ScrollHandle::new(),
             asking: None,
+            task: None,
+            alone: false,
+            when_done: None,
         }
     }
 
@@ -287,6 +333,7 @@ impl Chat {
         chat.model = saved.model;
         chat.name = saved.name;
         chat.pinned = saved.pinned;
+        chat.task = saved.task;
         // Lamhix was closed before the answer came.
         if saved.turns.last().is_some_and(|turn| turn.mine) {
             chat.state = State::Problem("No answer came.".into());
@@ -304,6 +351,7 @@ impl Chat {
             model: self.model.clone(),
             name: self.name.clone(),
             pinned: self.pinned,
+            task: self.task,
         }
     }
 
@@ -394,6 +442,12 @@ impl Chat {
         self.turns.push(turn);
     }
 
+    fn is_done(&mut self, answer: Result<String, String>, cx: &mut Context<Self>) {
+        if let Some(when_done) = self.when_done.take() {
+            cx.defer(move |cx| when_done(answer, cx));
+        }
+    }
+
     /// Ask for the answer again, without what came of it.
     pub fn again(&mut self, cx: &mut Context<Self>) {
         while self.turns.last().is_some_and(|turn| !turn.mine) {
@@ -413,6 +467,7 @@ impl Chat {
             Some(turn) if !turn.mine => State::Cut,
             _ => State::Problem("Stopped.".into()),
         };
+        self.is_done(Err("It was stopped.".into()), cx);
         cx.defer(save);
         cx.notify();
     }
@@ -429,7 +484,11 @@ impl Chat {
         self.changes = None;
         self.state = State::Waiting;
         self.scroll.scroll_to_bottom();
-        let (instructions, turns) = (self.instructions.clone(), self.turns.clone());
+        let mut turns = self.turns.clone();
+        if std::mem::take(&mut self.alone) {
+            turns.drain(..turns.len() - 1);
+        }
+        let instructions = self.instructions.clone();
         let answer = crate::ai::ask(instructions, turns, self.choice.clone(), web, cx);
         self.asking = Some(cx.spawn(async move |this, cx| {
             let answer = match answer.await {
@@ -543,6 +602,11 @@ impl Chat {
             log::debug!("changes shown: {changes}, sources: {sources}");
         }
         if !self.is_busy() {
+            let answer = match &self.state {
+                State::Problem(problem) => Err(problem.clone()),
+                _ => Ok(self.answer().unwrap_or_default().to_string()),
+            };
+            self.is_done(answer, cx);
             cx.defer(save);
         }
         cx.notify();

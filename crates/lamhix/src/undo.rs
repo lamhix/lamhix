@@ -195,6 +195,10 @@ pub fn run(id: Option<u64>, cx: &mut App) -> Option<String> {
             crate::timers::go_on(timer, cx);
             Ok(())
         }
+        Kind::Task(task) => {
+            crate::tasks::put_back(*task, cx);
+            Ok(())
+        }
     };
     if let Err(err) = result {
         log::error!("could not take back {title:?}: {err:#}");

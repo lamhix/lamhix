@@ -151,8 +151,11 @@ async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::R
         })
         .await?;
     // Not while the launcher is open or a timer would be lost.
-    while !cx.update(|cx| !crate::launcher::is_visible(cx) && crate::timers::running(cx).is_empty())
-    {
+    while !cx.update(|cx| {
+        !crate::launcher::is_visible(cx)
+            && crate::timers::running(cx).is_empty()
+            && !crate::tasks::is_busy(cx)
+    }) {
         cx.background_executor().timer(IDLE_POLL).await;
     }
     cx.background_spawn({
