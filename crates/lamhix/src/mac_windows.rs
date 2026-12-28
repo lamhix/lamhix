@@ -214,6 +214,21 @@ fn front_to_back() -> Vec<i32> {
     }
 }
 
+/// Whether macOS itself is asking on the screen for a permission that some app wants.
+pub fn permission_question() -> bool {
+    const ON_SCREEN: u32 = 1;
+    let _pool = objc::Pool::new();
+    // SAFETY: as in `front_to_back`; the name is a CFString, which is an NSString.
+    unsafe {
+        Owned::new(CGWindowListCopyWindowInfo(ON_SCREEN, 0)).is_some_and(|list| {
+            items(list.0).into_iter().any(|window| {
+                let key = objc::string("kCGWindowOwnerName") as usize;
+                text(send(window, c"objectForKey:", key)) == "universalAccessAuthWarn"
+            })
+        })
+    }
+}
+
 /// Open windows of other apps, front-most first.
 pub fn list() -> Vec<OpenWindow> {
     if !crate::native::accessibility_allowed() {

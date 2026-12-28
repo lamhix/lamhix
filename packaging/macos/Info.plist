@@ -23,6 +23,9 @@
     <!-- A launcher lives in the background: no Dock icon, no menu bar of its own. -->
     <key>LSUIElement</key>
     <true/>
+    <!-- Asked in the welcome tour, or the first time you use one of these. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Lamhix asks Finder and System Events to sleep, restart, switch dark mode or empty the Trash when you tell it to.</string>
     <!-- Asked once, when you connect another computer. -->
     <key>NSLocalNetworkUsageDescription</key>
     <string>Lamhix uses your network to pass what you copy between the computers you connect.</string>

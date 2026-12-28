@@ -51,6 +51,7 @@ mod net;
 #[cfg(target_os = "macos")]
 mod objc;
 mod ocr;
+mod permissions;
 mod plugin_host;
 mod projects;
 mod rates;

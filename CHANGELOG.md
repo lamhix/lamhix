@@ -7,6 +7,7 @@ release takes them as its notes.
 
 - **A click outside closes it, every time.** On macOS it stayed open when you opened it from Finder or the Dock, and on Linux with i3 after a click on the desktop or on the window you were in.
 - **Clipboard history from the start.** On Linux and macOS too, Lamhix now keeps what you copy without being asked to: type `clip` and a space. What a password manager marks as secret is left out, and **Settings › Clipboard** turns it off.
+- **Everything macOS asks for, on one page.** The welcome tour starts with it: a button for each permission, and Lamhix comes back for the next one by itself. To see it again, type `permissions`.
 
 ## 0.2.0
 
