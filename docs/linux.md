@@ -45,6 +45,7 @@ if need be.
 | Moving windows | Yes; on dwm those that float | Yes, they float then | Yes | With the same extension |
 | Snippets as you type (`;sig`) | With `xdotool` | No | No | No |
 | Text from the screen | With Tesseract | With Tesseract, `slurp` and `grim` | With Tesseract | With Tesseract |
+| Asking the AI about the screen | Yes | With `slurp` and `grim` | Yes | Yes |
 
 Whatever Lamhix pastes is on the clipboard too, so Ctrl+V always works. In terminals Lamhix
 presses what they paste with, Ctrl+Shift+V; xterm has no key for the clipboard.

@@ -6,8 +6,12 @@ release takes them as its notes.
 ## Next
 
 - **Pairing is steadier.** Two computers keep each other from the moment the code is typed.
-- **Ask an AI.** Type a question and read the answer in the same box. It comes from your ChatGPT plan, Claude Code, a key for OpenAI, Claude or Gemini, or Ollama on your own computer. Your chats are in a list beside the answer, and stay after a restart. Nothing is sent until you choose one in Settings › AI.
-- **Rewrite the text you selected.** Fix its spelling, make it shorter, friendlier or more formal, translate, summarize or explain it, in any app: one hotkey shows the commands for it, or say what you want in your own words. You see the answer before it takes the place of the text, and can add commands of your own.
+- **Ask an AI.** Type a question and read the answer in the same box. It comes from your ChatGPT plan, Claude Code, a key for OpenAI, Claude or Gemini, or Ollama on your own computer. Choose the model and how hard it thinks without leaving the chat, or have another model answer the same question. Lamhix can install Claude Code for you. Nothing is sent until you choose who answers in Settings › AI.
+- **Rewrite the text you selected.** Fix its spelling, make it shorter, friendlier or more formal, translate, summarize or explain it, in any app: one hotkey shows the commands for it, or say what you want in your own words. You see what changed, in red and green, before it takes the place of the text. Each command can have a hotkey and a model of its own, and you can add yours.
+- **Ask about a picture, a file or a part of the screen.** Paste a picture, add a PDF or a text file, or drag over anything on the screen and ask about it.
+- **Answers from the web.** With the pages they are from.
+- **Your chats stay.** In a list beside the answer, also after a restart: find one by a word in it, name it, pin it.
+- **Write from nothing.** With no text selected, say what you need and it goes where your cursor is.
 
 ## 0.2.1
 
