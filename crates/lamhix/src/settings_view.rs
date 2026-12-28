@@ -24,7 +24,7 @@ use lamhix_core::shortcuts;
 use crate::ai::Ready;
 use crate::grid_view::{Event as GridEvent, GridView};
 use crate::hotkey::Recorded;
-use crate::launcher::{back_arrow, keycap};
+use crate::launcher::{back_arrow, keycap, link_text};
 use crate::text_input::TextInput;
 use crate::theme;
 
@@ -2121,7 +2121,7 @@ impl SettingsView {
                     "Edit settings.toml",
                     "The same settings as a text file, for editing by hand.",
                 ))
-                .child(div().text_color(rgb(theme::get().muted)).child("Open ↗"))
+                .child(link_text("Open ↗", theme::get().muted))
                 .into_any_element(),
             Row::Scripts => {
                 let count = crate::script_runner::list(cx).len();
@@ -2151,7 +2151,7 @@ impl SettingsView {
                         "{found}. A script in {dir} with a \"@lamhix.title\" line becomes a command, in any language."
                     ),
                 ))
-                .child(div().text_color(rgb(theme::get().muted)).child("Open folder ↗"))
+                .child(link_text("Open folder ↗", theme::get().muted))
                 .into_any_element()
             }
             Row::Store => base
@@ -2214,11 +2214,7 @@ impl SettingsView {
                         .child("◆"),
                 )
                 .child(label_block("Installed extensions", text))
-                .child(
-                    div()
-                        .text_color(rgb(theme::get().muted))
-                        .child("Open folder ↗"),
-                )
+                .child(link_text("Open folder ↗", theme::get().muted))
                 .into_any_element()
             }
             Row::AiAccess(provider, ready) => {
@@ -2302,12 +2298,7 @@ impl SettingsView {
                         .border_color(rgba(theme::get().warn_border))
                 })
                 .child(label_block(label, help))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(rgb(theme::get().muted))
-                        .child(action),
-                )
+                .child(link_text(action, theme::get().muted).flex_none())
                 .when(yes && removable(*provider), |row| {
                     row.child(remove_button(ix).on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
@@ -2356,7 +2347,7 @@ impl SettingsView {
                     "Manage usage",
                     "See and limit what Lamhix takes of your plan, on ChatGPT's site.",
                 ))
-                .child(div().text_color(rgb(theme::get().muted)).child("Open ↗"))
+                .child(link_text("Open ↗", theme::get().muted))
                 .into_any_element(),
             Row::Device(device) => {
                 let armed = self.armed.as_deref() == Some(device.id.as_str());
@@ -2791,9 +2782,9 @@ impl SettingsView {
                                 log::error!("could not open {page}: {err:#}");
                             }
                         })
-                        .child(format!(
-                            "Make one at {} ↗",
-                            page.trim_start_matches("https://")
+                        .child(link_text(
+                            format!("Make one at {} ↗", page.trim_start_matches("https://")),
+                            theme::get().accent,
                         ))
                 }))
                 .children(line.error.clone().map(|error| {

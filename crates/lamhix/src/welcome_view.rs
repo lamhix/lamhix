@@ -14,7 +14,7 @@ use lamhix_core::shortcuts::SUGGESTED;
 use lamhix_core::welcome::{self, Intro, Note, Seen};
 
 use crate::hotkey::Recorded;
-use crate::launcher::{keycap, mark};
+use crate::launcher::{keycap, link_text, mark};
 use crate::permissions::{self, Permission};
 use crate::settings_view::{hotkey_caps, press_the_keys};
 use crate::theme;
@@ -869,7 +869,7 @@ fn hint(text: &str) -> Div {
         .child(text.to_string())
 }
 
-fn button(id: &'static str, label: &str, primary: bool) -> Stateful<Div> {
+fn button(id: &'static str, text: &str, primary: bool) -> Stateful<Div> {
     let t = theme::get();
     div()
         .id(ElementId::Name(id.into()))
@@ -893,7 +893,10 @@ fn button(id: &'static str, label: &str, primary: bool) -> Stateful<Div> {
                 .text_color(rgb(t.text))
                 .hover(|button| button.bg(rgba(t.hover)))
         })
-        .child(label.to_string())
+        .child(link_text(
+            text.to_string(),
+            if primary { t.accent } else { t.text },
+        ))
 }
 
 impl Render for WelcomeView {

@@ -412,6 +412,23 @@ pub(crate) fn back_arrow(id: &'static str) -> gpui::Stateful<gpui::Div> {
         )
 }
 
+/// The words of a button or a link. A "↗" at the end, for one that leaves Lamhix, is drawn: some
+/// fonts on Linux make a coloured emoji of it.
+pub(crate) fn link_text(text: impl Into<SharedString>, color: u32) -> gpui::Div {
+    let text = text.into();
+    let row = div().flex().items_center().gap_1().text_color(rgb(color));
+    match text.strip_suffix(" ↗") {
+        Some(words) => row.child(words.to_string()).child(
+            svg()
+                .path(crate::assets::LEAVE_ICON)
+                .size(px(14.))
+                .flex_none()
+                .text_color(rgb(color)),
+        ),
+        None => row.child(text),
+    }
+}
+
 pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_none()

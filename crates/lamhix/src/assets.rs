@@ -8,6 +8,7 @@ pub const SEARCH_ICON: &str = "icons/search.svg";
 pub const SETTINGS_ICON: &str = "icons/settings.svg";
 pub const AI_ICON: &str = "icons/ai.svg";
 pub const BACK_ICON: &str = "icons/back.svg";
+pub const LEAVE_ICON: &str = "icons/leave.svg";
 
 pub struct Assets;
 
@@ -18,6 +19,7 @@ impl AssetSource for Assets {
             SETTINGS_ICON => Some(Cow::Borrowed(include_bytes!("../resources/settings.svg"))),
             AI_ICON => Some(Cow::Borrowed(include_bytes!("../resources/ai.svg"))),
             BACK_ICON => Some(Cow::Borrowed(include_bytes!("../resources/back.svg"))),
+            LEAVE_ICON => Some(Cow::Borrowed(include_bytes!("../resources/leave.svg"))),
             _ => None,
         })
     }
@@ -28,6 +30,7 @@ impl AssetSource for Assets {
             SETTINGS_ICON.into(),
             AI_ICON.into(),
             BACK_ICON.into(),
+            LEAVE_ICON.into(),
         ])
     }
 }
