@@ -183,10 +183,6 @@ impl Desktop for Tiling {
         )
     }
 
-    fn minimize(&mut self, _id: u64) -> anyhow::Result<()> {
-        anyhow::bail!("This window manager has no minimized windows.")
-    }
-
     fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
         self.run(id, "fullscreen toggle")
     }

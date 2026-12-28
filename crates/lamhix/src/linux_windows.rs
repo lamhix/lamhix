@@ -90,7 +90,7 @@ trait Desktop {
         Ok(())
     }
     fn minimize(&mut self, _id: u64) -> anyhow::Result<()> {
-        anyhow::bail!("Windows can't be minimized on this desktop.")
+        anyhow::bail!("This window manager has no minimized windows.")
     }
     /// Over the whole screen without a bar, or back.
     fn full_screen(&mut self, id: u64) -> anyhow::Result<()>;
