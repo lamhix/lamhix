@@ -61,6 +61,8 @@ pub struct Settings {
     pub ai: Option<String>,
     /// The model picked for each provider, by its id.
     pub ai_models: BTreeMap<String, String>,
+    /// How hard each provider's model thinks, by the provider's id. Unset: the model's own way.
+    pub ai_efforts: BTreeMap<String, String>,
     /// Your own AI commands: name to what is done with the selected text.
     pub ai_commands: BTreeMap<String, String>,
     /// Keep conversations with the AI until they are deleted. Unset: on.
@@ -89,6 +91,7 @@ impl Default for Settings {
             workspaces: BTreeMap::new(),
             ai: None,
             ai_models: BTreeMap::new(),
+            ai_efforts: BTreeMap::new(),
             ai_commands: BTreeMap::new(),
             keep_chats: None,
             auto_update: None,

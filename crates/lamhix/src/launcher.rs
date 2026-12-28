@@ -601,6 +601,8 @@ pub struct Launcher {
     chat: Option<(Entity<Chat>, Subscription)>,
     /// A text selected in another app, to pick an AI command for.
     on_text: Option<String>,
+    /// The answer of the open conversation that was copied last.
+    copied_answer: Option<usize>,
     /// The list of conversations beside it.
     chats: ScrollHandle,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
@@ -726,6 +728,7 @@ impl Launcher {
             script: None,
             chat: None,
             on_text: None,
+            copied_answer: None,
             chats: ScrollHandle::new(),
             pictures: gpui::RetainAllImageCache::new(cx),
             drawn: HashMap::new(),

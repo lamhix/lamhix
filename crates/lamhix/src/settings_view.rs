@@ -11,7 +11,7 @@ use gpui::{
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
     actions, div, prelude::*, px, rgb, rgba, svg,
 };
-use lamhix_core::ai::{Access, Provider, sign_in::USAGE_URL};
+use lamhix_core::ai::{Access, Model, Provider, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::SELECTED_TEXT;
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
@@ -77,6 +77,8 @@ enum Row {
     AiAccess(Provider, Option<Ready>),
     /// Which of its models answers.
     AiModel(Provider),
+    /// How hard it thinks.
+    AiEffort(Provider),
     /// What Lamhix takes of a ChatGPT plan.
     AiUsage,
 }
@@ -162,6 +164,8 @@ pub struct SettingsView {
     /// The browser is open to sign in to ChatGPT.
     signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
     /// Paired computers come and go while they are shown.
+    /// Those of the chosen AI, once it told them.
+    ai_models: Vec<Model>,
     _installing: Subscription,
     _devices: Subscription,
     _config: Subscription,
@@ -251,6 +255,7 @@ impl SettingsView {
             ai: None,
             ai_lookup: None,
             signing_in: None,
+            ai_models: Vec::new(),
             _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
@@ -298,7 +303,9 @@ impl SettingsView {
                     .collect()
             }
             Section::Ai => {
-                let mut rows: Vec<Row> = prefs::fields(Section::Ai).map(Row::Field).collect();
+                // Who answers with all that is about it, then the rest.
+                let mut fields = prefs::fields(Section::Ai).map(Row::Field);
+                let mut rows: Vec<Row> = fields.next().into_iter().collect();
                 if let Some(provider) = self.provider() {
                     let ready = self.ai.as_ref().filter(|(of, _)| *of == provider);
                     let ready = ready.map(|(_, ready)| ready.clone());
@@ -306,6 +313,9 @@ impl SettingsView {
                     rows.push(Row::AiAccess(provider, ready));
                     if usable {
                         rows.push(Row::AiModel(provider));
+                        if !self.efforts(provider).is_empty() {
+                            rows.push(Row::AiEffort(provider));
+                        }
                         rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
                     }
                     // The hotkey that shows the commands for a selected text.
@@ -313,6 +323,9 @@ impl SettingsView {
                     rows.extend(hotkey.filter(
                         |row| matches!(row, Row::Shortcut(one) if one.id == SELECTED_TEXT),
                     ));
+                }
+                rows.extend(fields);
+                if self.provider().is_some() {
                     rows.push(Row::Add);
                 }
                 let commands = prefs::entries(doc, "ai_commands").into_iter();
@@ -354,12 +367,22 @@ impl SettingsView {
         // A sign-in under way is for the one chosen before.
         if self.ai.as_ref().is_some_and(|(of, _)| *of != provider) {
             self.signing_in = None;
+            self.ai_models.clear();
         }
         let ready = crate::ai::ready(provider, cx);
         self.ai_lookup = Some(cx.spawn(async move |this, cx| {
             let ready = ready.await;
-            this.update(cx, |this, cx| {
+            let usable = matches!(ready, Ready::Yes(_));
+            let models = this.update(cx, |this, cx| {
                 this.ai = Some((provider, ready));
+                cx.notify();
+                usable.then(|| crate::ai::models(provider, cx))
+            });
+            let Ok(Some(models)) = models else { return };
+            // Without them the names stay as they are in the file.
+            let models = models.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.ai_models = models;
                 cx.notify();
             })
             .ok();
@@ -450,6 +473,49 @@ impl SettingsView {
     }
 
     /// The model picked for `provider`, or the one used until then.
+    fn efforts(&self, provider: Provider) -> Vec<String> {
+        let id = match self.model(provider) {
+            id if id.is_empty() => provider.default_model().unwrap_or_default().into(),
+            id => id,
+        };
+        let models = &self.ai_models;
+        let model = models.iter().find(|model| model.id == id);
+        // Where the maker names none, the first is taken.
+        let first = models.first().filter(|_| id.is_empty());
+        model
+            .or(first)
+            .map(|model| model.efforts.clone())
+            .unwrap_or_default()
+    }
+
+    /// The effort picked in the file, where the model has it.
+    fn effort(&self, provider: Provider) -> String {
+        let doc = self.doc.as_ref().ok();
+        let picked = doc.and_then(|doc| prefs::get_str(doc, effort_key(provider)));
+        let picked = picked.filter(|picked| self.efforts(provider).contains(picked));
+        picked.unwrap_or_default()
+    }
+
+    fn pick_effort(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        let own = (String::new(), OWN_EFFORT.to_string());
+        let efforts = self.efforts(provider).into_iter().map(|effort| {
+            let name = effort_name(&effort).to_string();
+            (effort, name)
+        });
+        let options: Vec<_> = std::iter::once(own).chain(efforts).collect();
+        let current = self.effort(provider);
+        let selected = options.iter().position(|(id, _)| *id == current);
+        self.picker = Some(Picker {
+            key: effort_key(provider),
+            label: "Effort",
+            options,
+            several: false,
+            selected: selected.unwrap_or(0),
+            scroll: ScrollHandle::new(),
+        });
+        cx.notify();
+    }
+
     fn model(&self, provider: Provider) -> String {
         let doc = self.doc.as_ref().ok();
         doc.and_then(|doc| prefs::get_str(doc, model_key(provider)))
@@ -696,6 +762,7 @@ impl SettingsView {
                 (Access::Program(_), _) => self.look_up_ai(cx),
             },
             Row::AiModel(provider) => self.pick_model(provider, cx),
+            Row::AiEffort(provider) => self.pick_effort(provider, cx),
             Row::AiUsage => {
                 if let Err(err) = lamhix_core::open_target(USAGE_URL) {
                     self.notice = Some(format!("Could not open the browser: {err}").into());
@@ -1063,6 +1130,20 @@ fn model_key(provider: Provider) -> &'static str {
         Provider::Ollama => "ai_models.ollama",
     }
 }
+
+/// Where the effort picked for `provider` is in settings.toml.
+fn effort_key(provider: Provider) -> &'static str {
+    match provider {
+        Provider::ChatGpt => "ai_efforts.chatgpt",
+        Provider::OpenAi => "ai_efforts.openai",
+        Provider::Claude => "ai_efforts.claude",
+        Provider::ClaudeCode => "ai_efforts.claude-code",
+        Provider::Gemini => "ai_efforts.gemini",
+        Provider::Ollama => "ai_efforts.ollama",
+    }
+}
+
+const OWN_EFFORT: &str = "Set by the model";
 
 // ---- drawing -----------------------------------------------------------------------------
 
@@ -1641,17 +1722,31 @@ impl SettingsView {
                 .into_any_element()
             }
             Row::AiModel(provider) => {
-                let model = self.model(*provider);
-                let shown = if model.is_empty() {
-                    "Its own choice".into()
-                } else {
-                    model
+                let picked = !self.model(*provider).is_empty();
+                let shown = match crate::ai::model_shown(*provider, cx) {
+                    model if picked => model,
+                    model if provider != &Provider::ClaudeCode => model,
+                    model if model.is_empty() => "As in Claude Code".into(),
+                    model => format!("As in Claude Code: {model}"),
                 };
                 base.child(label_block(
                     "Model",
                     "Larger ones know more, smaller ones are faster.",
                 ))
                 .child(value_button(shown))
+                .into_any_element()
+            }
+            Row::AiEffort(provider) => {
+                let effort = self.effort(*provider);
+                let shown = match effort.as_str() {
+                    "" => OWN_EFFORT,
+                    effort => effort_name(effort),
+                };
+                base.child(label_block(
+                    "Effort",
+                    "Higher thinks longer and is better at hard questions, lower answers sooner.",
+                ))
+                .child(value_button(shown.to_string()))
                 .into_any_element()
             }
             Row::AiUsage => base

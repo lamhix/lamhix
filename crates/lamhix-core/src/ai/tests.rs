@@ -4,6 +4,7 @@ fn ask(provider: Provider, model: &str) -> Ask {
     Ask {
         provider,
         model: model.into(),
+        effort: None,
         instructions: "Be brief.".into(),
         turns: vec![Turn::mine("Hi"), Turn::theirs("Hello"), Turn::mine("Why?")],
     }
@@ -266,6 +267,83 @@ fn says_what_is_wrong() {
         explain(Provider::Claude, 404, "<html>"),
         "Claude answered with error 404."
     );
+}
+
+#[test]
+fn thinks_as_hard_as_told() {
+    let with = |provider, model: &str, effort: Option<&str>| {
+        let effort = effort.map(Into::into);
+        let ask = Ask {
+            effort,
+            ..ask(provider, model)
+        };
+        let body = request(&ask, "secret").unwrap().body.unwrap();
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let high = Some("high");
+    assert_eq!(
+        with(Provider::OpenAi, "gpt-6", high)["reasoning"]["effort"],
+        "high"
+    );
+    assert_eq!(
+        with(Provider::Claude, "claude-opus-5-6", high)["output_config"]["effort"],
+        "high"
+    );
+    let gemini = with(Provider::Gemini, "gemini-4-neon", high);
+    assert_eq!(
+        gemini["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        "HIGH"
+    );
+    assert_eq!(with(Provider::Ollama, "gpt-oss:20b", high)["think"], "high");
+    // Nothing is said of it until one is picked.
+    assert!(with(Provider::OpenAi, "gpt-6", None)["reasoning"].is_null());
+    assert!(with(Provider::Claude, "claude-opus-5-6", None)["output_config"].is_null());
+
+    let ask = Ask {
+        effort: high.map(Into::into),
+        ..ask(Provider::ClaudeCode, "opus")
+    };
+    let (args, _) = program(&ask);
+    assert!(args.ends_with(&["--model", "opus", "--effort", "high"].map(String::from)));
+}
+
+#[test]
+fn knows_the_efforts_of_a_model() {
+    let efforts = |provider, body: &str| models(provider, body).remove(0).efforts;
+    let claude = r#"{"data":[{"id":"claude-a","capabilities":{"effort":{"supported":true,"max":{"supported":true},"low":{"supported":true},"xhigh":{"supported":false}}}}]}"#;
+    assert_eq!(efforts(Provider::Claude, claude), ["low", "max"]);
+    assert!(efforts(Provider::Claude, r#"{"data":[{"id":"claude-b"}]}"#).is_empty());
+    let chatgpt = r#"{"models":[{"slug":"a","visibility":"list","supported_reasoning_levels":[{"effort":"none"},{"effort":"low"},{"effort":"xhigh"}]}]}"#;
+    assert_eq!(efforts(Provider::ChatGpt, chatgpt), ["low", "xhigh"]);
+    let usual = ["low", "medium", "high"];
+    assert_eq!(usual_efforts("gpt-6.2-sol"), usual);
+    assert_eq!(usual_efforts("gpt-oss:20b"), usual);
+    assert_eq!(usual_efforts("gemini-4-neon"), usual);
+    for none in [
+        "gpt-4.1",
+        "gpt-5-chat-latest",
+        "gemini-2.5-flash",
+        "llama3:8b",
+    ] {
+        assert!(usual_efforts(none).is_empty(), "{none}");
+    }
+}
+
+#[test]
+fn names_models_as_people_do() {
+    for (id, name) in [
+        ("claude-opus-5-6", "Opus 5.6"),
+        ("claude-opus-5-6[1m]", "Opus 5.6"),
+        ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+        ("gpt-6.2-sol", "GPT-6.2 Sol"),
+        ("gemini-4-neon", "Gemini 4 Neon"),
+        ("llama3:8b", "llama3:8b"),
+    ] {
+        assert_eq!(model_name(id), name);
+    }
+    let init = r#"{"type":"system","subtype":"init","model":"claude-opus-5-6"}"#;
+    let heard = read(Provider::ClaudeCode, init);
+    assert_eq!(heard, Some(Event::Model("claude-opus-5-6".into())));
 }
 
 #[test]

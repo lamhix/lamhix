@@ -13,6 +13,8 @@ use super::claude_code;
 /// An answer on its way; dropping it ends it.
 pub struct Answer {
     pub events: Receiver<Event>,
+    /// How hard the model was told to think.
+    pub effort: Option<String>,
     stop: Arc<Stop>,
 }
 
@@ -38,7 +40,12 @@ pub fn send(ask: Ask, secret: String) -> Answer {
     let (sender, events) = async_channel::unbounded();
     let stop = Arc::new(Stop::default());
     let ours = stop.clone();
+    let effort = ask.effort.clone();
     std::thread::spawn(move || {
+        // Claude Code says itself which one it takes.
+        if ask.provider != Provider::ClaudeCode {
+            let _ = sender.send_blocking(Event::Model(ask.model.clone()));
+        }
         let ended = match ai::request(&ask, &secret) {
             Some(request) => over_http(ask.provider, &request, &sender, &ours),
             None => run_program(&ask, &sender, &ours),
@@ -47,7 +54,11 @@ pub fn send(ask: Ask, secret: String) -> Answer {
             let _ = sender.send_blocking(Event::Problem(problem));
         }
     });
-    Answer { events, stop }
+    Answer {
+        events,
+        effort,
+        stop,
+    }
 }
 
 fn call(provider: Provider, request: &Request) -> Result<(u16, ureq::Body), String> {
@@ -116,7 +127,7 @@ fn hand_on(
         let Some(event) = ai::read(provider, &line) else {
             continue;
         };
-        let more = matches!(event, Event::Text(_));
+        let more = matches!(event, Event::Text(_) | Event::Model(_));
         if sender.send_blocking(event).is_err() || !more {
             return Ok(());
         }

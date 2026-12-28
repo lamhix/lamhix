@@ -20,6 +20,9 @@ pub struct Saved {
     /// The id of the provider that was asked last.
     #[serde(default)]
     pub provider: Option<String>,
+    /// The model that answered last, and how hard it thought, as shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 pub fn load(path: &Path) -> Vec<Saved> {
@@ -79,6 +82,7 @@ mod tests {
             turns: vec![Turn::mine(said), Turn::theirs("Because.")],
             command: None,
             provider: Some("ollama".into()),
+            model: None,
         };
         let many: Vec<Saved> = (0..MOST + 5).map(|n| chat(&format!("why {n}"))).collect();
         save(&path, &many).unwrap();

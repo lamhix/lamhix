@@ -109,6 +109,7 @@ impl Launcher {
         self.chats.scroll_to_item(at.unwrap_or(0));
         self.chat = Some((chat, watch));
         self.on_text = None;
+        self.copied_answer = None;
         self.panel = None;
         self.armed = None;
         self.output = None;
@@ -228,10 +229,22 @@ impl Launcher {
     }
 
     pub(super) fn chat_label(&self, cx: &App) -> Option<SharedString> {
-        let provider = self.chat.as_ref()?.0.read(cx).provider?;
-        Some(match provider {
-            Provider::ChatGpt => "Using ChatGPT plan".into(),
-            other => other.title().into(),
+        let chat = self.chat.as_ref()?.0.read(cx);
+        // Nothing was asked yet: who will be.
+        let (provider, model) = match chat.provider {
+            Some(provider) => (provider, chat.model.clone().unwrap_or_default()),
+            None => {
+                let provider = crate::config::get(cx).ai_provider()?;
+                (provider, crate::ai::model_shown(provider, cx))
+            }
+        };
+        let who = match provider {
+            Provider::ChatGpt => "Using ChatGPT plan",
+            other => other.title(),
+        };
+        Some(match model.as_str() {
+            "" => who.into(),
+            model => format!("{who} · {model}").into(),
         })
     }
 
@@ -289,6 +302,7 @@ impl Launcher {
         let list = self.render_chat_list(cx).into_any_element();
         let chat = chat.read(cx);
         let t = theme::get();
+        let (count, busy) = (chat.turns.len(), chat.is_busy());
         let turns = chat.turns.iter().zip(&chat.drawn).enumerate();
         let turns = turns.map(|(ix, (turn, blocks))| {
             if !turn.mine {
@@ -302,6 +316,9 @@ impl Launcher {
                             .enumerate()
                             .map(|(at, block)| render_block((ix << 16) + at, block)),
                     )
+                    .when(ix + 1 < count || !busy, |answer| {
+                        answer.child(self.render_answer_buttons(ix, count, cx))
+                    })
                     .into_any_element();
             }
             // The selected text goes with what is done to it.
@@ -412,6 +429,68 @@ impl Launcher {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// Under an answer: put it in the place of the selected text, or copy it.
+    fn render_answer_buttons(
+        &self,
+        ix: usize,
+        count: usize,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let t = theme::get();
+        let button = |id: &'static str| {
+            div()
+                .id((id, ix))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_2()
+                .py_0p5()
+                .rounded(px(7.))
+                .border_1()
+                .text_size(px(12.))
+                .cursor_pointer()
+        };
+        let chat = self.chat.as_ref().map(|(chat, _)| chat.read(cx));
+        let replaces = ix + 1 == count && chat.is_some_and(|chat| chat.replacement().is_some());
+        let copied = self.copied_answer == Some(ix);
+        div()
+            .flex()
+            .gap_2()
+            .when(replaces, |row| {
+                row.child(
+                    button("replace-answer")
+                        .bg(rgba(t.selected))
+                        .border_color(rgba(t.selected_border))
+                        .text_color(rgb(t.accent))
+                        .child("Replace the selected text")
+                        .child(keycap("enter"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let chat = this.chat.as_ref().map(|(chat, _)| chat.read(cx));
+                            if let Some(text) = chat.and_then(|chat| chat.replacement()) {
+                                let action = Action::Replace(text);
+                                this.perform(answer_item(&action), action, window, cx);
+                            }
+                        })),
+                )
+            })
+            .child(
+                button("copy-answer")
+                    .border_color(rgba(t.border))
+                    .text_color(rgb(if copied { t.accent } else { t.muted }))
+                    .hover(|button| button.bg(rgba(theme::get().hover)))
+                    .child(if copied { "Copied ✓" } else { "Copy" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let chat = this.chat.as_ref().map(|(chat, _)| chat.read(cx));
+                        if let Some(turn) = chat.and_then(|chat| chat.turns.get(ix)) {
+                            let text = turn.text.trim().to_string();
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            this.copied_answer = Some(ix);
+                            cx.notify();
+                        }
+                    })),
+            )
     }
 
     /// The conversations beside the open one, with a button for another.

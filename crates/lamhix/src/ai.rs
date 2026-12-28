@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, AsyncApp, Global, Task};
 use lamhix_core::ai::sign_in::Account;
-use lamhix_core::ai::{Access, Ask, Model, Provider, Turn};
+use lamhix_core::ai::{Access, Ask, Model, Provider, Turn, model_name};
 
 use crate::secrets;
 
@@ -24,8 +24,36 @@ struct Ai {
     /// Keys read so far; `None` for a provider that has none.
     keys: HashMap<Provider, Option<String>>,
     models: HashMap<Provider, Vec<Model>>,
+    /// What Claude Code answers with while no model is picked, once it said so.
+    claude_code_uses: Option<String>,
 }
 impl Global for Ai {}
+
+/// Claude Code told which model it is set to.
+pub fn claude_code_uses(model: String, cx: &mut App) {
+    cx.default_global::<Ai>().claude_code_uses = Some(model);
+}
+
+/// The model that answers for `provider`, as shown; empty where it isn't known yet.
+pub fn model_shown(provider: Provider, cx: &App) -> String {
+    let settings = crate::config::get(cx);
+    let ai = cx.try_global::<Ai>();
+    let known = ai.and_then(|ai| ai.models.get(&provider));
+    let picked = settings.ai_models.get(provider.id()).map(String::as_str);
+    let id = match picked.or(provider.default_model()) {
+        Some("") => match ai.and_then(|ai| ai.claude_code_uses.as_deref()) {
+            Some(id) => id,
+            None => return String::new(),
+        },
+        Some(id) => id,
+        None => match known.and_then(|models| models.first()) {
+            Some(model) => &model.id,
+            None => return String::new(),
+        },
+    };
+    let title = known.and_then(|models| models.iter().find(|model| model.id == id));
+    title.map_or_else(|| model_name(id), |model| model.title.clone())
+}
 
 fn entry(provider: Provider) -> &'static str {
     match provider {
@@ -276,6 +304,7 @@ pub fn ask(instructions: String, turns: Vec<Turn>, cx: &App) -> Task<Result<wire
     let settings = crate::config::get(cx);
     let provider = settings.ai_provider();
     let chosen = provider.and_then(|provider| settings.ai_models.get(provider.id()).cloned());
+    let effort = provider.and_then(|provider| settings.ai_efforts.get(provider.id()).cloned());
     cx.spawn(async move |cx| {
         let provider = provider.ok_or("Choose an AI first, in Settings › AI.")?;
         let model = match chosen.or(provider.default_model().map(Into::into)) {
@@ -289,10 +318,21 @@ pub fn ask(instructions: String, turns: Vec<Turn>, cx: &App) -> Task<Result<wire
             },
         };
         let secret = secret(provider, cx).await?;
-        log::info!("asking {} ({model})", provider.id());
+        // Not every model can be told, and one turns down what it doesn't know.
+        let effort = match effort {
+            Some(effort) => {
+                let models = list_models(provider, cx).await.unwrap_or_default();
+                let model = models.into_iter().find(|one| one.id == model);
+                model.and_then(|model| model.efforts.into_iter().find(|one| *one == effort))
+            }
+            None => None,
+        };
+        let told = effort.as_deref().unwrap_or("its own effort");
+        log::info!("asking {} ({model}, {told})", provider.id());
         let ask = Ask {
             provider,
             model,
+            effort,
             instructions,
             turns,
         };

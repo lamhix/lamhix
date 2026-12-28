@@ -19,6 +19,9 @@ pub struct Chat {
     pub in_place: bool,
     /// Who was asked last.
     pub provider: Option<Provider>,
+    /// The model that answers, and how hard it thinks, as shown.
+    pub model: Option<String>,
+    effort: Option<String>,
     pub state: State,
     pub scroll: ScrollHandle,
     asking: Option<Task<()>>,
@@ -154,6 +157,8 @@ impl Chat {
             in_place: command.is_some(),
             command,
             provider: None,
+            model: None,
+            effort: None,
             state: State::Done,
             scroll: ScrollHandle::new(),
             asking: None,
@@ -164,6 +169,7 @@ impl Chat {
         let mut chat = Self::new(saved.instructions, saved.command);
         chat.in_place = false;
         chat.provider = saved.provider.as_deref().and_then(Provider::by_id);
+        chat.model = saved.model;
         // Lamhix was closed before the answer came.
         if saved.turns.last().is_some_and(|turn| turn.mine) {
             chat.state = State::Problem("No answer came.".into());
@@ -178,6 +184,7 @@ impl Chat {
             turns: self.turns.clone(),
             command: self.command.clone(),
             provider: self.provider.map(|provider| provider.id().into()),
+            model: self.model.clone(),
         }
     }
 
@@ -256,6 +263,7 @@ impl Chat {
 
     fn send(&mut self, cx: &mut Context<Self>) {
         self.provider = crate::config::get(cx).ai_provider();
+        self.model = None;
         self.state = State::Waiting;
         self.scroll.scroll_to_bottom();
         let answer = crate::ai::ask(self.instructions.clone(), self.turns.clone(), cx);
@@ -268,6 +276,8 @@ impl Chat {
                     return;
                 }
             };
+            this.update(cx, |this, _| this.effort = answer.effort.clone())
+                .ok();
             while let Ok(event) = answer.events.recv().await {
                 // Drawn once for all that came meanwhile.
                 let more = std::iter::from_fn(|| answer.events.try_recv().ok());
@@ -290,6 +300,18 @@ impl Chat {
         }
         for event in events {
             match event {
+                Event::Model(id) => {
+                    let name = ai::model_name(&id);
+                    self.model = Some(match &self.effort {
+                        Some(effort) => format!("{name} · {}", ai::effort_name(effort)),
+                        None => name,
+                    });
+                    if self.provider == Some(Provider::ClaudeCode)
+                        && !crate::config::get(cx).ai_models.contains_key("claude-code")
+                    {
+                        cx.defer(move |cx| crate::ai::claude_code_uses(id, cx));
+                    }
+                }
                 Event::Text(text) => {
                     if self.turns.last().is_some_and(|turn| turn.mine) {
                         self.push(Turn::theirs(""));

@@ -175,6 +175,8 @@ impl Turn {
 pub struct Ask {
     pub provider: Provider,
     pub model: String,
+    /// How hard it thinks (see [`Model::efforts`]); `None` leaves it to the model.
+    pub effort: Option<String>,
     /// How to answer; the user doesn't see it.
     pub instructions: String,
     pub turns: Vec<Turn>,
@@ -254,16 +256,19 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
         .map(|turn| json!({ "role": role(turn, "assistant"), "content": turn.text }))
         .collect();
     let (url, body) = match ask.provider {
-        Provider::ChatGpt | Provider::OpenAi => (
-            format!("{OPENAI}/responses"),
-            json!({
+        Provider::ChatGpt | Provider::OpenAi => {
+            let mut body = json!({
                 "model": ask.model,
                 "instructions": ask.instructions,
                 "input": messages,
                 "store": false,
                 "stream": true,
-            }),
-        ),
+            });
+            if let Some(effort) = &ask.effort {
+                body["reasoning"] = json!({ "effort": effort });
+            }
+            (format!("{OPENAI}/responses"), body)
+        }
         Provider::Claude => {
             let mut body = json!({
                 "model": ask.model,
@@ -276,6 +281,9 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
                 body["fallbacks"] = "default".into();
                 headers.push(("anthropic-beta", "server-side-fallback-2026-07-01".into()));
             }
+            if let Some(effort) = &ask.effort {
+                body["output_config"] = json!({ "effort": effort });
+            }
             (format!("{CLAUDE}/messages"), body)
         }
         Provider::Gemini => {
@@ -287,21 +295,27 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
                 )
                 .collect();
             let model = crate::web::encode(&ask.model);
+            let mut body = json!({
+                "systemInstruction": { "parts": [{ "text": ask.instructions }] },
+                "contents": contents,
+            });
+            if let Some(effort) = &ask.effort {
+                let level = effort.to_uppercase();
+                body["generationConfig"] = json!({ "thinkingConfig": { "thinkingLevel": level } });
+            }
             (
                 format!("{GEMINI}/models/{model}:streamGenerateContent?alt=sse"),
-                json!({
-                    "systemInstruction": { "parts": [{ "text": ask.instructions }] },
-                    "contents": contents,
-                }),
+                body,
             )
         }
         Provider::Ollama => {
             let mut all = vec![json!({ "role": "system", "content": ask.instructions })];
             all.extend(messages);
-            (
-                format!("{}/chat", ollama_here()),
-                json!({ "model": ask.model, "messages": all, "stream": true }),
-            )
+            let mut body = json!({ "model": ask.model, "messages": all, "stream": true });
+            if let Some(effort) = &ask.effort {
+                body["think"] = effort.as_str().into();
+            }
+            (format!("{}/chat", ollama_here()), body)
         }
         Provider::ClaudeCode => return None,
     };
@@ -335,6 +349,9 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
     if !ask.model.is_empty() {
         args.extend(["--model".into(), ask.model.clone()]);
     }
+    if let Some(effort) = &ask.effort {
+        args.extend(["--effort".into(), effort.clone()]);
+    }
     // It takes one text: what was said before is told in it.
     let input = match ask.turns.as_slice() {
         [only] => only.text.clone(),
@@ -358,6 +375,8 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
 /// What a line of the reply says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// The model that answers, by its id.
+    Model(String),
     /// More of the answer.
     Text(String),
     Done,
@@ -396,6 +415,8 @@ pub fn read(provider: Provider, line: &str) -> Option<Event> {
                 }))
             }
             "result" => Some(Event::Done),
+            // Which one is behind "opus", or what Claude Code is set to.
+            "system" if value["subtype"] == "init" => text_of(&value["model"]).map(Event::Model),
             _ => None,
         },
         Provider::Gemini => read_gemini(&value),
@@ -569,6 +590,85 @@ pub fn explain(provider: Provider, status: u16, body: &str) -> String {
 pub struct Model {
     pub id: String,
     pub title: String,
+    /// How hard it can be told to think, the least first. Empty where it can't be told.
+    pub efforts: Vec<String>,
+}
+
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// What an effort is called.
+pub fn effort_name(effort: &str) -> &str {
+    match effort {
+        "minimal" => "Minimal",
+        "low" => "Low",
+        "medium" => "Medium",
+        "high" => "High",
+        "xhigh" => "Extra high",
+        "max" => "Max",
+        other => other,
+    }
+}
+
+/// A model's id as people write it: "claude-opus-5-6" is "Opus 5.6".
+pub fn model_name(id: &str) -> String {
+    let bare = id.split('[').next().unwrap_or(id);
+    let known = ["claude-", "gpt-", "gemini-"];
+    if !known.iter().any(|start| bare.starts_with(start)) {
+        return bare.into();
+    }
+    let mut name = String::new();
+    let mut after_number = false;
+    for part in bare.trim_start_matches("claude-").split('-') {
+        let number = part.starts_with(|c: char| c.is_ascii_digit());
+        // The day it came out.
+        if number && part.len() >= 6 {
+            continue;
+        }
+        if !name.is_empty() {
+            name.push(match (after_number, number) {
+                (true, true) => '.',
+                (false, true) if name == "GPT" => '-',
+                _ => ' ',
+            });
+        }
+        match part {
+            "gpt" => name.push_str("GPT"),
+            _ => {
+                let mut letters = part.chars();
+                name.extend(letters.next().map(|first| first.to_ascii_uppercase()));
+                name.push_str(letters.as_str());
+            }
+        }
+        after_number = number;
+    }
+    name
+}
+
+/// The efforts of a model whose maker's list doesn't tell them.
+fn usual_efforts(id: &str) -> Vec<String> {
+    let version = |rest: &str| -> u32 {
+        let digits = rest.split(|c: char| !c.is_ascii_digit()).next();
+        digits.and_then(|digits| digits.parse().ok()).unwrap_or(0)
+    };
+    let some: &[&str] = if id.starts_with("gpt-oss") {
+        &EFFORTS[..3]
+    } else if let Some(rest) = id.strip_prefix("gpt-") {
+        let one = id.contains("chat") || id.contains("-pro");
+        if version(rest) >= 5 && !one {
+            &EFFORTS[..3]
+        } else {
+            &[]
+        }
+    } else if let Some(rest) = id.strip_prefix("gemini-") {
+        match rest {
+            _ if rest.starts_with("3-pro") => &["low", "high"],
+            _ if rest.starts_with(['1', '2']) => &[],
+            _ => &EFFORTS[..3],
+        }
+    } else {
+        &[]
+    };
+    some.iter().map(|effort| effort.to_string()).collect()
 }
 
 /// The request that lists the models; `None` when they are known already.
@@ -592,8 +692,9 @@ pub fn models(provider: Provider, body: &str) -> Vec<Model> {
     let body: Value = serde_json::from_str(body).unwrap_or_default();
     let model = |id: &Value, title: &Value| {
         let id = text_of(id)?;
-        let title = text_of(title).unwrap_or_else(|| id.clone());
-        Some(Model { id, title })
+        let title = text_of(title).unwrap_or_else(|| model_name(&id));
+        let efforts = usual_efforts(id.trim_start_matches("models/"));
+        Some(Model { id, title, efforts })
     };
     let list = |name: &str| body[name].as_array().cloned().unwrap_or_default();
     // Those that speak, draw or listen say so in their names.
@@ -607,22 +708,31 @@ pub fn models(provider: Provider, body: &str) -> Vec<Model> {
         .any(|other| model.id.contains(other))
     };
     match provider {
+        // It knows the newest of each, and lowers an effort that one doesn't have.
         Provider::ClaudeCode => [
             ("", "As in Claude Code"),
+            ("fable", "Fable"),
             ("opus", "Opus"),
             ("sonnet", "Sonnet"),
+            ("haiku", "Haiku"),
         ]
-        .iter()
-        .chain(&[("haiku", "Haiku")])
         .map(|(id, title)| Model {
-            id: (*id).into(),
-            title: (*title).into(),
+            id: id.into(),
+            title: title.into(),
+            efforts: EFFORTS.map(Into::into).to_vec(),
         })
-        .collect(),
+        .into(),
         Provider::ChatGpt => list("models")
             .iter()
             .filter(|entry| entry["visibility"] == "list")
-            .filter_map(|entry| model(&entry["slug"], &entry["display_name"]))
+            .filter_map(|entry| {
+                let mut model = model(&entry["slug"], &entry["display_name"])?;
+                if let Some(levels) = entry["supported_reasoning_levels"].as_array() {
+                    let names = levels.iter().filter_map(|level| text_of(&level["effort"]));
+                    model.efforts = names.filter(|name| name != "none").collect();
+                }
+                Some(model)
+            })
             .collect(),
         Provider::OpenAi => {
             let mut all = list("data");
@@ -634,7 +744,13 @@ pub fn models(provider: Provider, body: &str) -> Vec<Model> {
         }
         Provider::Claude => list("data")
             .iter()
-            .filter_map(|entry| model(&entry["id"], &entry["display_name"]))
+            .filter_map(|entry| {
+                let mut model = model(&entry["id"], &entry["display_name"])?;
+                let can = &entry["capabilities"]["effort"];
+                let has = |effort: &&&str| can[**effort]["supported"] == true;
+                model.efforts = EFFORTS.iter().filter(has).map(|e| e.to_string()).collect();
+                Some(model)
+            })
             .collect(),
         Provider::Gemini => list("models")
             .iter()
