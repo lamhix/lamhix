@@ -44,6 +44,9 @@ $env:OLLAMA_HOST = "127.0.0.1:$port"
 $env:PATH = "$Out\ai-bin;$env:PATH"
 Start-Lamhix $Exe $log
 
+Send-Lamhix $Exe "ai on selected text" "{ENTER}"; Start-Sleep 1; & $Exe hide
+Result "choose one first" ([bool](Select-String -Path $log -Pattern "settings opened" -Quiet)) "its settings open"
+
 Set-Answers "ollama"
 Send-Lamhix $Exe "ai why is the sky blue" "{ENTER}"
 Wait-Answer 1; Save-LamhixWindow "$Out\ai-answer.png"

@@ -35,6 +35,8 @@ last_asked() { tail -1 "$asked"; }
 "$exe" search "why is the sky blue"; sleep 1; "$exe" hide
 ! grep -F 'results for "why is the sky blue"' "$log" | grep -q "Ollama" && result OK "off at first" "nobody is offered until one is chosen" \
     || result FAIL "off at first" "$(grep -F 'results for "why is the sky blue"' "$log" | tail -1)"
+"$exe" search "ai on selected text"; sleep 1; press Return; sleep 1.5; "$exe" hide
+grep -q "settings opened" "$log" && result OK "choose one first" "its settings open" || result FAIL "choose one first" "$(tail -1 "$log")"
 
 printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"
 answers_with ollama
