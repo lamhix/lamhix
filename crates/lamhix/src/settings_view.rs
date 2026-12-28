@@ -66,6 +66,8 @@ enum Row {
     ReadyHotkeys(bool),
     OpenFile,
     ClearClipboard,
+    /// The FFmpeg that Lamhix got to convert files with.
+    RemoveFfmpeg,
     /// A paired computer.
     Device(crate::devices::Paired),
     /// Show a code for another computer, and the code while it is shown.
@@ -328,6 +330,7 @@ impl SettingsView {
             Section::General => prefs::fields(Section::General)
                 .map(Row::Field)
                 .chain([Row::OpenFile])
+                .chain(crate::convert::ffmpeg::own().map(|_| Row::RemoveFfmpeg))
                 .collect(),
             Section::Hotkeys => self.shortcuts(cx),
             Section::Windows => {
@@ -970,6 +973,14 @@ impl SettingsView {
             Row::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.notice = Some("Clipboard history cleared.".into());
+                cx.notify();
+            }
+            Row::RemoveFfmpeg => {
+                self.notice = Some(match crate::convert::ffmpeg::remove() {
+                    Ok(()) => "FFmpeg is removed.".into(),
+                    Err(err) => format!("Could not remove FFmpeg: {err}").into(),
+                });
+                self.selected = self.selected.min(self.rows(cx).len().saturating_sub(1));
                 cx.notify();
             }
         }
@@ -2240,6 +2251,13 @@ impl SettingsView {
                     "Forget everything you copied, except what you pinned.",
                 ))
                 .child(div().text_color(rgb(theme::get().muted)).child("Clear"))
+                .into_any_element(),
+            Row::RemoveFfmpeg => base
+                .child(label_block(
+                    "Remove FFmpeg",
+                    "Lamhix got it to convert files, and gets it again when that needs it.",
+                ))
+                .child(div().text_color(rgb(theme::get().muted)).child("Remove"))
                 .into_any_element(),
         }
     }
