@@ -138,8 +138,12 @@ struct LauncherWindow {
     /// A conversation for it.
     pending_chat: Option<Entity<Chat>>,
     pending_text: Option<String>,
+    /// What to do in it once it is there.
+    waiting: Vec<Waiting>,
 }
 impl Global for LauncherWindow {}
+
+type Waiting = Box<dyn FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>)>;
 
 /// Show the launcher, or hide it if it is showing. `requested_at` is when the user asked
 /// (the hotkey press); the time from it to the first painted frame is logged and shown.
@@ -288,14 +292,17 @@ fn typed(cx: &mut App) -> Option<String> {
 }
 
 /// Do something in the launcher once what is under way (its search changing) is done.
-/// Nothing happens where the window is still being created.
+/// Where the window is still being created, as on Linux after every hide, it waits for that.
 fn with_launcher(
     cx: &mut App,
     f: impl FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>) + 'static,
 ) {
     cx.defer(move |cx| {
-        if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
+        let state = cx.default_global::<LauncherWindow>();
+        if let Some(handle) = state.handle {
             handle.update(cx, f).ok();
+        } else if state.opening {
+            state.waiting.push(Box::new(f));
         }
     });
 }
@@ -522,6 +529,9 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                         handle
                             .update(cx, |launcher, _, cx| launcher.open_text(text, cx))
                             .ok();
+                    }
+                    for wait in std::mem::take(&mut cx.default_global::<LauncherWindow>().waiting) {
+                        handle.update(cx, wait).ok();
                     }
                     if show {
                         cx.activate(true);
