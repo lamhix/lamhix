@@ -74,6 +74,9 @@ pub fn for_item(
                 actions.push(("Copy path".into(), Action::Copy(clip.files.join("\n"))));
             }
         }
+        Action::Undo(Some(_)) => {
+            actions.push(("Clear this list".into(), Action::ForgetChanges));
+        }
         Action::Copy(text) => actions.push(("Paste".into(), Action::Paste(text.clone()))),
         Action::OpenWorkspace(name) => {
             actions.push((

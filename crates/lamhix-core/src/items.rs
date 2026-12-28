@@ -39,6 +39,10 @@ pub enum Action {
     SetName(String),
     /// Remove the clip with this id from clipboard history.
     DeleteClip(String),
+    /// Take back the change with this id (see `undo`), or the last one.
+    Undo(Option<u64>),
+    /// Let go of what could be taken back.
+    ForgetChanges,
     /// Pin (true) or unpin the clip with this id.
     PinClip(String, bool),
     /// Bring this workspace's windows back (see `workspaces`).
@@ -131,6 +135,8 @@ impl Action {
             Self::TogglePin(_) | Self::PinClip(_, true) => "pin",
             Self::PinClip(_, false) => "unpin",
             Self::Forget(_) => "reset",
+            Self::Undo(_) => "undo",
+            Self::ForgetChanges => "clear",
             Self::CloseWindow(_) => "close",
             Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) | Self::RemoveExtension(_) => "remove",

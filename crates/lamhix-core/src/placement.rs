@@ -702,6 +702,9 @@ pub struct Order {
     pub window: Option<u64>,
     /// On the display with this point; the one it is on otherwise.
     pub on: Option<(i32, i32)>,
+    /// With [`Placement::Restore`]: to this place, maximized or not, rather than to where
+    /// it was before all of the moves.
+    pub back: Option<(Rect, bool)>,
 }
 
 impl Order {
@@ -712,6 +715,7 @@ impl Order {
             cycles: false,
             window: None,
             on: None,
+            back: None,
         }
     }
 }
@@ -775,6 +779,17 @@ impl Memory {
             FullScreen => return Ok(Step::FullScreen),
             NextDesktop => return Ok(Step::Desktop(1)),
             PreviousDesktop => return Ok(Step::Desktop(-1)),
+            Restore if let Some((to, maximized)) = order.back => {
+                if let Some(at) = known {
+                    let moved = &mut self.0[at].1;
+                    if near(moved.before, to) {
+                        self.0.remove(at);
+                    } else {
+                        (moved.after, moved.by, moved.times) = (to, Restore, 0);
+                    }
+                }
+                return Ok(Step::Put { to, maximized });
+            }
             Restore => {
                 let known = known.ok_or("Lamhix hasn't moved this window.")?;
                 let (_, moved) = self.0.remove(known);

@@ -47,6 +47,8 @@ pub struct Sources<'a> {
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
+    /// What can be taken back, newest first.
+    pub changes: &'a [crate::undo::Change],
     /// The file index, once built.
     /// The home folder's index first; empty until it is ready.
     pub files: &'a [std::sync::Arc<crate::files::FileIndex>],
@@ -89,6 +91,7 @@ impl<'a> Sources<'a> {
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
+            changes: &[],
             files: &[],
             bookmarks: &[],
             scripts: &[],
@@ -122,6 +125,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::projects::PREFIX,
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
+        crate::undo::PREFIX,
         crate::store::PREFIX,
         crate::ai::PREFIX,
     ]
@@ -197,6 +201,9 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         sources.frecency,
         sources.now,
     ) {
+        return items;
+    }
+    if let Some(items) = crate::undo::search(searcher, query, sources.changes, sources.now) {
         return items;
     }
     if let Some(items) = crate::store::search(query, sources.plugins) {
@@ -315,6 +322,9 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     }
     items.extend(ranked.into_iter().map(|(item, _)| item));
+    if let Some(undo) = items.iter_mut().find(|item| item.id == commands::UNDO) {
+        undo.subtitle = Some(crate::undo::last(sources.changes));
+    }
     // In sight, but not before what the letters find among your apps.
     let below = items.len().min(3);
     let hint = crate::store::hint(query, sources.plugins);

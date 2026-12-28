@@ -44,6 +44,7 @@ pub mod timers;
 pub mod tools;
 pub mod transfer;
 pub mod translate;
+pub mod undo;
 pub mod uninstall;
 pub mod unpacked_apps;
 pub mod update;

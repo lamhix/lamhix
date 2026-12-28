@@ -47,6 +47,9 @@ pub struct Clip {
     /// The same copy has the same id; worked out once, as texts can be long.
     #[serde(skip)]
     id: String,
+    /// The one that was above it, copied in the same second, once it is taken out.
+    #[serde(skip)]
+    above: Option<String>,
 }
 
 /// Files copied on a paired computer that aren't here yet.
@@ -344,16 +347,46 @@ impl History {
         });
     }
 
-    /// Forget everything that isn't pinned.
-    pub fn clear(&mut self) {
-        self.keep(|clip| clip.pinned);
+    /// Take out everything that isn't pinned. The images stay on the disk until
+    /// [`delete_images`], so that it can be undone.
+    pub fn clear(&mut self) -> Vec<Clip> {
+        self.take(|clip| !clip.pinned)
     }
 
-    /// Remove one clip; returns whether it was there.
-    pub fn remove(&mut self, id: &str) -> bool {
-        let before = self.clips.len();
-        self.keep(|clip| clip.id != id);
-        self.clips.len() != before
+    /// Take out one clip, as [`clear`](Self::clear) does.
+    pub fn remove(&mut self, id: &str) -> Option<Clip> {
+        self.take(|clip| clip.id == id).pop()
+    }
+
+    fn take(&mut self, wanted: impl Fn(&Clip) -> bool) -> Vec<Clip> {
+        for ix in 1..self.clips.len() {
+            let (above, clip) = (&self.clips[ix - 1], &self.clips[ix]);
+            let above = (above.at == clip.at && wanted(clip)).then(|| above.id.clone());
+            self.clips[ix].above = above;
+        }
+        self.clips.extract_if(.., |clip| wanted(clip)).collect()
+    }
+
+    /// Whether `clip` was taken out of this one.
+    pub fn is_of(&self, clip: &Clip) -> bool {
+        match self.prefix.as_str() {
+            "" => !is_from_device(&clip.id),
+            prefix => clip.id.starts_with(prefix),
+        }
+    }
+
+    /// Put a clip that was taken out where it was, unless it was copied again since.
+    pub fn put_back(&mut self, mut clip: Clip) {
+        if self.has(&clip.id) {
+            return;
+        }
+        let above = clip.above.take();
+        let is_above = |one: &Clip| one.at == clip.at && Some(&one.id) == above.as_ref();
+        let place = match self.clips.iter().position(is_above) {
+            Some(above) => above + 1,
+            None => self.clips.partition_point(|one| one.at > clip.at),
+        };
+        self.clips.insert(place, clip);
     }
 
     /// Pin or unpin one clip; returns whether that changed anything.
@@ -376,6 +409,17 @@ impl History {
             clips: self.clips.clone(),
             left: std::mem::take(&mut self.left),
         }
+    }
+}
+
+/// Delete the files of images that were taken out of a history, except those in `kept`.
+pub fn delete_images<'a>(images: impl Iterator<Item = &'a ClipImage>, kept: &[String]) {
+    let images = images.filter(|image| !kept.contains(&image.name));
+    for file in images
+        .flat_map(|image| [image.full(), image.preview(), image.tile()])
+        .flatten()
+    {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -408,15 +452,7 @@ impl Snapshot {
 
     /// Delete the images that left, unless they are back in the history (`kept`).
     fn delete_left(&self, kept: &[String]) {
-        for file in self
-            .left
-            .iter()
-            .filter(|image| !kept.contains(&image.name))
-            .flat_map(|image| [image.full(), image.preview(), image.tile()])
-            .flatten()
-        {
-            let _ = std::fs::remove_file(file);
-        }
+        delete_images(self.left.iter(), kept);
     }
 
     /// Delete images in `dir` that no clip has: Lamhix was stopped before it could.
@@ -562,7 +598,7 @@ fn item(clip: &Clip, now: u64) -> Item {
     item.kind("Clipboard").highlighted()
 }
 
-fn ago(seconds: u64) -> String {
+pub(crate) fn ago(seconds: u64) -> String {
     match seconds {
         0..60 => "just now".into(),
         60..3600 => format!("{} min ago", seconds / 60),
@@ -714,8 +750,50 @@ mod tests {
         history.push(Clip::text("keep me", 999));
         history.clear();
         assert_eq!(titles("clip ", &history).unwrap(), vec!["keep me"]);
-        assert!(history.remove(&id));
+        assert!(history.remove(&id).is_some());
+        assert!(history.remove(&id).is_none());
         assert!(history.clips().is_empty());
+    }
+
+    #[test]
+    fn what_was_deleted_can_be_put_back() {
+        let mut history = History::default();
+        history.push(Clip::text("one", 1));
+        history.push(Clip::image(image("two", 10), 2));
+        history.push(Clip::text("three", 3));
+        let all = history.clips().to_vec();
+        let two = history.remove(all[1].id()).unwrap();
+        // Its files wait: they are needed again.
+        assert!(history.snapshot().left.is_empty());
+        history.put_back(two);
+        assert_eq!(history.clips(), all);
+        let cleared = history.clear();
+        history.push(Clip::text("four", 4));
+        history.push(Clip::text("one", 5));
+        for clip in cleared {
+            history.put_back(clip);
+        }
+        let ids: Vec<_> = history.clips().iter().map(|clip| clip.at).collect();
+        // Copied again meanwhile, one stays where it is.
+        assert_eq!(ids, [5, 4, 3, 2]);
+        let theirs = History::of_device("laptop", None);
+        assert!(!theirs.is_of(&all[0]) && history.is_of(&all[0]));
+
+        // All of them copied in one second.
+        let mut history = History::default();
+        for text in ["one", "two", "three"] {
+            history.push(Clip::text(text, 1));
+        }
+        let all = history.clips().to_vec();
+        for clip in &all {
+            let clip = history.remove(clip.id()).unwrap();
+            history.put_back(clip);
+            assert_eq!(history.clips(), all);
+        }
+        for clip in history.clear() {
+            history.put_back(clip);
+        }
+        assert_eq!(history.clips(), all);
     }
 
     #[test]

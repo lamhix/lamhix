@@ -30,6 +30,8 @@ pub enum Command {
     /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
+    /// Take back the last change (see [`crate::undo`]).
+    UndoLast,
     /// Paste what was copied last on another computer.
     PasteFromDevice,
     /// Stop or go on sending what is copied here to the other computers.
@@ -92,6 +94,8 @@ pub enum Target {
     Mode(&'static str),
 }
 
+/// Id of [`Command::UndoLast`].
+pub const UNDO: &str = "cmd:undo";
 /// Id of [`Command::SelectedText`].
 pub const SELECTED_TEXT: &str = "cmd:aitext";
 /// Id of [`Command::AskScreen`].
@@ -435,6 +439,24 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "▦",
         target: Target::Mode(crate::workspaces::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: UNDO,
+        title: "Undo Last Change",
+        subtitle: "Take back what you last deleted, replaced, moved or set",
+        keywords: &["undo", "take back", "bring back", "revert"],
+        glyph: "↶",
+        target: Target::Run(Command::UndoLast),
+        confirm: false,
+    },
+    Spec {
+        id: "mode:undo",
+        title: "Recent Changes",
+        subtitle: "What you can still undo. Or type undo and a space",
+        keywords: &["undo", "changes", "history", "deleted", "restore deleted"],
+        glyph: "↶",
+        target: Target::Mode(crate::undo::PREFIX),
         confirm: false,
     },
     Spec {

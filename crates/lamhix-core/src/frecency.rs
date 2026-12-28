@@ -91,6 +91,11 @@ impl Frecency {
         self.entries.remove(id);
     }
 
+    /// Take back [`forget`](Self::forget), unless it was used again since.
+    pub fn remember(&mut self, id: &str, usage: Usage) {
+        self.entries.entry(id.to_string()).or_insert(usage);
+    }
+
     pub fn usage(&self, id: &str) -> Option<Usage> {
         self.entries.get(id).copied()
     }

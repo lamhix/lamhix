@@ -473,6 +473,7 @@ fn reserved() -> Vec<&'static str> {
         crate::processes::PORT_PREFIX,
         crate::projects::PREFIX,
         crate::store::PREFIX,
+        crate::undo::PREFIX,
         "timer",
     ]
 }

@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use crate::undo::Difference;
 use toml_edit::{DocumentMut, Item, Table};
 
 /// The settings file, parsed so it can be changed without losing comments.
@@ -105,6 +106,7 @@ impl Section {
 /// "not set" (the key is removed, so the default applies).
 pub type Options = fn() -> Vec<(String, String)>;
 
+#[derive(Clone, Copy)]
 pub enum Kind {
     Toggle {
         default: bool,
@@ -362,6 +364,16 @@ pub const FIELDS: &[Field] = &[
 
 pub fn fields(section: Section) -> impl Iterator<Item = &'static Field> {
     FIELDS.iter().filter(move |f| f.section == section)
+}
+
+/// The option at this place in the file.
+pub fn field(path: &[String]) -> Option<&'static Field> {
+    let key = path.join(".");
+    FIELDS.iter().find(|field| field.key == key)
+}
+
+pub fn is_field(path: &[String]) -> bool {
+    field(path).is_some()
 }
 
 // ---- reading and writing settings.toml -------------------------------------------------
@@ -692,6 +704,90 @@ pub fn remove_workspace(doc: &mut DocumentMut, name: &str) {
         if entries(doc, table).iter().any(|(other, _)| *other == id) {
             remove_entry(doc, table, &id);
         }
+    }
+}
+
+/// What `after` has that `before` doesn't, and the other way round. Comments and the way
+/// it is written don't count.
+pub fn differences(before: &DocumentMut, after: &DocumentMut) -> Vec<Difference> {
+    let mut found = Vec::new();
+    compare(
+        Some(before.as_table()),
+        Some(after.as_table()),
+        &mut Vec::new(),
+        &mut found,
+    );
+    found
+}
+
+fn compare(
+    before: Option<&Table>,
+    after: Option<&Table>,
+    path: &mut Vec<String>,
+    found: &mut Vec<Difference>,
+) {
+    let keys = |table: Option<&Table>| -> Vec<String> {
+        let keys = table.into_iter().flat_map(Table::iter);
+        keys.map(|(key, _)| key.to_string()).collect()
+    };
+    let mut all = keys(before);
+    all.extend(
+        keys(after)
+            .into_iter()
+            .filter(|key| !all.contains(key))
+            .collect::<Vec<_>>(),
+    );
+    for key in all {
+        let old = before.and_then(|table| table.get(&key));
+        let new = after.and_then(|table| table.get(&key));
+        path.push(key);
+        let (old_table, new_table) = (old.and_then(Item::as_table), new.and_then(Item::as_table));
+        if old_table.is_some() || new_table.is_some() {
+            compare(old_table, new_table, path, found);
+        } else {
+            let text = |item: Option<&Item>| {
+                let value = item?.as_value()?.clone();
+                Some(value.decorated("", "").to_string())
+            };
+            let (before, after) = (text(old), text(new));
+            if plain(&before) != plain(&after) {
+                found.push(Difference {
+                    path: path.clone(),
+                    before,
+                    after,
+                });
+            }
+        }
+        path.pop();
+    }
+}
+
+/// A value however it is written: `'a'` is `"a"`.
+fn plain(text: &Option<String>) -> Option<toml::Value> {
+    let text = format!("a = {}", text.as_ref()?);
+    toml::from_str::<toml::Table>(&text).ok()?.remove("a")
+}
+
+/// Write a value as it is in a [`Difference`], or remove it.
+pub fn put_text(doc: &mut DocumentMut, path: &[String], text: Option<&str>) {
+    let Some((last, tables)) = path.split_last() else {
+        return;
+    };
+    let tables: Vec<&str> = tables.iter().map(String::as_str).collect();
+    let value = text.and_then(|text| text.parse::<toml_edit::Value>().ok());
+    match value {
+        Some(value) => put(table_mut(doc, &tables), last, value),
+        None if table(doc, &tables).is_some() => {
+            table_mut(doc, &tables).remove(last);
+        }
+        None => {}
+    }
+}
+
+/// Make those things again what they were.
+pub fn take_back(doc: &mut DocumentMut, differences: &[Difference]) {
+    for one in differences {
+        put_text(doc, &one.path, one.before.as_deref());
     }
 }
 
