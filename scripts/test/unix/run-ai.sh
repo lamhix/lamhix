@@ -79,6 +79,9 @@ grep -q "conversation deleted" "$log" && ! grep -q "and in winter" "$kept" && gr
 
 # A command on the text selected in an editor, and the answer in its place.
 text="$out/ai-text.txt"; echo "teh sky is blue" >"$text"
+# One that a run before left open would have its old text.
+close_text() { [ "$(uname)" != Darwin ] || osascript -e 'tell application "TextEdit" to close (every document whose name is "ai-text.txt") saving no' >/dev/null 2>&1; }
+close_text
 if [ "$(uname)" = Darwin ]; then open -e "$text"; else "${TEXT_EDITOR:-xdg-open}" "$text" >/dev/null 2>&1 & fi
 sleep 5
 in_editor() { # $1 = a letter, pressed with Ctrl, or Cmd on macOS
@@ -218,6 +221,6 @@ kill $server 2>/dev/null; wait $server 2>/dev/null
 answers_with ollama; "$exe" search "ai is anyone there"; sleep 1; press Return; sleep 1.5; capture "$out/ai-problem.png" "$log"
 grep -q "the AI: Ollama isn't running" "$log" && result OK "nobody answers" "it says what to do" || result FAIL "nobody answers" "$(grep "the AI" "$log" | tail -1)"
 
-"$exe" hide; pkill -f -- "$exe --hidden"
+"$exe" hide; pkill -f -- "$exe --hidden"; close_text
 [ -n "$copied_before" ] && copy "$copied_before"
 [ $fails = 0 ]
