@@ -1085,9 +1085,16 @@ impl Launcher {
             &view,
             window,
             |this, _, event: &WelcomeEvent, window, cx| {
+                // The system's settings come in front; the tour waits where it was.
+                if let WelcomeEvent::Allow(permission) = event {
+                    this.hide(window, cx);
+                    crate::permissions::ask(*permission);
+                    welcome_view::come_back(*permission, cx);
+                    return;
+                }
                 this.intro = None;
                 match event {
-                    WelcomeEvent::Done => {}
+                    WelcomeEvent::Done | WelcomeEvent::Allow(_) => {}
                     WelcomeEvent::Try { query, step } => {
                         this.pause_tour(*step);
                         this.input.update(cx, |input, cx| input.set_text(query, cx));

@@ -2,7 +2,7 @@
 //! the launcher window in place of the search, like settings. What to show, and what was
 //! already seen, is worked out in `lamhix_core::welcome`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, EventEmitter, FocusHandle,
@@ -15,6 +15,7 @@ use lamhix_core::welcome::{self, Intro, Note, Seen};
 
 use crate::hotkey::Recorded;
 use crate::launcher::{keycap, mark};
+use crate::permissions::{self, Permission};
 use crate::settings_view::{hotkey_caps, press_the_keys};
 use crate::theme;
 
@@ -77,7 +78,10 @@ pub fn startup(updated: bool) -> Intro {
 pub fn init(intro: Intro, cx: &mut App) {
     cx.set_global(Pending::default());
     match intro {
-        Intro::Tour => cx.global_mut::<Pending>().0 = Some(Page::Tour(0)),
+        Intro::Tour => {
+            permissions::hold(cfg!(target_os = "macos"));
+            cx.global_mut::<Pending>().0 = Some(Page::Tour(0));
+        }
         Intro::WhatsNew => {
             cx.spawn(async move |cx| {
                 let fetched = cx
@@ -119,7 +123,35 @@ pub fn put_back(page: Page, cx: &mut App) {
 
 /// Not to be shown again by itself. The Welcome Tour command still opens it.
 pub fn tour_seen() {
+    permissions::hold(false);
     record(|seen| seen.tour = true);
+}
+
+/// The user went to allow `permission`, with the tour waiting behind: show it again once
+/// that is done, so the next one can be allowed.
+pub fn come_back(permission: Permission, cx: &mut App) {
+    const PATIENCE: usize = 10 * 60;
+    cx.spawn(async move |cx| {
+        for _ in 0..PATIENCE {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let answered = permission.is_a_question() && !permissions::is_asking();
+            let allowed = !permission.is_a_question() && permissions::is_allowed(permission);
+            let done = cx.update(|cx| {
+                if crate::launcher::is_visible(cx) {
+                    return true;
+                }
+                let done = answered || allowed;
+                if done {
+                    crate::launcher::show(Instant::now(), cx);
+                }
+                done
+            });
+            if done {
+                return;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Change the saved record.
@@ -134,9 +166,10 @@ fn record(change: impl FnOnce(&mut Seen)) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    Hotkey,
-    /// macOS only: the permission to send keys.
+    /// macOS only: everything it asks the user to allow. First, as macOS starts Lamhix again
+    /// for some of it.
     Access,
+    Hotkey,
     /// Hotkeys for what is used most.
     Keys,
     Search,
@@ -151,10 +184,11 @@ enum Step {
 }
 
 fn steps() -> Vec<Step> {
-    let mut steps = vec![Step::Hotkey];
+    let mut steps = Vec::new();
     if cfg!(target_os = "macos") {
         steps.push(Step::Access);
     }
+    steps.push(Step::Hotkey);
     if crate::hotkey::supported() {
         steps.push(Step::Keys);
     }
@@ -221,6 +255,8 @@ pub enum Event {
     Try { query: String, step: usize },
     /// Open settings at a section, with the tour paused at `step`.
     Settings { at: &'static str, step: usize },
+    /// Have macOS ask for this, and come back to the same step.
+    Allow(Permission),
 }
 
 /// Waiting for the keys of a new hotkey.
@@ -235,8 +271,8 @@ struct Recording {
 pub struct WelcomeView {
     focus: FocusHandle,
     page: Page,
-    /// Accessibility, which macOS can grant while the tour waits.
-    allowed: bool,
+    /// Which of `permissions::ALL` are, which can change while the tour waits.
+    allowed: [bool; permissions::ALL.len()],
     recording: Option<Recording>,
     /// Why the keys just pressed can't be used.
     problem: Option<String>,
@@ -255,12 +291,17 @@ impl WelcomeView {
     pub fn new(page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        // Show the permission as granted as soon as it is, and the hotkey as Lamhix's.
+        if matches!(page, Page::Tour(_)) {
+            permissions::prepare();
+        }
+        // Show a permission as granted as soon as it is, and the hotkey as Lamhix's.
         let watch = cfg!(target_os = "macos").then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
-                    let allowed = crate::native::accessibility_allowed();
+                    let allowed = cx
+                        .background_executor()
+                        .spawn(async { permissions::allowed() })
+                        .await;
                     let alive = this.update(cx, |this, cx| {
                         if this.allowed != allowed {
                             this.allowed = allowed;
@@ -273,13 +314,17 @@ impl WelcomeView {
                     if alive.is_err() {
                         break;
                     }
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
                 }
             })
         });
         Self {
             focus,
             page,
-            allowed: crate::native::accessibility_allowed(),
+            // The one that asks other processes is looked at in the background.
+            allowed: permissions::ALL.map(|permission| {
+                !permission.is_a_question() && permissions::is_allowed(permission)
+            }),
             recording: None,
             problem: None,
             _watch: watch,
@@ -347,6 +392,8 @@ impl WelcomeView {
 
     fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Self>) {
         self.stop_recording(cx);
+        // What isn't allowed by now, macOS may ask about when it comes up.
+        permissions::hold(false);
         match &mut self.page {
             Page::Tour(step) if *step + 1 < tour_len() => {
                 *step += 1;
@@ -412,40 +459,12 @@ impl WelcomeView {
             .child(self.keys_hint(&format!(
                 "Any app, folder or command can have one too: {ACTIONS_KEY} on it, then Set hotkey."
             ))),
-            Step::Access => {
-                let t = theme::get();
-                let status = if self.allowed {
-                    div()
-                        .text_color(rgb(t.fast))
-                        .child("✓  Allowed: Lamhix can paste, expand snippets and move windows.")
-                } else {
-                    div()
-                        .text_color(rgb(t.warn))
-                        .child("○  Not allowed yet. Turn Lamhix on in the list.")
-                };
-                page(
-                    "Let Lamhix type for you",
-                    &format!(
-                        "To paste into other apps, turn ;keywords into text and move windows, \
-                         macOS asks you to allow Lamhix in Privacy & Security > {}.",
-                        crate::native::access_page()
-                    ),
-                )
-                .child(status)
-                .when(!self.allowed, |page| {
-                    page.child(
-                        div().flex().child(
-                            button("open-access", "Open that page", false)
-                                .on_click(|_, _, _| crate::native::open_settings_page(crate::native::ACCESSIBILITY_SETTINGS)),
-                        ),
-                    )
-                    // macOS doesn't take the switch of a Lamhix that was signed differently.
-                    .child(hint(
-                        "Not in the list? Add it with the plus button. On there already? Remove \
-                         it with the minus button and add it again.",
-                    ))
-                })
-            }
+            Step::Access => page(
+                "Allow what Lamhix needs, once",
+                "macOS asks before an app may do these. Allow them now, and it won't interrupt \
+                 you later.",
+            )
+            .child(self.permission_list(cx)),
             Step::Search => page(
                 "Find anything",
                 "Type part of an app's name and press Enter. Pages of the system settings and \
@@ -646,6 +665,67 @@ impl WelcomeView {
             }))
     }
 
+    /// Each permission, with a button that leads to it until it is there.
+    fn permission_list(&self, cx: &mut Context<Self>) -> Div {
+        let t = theme::get();
+        let rows = permissions::ALL.into_iter().zip(self.allowed);
+        let restart = rows
+            .clone()
+            .any(|(permission, allowed)| !allowed && permission.needs_restart());
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(rows.enumerate().map(|(ix, (permission, allowed))| {
+                let (what_for, name) = permission.text();
+                div()
+                    .h(px(40.))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w(px(16.))
+                            .text_color(rgb(if allowed { t.fast } else { t.faint }))
+                            .child(if allowed { "✓" } else { "○" }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_color(rgb(t.text)).child(what_for))
+                            .child(div().text_xs().text_color(rgb(t.muted)).child(name)),
+                    )
+                    .child(if allowed {
+                        div()
+                            .text_color(rgb(t.muted))
+                            .child("Allowed")
+                            .into_any_element()
+                    } else {
+                        button(PERMISSION_BUTTONS[ix], "Allow", false)
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(Event::Allow(permission));
+                            }))
+                            .into_any_element()
+                    })
+            }))
+            .when(restart, |list| {
+                list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(hint(
+                            "On in System Settings and not ticked here? Lamhix has to start again.",
+                        ))
+                        .child(
+                            button("restart", "Start again", false)
+                                .on_click(|_, _, cx| crate::updater::restart(cx)),
+                        ),
+                )
+            })
+    }
+
     /// Under a hotkey: why the keys pressed can't be used, what to press, or `text`.
     fn keys_hint(&self, text: &str) -> Div {
         match (&self.problem, &self.recording) {
@@ -732,6 +812,9 @@ impl WelcomeView {
         )
     }
 }
+
+const PERMISSION_BUTTONS: [&str; permissions::ALL.len()] =
+    ["allow-control", "allow-screen", "allow-files", "allow-apps"];
 
 /// What a command of [`SUGGESTED`] is for, in a few words.
 fn what_it_does(id: &str) -> &'static str {
@@ -964,7 +1047,8 @@ mod tests {
     #[test]
     fn the_tour_ends_ready_and_asks_for_the_permission_only_on_a_mac() {
         let steps = steps();
-        assert_eq!(steps.first(), Some(&Step::Hotkey));
+        let first = [Step::Hotkey, Step::Access][usize::from(cfg!(target_os = "macos"))];
+        assert_eq!(steps.first(), Some(&first));
         assert_eq!(steps.last(), Some(&Step::Ready));
         assert_eq!(steps.contains(&Step::Access), cfg!(target_os = "macos"));
     }

@@ -149,6 +149,11 @@ wait $server 2>/dev/null
     export LAMHIX_INSTANCE=test-welcome LAMHIX_WELCOME=1
     rm -rf "$data/lamhix-test-welcome"
     log="$out/lamhix-welcome.log"; start_lamhix "$log"
+    # On macOS the first page is about what it asks you to allow.
+    if [ "$(uname)" = Darwin ]; then
+        capture "$out/features-permissions.png" "$log"
+        beside "$log"; hidden=$([ "$(shown)" = false ] && echo yes)
+    fi
     # It opens by itself. Opened again it goes on where it was, and the log says where it is.
     "$exe" hide; sleep 0.5; "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
     # Twelve steps on macOS, fewer elsewhere.
@@ -157,8 +162,8 @@ wait $server 2>/dev/null
         press Return; sleep 0.6
     done
     "$exe" hide; pkill -f -- "$exe --hidden"; sleep 0.5; rm -rf "$data/lamhix-test-welcome"
-    grep -q "welcome tour done" "$log"
-) && result OK "welcome tour" "Enter goes through all of it" || result FAIL "welcome tour" "no 'welcome tour done' in lamhix-welcome.log"
+    grep -q "welcome tour done" "$log" && { [ "$(uname)" != Darwin ] || [ "$hidden" = yes ]; }
+) && result OK "welcome tour" "Enter goes through all of it" || result FAIL "welcome tour" "no 'welcome tour done' in lamhix-welcome.log, or on macOS a click beside it didn't hide it"
 
 # Two computers: "Desk" is the test copy, "Laptop" a second one that neither records nor
 # sends, as both see the same clipboard.

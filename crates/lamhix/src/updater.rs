@@ -160,7 +160,7 @@ async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::R
         async move {
             put_in_place(&kind, &file, false)?;
             remember_installed(&version);
-            relaunch_after_exit(&kind)
+            relaunch_after_exit(&kind, "--hidden --updated")
         }
     })
     .await?;
@@ -458,7 +458,7 @@ const KEPT_VARS: &[&str] = &[
 ];
 
 /// Start the new copy once this process has exited (the Windows installer does it itself).
-fn relaunch_after_exit(kind: &Install) -> anyhow::Result<()> {
+fn relaunch_after_exit(kind: &Install, args: &str) -> anyhow::Result<()> {
     let (start, target) = match kind {
         // Through Launch Services, so it runs as the app; `open` passes no environment of
         // its own, so the kept variables go with --env.
@@ -468,12 +468,9 @@ fn relaunch_after_exit(kind: &Install) -> anyhow::Result<()> {
                 .filter(|var| std::env::var_os(var).is_some())
                 .map(|var| format!(" --env \"{var}=${var}\""))
                 .collect();
-            (
-                format!("open{env} \"$1\" --args --hidden --updated"),
-                bundle,
-            )
+            (format!("open{env} \"$1\" --args {args}"), bundle)
         }
-        Install::LinuxLocal(exe) => ("\"$1\" --hidden --updated".to_string(), exe),
+        Install::LinuxLocal(exe) => (format!("\"$1\" {args}"), exe),
         _ => return Ok(()),
     };
     let script = format!("while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec {start}");
@@ -488,6 +485,19 @@ fn relaunch_after_exit(kind: &Install) -> anyhow::Result<()> {
         .spawn()
         .context("could not arrange the restart")?;
     Ok(())
+}
+
+/// Start Lamhix again, for what macOS allows only a copy that starts afterwards. Nothing
+/// happens to one that isn't installed.
+pub fn restart(cx: &mut App) {
+    let kind = this_install();
+    if !matches!(kind, Install::MacBundle(_)) {
+        return;
+    }
+    match relaunch_after_exit(&kind, "") {
+        Ok(()) => cx.quit(),
+        Err(err) => log::warn!("could not start again: {err:#}"),
+    }
 }
 
 fn last_installed() -> Option<String> {

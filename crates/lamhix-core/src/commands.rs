@@ -393,7 +393,7 @@ pub const COMMANDS: &[Spec] = &[
         id: "cmd:welcome",
         title: "Welcome Tour",
         subtitle: "What Lamhix does, in a few steps",
-        keywords: &["welcome", "tour", "help", "getting started"],
+        keywords: &["welcome", "tour", "help", "getting started", "permissions"],
         glyph: "👋",
         target: Target::Run(Command::WelcomeTour),
         confirm: false,

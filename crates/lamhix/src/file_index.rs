@@ -22,6 +22,9 @@ pub fn init(cx: &mut App) {
     cx.spawn(async move |cx| {
         // Let startup and the first open finish first.
         cx.background_executor().timer(Duration::from_secs(3)).await;
+        while crate::permissions::holds_files() {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
         for round in (0..ROUNDS).cycle() {
             let home = cx
                 .background_spawn(async { FileIndex::build(&Place::home(), &[]) })
