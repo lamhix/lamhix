@@ -226,8 +226,9 @@ Quitting is offered while the app runs.
 ## Settings
 
 The gear at the right of the search field opens them inside the launcher: the hotkey, start
-at login, web search engine, light or dark theme or the system's, an accent colour,
-clipboard history, snippets, quicklinks and extensions. Every change applies at once.
+at login, web search engine, light or dark theme or the system's, an accent colour, how high
+on the screen it opens, clipboard history, snippets, quicklinks and extensions. Every change
+applies at once.
 
 All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your

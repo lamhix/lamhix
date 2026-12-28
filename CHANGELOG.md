@@ -19,6 +19,7 @@ release takes them as its notes.
 - **More places for windows.** The corners, a reasonable size in the middle, full screen, the display before, the next desktop on Linux, any part of the screen on a grid of squares, and places of your own with a name. All are in Settings › Window Places, with a set of ready hotkeys if you want one, a gap between windows, and the next size when you press a hotkey again.
 - **Convert files.** Select them in your file manager and type `to mp4`: photos, videos, sound, subtitles, Excel tables, Word and PDF, several at once. The copy is beside the original, with how much smaller it is. Say a size, `under 10 mb`, and it stays under it. It also makes a GIF or the sound of a video, one PDF of your pictures, turns Word into PDF and the pages of a PDF into pictures, joins and splits PDFs, and takes the location out of photos. No file leaves your computer.
 - **Undo.** Take back what you last did: something you deleted from the clipboard history, a chat, a setting, a snippet, a text that was replaced, a window that was moved. Ctrl+Z (Cmd+Z on a Mac) does it in Lamhix, **Undo Last Change** from anywhere, with a hotkey if you like, and `undo` and a space lists the changes of the last day. The list is only in memory, and is gone after a day, when Lamhix starts again or when you clear it.
+- **Lamhix where you want it.** Settings › General › Place on the screen moves it up or down, from the bottom of the screen to the top, and it stays there.
 
 ## 0.2.1
 
