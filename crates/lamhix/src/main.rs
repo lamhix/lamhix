@@ -187,6 +187,9 @@ fn main() {
             opened.try_send(search).ok();
         }
     });
+    // Opened again from Finder or the Dock while it runs in the background. Only macOS
+    // starts no second copy, which would ask this one to show itself.
+    app.on_reopen(|cx| launcher::show(Instant::now(), cx));
     app.run(move |cx: &mut App| {
         // GPUI has read it by now, and not before.
         #[cfg(all(unix, not(target_os = "macos")))]

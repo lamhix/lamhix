@@ -37,10 +37,40 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
             window.activate_window();
         } else {
             cx.hide();
+            // Hidden with the app alone, macOS would show the window again by itself as soon
+            // as someone opens Lamhix from Finder or the Dock, and nothing here would know.
+            // Not within this call: GPUI hears of it at once, and is busy with it.
+            if let Some(view) = mac_view(window) {
+                cx.spawn(async move |_| order_out(view)).detach();
+            }
         }
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (window, visible, cx);
+}
+
+/// The `NSView` that `window` draws in.
+#[cfg(target_os = "macos")]
+fn mac_view(window: &Window) -> Option<crate::objc::Id> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr()),
+        _ => None,
+    }
+}
+
+/// Take the window of `view` off the screen, unless it was shown again meanwhile.
+#[cfg(target_os = "macos")]
+fn order_out(view: crate::objc::Id) {
+    use crate::objc::send;
+    if launcher_visible() {
+        return;
+    }
+    // SAFETY: the launcher's window is never closed on macOS, so its view is still there,
+    // and this is the main thread.
+    unsafe {
+        send(send(view, c"window", 0), c"orderOut:", 0);
+    }
 }
 
 /// One-time native touches after the window is created.
@@ -267,6 +297,13 @@ pub fn display_under_pointer() -> Option<gpui::DisplayId> {
     return None;
 }
 
+/// How often a mouse button went down anywhere since the user signed in, and where the
+/// pointer is, in global points.
+#[cfg(target_os = "macos")]
+pub fn mouse() -> (u32, Option<(f64, f64)>) {
+    (mac_display::presses(), mac_display::pointer())
+}
+
 /// Where `display` starts in global coordinates, for the "window at" log line: GPUI gives
 /// macOS window bounds relative to their display, the test scripts capture the screen in
 /// global points. Windows bounds are global already.
@@ -400,6 +437,7 @@ mod mac_display {
     unsafe extern "C" {
         fn CGEventCreate(source: *const c_void) -> *mut c_void;
         fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
+        fn CGEventSourceCounterForEventType(state: i32, kind: u32) -> u32;
         fn CGGetDisplaysWithPoint(
             point: CGPoint,
             max_displays: u32,
@@ -413,11 +451,24 @@ mod mac_display {
         fn CFRelease(object: *const c_void);
     }
 
-    /// GPUI's display ids on macOS are CoreGraphics display ids.
-    pub fn under_pointer() -> Option<gpui::DisplayId> {
-        // SAFETY: a null source makes a fresh event whose location is the pointer, in
-        // global display coordinates (top left of the main display is 0, 0); it is
-        // released once read. The display list has room for the one display asked for.
+    /// The left, right and other buttons.
+    pub fn presses() -> u32 {
+        const SESSION: i32 = 0;
+        const DOWN: [u32; 3] = [1, 3, 25];
+        // SAFETY: only reads a counter, which needs no permission.
+        DOWN.into_iter().fold(0, |all, kind| {
+            all.wrapping_add(unsafe { CGEventSourceCounterForEventType(SESSION, kind) })
+        })
+    }
+
+    /// In global display coordinates: the top left of the main display is 0, 0.
+    pub fn pointer() -> Option<(f64, f64)> {
+        location().map(|point| (point.x, point.y))
+    }
+
+    fn location() -> Option<CGPoint> {
+        // SAFETY: a null source makes a fresh event whose location is the pointer; it is
+        // released once read.
         unsafe {
             let event = CGEventCreate(std::ptr::null());
             if event.is_null() {
@@ -425,6 +476,15 @@ mod mac_display {
             }
             let point = CGEventGetLocation(event);
             CFRelease(event);
+            Some(point)
+        }
+    }
+
+    /// GPUI's display ids on macOS are CoreGraphics display ids.
+    pub fn under_pointer() -> Option<gpui::DisplayId> {
+        let point = location()?;
+        // SAFETY: the display list has room for the one display asked for.
+        unsafe {
             let (mut display, mut count) = (0u32, 0u32);
             (CGGetDisplaysWithPoint(point, 1, &mut display, &mut count) == 0 && count == 1)
                 .then(|| gpui::DisplayId::new(display as u64))

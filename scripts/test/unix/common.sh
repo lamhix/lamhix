@@ -100,7 +100,7 @@ shown() {
         osascript -l JavaScript -e 'ObjC.import("CoreGraphics");
             const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
                 $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0)));
-            all.some(w => w.kCGWindowOwnerName === "lamhix" && w.kCGWindowLayer > 0)'
+            all.some(w => /^lamhix$/i.test(w.kCGWindowOwnerName) && w.kCGWindowLayer > 0)'
     elif [ -n "$(xdotool search --onlyvisible --class lamhix 2>/dev/null)" ]; then echo true
     else echo false; fi
 }
@@ -115,6 +115,17 @@ chord() {
     else
         xdotool key "ctrl+alt+shift+$1"
     fi
+}
+
+# Click a point of the screen with the left button. Not on Wayland, where no program may.
+click() {
+    if [ "$(uname)" = Darwin ]; then
+        osascript -l JavaScript -e "ObjC.import('CoreGraphics');
+            for (const kind of [\$.kCGEventMouseMoved, \$.kCGEventLeftMouseDown, \$.kCGEventLeftMouseUp]) {
+                \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, kind, {x: $1, y: $2}, 0));
+                delay(0.08);
+            }" >/dev/null
+    else xdotool mousemove "$1" "$2" sleep 0.1 click 1; fi
 }
 
 # On macOS keys go to the window that has the keyboard. Lamhix's is a panel that takes it

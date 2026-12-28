@@ -5,6 +5,8 @@ release takes them as its notes.
 
 ## Next
 
+- **A click outside closes it, every time.** On macOS it stayed open when you opened it from Finder or the Dock, and on Linux with i3 after a click on the desktop or on the window you were in.
+
 ## 0.2.0
 
 - **Copy on one computer, paste on another.** Pair two computers on the same network with a six-digit code. Text, images, files and folders go straight from one to the other, encrypted. Linux sends text and images.

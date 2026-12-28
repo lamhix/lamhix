@@ -35,6 +35,44 @@ last_results() { grep -F "results for \"$1\": " "$log" | tail -1 | sed 's/.*": /
 open_with "6*7"; press Return; sleep 0.6
 [ "$(clipboard)" = 42 ] && result OK "copy an answer" "6*7 put 42 on the clipboard" || result FAIL "copy an answer" "the clipboard has: $(clipboard)"
 
+# A click beside the window hides it, the first time it opens and after that.
+beside() { # $1 = the log
+    local x y; read -r _ _ x y _ <<<"$(grep -o 'window at .*' "$1" | tail -1)"
+    click $((${x%.*} - 40)) $((${y%.*} + 200)); sleep 1
+}
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    stays=; other=
+    # A click on an empty desktop changes nothing in i3 and dwm, so there is a window there.
+    if [ "$(uname)" = Linux ] && command -v mousepad >/dev/null; then
+        "$exe" hide; mousepad --disable-server >/dev/null 2>&1 & other=$!; sleep 3
+    fi
+    for _ in 1 2 3; do
+        "$exe" show; sleep 1; [ "$(shown)" = true ] || stays="$stays not-open"
+        beside "$log"; [ "$(shown)" = false ] || stays="$stays open"
+    done
+    [ -z "$stays" ] && result OK "a click beside it" "hides it, three times" || result FAIL "a click beside it" "after it:$stays"
+    "$exe" hide; [ -z "$other" ] || kill "$other" 2>/dev/null
+fi
+
+# On macOS as an app too, opened once more while it runs: that is how Finder and the Dock
+# show it, and a click beside it hides it then as well.
+if [ "$(uname)" = Darwin ]; then (
+    app="$root/target/again/Lamhix.app"; rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
+    cp "$exe" "$app/Contents/MacOS/lamhix"
+    sed "s/VERSION/0.0.0/g" "$root/packaging/macos/Info.plist" >"$app/Contents/Info.plist"
+    codesign --force --sign - "$app" 2>/dev/null
+    export LAMHIX_INSTANCE=again; log="$out/lamhix-again.log"; : >"$log"
+    again() { open --env LAMHIX_INSTANCE=again --env LAMHIX_SETTINGS="$test_settings" --stderr "$log" "$app" "$@"; }
+    again --args --hidden; sleep 5
+    again; sleep 2; first=$(shown); beside "$log"; second=$(shown)
+    again; sleep 2; third=$(shown); beside "$log"; fourth=$(shown)
+    pkill -f "$app/Contents/MacOS/lamhix"; rm -rf "$data/lamhix-again"
+    echo "$first $second $third $fourth" >"$out/again.txt"
+    [ "$first $second $third $fourth" = "true false true false" ]
+) && result OK "opened from Finder" "and hidden by a click beside it, twice" \
+  || result FAIL "opened from Finder" "shown and hidden: $(cat "$out/again.txt")"
+fi
+
 # GNOME tells no app what others copy.
 sees_copies=true; ! grep -q "copies are seen only while" "$log" || sees_copies=false
 copied() { # like result, for what needs to see copies

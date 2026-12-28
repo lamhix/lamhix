@@ -13,7 +13,11 @@ use std::time::Duration;
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt, EventMask, GrabMode, InputFocus, MapState};
+use x11rb::protocol::Event;
+use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
+use x11rb::protocol::xproto::{
+    ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, InputFocus, MapState,
+};
 
 /// The window that had the keyboard before.
 static BEFORE: Mutex<Option<u32>> = Mutex::new(None);
@@ -69,6 +73,52 @@ pub fn still_ours(window: &Window) -> bool {
         Ok(x.get_input_focus()?.reply()?.focus)
     };
     id(window).is_some_and(|ours| focus().is_ok_and(|focus| focus == ours))
+}
+
+/// Waits for a mouse button to go down outside `window`: false when that closes before.
+/// `None` where it isn't a window of X11.
+pub fn press_outside(window: &Window) -> Option<impl Future<Output = bool> + use<>> {
+    let ours = id(window)?;
+    let (pressed, outside) = async_channel::bounded(1);
+    std::thread::spawn(move || match wait_for_press(ours) {
+        Ok(true) => {
+            let _ = pressed.try_send(());
+        }
+        Ok(false) => {}
+        // Closed at once, or an X without XInput.
+        Err(err) => log::info!("could not look for clicks outside: {err:#}"),
+    });
+    Some(async move { outside.recv().await.is_ok() })
+}
+
+fn wait_for_press(ours: u32) -> anyhow::Result<bool> {
+    let (x, screen) = x11rb::connect(None)?;
+    let root = x.setup().roots[screen].root;
+    let closing = ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY);
+    x.change_window_attributes(ours, &closing)?.check()?;
+    x.xinput_xi_query_version(2, 2)?.reply()?;
+    // The main mouse, which all others act through.
+    let events = xinput::EventMask {
+        deviceid: 1,
+        mask: vec![XIEventMask::RAW_BUTTON_PRESS],
+    };
+    x.xinput_xi_select_events(root, &[events])?.check()?;
+    loop {
+        match x.wait_for_event()? {
+            // The buttons after these three are the wheel.
+            Event::XinputRawButtonPress(press) if (1..=3).contains(&press.detail) => {
+                let (size, at) = (x.get_geometry(ours)?, x.query_pointer(ours)?);
+                let (size, at) = (size.reply()?, at.reply()?);
+                let inside = (0..i32::from(size.width)).contains(&at.win_x.into())
+                    && (0..i32::from(size.height)).contains(&at.win_y.into());
+                if !inside {
+                    return Ok(true);
+                }
+            }
+            Event::DestroyNotify(gone) if gone.window == ours => return Ok(false),
+            _ => {}
+        }
+    }
 }
 
 fn id(window: &Window) -> Option<u32> {
