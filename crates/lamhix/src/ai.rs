@@ -3,6 +3,7 @@
 //! What to say to each provider is in `lamhix_core::ai`; nothing is sent until the user
 //! asks something.
 
+pub mod attach;
 mod claude_code;
 pub mod sign_in;
 pub mod wire;
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, AsyncApp, Global, Task};
 use lamhix_core::ai::sign_in::Account;
-use lamhix_core::ai::{Access, Ask, Model, Provider, Turn, model_name};
+use lamhix_core::ai::{Access, Ask, Choice, Model, Provider, Turn, model_name};
 
 use crate::secrets;
 
@@ -36,10 +37,18 @@ pub fn claude_code_uses(model: String, cx: &mut App) {
 
 /// The model that answers for `provider`, as shown; empty where it isn't known yet.
 pub fn model_shown(provider: Provider, cx: &App) -> String {
-    let settings = crate::config::get(cx);
+    let picked = crate::config::get(cx).ai_models.get(provider.id());
+    shown(provider, picked.map(String::as_str), cx)
+}
+
+/// The model of `choice`, as shown.
+pub fn chosen_model(choice: &Choice, cx: &App) -> String {
+    shown(choice.provider, choice.model.as_deref(), cx)
+}
+
+fn shown(provider: Provider, picked: Option<&str>, cx: &App) -> String {
     let ai = cx.try_global::<Ai>();
     let known = ai.and_then(|ai| ai.models.get(&provider));
-    let picked = settings.ai_models.get(provider.id()).map(String::as_str);
     let id = match picked.or(provider.default_model()) {
         Some("") => match ai.and_then(|ai| ai.claude_code_uses.as_deref()) {
             Some(id) => id,
@@ -299,14 +308,92 @@ async fn list_models(provider: Provider, cx: &mut AsyncApp) -> Result<Vec<Model>
     Ok(models)
 }
 
-/// Ask the chosen AI. `turns` ends with what is asked now.
-pub fn ask(instructions: String, turns: Vec<Turn>, cx: &App) -> Task<Result<wire::Answer, String>> {
+/// Every model there is to choose from now: those of the providers that have a key, a
+/// sign-in or a program here. The one that answers now comes first.
+pub fn all_models(cx: &App) -> Task<Vec<(Provider, Vec<Model>)>> {
+    let now = crate::config::get(cx).ai_provider();
+    let mut providers = Provider::ALL.to_vec();
+    providers.sort_by_key(|provider| Some(*provider) != now);
+    let asked: Vec<_> = providers
+        .into_iter()
+        .map(|provider| {
+            cx.spawn(async move |cx| {
+                let program = cx.background_spawn(async { claude_code::find().is_some() });
+                if provider == Provider::ClaudeCode && !program.await {
+                    return None;
+                }
+                let models = list_models(provider, cx).await.ok()?;
+                (!models.is_empty()).then_some((provider, models))
+            })
+        })
+        .collect();
+    cx.spawn(async move |_| {
+        let mut all = Vec::new();
+        for models in asked {
+            all.extend(models.await);
+        }
+        all
+    })
+}
+
+/// The efforts of a model that was listed before.
+pub fn efforts(provider: Provider, model: &str, cx: &App) -> Vec<String> {
+    let known = cx
+        .try_global::<Ai>()
+        .and_then(|ai| ai.models.get(&provider));
+    let known = known.and_then(|models| models.iter().find(|one| one.id == model));
+    known.map_or_else(Vec::new, |model| model.efforts.clone())
+}
+
+/// Who answers unless told otherwise.
+pub fn usual(cx: &App) -> Option<Choice> {
     let settings = crate::config::get(cx);
-    let provider = settings.ai_provider();
-    let chosen = provider.and_then(|provider| settings.ai_models.get(provider.id()).cloned());
-    let effort = provider.and_then(|provider| settings.ai_efforts.get(provider.id()).cloned());
+    let provider = settings.ai_provider()?;
+    Some(Choice {
+        provider,
+        model: settings.ai_models.get(provider.id()).cloned(),
+        effort: settings.ai_efforts.get(provider.id()).cloned(),
+    })
+}
+
+/// From now on `choice` answers.
+pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
+    use lamhix_core::preferences as prefs;
+    let id = choice.provider.id();
+    crate::config::change(cx, |doc| {
+        prefs::set_str(doc, "ai", id);
+        match choice.model.as_deref().filter(|model| !model.is_empty()) {
+            Some(model) => prefs::set_entry(doc, "ai_models", None, id, model),
+            None => prefs::remove_entry(doc, "ai_models", id),
+        }
+        match &choice.effort {
+            Some(effort) => prefs::set_entry(doc, "ai_efforts", None, id, effort),
+            None => prefs::remove_entry(doc, "ai_efforts", id),
+        }
+    })
+}
+
+/// Ask `choice`, or the usual one. `turns` ends with what is asked now.
+pub fn ask(
+    instructions: String,
+    turns: Vec<Turn>,
+    choice: Option<Choice>,
+    web: bool,
+    cx: &App,
+) -> Task<Result<wire::Answer, String>> {
+    let choice = choice.or_else(|| usual(cx));
     cx.spawn(async move |cx| {
-        let provider = provider.ok_or("Choose an AI first, in Settings › AI.")?;
+        let Choice {
+            provider,
+            model: chosen,
+            effort,
+        } = choice.ok_or("Choose an AI first, in Settings › AI.")?;
+        let told = turns.clone();
+        let files = cx.background_spawn(async move { attach::read(&told) });
+        let files = files.await?;
+        if let Some(problem) = lamhix_core::ai::files::problem(provider, &files) {
+            return Err(problem.into());
+        }
         let model = match chosen.or(provider.default_model().map(Into::into)) {
             Some(model) => model,
             None => match list_models(provider, cx).await?.into_iter().next() {
@@ -335,6 +422,8 @@ pub fn ask(instructions: String, turns: Vec<Turn>, cx: &App) -> Task<Result<wire
             effort,
             instructions,
             turns,
+            files,
+            web: web && provider.has_web(),
         };
         Ok(wire::send(ask, secret))
     })

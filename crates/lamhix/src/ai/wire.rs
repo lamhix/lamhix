@@ -127,7 +127,15 @@ fn hand_on(
         let Some(event) = ai::read(provider, &line) else {
             continue;
         };
-        let more = matches!(event, Event::Text(_) | Event::Model(_));
+        let more = matches!(
+            event,
+            Event::Text(_) | Event::Model(_) | Event::Searching | Event::Sources(_)
+        );
+        // They come beside something else, the end of the answer too.
+        let sources = ai::sources(provider, &line);
+        if !sources.is_empty() {
+            let _ = sender.send_blocking(Event::Sources(sources));
+        }
         if sender.send_blocking(event).is_err() || !more {
             return Ok(());
         }
