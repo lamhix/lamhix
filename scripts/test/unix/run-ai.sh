@@ -141,6 +141,12 @@ press ctrl+k Up Up Up Return; sleep 0.5; type_text " of circles"; capture "$out/
 press ctrl+k Up Up Return; sleep 0.8; capture "$out/ai-pinned.png" "$log"
 grep -q ' of circles"' "$kept" && grep -q '"pinned":true' "$kept" && result OK "name and pin a chat" "both are kept" \
     || result FAIL "name and pin a chat" "$(grep "conversation" "$log" | tail -2 | tr '\n' ' ')"
+# A right-click on a chat has only what is about all of it: rename, pin, settings, delete.
+read -r _ _ x y _ <<<"$(grep -o 'window at .*' "$log" | tail -1)"
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then result SKIP "right-click a chat" "no program may click on Wayland"; else
+    click $((${x%.*} + 90)) $((${y%.*} + 146)) right; sleep 0.6; capture "$out/ai-right-click.png" "$log"; press Down Return; sleep 0.8
+    ! grep -q '"pinned":true' "$kept" && result OK "right-click a chat" "its second action unpins it" || result FAIL "right-click a chat" "see ai-right-click.png"
+fi
 before=$(opened); press ctrl+f; sleep 0.4; type_text "saturn"; sleep 0.4; capture "$out/ai-find.png" "$log"; press Return; sleep 0.6
 grep -q "conversations found" "$log" && [ "$(grep "conversations found" "$log" | tail -1 | grep -c " 1 conversations")" = 1 ] && [ "$(opened)" = $((before + 1)) ] \
     && result OK "find a chat" "by a word in it" || result FAIL "find a chat" "$(grep "conversations found" "$log" | tail -1)"

@@ -32,6 +32,7 @@ one; begin with `ai ` to ask anything else.
 | Ctrl+N (Cmd+N) | A new chat |
 | Ctrl+F (Cmd+F) | Find a chat by a word in it |
 | Tab, Shift+Tab | The next or previous chat in the list |
+| Right-click on a chat in the list | Rename, pin or delete it |
 | Ctrl+K (Cmd+K) | Everything else: paste the answer where you were typing, another model, rename, pin or delete the chat |
 | ↑ ↓ | Scroll |
 | Esc | Back to the search |

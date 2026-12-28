@@ -129,6 +129,10 @@ Send-LamhixKeys " of circles"; Save-LamhixWindow "$Out\ai-rename.png"; Send-Lamh
 Send-LamhixKeys "^k"; Send-LamhixKeys "{UP 2}{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\ai-pinned.png"
 $kept = Get-Content $chats -Raw -Encoding UTF8
 Result "name and pin a chat" ($kept.Contains(' of circles"') -and $kept.Contains('"pinned":true')) "both are kept"
+# A right-click on a chat has only what is about all of it: rename, pin, settings, delete.
+Click-Lamhix 90 146 -Right; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-right-click.png"
+Send-LamhixKeys "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 700
+Result "right-click a chat" (-not (Get-Content $chats -Raw -Encoding UTF8).Contains('"pinned":true')) "its second action unpins it"
 Send-LamhixKeys "^f"; Send-LamhixKeys "saturn"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-find.png"
 Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
 Result "find a chat" (((Read-Log) -split "`n" -match "conversations found")[-1] -match " 1 conversations") "by a word in it"

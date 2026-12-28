@@ -304,7 +304,7 @@ impl Launcher {
         }
         if self.close_panel(window, cx) {
         } else if self.chat.is_some() {
-            self.open_chat_panel(None, cx);
+            self.open_chat_panel(cx);
         } else {
             self.open_panel(self.selected, None, cx);
         }

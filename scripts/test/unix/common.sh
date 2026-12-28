@@ -122,15 +122,17 @@ chord() {
     fi
 }
 
-# Click a point of the screen with the left button. Not on Wayland, where no program may.
+# Click a point of the screen, with the right button if $3 is "right". Not on Wayland, where
+# no program may.
 click() {
+    local mac=Left button=0 x11=1; [ "${3:-}" != right ] || { mac=Right; button=1; x11=3; }
     if [ "$(uname)" = Darwin ]; then
         osascript -l JavaScript -e "ObjC.import('CoreGraphics');
-            for (const kind of [\$.kCGEventMouseMoved, \$.kCGEventLeftMouseDown, \$.kCGEventLeftMouseUp]) {
-                \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, kind, {x: $1, y: $2}, 0));
+            for (const kind of [\$.kCGEventMouseMoved, \$.kCGEvent${mac}MouseDown, \$.kCGEvent${mac}MouseUp]) {
+                \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, kind, {x: $1, y: $2}, $button));
                 delay(0.08);
             }" >/dev/null
-    else xdotool mousemove "$1" "$2" sleep 0.1 click 1; fi
+    else xdotool mousemove "$1" "$2" sleep 0.1 click $x11; fi
 }
 
 # On macOS keys go to the window that has the keyboard. Lamhix's is a panel that takes it

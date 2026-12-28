@@ -531,7 +531,7 @@ impl Launcher {
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         this.open_chat(chat.clone(), cx);
-                        this.open_chat_panel(Some(event.position), cx);
+                        this.open_chat_menu(event.position, cx);
                     }),
                 )
         });

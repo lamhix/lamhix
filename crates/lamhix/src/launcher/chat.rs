@@ -268,9 +268,25 @@ impl Launcher {
         }
     }
 
-    /// Ctrl+K / Cmd+K: what can be done with the answer.
-    /// A right-click in the list opens it `at` the mouse.
-    pub(super) fn open_chat_panel(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
+    /// A right-click on the open chat in the list: only what is about all of it. What is
+    /// about an answer has its buttons under the answer.
+    pub(super) fn open_chat_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some((chat, _)) = &self.chat else { return };
+        let chat = chat.read(cx);
+        let mut actions = whole_chat_actions(chat);
+        // Before the one that deletes it.
+        actions.insert(actions.len().saturating_sub(1), ai_settings());
+        let title = chat.title().to_string();
+        let item = Item::new(THIS_CHAT, title, actions[0].1.clone());
+        self.panel = Some(ActionPanel {
+            at: Some(at),
+            ..ActionPanel::new(item, actions, PanelMode::Actions)
+        });
+        cx.notify();
+    }
+
+    /// Ctrl+K / Cmd+K: what can be done with the answer and the chat.
+    pub(super) fn open_chat_panel(&mut self, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         let chat = chat.read(cx);
         let mut actions = chat_actions(chat);
@@ -295,19 +311,12 @@ impl Launcher {
             }
             add("Add a file…", ChatDo::AddFiles);
         }
-        let settings = Action::Run(Command::OpenSettings(Some("ai")));
-        actions.push(("AI settings…".into(), settings));
+        actions.push(ai_settings());
         if !chat.turns.is_empty() {
-            let mut add = |label: &str, what| actions.push((label.to_string(), Action::Chat(what)));
-            add("Rename this chat…", ChatDo::Rename);
-            let pin = if chat.pinned { "Unpin" } else { "Pin to top" };
-            add(pin, ChatDo::Pin(!chat.pinned));
-            add("Delete this chat", ChatDo::Delete);
+            actions.extend(whole_chat_actions(chat));
         }
-        self.panel = Some(ActionPanel {
-            at,
-            ..ActionPanel::new(answer_item(&actions[0].1), actions, PanelMode::Actions)
-        });
+        let item = answer_item(&actions[0].1);
+        self.panel = Some(ActionPanel::new(item, actions, PanelMode::Actions));
         cx.notify();
     }
 
@@ -487,6 +496,23 @@ pub(super) fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
     let copy = ("Copy answer".into(), Action::Copy(answer.clone()));
     let paste = ("Paste answer".into(), Action::Paste(answer));
     replace.into_iter().chain([copy, paste]).collect()
+}
+
+/// What can be done with a chat as a whole.
+fn whole_chat_actions(chat: &Chat) -> Vec<(String, Action)> {
+    let pin = if chat.pinned { "Unpin" } else { "Pin to top" };
+    [
+        ("Rename this chat…", ChatDo::Rename),
+        (pin, ChatDo::Pin(!chat.pinned)),
+        ("Delete this chat", ChatDo::Delete),
+    ]
+    .map(|(label, what)| (label.to_string(), Action::Chat(what)))
+    .into()
+}
+
+fn ai_settings() -> (String, Action) {
+    let settings = Action::Run(Command::OpenSettings(Some("ai")));
+    ("AI settings…".into(), settings)
 }
 
 /// What the action is for, as a row would be.
