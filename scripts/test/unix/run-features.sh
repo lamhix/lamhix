@@ -90,6 +90,9 @@ press Down ctrl+k Down Return; sleep 0.8
 if [ "$(uname)" = Darwin ]; then
     osascript -e "set the clipboard to (read (POSIX file \"$root/assets/lamhix-256.png\") as «class PNGf»)"; sleep 2
     grep -q "copied image: 256 x 256" "$log" && result OK "a copied image" "it is in the history" || result FAIL "a copied image" "no 'copied image: 256 x 256' in the log"
+    # An app empties the clipboard first, and may take a while to put something there.
+    osascript -l JavaScript -e "ObjC.import('AppKit'); const board = \$.NSPasteboard.generalPasteboard; board.clearContents; delay(1.2); board.setStringForType('copied slowly', 'public.utf8-plain-text')" >/dev/null; sleep 1.5
+    grep -q "copied slowly" "$data/lamhix-test/clipboard.json" && result OK "a slow copy" "it is in the history" || result FAIL "a slow copy" "it is not in $data/lamhix-test/clipboard.json"
 fi
 open_with "clear clipboard history"; press Return Return; sleep 1
 grep -q "clipboard history cleared" "$log" && ! grep -q "first copied" "$data/lamhix-test/clipboard.json" 2>/dev/null \
