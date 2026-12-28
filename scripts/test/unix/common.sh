@@ -109,11 +109,11 @@ shown() {
     elif [ -n "$(xdotool search --onlyvisible --class lamhix 2>/dev/null)" ]; then echo true
     else echo false; fi
 }
-# Press Ctrl+Alt+Shift and a function key (F8 to F11), wherever the keyboard is: only for
+# Press Ctrl+Alt+Shift and a function key (F7 to F11), wherever the keyboard is: only for
 # hotkeys that the test copy has or is being given.
 chord() {
     if [ "$(uname)" = Darwin ]; then
-        local code; case "$1" in F8) code=100 ;; F9) code=101 ;; F10) code=109 ;; F11) code=103 ;; esac
+        local code; case "$1" in F7) code=98 ;; F8) code=100 ;; F9) code=101 ;; F10) code=109 ;; F11) code=103 ;; esac
         osascript -e "tell application \"System Events\" to key code $code using {control down, option down, shift down}"
     elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
         wtype -M ctrl -M alt -M shift -k "$1" -m shift -m alt -m ctrl

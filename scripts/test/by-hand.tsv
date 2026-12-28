@@ -9,6 +9,7 @@ cmd-space	mac	In System Settings > Keyboard > Keyboard Shortcuts > Spotlight tur
 settings	all	Open the settings (the gear), change the theme and an accent colour, close Lamhix and open it again.	They change at once and are still so.
 windows-list	all	Type "w" and a space.	Your open windows; Enter goes to one.
 layout	all	In a normal window, type: left half	The window takes the left half of the screen.
+places-mouse	all	In the settings, Windows: choose two keys for the mouse. Hold them over a window and move to each side, a corner, up and down, also to another display if you have one. (Not on Wayland.)	A soft shadow with the name of the place follows smoothly, and the window goes there when you let go.
 workspace	all	Open two windows side by side, type "ws test", Enter. Move one, then type "test", Enter.	Both are back in their places.
 expand	all	Add a snippet named sig in the settings, turn on "Expand in any app", and type ;sig in a text editor. (Not on Wayland.)	It turns into the snippet.
 screen-text	all	Type "text from screen", Enter, and select some text in a picture.	The text is copied.

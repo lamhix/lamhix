@@ -17,7 +17,7 @@ SOCKET = f"{RUNTIME}/keyboard"
 NAMED = {
     "Return": (0xFF0D, 28), "Down": (0xFF54, 108), "Up": (0xFF52, 103), "Right": (0xFF53, 106), "Left": (0xFF51, 105),
     "Tab": (0xFF09, 15), "Escape": (0xFF1B, 1), "Delete": (0xFFFF, 111), "BackSpace": (0xFF08, 14), "ctrl": (0xFFE3, 29),
-    "shift": (0xFFE1, 42), "alt": (0xFFE9, 56), "logo": (0xFFEB, 125), "F8": (0xFFC5, 66), "F9": (0xFFC6, 67),
+    "shift": (0xFFE1, 42), "alt": (0xFFE9, 56), "logo": (0xFFEB, 125), "F7": (0xFFC4, 65), "F8": (0xFFC5, 66), "F9": (0xFFC6, 67),
     "F10": (0xFFC7, 68), "F11": (0xFFC8, 87),
 }
 # The rows of a US keyboard, by the number of their first key.

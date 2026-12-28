@@ -1,0 +1,171 @@
+# Placing windows: by name, by hotkey (and again for the next size), with the mouse while two
+# keys are held, on the squares, and all of it in the settings. Uses its own test window and
+# the first display (about a minute and a half).
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-windows.ps1
+param([string]$Exe = "", [string]$Out = "")
+. "$PSScriptRoot\capture.ps1"
+if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
+if (-not $Out) { $Out = "$Root\target\test-shots" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class LamhixPlace {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out R r, int size);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  public static R Frame(IntPtr h) { R r; DwmGetWindowAttribute(h, 9, out r, 16); return r; }
+}
+'@
+$log = "$Out\lamhix-windows.log"
+$state = "$Out\testform-windows.txt"
+Remove-Item $state -ErrorAction SilentlyContinue
+Start-Lamhix $Exe $log
+$text = [IO.File]::ReadAllText($script:TestSettings)
+$text = "mouse_keys = `"Ctrl+Alt`"`n$text`n[hotkeys]`n`"layout:left`" = `"Ctrl+Alt+Shift+F7`"`n"
+[IO.File]::WriteAllText($script:TestSettings, $text, (New-Object Text.UTF8Encoding $false))
+Send-Lamhix $Exe "" ""; & $Exe hide
+
+$form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
+for ($i = 0; $i -lt 30 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 300 }
+$handle = (Get-Process -Id $form.Id).MainWindowHandle
+$script:fails = 0
+function Result([string]$Name, [bool]$Ok, [string]$Detail) {
+    if (-not $Ok) { $script:fails++ }
+    "{0,-4} {1,-24} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
+}
+function Focus-Form {
+    [LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 250
+    if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
+}
+$work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+# Where the window is, in percent of the work area: left top width height.
+function Get-Place {
+    $r = [LamhixPlace]::Frame($handle)
+    $part = { param($at, $size) [math]::Round($at * 100 / $size) }
+    @((& $part ($r.L - $work.X) $work.Width), (& $part ($r.T - $work.Y) $work.Height), (& $part ($r.Rt - $r.L) $work.Width), (& $part ($r.B - $r.T) $work.Height))
+}
+# Wait up to two seconds for the window to be there (one percent off is the border).
+function Test-Place([string]$Name, [int[]]$Want) {
+    for ($i = 0; $i -lt 20; $i++) {
+        $is = Get-Place
+        $off = 0..3 | Where-Object { [math]::Abs($is[$_] - $Want[$_]) -gt 1 }
+        if (-not $off) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    Result $Name (-not $off) "is $($is -join ' '), wanted $($Want -join ' ') percent"
+}
+function By-Name([string]$Name) { Focus-Form; Send-Lamhix $Exe $Name "{ENTER}" }
+function Settings-Text { [IO.File]::ReadAllText($script:TestSettings) }
+$first = Get-Place
+$before = [System.Windows.Forms.Cursor]::Position
+$ctrl, $alt, $escape = 0x11, 0x12, 0x1B
+function Key([byte]$Key, [switch]$Up) { [LamhixPlace]::keybd_event($Key, 0, $(if ($Up) { 2 } else { 0 }), [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
+function Pointer([int]$X, [int]$Y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point $X, $Y; Start-Sleep -Milliseconds 25 }
+function Save-Screen([string]$Path) {
+    $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($all.X, $all.Y, 0, 0, $bmp.Size)
+    $bmp.Save($Path)
+}
+# Hold the two keys over the window, go through $Moves (from where it starts, in pixels of a
+# usual screen), and let go. $Shot is a picture before that; $Stop presses Esc first.
+$scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
+function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
+    $r = [LamhixPlace]::Frame($handle)
+    $x, $y = (($r.L + $r.Rt) / 2), (($r.T + $r.B) / 2)
+    Pointer $x $y
+    Key $ctrl; Key $alt; Start-Sleep -Milliseconds 80
+    $at = @(0, 0)
+    foreach ($move in $Moves) {
+        foreach ($i in 1..8) { Pointer ($x + ($at[0] + ($move[0] - $at[0]) * $i / 8) * $scale) ($y + ($at[1] + ($move[1] - $at[1]) * $i / 8) * $scale) }
+        $at = $move
+        Start-Sleep -Milliseconds 60
+    }
+    if ($Shot) { Start-Sleep -Milliseconds 350; Save-Screen $Shot }
+    if ($Stop) { Key $escape; Key $escape -Up }
+    Key $alt -Up; Key $ctrl -Up
+    Start-Sleep -Milliseconds 300
+}
+
+try {
+By-Name "left half"; Test-Place "left half" 0, 0, 50, 100
+By-Name "center third"; Test-Place "center third" 33, 0, 33, 100
+By-Name "last fourth"; Test-Place "last fourth" 75, 0, 25, 100
+By-Name "bottom left"; Test-Place "a corner" 0, 50, 50, 50
+By-Name "maximize height"; Test-Place "its height only" 0, 0, 50, 100
+By-Name "maximize window"; Start-Sleep -Milliseconds 300
+Result "maximized" ([LamhixPlace]::IsZoomed($handle)) ""
+By-Name "right half"; Test-Place "from maximized" 50, 0, 50, 100
+By-Name "restore window"; Test-Place "back to its first place" $first
+By-Name "minimize window"; Start-Sleep -Milliseconds 400
+Result "minimized" ([LamhixPlace]::IsIconic($handle)) ""
+[LamhixPlace]::ShowWindow($handle, 9) | Out-Null; Start-Sleep -Milliseconds 300
+
+# The same hotkey again: a half, two thirds, a third, and a half again.
+Focus-Form
+foreach ($size in 50, 67, 33, 50) {
+    [System.Windows.Forms.SendKeys]::SendWait("^%+{F7}")
+    Test-Place "its hotkey, $size percent" 0, 0, $size, 100
+}
+By-Name "restore window"; Test-Place "back after four" $first
+
+# With the mouse. The window isn't the one in front, and stays behind for the keyboard.
+Focus-Form
+With-Mouse @(, @(-120, 0)) "$Out\windows-shadow.png"; Test-Place "mouse to the left" 0, 0, 50, 100
+With-Mouse @(, @(300, 0)); Test-Place "further to the right" 33, 0, 67, 100
+With-Mouse @(, @(120, 110)) "$Out\windows-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
+With-Mouse @(, @(0, 130)); Test-Place "down puts it back" $first
+With-Mouse @(, @(0, -120)); Start-Sleep -Milliseconds 300
+Result "up maximizes" ([LamhixPlace]::IsZoomed($handle)) ""
+With-Mouse @(, @(0, 130)); Test-Place "down again" $first
+With-Mouse @(, @(-120, 0)) -Stop; Test-Place "Esc leaves it" $first
+With-Mouse @(@(-120, 0), @(0, 0)); Test-Place "back to the start" $first
+
+# On the squares: from the left half to the right one, a step less wide.
+By-Name "place window on grid"
+Save-LamhixWindow "$Out\windows-grid.png"
+Send-LamhixKeys "{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}+{LEFT}"
+Send-LamhixKeys "{ENTER}"; Test-Place "on the squares" 50, 0, 42, 100
+
+# Keep that place, and put the window there by its name.
+By-Name "save this window"; Start-Sleep -Milliseconds 500
+Send-LamhixKeys "Reading"
+Save-LamhixWindow "$Out\windows-save.png"
+Send-LamhixKeys "{ENTER}"
+Result "a place is kept" ((Settings-Text) -match 'Reading = "50 0 42 100"') ""
+Save-LamhixWindow "$Out\windows-settings-own.png"
+By-Name "left half"; Start-Sleep -Milliseconds 300
+By-Name "reading"; Test-Place "a place of your own" 50, 0, 42, 100
+
+# In the settings: a gap, and the ready hotkeys.
+& $Exe hide; Focus-Form
+Send-Lamhix $Exe "lamhix settings" "{ENTER}"
+Send-LamhixKeys "{TAB}{TAB}"
+Save-LamhixWindow "$Out\windows-settings.png"
+Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{DOWN}{ENTER}"
+Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{DOWN}{ENTER}"
+Result "gaps" ((Settings-Text) -match '(?m)^window_gap = 12\r?$' -and (Settings-Text) -match '(?m)^screen_gap = 12\r?$') ""
+Send-LamhixKeys "{DOWN}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 400
+Result "ready hotkeys" ((Settings-Text) -match '"layout:right" = "Ctrl\+Alt\+ArrowRight"' -and (Settings-Text) -match '"layout:left" = "Ctrl\+Alt\+Shift\+F7"') "the one that was there stays"
+Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}"
+Save-LamhixWindow "$Out\windows-settings-list.png"
+& $Exe hide; Focus-Form
+[System.Windows.Forms.SendKeys]::SendWait("^%{RIGHT}"); Start-Sleep -Milliseconds 700
+$r = [LamhixPlace]::Frame($handle); $gap = [math]::Round(12 * $scale)
+Result "with the gaps" ([math]::Abs($work.Right - $r.Rt - $gap) -le 2 -and [math]::Abs($r.T - $work.Y - $gap) -le 2 -and [math]::Abs($r.L - $work.X - $work.Width / 2 - $gap / 2) -le 2) "$($r.L) $($r.T) $($r.Rt) $($r.B)"
+Focus-Form
+[System.Windows.Forms.SendKeys]::SendWait("^%w"); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait("s"); Start-Sleep -Milliseconds 700
+$r = [LamhixPlace]::Frame($handle)
+Result "in two steps" ([math]::Abs(($r.L + $r.Rt) / 2 - $work.X - $work.Width / 2) -le 3 -and [math]::Abs($r.Rt - $r.L - ($work.Width - 4 * $gap) / 3) -le 3) "Ctrl+Alt+W, then S"
+}
+finally {
+    Key $alt -Up; Key $ctrl -Up
+    [System.Windows.Forms.Cursor]::Position = $before
+    Stop-Process -Id $form.Id -Force -ErrorAction SilentlyContinue
+    Get-TestLamhix | Stop-Process -Force
+}
+if ($script:fails) { "$($script:fails) failed"; exit 1 }
+"All passed"
