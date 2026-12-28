@@ -28,11 +28,36 @@ impl Shortcuts<'_> {
 /// Between the steps of a hotkey in settings.toml: "Alt+O then W".
 pub const THEN: &str = " then ";
 
-/// Commands the settings screen offers a hotkey for before you have set any.
-pub const SUGGESTED: &[&str] = if cfg!(any(windows, target_os = "macos")) {
-    &["mode:clipboard", "cmd:screentext", "cmd:fixlayout"]
+/// The commands that are best with a hotkey, and the one each has from the start. Not Ctrl+Alt
+/// or Alt+Shift outside macOS: with the first many keyboards type letters, and the second
+/// changes the layout.
+pub const READY: &[(&str, &str)] = if cfg!(target_os = "macos") {
+    &[
+        ("mode:clipboard", "Ctrl+Option+V"),
+        ("cmd:screentext", "Ctrl+Option+S"),
+        ("cmd:aiscreen", "Ctrl+Option+A"),
+        ("cmd:fixlayout", "Ctrl+Option+F"),
+    ]
+} else if cfg!(windows) {
+    &[
+        ("mode:clipboard", "Alt+Super+V"),
+        ("cmd:screentext", "Alt+Super+S"),
+        ("cmd:aiscreen", "Alt+Super+A"),
+        ("cmd:fixlayout", "Alt+Super+F"),
+    ]
 } else {
-    &["mode:clipboard", "cmd:fixlayout"]
+    &[
+        ("mode:clipboard", "Alt+Super+V"),
+        ("cmd:aiscreen", "Alt+Super+A"),
+        ("cmd:fixlayout", "Alt+Super+F"),
+    ]
+};
+
+/// The keys that move windows with the mouse from the start.
+pub const READY_MOUSE: &str = if cfg!(target_os = "macos") {
+    "Ctrl+Option"
+} else {
+    "Ctrl+Alt"
 };
 
 /// Whether `item` is something you come back to, not a one-off answer (a sum, a clip).
@@ -165,7 +190,7 @@ mod tests {
     fn what_find_returns_can_have_a_shortcut_and_answers_cannot() {
         let frecency = Frecency::default();
         let sources = Sources::new(&[], &frecency, 0);
-        for id in SUGGESTED {
+        for (id, _) in READY {
             assert!(allowed(&find(id, &sources).unwrap()), "{id}");
         }
         for spec in crate::commands::all() {

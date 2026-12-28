@@ -1,5 +1,5 @@
-# The welcome tour on a new install: change the hotkey that opens Lamhix, give the clipboard
-# history one, and use it right away. A new data folder each time, removed at the end.
+# The welcome tour on a new install: change the hotkey that opens Lamhix, change the one that is
+# ready for the clipboard history, and use it right away. A new data folder each time, removed at the end.
 # Presses keys and clicks only while the test copy is in front (about 25 seconds).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-welcome.ps1
 param([string]$Exe = "", [string]$Out = "")
@@ -34,7 +34,8 @@ if (-not (Test-LamhixInFront)) { Press "^%+{F11}" }
 Save-LamhixWindow "$Out\welcome-first.png"
 Send-LamhixKeys "{ENTER}"
 Save-LamhixWindow "$Out\welcome-keys.png"
-Click-At 0.88 0.41
+Result "ready hotkeys" ((Settings-Have '"mode:clipboard" = "Alt+Super+V"') -and (Settings-Have '"cmd:aiscreen" = "Alt+Super+A"') -and (Settings-Have 'mouse_keys = "Ctrl+Alt"')) "welcome-keys.png shows them"
+Click-At 0.88 0.425
 Save-LamhixWindow "$Out\welcome-press.png"
 Send-LamhixKeys "^%+{F11}"
 Save-LamhixWindow "$Out\welcome-taken.png"

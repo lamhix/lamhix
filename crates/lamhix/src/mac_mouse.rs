@@ -91,8 +91,8 @@ pub fn stop() {
     }
 }
 
-/// Without Accessibility the tap can't be made: say so once and try again every few seconds,
-/// so allowing it takes effect.
+/// Without Accessibility the tap can't be made, and trying would have macOS ask: look again
+/// every few seconds, so allowing it takes effect.
 fn tap(turn: usize) {
     const SESSION_TAP: u32 = 1;
     const FIRST: u32 = 0;
@@ -102,6 +102,13 @@ fn tap(turn: usize) {
     let tap = loop {
         if !current() {
             return;
+        }
+        if move_windows::not_allowed().is_some() {
+            if !std::mem::replace(&mut told, true) {
+                log::warn!("placing windows with the mouse needs Accessibility for Lamhix");
+            }
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
         }
         // SAFETY: the callback is a function that lives as long as the program.
         let tap = unsafe {
@@ -116,13 +123,6 @@ fn tap(turn: usize) {
         };
         if !tap.is_null() {
             break tap;
-        }
-        if !std::mem::replace(&mut told, true) {
-            log::warn!("placing windows with the mouse needs Accessibility for Lamhix");
-            crate::native::notify(
-                "Lamhix can't move windows yet".into(),
-                crate::native::how_to_allow(),
-            );
         }
         std::thread::sleep(Duration::from_secs(5));
     };

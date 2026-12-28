@@ -896,6 +896,10 @@ impl SettingsView {
         if let Some(picker) = self.picker.take_if(|picker| picker.several) {
             // It stays open for the next one.
             if let Some((value, _)) = picker.options.get(picker.selected) {
+                self.notice = is_held(picker.key)
+                    .then(crate::move_windows::not_allowed)
+                    .flatten()
+                    .map(Into::into);
                 self.write(cx, |doc| match is_held(picker.key) {
                     true => prefs::toggle_held(doc, picker.key, value),
                     false => prefs::toggle_in_list(doc, picker.key, &picker.options[1..], value),
@@ -1450,9 +1454,9 @@ impl SettingsView {
             .iter()
             .copied()
             .chain(
-                shortcuts::SUGGESTED
+                shortcuts::READY
                     .iter()
-                    .copied()
+                    .map(|(id, _)| *id)
                     .chain(self.provider().map(|_| SELECTED_TEXT))
                     .filter(|id| !ids.contains(id)),
             )

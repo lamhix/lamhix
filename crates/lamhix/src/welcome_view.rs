@@ -9,8 +9,9 @@ use gpui::{
     Focusable, FontWeight, Global, KeyBinding, Stateful, Subscription, Task, Window, actions, div,
     prelude::*, px, rgb, rgba,
 };
+use lamhix_core::gesture::{Held, KEYS};
 use lamhix_core::preferences as prefs;
-use lamhix_core::shortcuts::SUGGESTED;
+use lamhix_core::shortcuts::READY;
 use lamhix_core::welcome::{self, Intro, Note, Seen};
 
 use crate::hotkey::Recorded;
@@ -154,6 +155,16 @@ pub fn come_back(permission: Permission, cx: &mut App) {
     .detach();
 }
 
+/// The hotkeys Lamhix comes with, the first time the tour shows them. Not at an update: nobody
+/// would know why a key does something else now.
+fn give_ready_keys(cx: &mut App) {
+    let seen = welcome::path().and_then(|path| welcome::load(&path));
+    if !seen.unwrap_or_default().ready_keys {
+        crate::hotkey::give_ready(cx);
+        record(|seen| seen.ready_keys = true);
+    }
+}
+
 /// Change the saved record.
 fn record(change: impl FnOnce(&mut Seen)) {
     let Some(path) = welcome::path() else { return };
@@ -272,6 +283,8 @@ pub struct WelcomeView {
     /// Which of `permissions::ALL` are, which can change while the tour waits.
     allowed: [bool; permissions::ALL.len()],
     recording: Option<Recording>,
+    /// The keys for the mouse are being chosen.
+    choosing: bool,
     /// Why the keys just pressed can't be used.
     problem: Option<String>,
     _watch: Option<Task<()>>,
@@ -291,6 +304,7 @@ impl WelcomeView {
         window.focus(&focus, cx);
         if matches!(page, Page::Tour(_)) {
             permissions::prepare();
+            give_ready_keys(cx);
         }
         // Show a permission as granted as soon as it is, and the hotkey as Lamhix's.
         let watch = cfg!(target_os = "macos").then(|| {
@@ -324,6 +338,7 @@ impl WelcomeView {
                 !permission.is_a_question() && permissions::is_allowed(permission)
             }),
             recording: None,
+            choosing: false,
             problem: None,
             _watch: watch,
         }
@@ -341,6 +356,7 @@ impl WelcomeView {
                 .ok();
         });
         self.problem = None;
+        self.choosing = false;
         self.recording = Some(Recording {
             id,
             first: None,
@@ -352,6 +368,7 @@ impl WelcomeView {
     /// Stop listening for a new hotkey and take the current ones back.
     pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
         self.problem = None;
+        self.choosing = false;
         if self.recording.take().is_some() {
             crate::hotkey::apply(cx);
             cx.notify();
@@ -455,8 +472,7 @@ impl WelcomeView {
             }),
             Step::Keys => page(
                 "One key for what you use most",
-                "These work in any app, without opening Lamhix first. Set the ones you want \
-                 now, or later in the settings.",
+                "They are ready, in any app. Change the ones you like, now or later.",
             )
             .child(self.keys_list(cx))
             .child(self.keys_hint(&format!(
@@ -641,35 +657,96 @@ impl WelcomeView {
             .child(crate::settings_view::switch(on))
     }
 
-    /// The commands that are best with a hotkey, each with its own.
+    /// The keys that move windows with the mouse, as those of a hotkey are shown. They are
+    /// held, not pressed: to change them, each is a button that turns it on or off.
+    fn mouse_keys(&self, cx: &mut Context<Self>) -> Div {
+        let t = theme::get();
+        let held = Held::parse(&crate::config::get(cx).mouse_keys).unwrap_or_default();
+        let on = held.names();
+        if !self.choosing {
+            let label = if on.is_empty() {
+                "Set the keys"
+            } else {
+                "Change"
+            };
+            let keys = Some(on.join("+")).filter(|keys| !keys.is_empty());
+            let change = button("change-mouse-keys", label, false);
+            return div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_3()
+                .children(keys.as_deref().map(hotkey_caps))
+                .child(change.on_click(cx.listener(|this, _, _, cx| {
+                    this.choosing = true;
+                    cx.notify();
+                })));
+        }
+        let done = button("mouse-keys-done", "Done", true);
+        div()
+            .flex_none()
+            .flex()
+            .gap_2()
+            .children(KEYS.into_iter().map(|(key, label)| {
+                button(key, label, on.contains(&key))
+                    .when(!on.contains(&key), |key| key.text_color(rgb(t.muted)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let saved = crate::config::change(cx, |doc| {
+                            prefs::toggle_held(doc, "mouse_keys", key)
+                        });
+                        this.problem = match saved {
+                            Ok(()) => crate::move_windows::not_allowed(),
+                            Err(err) => Some(format!("Could not save: {err:#}")),
+                        };
+                        cx.notify();
+                    }))
+            }))
+            .child(done.on_click(cx.listener(|this, _, _, cx| {
+                this.choosing = false;
+                cx.notify();
+            })))
+    }
+
+    /// The commands that are best with a hotkey, each with its own, and the keys for the mouse.
     fn keys_list(&self, cx: &mut Context<Self>) -> Div {
         let t = theme::get();
         let hotkeys = crate::config::get(cx).hotkeys.clone();
+        let row = |title: String, what: &'static str| {
+            div()
+                .h(px(40.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .border_b_1()
+                .border_color(rgba(t.divider))
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(div().text_color(rgb(t.text)).child(title))
+                        .child(div().text_xs().text_color(rgb(t.muted)).child(what)),
+                )
+        };
         div()
             .flex()
             .flex_col()
-            .children(SUGGESTED.iter().enumerate().map(|(ix, id)| {
-                let title = crate::launcher::item_title(id, cx);
-                div()
-                    .h(px(58.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .when(ix > 0, |row| row.border_t_1().border_color(rgba(t.divider)))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .child(div().text_color(rgb(t.text)).child(title))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(t.muted))
-                                    .child(what_it_does(id)),
-                            ),
-                    )
-                    .child(self.keys_control(Some(id), hotkeys.get(*id).map(String::as_str), cx))
+            .children(READY.iter().map(|(id, _)| {
+                let keys = hotkeys.get(*id).map(String::as_str);
+                row(crate::launcher::item_title(id, cx), what_it_does(id)).child(self.keys_control(
+                    Some(id),
+                    keys,
+                    cx,
+                ))
             }))
+            .when(crate::move_windows::mouse_works(), |list| {
+                let what = match self.choosing {
+                    true => "Click the keys to hold",
+                    false => "Hold these over a window, and move it to a side of the screen",
+                };
+                list.child(
+                    row("Move windows with the mouse".into(), what).child(self.mouse_keys(cx)),
+                )
+            })
     }
 
     /// Each permission, with a button that leads to it until it is there.
@@ -829,11 +906,12 @@ fn open_page(url: &str) {
 const PERMISSION_BUTTONS: [&str; permissions::ALL.len()] =
     ["allow-control", "allow-screen", "allow-files", "allow-apps"];
 
-/// What a command of [`SUGGESTED`] is for, in a few words.
+/// What a command of [`READY`] is for, in a few words.
 fn what_it_does(id: &str) -> &'static str {
     match id {
         "mode:clipboard" => "Everything you copied, to paste again",
         "cmd:screentext" => "Drag over a picture, a video or an error message",
+        "cmd:aiscreen" => "Drag over anything on the screen, and ask the AI about it",
         "cmd:fixlayout" => "Select what you typed on the wrong keyboard, then press it",
         _ => "",
     }
@@ -1076,7 +1154,7 @@ mod tests {
 
     #[test]
     fn every_suggested_hotkey_says_what_it_is_for() {
-        assert!(SUGGESTED.iter().all(|id| !what_it_does(id).is_empty()));
+        assert!(READY.iter().all(|(id, _)| !what_it_does(id).is_empty()));
     }
 
     #[test]

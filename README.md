@@ -63,8 +63,9 @@ workspaces and your own commands, in one box. Native on Linux, macOS and Windows
 Download the file for your system from the
 [latest release](https://github.com/lamhix/lamhix/releases/latest), then press
 **Alt+Space** (**Cmd+Space** on macOS) anywhere. The first open walks you through the
-rest in a short tour, and lets you give the clipboard history, text from the screen and the
-wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
+rest in a short tour, and shows the hotkeys that are ready for the clipboard history, text
+from the screen, asking the AI about the screen, the wrong keyboard and moving windows with the
+mouse, to keep or to change; **Welcome Tour** in Lamhix shows it again.
 
 - **Linux:** run this line. It downloads the latest release, checks its signature and
   installs it to `~/.local/bin` with a menu entry, then says what is left to do on your

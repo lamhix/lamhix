@@ -175,6 +175,7 @@ wait $server 2>/dev/null
     fi
     # It opens by itself. Opened again it goes on where it was, and the log says where it is.
     "$exe" hide; sleep 0.5; "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
+    cp "$test_settings" "$out/welcome-settings.toml"
     # Seven steps on macOS, six elsewhere.
     for page in 2 3 4 5 6 7 8 9; do
         press Return; sleep 0.6
@@ -199,6 +200,12 @@ wait $server 2>/dev/null
     pkill -f -- "$exe --hidden"; kill $release; sleep 0.5; rm -rf "$data/lamhix-test-news"
     grep -q "what's new in .*: [1-9][0-9]* notes" "$log" && grep -q "what's new in .* read" "$log" && grep -q "welcome: Nothing" "$again"
 ) && result OK "what's new" "after an update, once" || result FAIL "what's new" "see features-news.png, lamhix-news.log and lamhix-news-again.log"
+
+if grep -q "no hotkeys on this desktop" "$out/lamhix-welcome.log"; then
+    result SKIP "ready hotkeys" "apps can't have them on this desktop"
+elif grep -q '^"mode:clipboard" = ' "$out/welcome-settings.toml"; then
+    result OK "ready hotkeys" "$(grep -E '^("mode:clipboard"|"cmd:|mouse_keys)' "$out/welcome-settings.toml" | paste -sd ' ' -)"
+else result FAIL "ready hotkeys" "$(grep -E "no ready hotkey" "$out/lamhix-welcome.log" | paste -sd ' ' -)"; fi
 
 # Two computers: "Desk" is the test copy, "Laptop" a second one that neither records nor
 # sends, as both see the same clipboard.

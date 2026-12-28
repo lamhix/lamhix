@@ -19,6 +19,9 @@ pub struct Seen {
     /// The version whose news the user has seen (or that was installed with the tour).
     #[serde(default)]
     pub version: Option<String>,
+    /// Got the hotkeys Lamhix comes with. Only once: who takes one away stays without it.
+    #[serde(default)]
+    pub ready_keys: bool,
 }
 
 /// What to show at startup.
@@ -87,6 +90,7 @@ pub fn decide(
             Seen {
                 tour: true,
                 version: None,
+                ready_keys: false,
             },
         ),
         None if data_existed => (
@@ -94,6 +98,7 @@ pub fn decide(
             Seen {
                 tour: true,
                 version: Some(version.to_string()),
+                ready_keys: false,
             },
         ),
         None => (
@@ -101,6 +106,7 @@ pub fn decide(
             Seen {
                 tour: false,
                 version: Some(version.to_string()),
+                ready_keys: false,
             },
         ),
     }
@@ -168,6 +174,7 @@ mod tests {
         Seen {
             tour,
             version: version.map(Into::into),
+            ready_keys: false,
         }
     }
 

@@ -187,6 +187,12 @@ pub fn mouse_works() -> bool {
     true
 }
 
+/// What to do first, where the system doesn't let Lamhix see the keys and move windows.
+pub fn not_allowed() -> Option<String> {
+    let allowed = crate::permissions::is_allowed(crate::permissions::Permission::Control);
+    (!allowed).then(native::how_to_allow)
+}
+
 struct Mouse {
     keys: Option<Held>,
     _moves: Task<()>,

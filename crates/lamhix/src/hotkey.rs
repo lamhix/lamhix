@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{App, AppContext as _, Global, Keystroke, Subscription, Task};
+use lamhix_core::preferences as prefs;
 use lamhix_core::settings::HOTKEY as DEFAULT;
 pub use lamhix_core::shortcuts::THEN;
+use lamhix_core::shortcuts::{READY, READY_MOUSE};
 
 #[cfg(target_os = "linux")]
 use crate::desktop_keys::DesktopKeys;
@@ -561,6 +563,38 @@ fn conflict(
         .map(|(other, _)| Conflict::Item(other.clone()))
 }
 
+/// Give the main commands the hotkeys Lamhix comes with, except those that have one and keys
+/// that open something else, here or in another app; and the mouse the keys to move windows.
+pub fn give_ready(cx: &mut App) {
+    suspend(cx);
+    let settings = crate::config::get(cx);
+    let ready: Vec<(&str, &str)> = READY
+        .iter()
+        .copied()
+        .filter(|(id, _)| supported() && !settings.hotkeys.contains_key(*id))
+        .filter(|(id, spec)| match problem(spec, Some(id), cx) {
+            Some(problem) => {
+                log::info!("no ready hotkey for {id}: {problem}");
+                false
+            }
+            None => true,
+        })
+        .collect();
+    let mouse = settings.mouse_keys.is_empty() && crate::move_windows::mouse_works();
+    let given = crate::config::change_quietly(cx, |doc| {
+        for (id, spec) in ready {
+            prefs::set_entry(doc, "hotkeys", None, id, spec);
+        }
+        if mouse {
+            prefs::set_str(doc, "mouse_keys", READY_MOUSE);
+        }
+    });
+    if let Err(err) = given {
+        log::warn!("no ready hotkeys: {err:#}");
+    }
+    apply(cx);
+}
+
 /// What a key press while recording means.
 pub enum Recorded {
     /// Esc: keep what was set before.
@@ -749,6 +783,19 @@ mod tests {
             key: key.into(),
             key_char: None,
         }
+    }
+
+    #[test]
+    fn those_from_the_start_can_all_be_used() {
+        let mut hotkeys: BTreeMap<String, String> = lamhix_core::placement::ready_hotkeys()
+            .into_iter()
+            .map(|(id, spec)| (id.to_string(), spec))
+            .collect();
+        for (id, spec) in READY {
+            assert_eq!(conflict(spec, Some(id), DEFAULT, &hotkeys), None, "{spec}");
+            hotkeys.insert(id.to_string(), spec.to_string());
+        }
+        assert!(lamhix_core::gesture::Held::parse(READY_MOUSE).is_some());
     }
 
     #[test]
