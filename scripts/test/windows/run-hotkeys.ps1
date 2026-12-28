@@ -43,6 +43,10 @@ function Last-Results { (Select-String -Path $log -Pattern "results for .*" | Se
 Focus-Form
 
 if ($Part -ne "fix") {
+Send-Lamhix $Exe "" ""
+$open = Test-LamhixInFront
+Focus-Form
+Result "another window" ($open -and -not (Get-TestLamhix | Where-Object { $_.MainWindowHandle -ne 0 })) "going to it hides Lamhix"
 # The last two actions are "Set hotkey..." and "Set short name...".
 Send-Lamhix $Exe "sig" "^k{UP}{UP}{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-record.png"

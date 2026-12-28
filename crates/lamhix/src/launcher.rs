@@ -318,6 +318,36 @@ fn log_place(bounds: Bounds<Pixels>, (x, y): (f32, f32), window: &Window) {
     );
 }
 
+/// Waits for a mouse button to go down outside `home`, on `display`.
+#[cfg(target_os = "macos")]
+async fn mac_press_outside(
+    home: Bounds<Pixels>,
+    display: Option<DisplayId>,
+    executor: gpui::BackgroundExecutor,
+) -> bool {
+    const LOOK: Duration = Duration::from_millis(50);
+    let mut before = native::mouse().0;
+    loop {
+        executor.timer(LOOK).await;
+        let (presses, pointer) = native::mouse();
+        if presses != std::mem::replace(&mut before, presses)
+            && pointer.is_some_and(|at| !is_inside(at, home, native::display_origin(display)))
+        {
+            return true;
+        }
+    }
+}
+
+/// Whether the global point `at` is in a window with these bounds on a display that starts
+/// at `origin`.
+#[cfg(any(target_os = "macos", test))]
+fn is_inside(at: (f64, f64), bounds: Bounds<Pixels>, origin: (f32, f32)) -> bool {
+    bounds.contains(&point(
+        px(at.0 as f32 - origin.0),
+        px(at.1 as f32 - origin.1),
+    ))
+}
+
 /// For `lamhix bench`: type `query` and time building its results.
 pub fn timed_search(query: &str, cx: &mut App) -> Option<Duration> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
@@ -505,6 +535,9 @@ pub struct Launcher {
     /// The display `home` is on: the one under the pointer when the launcher last showed.
     display: Option<DisplayId>,
     rise: Option<Task<()>>,
+    /// Watches for clicks outside while it is on screen.
+    #[cfg(unix)]
+    outside: Option<Task<()>>,
     /// The title of the script whose output the rows show, while they do.
     output: Option<SharedString>,
     /// Settings from another computer, shown and waiting for Enter.
@@ -618,6 +651,8 @@ impl Launcher {
             home,
             display: None,
             rise: None,
+            #[cfg(unix)]
+            outside: None,
             settings: None,
             intro: None,
             tour_paused: None,
@@ -633,6 +668,8 @@ impl Launcher {
         this.refresh(cx);
         if show {
             this.open_waiting_intro(window, cx);
+            #[cfg(unix)]
+            this.watch_outside(window, cx);
         }
         if show {
             // Cold start: logged, but not shown in the badge (it includes process startup).
@@ -642,6 +679,37 @@ impl Launcher {
             this.schedule_trim(cx);
         }
         this
+    }
+
+    /// Hide once a mouse button goes down outside the window. It doesn't always lose the
+    /// keyboard then: on macOS it is a panel of an app that isn't in front, and on X11 a
+    /// click on the desktop, or on the window that was in front before, changes nothing for
+    /// some window managers (i3).
+    #[cfg(unix)]
+    fn watch_outside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        let pressed = mac_press_outside(self.home, self.display, cx.background_executor().clone());
+        #[cfg(not(target_os = "macos"))]
+        let Some(pressed) = crate::x11_keyboard::press_outside(window) else {
+            return;
+        };
+        self.outside = Some(cx.spawn_in(window, async move |this, cx| {
+            if !pressed.await {
+                return;
+            }
+            // The window clicked takes the keyboard first, or it would go to the one before.
+            #[cfg(not(target_os = "macos"))]
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                if this.visible {
+                    log::info!("hidden by a click outside");
+                    this.hide(window, cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Hand memory back after [`TRIM_AFTER`], unless the launcher shows before then.
@@ -671,6 +739,8 @@ impl Launcher {
         (self.home, self.display) = home_on(native::display_under_pointer(), cx);
         self.rise(window, cx);
         native::set_visible(window, true, cx);
+        #[cfg(unix)]
+        self.watch_outside(window, cx);
         window.activate_window();
         match &self.intro {
             Some((intro, _)) => window.focus(&intro.focus_handle(cx), cx),
@@ -723,6 +793,10 @@ impl Launcher {
         }
         self.visible = false;
         self.was_active = false;
+        #[cfg(unix)]
+        {
+            self.outside = None;
+        }
         self.import = None;
         // An extension runs only while it is being used.
         self.plugin = None;
@@ -752,8 +826,9 @@ impl Launcher {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |window, cx| {
             let elapsed = requested_at.elapsed();
-            // Where it can't hide it is a new window each time and doesn't rise.
-            if !native::CAN_HIDE {
+            // A new window doesn't rise into place: the first one, and where it can't hide
+            // each of them.
+            if !native::CAN_HIDE || !display {
                 log_place(window.bounds(), (0., 0.), window);
             }
             log::info!("request -> first frame: {elapsed:?}");
@@ -1048,5 +1123,20 @@ impl Launcher {
 impl Focusable for Launcher {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_is_inside_only_on_the_display_the_window_is_on() {
+        let bounds = Bounds::new(point(px(100.), px(200.)), size(px(720.), px(468.)));
+        assert!(is_inside((110., 210.), bounds, (0., 0.)));
+        assert!(!is_inside((90., 210.), bounds, (0., 0.)));
+        // The second display starts at 1440.
+        assert!(!is_inside((110., 210.), bounds, (1440., 0.)));
+        assert!(is_inside((1550., 210.), bounds, (1440., 0.)));
     }
 }
