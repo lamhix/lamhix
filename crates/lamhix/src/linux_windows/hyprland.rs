@@ -7,7 +7,7 @@ use lamhix_core::placement::Rect;
 use lamhix_core::workspaces::Display;
 use serde_json::Value;
 
-use super::{Desktop, Found};
+use super::{Desktop, Found, NO_DESKTOP};
 use crate::desktop_ipc::Hyprland;
 
 pub struct Windows(pub Hyprland);
@@ -178,6 +178,26 @@ impl Desktop for Windows {
             "movewindowpixel",
             &format!("exact {x} {y}"),
             &format!("window.move({{ WINDOW, x = {x}, y = {y} }})"),
+        )
+    }
+
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act(id, "focuswindow", "", "focus({ WINDOW })")?;
+        self.0.tell(
+            "dispatch fullscreen 0",
+            "dispatch hl.dsp.window.fullscreen({ mode = \"fullscreen\" })",
+        )
+    }
+
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()> {
+        let now = self.0.json("activeworkspace")?["id"].as_i64().unwrap_or(1);
+        let to = now + i64::from(by);
+        anyhow::ensure!(to >= 1, NO_DESKTOP);
+        self.act(
+            id,
+            "movetoworkspace",
+            &to.to_string(),
+            &format!("window.move({{ WINDOW, workspace = {to}, follow = true }})"),
         )
     }
 

@@ -44,7 +44,15 @@ class Windows {
             whole: plain(monitor),
             work: plain(Main.layoutManager.getWorkAreaForMonitor(index)),
         }));
-        return JSON.stringify({ windows, screens });
+        return JSON.stringify({ windows, screens, desktop: here.index(), desktops: global.workspace_manager.n_workspaces });
+    }
+
+    _unmaximize(window) {
+        // GNOME 49 left out the directions.
+        if (window.set_unmaximize_flags)
+            window.unmaximize();
+        else
+            window.unmaximize(Meta.MaximizeFlags.BOTH);
     }
 
     Act(id, what, x, y, width, height) {
@@ -70,11 +78,29 @@ class Windows {
             else
                 window.maximize(Meta.MaximizeFlags.BOTH);
             break;
-        case 'put':
-            if (window.set_unmaximize_flags)
-                window.unmaximize();
+        case 'minimize':
+            window.minimize();
+            break;
+        case 'fullscreen':
+            if (window.is_fullscreen())
+                window.unmake_fullscreen();
             else
-                window.unmaximize(Meta.MaximizeFlags.BOTH);
+                window.make_fullscreen();
+            break;
+        case 'desktop': {
+            const manager = global.workspace_manager;
+            const to = manager.get_workspace_by_index(manager.get_active_workspace_index() + x);
+            if (!to)
+                return false;
+            window.change_workspace(to);
+            to.activate_with_focus(window, now);
+            break;
+        }
+        case 'unmaximize':
+            this._unmaximize(window);
+            break;
+        case 'put':
+            this._unmaximize(window);
             window.move_resize_frame(true, x, y, width, height);
             break;
         default:

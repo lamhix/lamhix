@@ -14,12 +14,13 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use super::{Desktop, Found};
+use super::{Desktop, Found, NO_DESKTOP};
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         I3_SOCKET_PATH,
         UTF8_STRING,
+        WM_CHANGE_STATE,
         WM_PROTOCOLS,
         WM_DELETE_WINDOW,
         _GTK_FRAME_EXTENTS,
@@ -30,6 +31,7 @@ x11rb::atom_manager! {
         _NET_CURRENT_DESKTOP,
         _NET_FRAME_EXTENTS,
         _NET_MOVERESIZE_WINDOW,
+        _NET_NUMBER_OF_DESKTOPS,
         _NET_SUPPORTED,
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_DESKTOP,
@@ -490,6 +492,56 @@ impl Desktop for X11 {
             .height(height);
         self.x.configure_window(window, &place)?;
         Ok(self.x.flush()?)
+    }
+
+    fn unmaximize(&mut self, id: u64) -> anyhow::Result<()> {
+        let window = id as Window;
+        let full = self.atoms._NET_WM_STATE_FULLSCREEN;
+        self.tell(window, self.atoms._NET_WM_STATE, [0, full, 0, 2, 0])?;
+        self.maximize(window, false)
+    }
+
+    fn minimize(&mut self, id: u64) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.is_dwm(), "dwm has no minimized windows.");
+        const ICONIC: u32 = 3;
+        let message = self.atoms.WM_CHANGE_STATE;
+        self.tell(id as Window, message, [ICONIC, 0, 0, 0, 0])
+    }
+
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
+        const TOGGLE: u32 = 2;
+        let full = self.atoms._NET_WM_STATE_FULLSCREEN;
+        self.tell(
+            id as Window,
+            self.atoms._NET_WM_STATE,
+            [TOGGLE, full, 0, 2, 0],
+        )
+    }
+
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.is_dwm(),
+            "dwm moves windows to other tags itself, with Mod+Shift and a number."
+        );
+        let number = |property| self.numbers(self.root, property).first().copied();
+        let now = number(self.atoms._NET_CURRENT_DESKTOP).unwrap_or_default() as i32;
+        let count = number(self.atoms._NET_NUMBER_OF_DESKTOPS).unwrap_or(1) as i32;
+        anyhow::ensure!((0..count).contains(&(now + by)), NO_DESKTOP);
+        let to = (now + by) as u32;
+        let window = id as Window;
+        self.tell(window, self.atoms._NET_WM_DESKTOP, [to, 2, 0, 0, 0])?;
+        let current = self.atoms._NET_CURRENT_DESKTOP;
+        self.tell(self.root, current, [to, x11rb::CURRENT_TIME, 0, 0, 0])?;
+        // Asked while it is still changing desktops, a window manager may forget it.
+        let message = self.atoms._NET_ACTIVE_WINDOW;
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            if self.active() == Some(window) {
+                break;
+            }
+            self.tell(window, message, [2, x11rb::CURRENT_TIME, 0, 0, 0])?;
+        }
+        Ok(())
     }
 
     fn why_not(&self) -> &'static str {

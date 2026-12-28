@@ -3,23 +3,29 @@
 //! show no windows.
 
 use std::cell::RefCell;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use lamhix_core::AppEntry;
 use lamhix_core::linux_apps::{self, PasteKeys};
 use lamhix_core::open_windows::OpenWindow;
-use lamhix_core::placement::{Placement, Rect, display_of, place};
+use lamhix_core::placement::{Now, Order, Placement, Rect, Step, display_of, near};
 use lamhix_core::projects::Project;
 use lamhix_core::workspaces::{self, Display, Goal, Seen};
 
 use crate::desktop_ipc::{Hyprland, Sway};
+use crate::move_windows;
 
 pub mod gnome;
 mod hyprland;
 mod kde;
 mod sway;
 mod x11;
+
+/// Where there is no desktop on that side.
+const NO_DESKTOP: &str = "There is no desktop on that side.";
 
 /// How long the desktop has to answer: the UI waits for it.
 pub const PATIENCE: Duration = Duration::from_millis(700);
@@ -79,6 +85,17 @@ trait Desktop {
     fn tile(&mut self, _id: u64) -> anyhow::Result<()> {
         Ok(())
     }
+    /// No longer over the whole screen, at the size it had before.
+    fn unmaximize(&mut self, _id: u64) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn minimize(&mut self, _id: u64) -> anyhow::Result<()> {
+        anyhow::bail!("Windows can't be minimized on this desktop.")
+    }
+    /// Over the whole screen without a bar, or back.
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()>;
+    /// So many desktops (workspaces) further on, and the screen with it.
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()>;
     /// What to do about a window that stayed where it was.
     fn why_not(&self) -> &'static str {
         "The window didn't take the place."
@@ -201,9 +218,7 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
 }
 
 pub fn displays() -> Vec<Display> {
-    let mut displays = ask("list the displays", |state| state.desktop.displays());
-    displays.sort_by_key(|display| (display.whole.x, display.whole.y));
-    displays
+    ordered(ask("list the displays", |state| state.desktop.displays()))
 }
 
 pub fn focus(id: u64) {
@@ -212,11 +227,6 @@ pub fn focus(id: u64) {
 
 pub fn close(id: u64) {
     ask("close the window", |state| state.desktop.close(id));
-}
-
-fn near(a: Rect, b: Rect) -> bool {
-    let near = |a: i32, b: i32| (a - b).abs() <= 2;
-    near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
 }
 
 /// Bring a window one step nearer to its place; true once it is there. Goes by the last
@@ -259,17 +269,6 @@ pub fn raise(ids: &[u64]) {
     });
 }
 
-/// Move the window that was in front before Lamhix showed. It gets the keyboard back when
-/// Lamhix is gone, which takes a moment.
-pub fn place_previous(placement: Placement) {
-    std::thread::spawn(move || {
-        if let Err(err) = place_front(placement) {
-            log::warn!("could not move the window: {err:#}");
-            crate::native::notify("The window stayed where it is".into(), format!("{err:#}"));
-        }
-    });
-}
-
 /// The keys that paste in the window in front. It may have the keyboard back only in a
 /// moment; where the desktop doesn't tell, they are the usual ones.
 pub fn paste_keys() -> PasteKeys {
@@ -293,52 +292,188 @@ pub fn paste_keys() -> PasteKeys {
     })
 }
 
-fn place_front(placement: Placement) -> anyhow::Result<()> {
+/// How many pixels one of Lamhix's is on X11, times a thousand. Wayland has done that sum.
+static SCALE: AtomicU32 = AtomicU32::new(1000);
+
+pub fn set_scale(scale: f32) {
+    if !crate::native::on_wayland() {
+        SCALE.store((scale * 1000.) as u32, Ordering::Relaxed);
+    }
+}
+
+pub fn scale() -> f32 {
+    SCALE.load(Ordering::Relaxed) as f32 / 1000.
+}
+
+pub use crate::x11_mouse::{stop, watch};
+
+/// Windows that were taken out of the layout of their window manager, to go back into it.
+static FROM_LAYOUT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+fn ordered(mut displays: Vec<Display>) -> Vec<Display> {
+    displays.sort_by_key(|display| (display.whole.x, display.whole.y));
+    displays
+}
+
+fn now(window: &Found) -> Option<Now> {
+    Some(Now {
+        window: window.id,
+        seen: window.frame?,
+        frame: window.frame?,
+        maximized: window.maximized,
+        scale: scale(),
+    })
+}
+
+/// The window at a point of the screen, that of another app, with the displays.
+pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
+    let mut windows = look();
+    // What floats is above the layout.
+    windows.sort_by_key(|window| window.tiled);
+    let there = windows
+        .iter()
+        .find(|window| !window.away && window.frame.is_some_and(|frame| frame.contains(x, y)));
+    Some((now(there?)?, displays()))
+}
+
+/// The window in front behind Lamhix, with the displays.
+pub fn in_front() -> Option<(Now, Vec<Display>)> {
     let ours = std::process::id();
-    let mut desktop = connect()?;
+    let ask = || -> anyhow::Result<_> {
+        let mut desktop = connect()?;
+        let windows = desktop.windows()?;
+        let mut others = windows.iter().filter(|window| window.pid != Some(ours));
+        let front = others.find(|window| !window.away).and_then(now);
+        Ok(front.zip(Some(ordered(desktop.displays()?))))
+    };
+    ask().unwrap_or_else(|err| {
+        log::info!("no window in front: {err:#}");
+        None
+    })
+}
+
+/// The window that has the keyboard, once Lamhix is gone, which takes a moment.
+fn front(desktop: &mut dyn Desktop) -> anyhow::Result<Found> {
+    let ours = std::process::id();
     let began = Instant::now();
-    let window = loop {
+    loop {
         let windows = desktop.windows()?;
         let front = windows.into_iter().find(|window| window.active);
         match front.filter(|window| window.pid != Some(ours)) {
-            Some(window) => break window,
+            Some(window) => return Ok(window),
             None if began.elapsed() > Duration::from_secs(1) => {
                 anyhow::bail!("No window is in front.")
             }
             None => std::thread::sleep(Duration::from_millis(50)),
         }
-    };
-    let current = window
-        .frame
-        .context("The window doesn't say where it is.")?;
-    let mut displays = desktop.displays()?;
-    displays.sort_by_key(|display| (display.whole.x, display.whole.y));
-    let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
-    let mut display = display_of(current, &whole).context("There is no display.")?;
-    if placement == Placement::NextDisplay {
-        anyhow::ensure!(displays.len() > 1, "There is only one display.");
-        display = (display + 1) % displays.len();
     }
-    let to = place(placement, displays[display].work, current);
-    desktop.put(window.id, to, placement == Placement::Maximize)?;
-    let mut now = current;
-    for look in 0..12 {
-        std::thread::sleep(Duration::from_millis(50));
-        if look == 5 {
-            // Its frame has other sides once it is no longer maximized.
-            desktop.put(window.id, to, placement == Placement::Maximize)?;
+}
+
+fn frame_of(desktop: &mut dyn Desktop, id: u64) -> anyhow::Result<Option<Rect>> {
+    let windows = desktop.windows()?.into_iter();
+    let mut same = windows.filter(|window| window.id == id);
+    Ok(same.next().and_then(|window| window.frame))
+}
+
+/// Do what `order` says. Waits for the window, so never on the UI thread.
+pub fn carry_out(order: &Order) -> anyhow::Result<()> {
+    let mut desktop = connect()?;
+    let desktop = desktop.as_mut();
+    let window = match order.window {
+        Some(id) => {
+            let mut windows = desktop.windows()?.into_iter();
+            windows.find(|window| window.id == id)
         }
-        let windows = desktop.windows()?;
-        let same = windows.into_iter().find(|it| it.id == window.id);
-        now = same.and_then(|it| it.frame).unwrap_or(now);
-        if near(now, to) {
+        None => Some(front(desktop)?),
+    };
+    let window = window.context("The window is gone.")?;
+    let mut now = now(&window).context("The window doesn't say where it is.")?;
+    let displays = ordered(desktop.displays()?);
+    // Its own size counts, not that of the screen it fills now.
+    let put_back = window.maximized && !window.tiled && move_windows::moves(order);
+    if put_back && desktop.unmaximize(window.id).is_ok() {
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(40));
+            let frame = frame_of(desktop, window.id)?.unwrap_or(now.frame);
+            if frame != now.seen {
+                now.frame = frame;
+                break;
+            }
+        }
+    }
+    let step = move_windows::decide(order, &now, &displays);
+    if step.is_err() && put_back {
+        desktop.put(window.id, now.seen, true)?;
+    }
+    let (to, maximized) = match step? {
+        Step::Put { to, maximized } => (to, maximized),
+        Step::Minimize => {
+            desktop.minimize(window.id)?;
+            log::info!("window minimized");
+            return Ok(());
+        }
+        Step::MinimizeAll(display) => {
+            let windows = desktop.windows()?.into_iter().filter(|window| {
+                let middle = |it: Rect| (it.x + it.width / 2, it.y + it.height / 2);
+                let middle = window.frame.map(middle);
+                !window.away && middle.is_some_and(|(x, y)| display.contains(x, y))
+            });
+            let windows: Vec<u64> = windows.map(|window| window.id).collect();
+            for id in &windows {
+                desktop.minimize(*id)?;
+            }
+            log::info!("{} windows minimized", windows.len());
+            return Ok(());
+        }
+        Step::FullScreen => {
+            desktop.full_screen(window.id)?;
+            log::info!("window full screen or back");
+            return Ok(());
+        }
+        Step::Desktop(by) => {
+            desktop.to_desktop(window.id, by)?;
+            log::info!("window moved {by} desktops on");
+            return Ok(());
+        }
+    };
+    let mut from_layout = FROM_LAYOUT.lock().unwrap_or_else(|err| err.into_inner());
+    let known = from_layout.iter().position(|id| *id == window.id);
+    if order.placement == Placement::Restore
+        && let Some(known) = known
+    {
+        from_layout.remove(known);
+        log::info!("window back in the layout");
+        return desktop.tile(window.id);
+    }
+    if window.tiled && known.is_none() {
+        from_layout.push(window.id);
+    }
+    drop(from_layout);
+
+    let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
+    if maximized && display_of(to, &whole) != display_of(now.seen, &whole) {
+        // It fills the display it is on.
+        desktop.put(window.id, to, false)?;
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    desktop.put(window.id, to, maximized)?;
+    let mut is = now.seen;
+    for look in 0..24 {
+        std::thread::sleep(Duration::from_millis(25));
+        if look == 10 {
+            // Its frame has other sides once it is no longer maximized.
+            desktop.put(window.id, to, maximized)?;
+        }
+        is = frame_of(desktop, window.id)?.unwrap_or(is);
+        if near(is, to) {
             break;
         }
     }
+    move_windows::came_to(window.id, is);
     // The test script reads this line.
-    log::info!("window moved: {}, wanted {to:?}, is {now:?}", near(now, to));
+    log::info!("window moved: {}, wanted {to:?}, is {is:?}", near(is, to));
     // One that keeps to steps of its own, like a terminal, is only nearly there.
-    anyhow::ensure!(now != current || near(now, to), "{}", desktop.why_not());
+    anyhow::ensure!(is != now.seen || near(is, to), "{}", desktop.why_not());
     Ok(())
 }
 

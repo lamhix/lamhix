@@ -138,7 +138,7 @@ fn wait_for_press(ours: u32) -> anyhow::Result<bool> {
     }
 }
 
-fn id(window: &Window) -> Option<u32> {
+pub fn id(window: &Window) -> Option<u32> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
         _ => None,

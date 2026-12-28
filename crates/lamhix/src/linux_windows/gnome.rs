@@ -10,7 +10,7 @@ use lamhix_core::placement::Rect;
 use lamhix_core::workspaces::Display;
 use serde_json::Value;
 
-use super::{Desktop, Found, kde};
+use super::{Desktop, Found, NO_DESKTOP, kde};
 
 const UUID: &str = "lamhix@lamhix.github.io";
 const METADATA: &str = include_str!("../../gnome/metadata.json");
@@ -39,6 +39,13 @@ impl Gnome {
     fn look(&self) -> anyhow::Result<Value> {
         let told: String = block_on(self.0.call("Look", &()))?;
         Ok(serde_json::from_str(&told)?)
+    }
+
+    /// Something that the first version of the extension didn't know yet.
+    fn act_new(&self, id: u64, what: &str, by: i32) -> anyhow::Result<()> {
+        self.act(id, what, Rect::new(by, 0, 0, 0)).map_err(|_| {
+            anyhow::anyhow!("GNOME takes Lamhix's extension in anew when you sign in again.")
+        })
     }
 
     fn act(&self, id: u64, what: &str, to: Rect) -> anyhow::Result<()> {
@@ -77,6 +84,18 @@ pub fn missing() -> Option<Missing> {
     } else {
         Missing::Extension
     })
+}
+
+/// Bring the extension up to date where it is there. GNOME takes it in at the next sign-in.
+pub fn renew() {
+    let Some(file) = folder().map(|folder| folder.join("extension.js")) else {
+        return;
+    };
+    if std::fs::read_to_string(file).is_ok_and(|text| !text.contains(WINDOWS.trim_end()))
+        && let Err(err) = install()
+    {
+        log::warn!("GNOME's extension stays as it was: {err:#}");
+    }
 }
 
 /// Put the extension where GNOME looks for them and turn it on.
@@ -168,5 +187,27 @@ impl Desktop for Gnome {
 
     fn put(&mut self, id: u64, to: Rect, maximized: bool) -> anyhow::Result<()> {
         self.act(id, if maximized { "maximize" } else { "put" }, to)
+    }
+
+    fn unmaximize(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act_new(id, "unmaximize", 0)
+    }
+
+    fn minimize(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act_new(id, "minimize", 0)
+    }
+
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act_new(id, "fullscreen", 0)
+    }
+
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()> {
+        let told = self.look()?;
+        let to = told["desktop"].as_i64().map(|now| now + i64::from(by));
+        if let Some(to) = to {
+            let count = told["desktops"].as_i64().unwrap_or_default();
+            anyhow::ensure!((0..count).contains(&to), NO_DESKTOP);
+        }
+        self.act_new(id, "desktop", by)
     }
 }

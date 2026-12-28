@@ -11,7 +11,7 @@ use lamhix_core::placement::Rect;
 use lamhix_core::workspaces::Display;
 use serde_json::Value;
 
-use super::{Desktop, Found, PATIENCE};
+use super::{Desktop, Found, NO_DESKTOP, PATIENCE};
 
 const KWIN: &str = "org.kde.KWin";
 const OURS: &str = "/org/lamhix/Windows";
@@ -25,6 +25,15 @@ const area = (kind, w) => workspace.clientArea(kind, w);
 const here = w => w.onAllDesktops || (w.desktops !== undefined
     ? w.desktops.some(d => d === workspace.currentDesktop || d.id === workspace.currentDesktop.id)
     : w.desktop === workspace.currentDesktop);
+// KWin 5 counts desktops from 1.
+const desktops = () => typeof workspace.desktops === "number" ? workspace.desktops : workspace.desktops.length;
+const desktop = () => typeof workspace.desktops === "number" ? workspace.currentDesktop - 1
+    : Array.from(workspace.desktops).findIndex(d => d.id === workspace.currentDesktop.id);
+const go = (w, to) => {
+    if (typeof workspace.desktops === "number") { w.desktop = to + 1; workspace.currentDesktop = to + 1; }
+    else { const d = workspace.desktops[to]; w.desktops = [d]; workspace.currentDesktop = d; }
+    use(w);
+};
 const find = id => all.find(w => String(w.internalId) === id);
 const use = w => { if (workspace.activeWindow !== undefined) workspace.activeWindow = w; else workspace.activeClient = w; };
 "#;
@@ -37,7 +46,7 @@ const windows = order.filter(w => w.normalWindow || w.dialog).filter(w => !w.ski
 const screens = workspace.screens
     ? Array.from(workspace.screens).map(s => ({ whole: plain(s.geometry), work: plain(workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop)) }))
     : Array.from({ length: workspace.numScreens }, (_, i) => ({ whole: plain(workspace.clientArea(KWin.ScreenArea, i, workspace.currentDesktop)), work: plain(workspace.clientArea(KWin.MaximizeArea, i, workspace.currentDesktop)) }));
-callDBus(BUS, PATH, "org.lamhix.Windows", "Tell", JSON.stringify({ windows, screens }));
+callDBus(BUS, PATH, "org.lamhix.Windows", "Tell", JSON.stringify({ windows, screens, desktop: desktop(), desktops: desktops() }));
 "#;
 
 /// Where the scripts send what they saw.
@@ -203,6 +212,26 @@ impl Desktop for Kde {
             "if (!here(w)) { if (w.desktops !== undefined) w.desktops = [workspace.currentDesktop]; \
              else w.desktop = workspace.currentDesktop; } w.minimized = false;",
         )
+    }
+
+    fn unmaximize(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act(id, "w.fullScreen = false; w.setMaximize(false, false);")
+    }
+
+    fn minimize(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act(id, "w.minimized = true;")
+    }
+
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
+        self.act(id, "w.fullScreen = !w.fullScreen;")
+    }
+
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()> {
+        let told = self.look()?;
+        let number = |key: &str| told[key].as_i64().unwrap_or_default();
+        let to = number("desktop") + i64::from(by);
+        anyhow::ensure!((0..number("desktops")).contains(&to), NO_DESKTOP);
+        self.act(id, &format!("go(w, {to});"))
     }
 
     fn put(&mut self, id: u64, to: Rect, maximized: bool) -> anyhow::Result<()> {

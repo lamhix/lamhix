@@ -1,12 +1,13 @@
 //! Windows on sway and i3, from the tree they keep. Both place windows themselves: one that
 //! is moved leaves the layout and floats.
 
+use anyhow::Context as _;
 use lamhix_core::placement::Rect;
 use lamhix_core::workspaces::Display;
 use serde_json::Value;
 
 use super::x11::X11;
-use super::{Desktop, Found};
+use super::{Desktop, Found, NO_DESKTOP};
 use crate::desktop_ipc::Sway;
 
 pub struct Tiling {
@@ -179,6 +180,30 @@ impl Desktop for Tiling {
                 "fullscreen disable, floating enable, resize set width {width} px height {height} px, \
                  move absolute position {x} px {y} px"
             ),
+        )
+    }
+
+    fn minimize(&mut self, _id: u64) -> anyhow::Result<()> {
+        anyhow::bail!("This window manager has no minimized windows.")
+    }
+
+    fn full_screen(&mut self, id: u64) -> anyhow::Result<()> {
+        self.run(id, "fullscreen toggle")
+    }
+
+    fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()> {
+        let workspaces = self.ipc.ask(Sway::WORKSPACES, "")?;
+        let now = list(&workspaces)
+            .into_iter()
+            .find(|it| it["focused"] == true)
+            .and_then(|it| it["num"].as_i64())
+            .filter(|number| *number > 0);
+        // Those with only a name have no next one.
+        let to = now.map(|now| now + i64::from(by)).filter(|to| *to > 0);
+        let to = to.context(NO_DESKTOP)?;
+        self.run(
+            id,
+            &format!("move container to workspace number {to}, focus"),
         )
     }
 
