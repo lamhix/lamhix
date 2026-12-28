@@ -43,6 +43,8 @@ impl Stop {
             log::warn!("could not start {:?}: {err}", command.get_program());
             "It could not be started.".to_string()
         })?;
+        #[cfg(windows)]
+        on_any_core(&child);
         let (out, err) = (child.stdout.take(), child.stderr.take());
         let id = child.id();
         self.running.lock().unwrap().push(child);
@@ -105,6 +107,34 @@ fn in_background(program: &Path) -> Command {
         let mut command = quietly(Path::new("nice"));
         command.args(["-n", "10"]).arg(program);
         command
+    }
+}
+
+/// Windows keeps what has no window on the slow cores of a processor that has two kinds. With
+/// those busy it would wait there for minutes while the fast ones have nothing to do.
+#[cfg(windows)]
+fn on_any_core(child: &Child) {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::{
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_STATE, ProcessPowerThrottling, SetProcessInformation,
+    };
+    let never_slow = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    let set = unsafe {
+        SetProcessInformation(
+            HANDLE(child.as_raw_handle()),
+            ProcessPowerThrottling,
+            (&raw const never_slow).cast(),
+            size_of_val(&never_slow) as u32,
+        )
+    };
+    if let Err(err) = set {
+        log::debug!("it stays where Windows puts it: {err}");
     }
 }
 
@@ -386,4 +416,42 @@ fn with_ffmpeg(
         }
     }
     Err("It can't be made that small.".into())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversion_may_use_the_fast_cores() {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{
+            GetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+            ProcessPowerThrottling,
+        };
+        // It waits for a key.
+        let mut command = in_background(Path::new("cmd"));
+        command.args(["/c", "pause"]).stdin(Stdio::piped());
+        let mut child = command.stdout(Stdio::null()).spawn().unwrap();
+        on_any_core(&child);
+        let mut state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ..Default::default()
+        };
+        let read = unsafe {
+            GetProcessInformation(
+                HANDLE(child.as_raw_handle()),
+                ProcessPowerThrottling,
+                (&raw mut state).cast(),
+                size_of_val(&state) as u32,
+            )
+        };
+        child.kill().unwrap();
+        child.wait().unwrap();
+        read.unwrap();
+        let speed = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        assert_eq!((state.ControlMask, state.StateMask), (speed, 0));
+    }
 }
