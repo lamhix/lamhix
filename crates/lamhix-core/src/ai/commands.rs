@@ -86,6 +86,25 @@ const OWN: &[Own] = &[
     ),
 ];
 
+/// Writes something new where the cursor is: there is no text to begin with.
+const WRITE: &str = "write";
+
+/// The command that writes what the user asks for, to go where the cursor is.
+pub fn writing() -> AiCommand {
+    AiCommand {
+        name: WRITE.into(),
+        title: "Write".into(),
+        prompt: String::new(),
+        replaces: true,
+    }
+}
+
+impl AiCommand {
+    pub fn is_writing(&self) -> bool {
+        self.name == WRITE && self.prompt.is_empty()
+    }
+}
+
 /// The user's own command `name`; a prompt that starts with "show:" is only to be read.
 fn own(name: &str, prompt: &str) -> AiCommand {
     let shown = prompt.trim_start().strip_prefix("show:");
@@ -138,6 +157,8 @@ pub fn icon(name: &str) -> Glyph {
             "summarize" => include_str!("icons/summarize.svg"),
             "explain" => include_str!("icons/explain.svg"),
             "chats" => include_str!("icons/chats.svg"),
+            "screen" => include_str!("icons/screen.svg"),
+            "write" => include_str!("icons/write.svg"),
             _ => include_str!("icons/own.svg"),
         }
         .into(),
@@ -244,8 +265,33 @@ pub fn matching(
     commands.chain(chats).collect()
 }
 
+/// What the AI can do with a row, for its actions: files, pictures and AI commands.
+pub fn action_for(item: &Item) -> Option<(String, Action)> {
+    let files = match &item.action {
+        Action::AskAbout(name) => {
+            return Some(("Choose who answers…".into(), Action::ChooseAi(name.clone())));
+        }
+        Action::Open(path) if item.id.starts_with("file:") => vec![path.into()],
+        Action::PasteClip(clip) if clip.remote.is_none() => match &clip.image {
+            Some(image) => vec![image.full()?],
+            None => clip.files.iter().map(Into::into).collect(),
+        },
+        _ => return None,
+    };
+    let files: Vec<std::path::PathBuf> = files;
+    (!files.is_empty() && files.iter().all(|file| !file.is_dir()))
+        .then(|| ("Ask AI about it".into(), Action::AskFiles(files)))
+}
+
 /// What the AI is told. The text is something to work on, whatever it says.
 pub fn instructions(command: &AiCommand, language: &str) -> String {
+    if command.is_writing() {
+        return "Write what the user asks for. Your reply is put where their cursor is, in an \
+                email, a chat or a document: reply with the text alone, ready to send, without \
+                an introduction, quotes or notes. Write in the language they ask in unless they \
+                name another. Leave out what you don't know rather than put a blank to fill in."
+            .into();
+    }
     let prompt = command.prompt.replace("{language}", language);
     let only = if command.replaces {
         " Reply with the new text alone: no introduction, no quotes around it, no notes. It \
@@ -342,6 +388,28 @@ mod tests {
             0,
         );
         assert_eq!(found[0].0.id, CHATS);
+    }
+
+    #[test]
+    fn rows_that_the_ai_can_do_something_with() {
+        let file = Item::new("file:a.pdf", "a.pdf", Action::Open("a.pdf".into()));
+        assert_eq!(
+            action_for(&file).unwrap().1,
+            Action::AskFiles(vec!["a.pdf".into()])
+        );
+        let page = Item::new("bookmark:a", "a", Action::Open("https://a.b".into()));
+        assert_eq!(action_for(&page), None);
+        let fix = item(&find("fix", &BTreeMap::new()).unwrap());
+        assert_eq!(action_for(&fix).unwrap().1, Action::ChooseAi("fix".into()));
+    }
+
+    #[test]
+    fn writing_has_no_text_to_work_on() {
+        let told = instructions(&writing(), "English");
+        assert!(told.contains("where their cursor is") && !told.contains("<text>"));
+        assert_eq!(replacement("", " Dear Sam,\n"), "Dear Sam,");
+        // A command of the user's with that name is an ordinary one.
+        assert!(!own("write", "Write it again.").is_writing());
     }
 
     #[test]

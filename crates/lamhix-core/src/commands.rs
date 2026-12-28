@@ -42,6 +42,10 @@ pub enum Command {
     /// The AI commands, on the text selected in the app in front.
     SelectedText,
     ScreenText,
+    /// Pick a part of the screen and ask the AI about it.
+    AskScreen,
+    /// Have the AI write something where the cursor is.
+    AiWrite,
     /// Look for a newer release and install it.
     CheckForUpdates,
     /// Have the desktop let Lamhix see windows.
@@ -81,6 +85,15 @@ pub enum Target {
 
 /// Id of [`Command::SelectedText`].
 pub const SELECTED_TEXT: &str = "cmd:aitext";
+/// Id of [`Command::AskScreen`].
+pub const ASK_SCREEN: &str = "cmd:aiscreen";
+/// Id of [`Command::AiWrite`].
+pub const AI_WRITE: &str = "cmd:aiwrite";
+
+/// Whether it is only of use with an AI chosen.
+pub fn needs_ai(spec: &Spec) -> bool {
+    [ASK_SCREEN, AI_WRITE].contains(&spec.id)
+}
 
 pub struct Spec {
     pub id: &'static str,
@@ -348,6 +361,24 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["rewrite", "selected", "selection", "ذكاء", "نص محدد"],
         glyph: "✦",
         target: Target::Run(Command::SelectedText),
+        confirm: false,
+    },
+    Spec {
+        id: ASK_SCREEN,
+        title: "Ask AI About the Screen",
+        subtitle: "Drag over an error, a chart or a picture, and ask",
+        keywords: &["screenshot", "explain screen", "picture", "شاشه", "ذكاء"],
+        glyph: "✦",
+        target: Target::Run(Command::AskScreen),
+        confirm: false,
+    },
+    Spec {
+        id: AI_WRITE,
+        title: "Write With AI",
+        subtitle: "Say what you need; it goes where your cursor is",
+        keywords: &["compose", "draft", "email", "reply", "اكتب", "ذكاء"],
+        glyph: "✦",
+        target: Target::Run(Command::AiWrite),
         confirm: false,
     },
     Spec {
@@ -648,8 +679,14 @@ pub fn item(spec: &Spec) -> Item {
         .subtitle(spec.subtitle)
         .highlighted();
     item.confirm = spec.confirm;
-    if spec.id == SELECTED_TEXT {
-        item.glyph = crate::ai::commands::icon("");
+    let icon = match spec.id {
+        SELECTED_TEXT => Some(""),
+        ASK_SCREEN => Some("screen"),
+        AI_WRITE => Some("write"),
+        _ => None,
+    };
+    if let Some(name) = icon {
+        item.glyph = crate::ai::commands::icon(name);
     }
     item
 }

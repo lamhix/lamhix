@@ -260,6 +260,14 @@ pub const FIELDS: &[Field] = &[
     },
     Field {
         section: Section::Ai,
+        key: "ai_web",
+        label: "Search the web",
+        help: "Let it look things up when a question needs it, and show where from. Not in \
+               Ollama. With a key, a search may cost a little more.",
+        kind: Kind::Toggle { default: false },
+    },
+    Field {
+        section: Section::Ai,
         key: "keep_chats",
         label: "Keep conversations",
         help: "Your last 50, on this computer only. Turned off, the saved ones are deleted and \

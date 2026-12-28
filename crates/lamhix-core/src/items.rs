@@ -64,8 +64,14 @@ pub enum Action {
     RemoveExtension(String),
     /// Ask the AI this, in the launcher. Empty: go on with the last conversation.
     Ask(String),
-    /// Delete the conversation that is open.
-    DeleteChat,
+    /// Something about the conversation that is open.
+    Chat(ChatDo),
+    /// Ask the AI about these files.
+    AskFiles(Vec<std::path::PathBuf>),
+    /// Choose who answers the AI command with this name.
+    ChooseAi(String),
+    /// This one answers it from now on; `None`: the usual one.
+    SetAi(String, Option<crate::ai::Choice>),
     /// Paste this over the text selected in the app in front.
     Replace(String),
     /// Do the AI command with this name with the text selected in the app in front.
@@ -75,6 +81,25 @@ pub enum Action {
         plugin: String,
         action: String,
     },
+}
+
+/// What can be done with the conversation that is open, besides an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChatDo {
+    Delete,
+    Pin(bool),
+    Rename,
+    /// Pick files to go with the next question.
+    AddFiles,
+    /// Say this, as if it was typed.
+    Say(&'static str),
+    /// Show the models; the last answer is written again by the one picked if `true`.
+    Models(bool),
+    /// From now on this one answers, or only in this chat, again, if `true`.
+    Model(crate::ai::Choice, bool),
+    Efforts,
+    Effort(Option<String>),
+    Web(bool),
 }
 
 impl Action {
@@ -89,7 +114,9 @@ impl Action {
             Self::Run(_) | Self::Script(_) | Self::AskAbout(_) | Self::Plugin { .. } => "run",
             Self::Ask(text) if text.is_empty() => "open",
             Self::Ask(_) => "ask",
-            Self::DeleteChat => "delete",
+            Self::Chat(ChatDo::Delete) => "delete",
+            Self::Chat(_) | Self::ChooseAi(_) | Self::SetAi(..) => "choose",
+            Self::AskFiles(_) => "ask about",
             Self::Replace(_) => "replace",
             Self::Focus(_) => "switch",
             Self::Paste(_) | Self::PasteClip(_) => "paste",
@@ -119,7 +146,7 @@ impl Action {
         match self {
             Self::ForceQuit(_) => Some("Unsaved work is lost. Enter again"),
             Self::Uninstall(..) => Some("Enter again to uninstall"),
-            Self::DeleteChat => Some("Enter again to delete"),
+            Self::Chat(ChatDo::Delete) => Some("Enter again to delete"),
             _ => None,
         }
     }

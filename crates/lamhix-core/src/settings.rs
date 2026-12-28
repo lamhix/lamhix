@@ -65,6 +65,11 @@ pub struct Settings {
     pub ai_efforts: BTreeMap<String, String>,
     /// Your own AI commands: name to what is done with the selected text.
     pub ai_commands: BTreeMap<String, String>,
+    /// Who answers an AI command, by its name, where that isn't the usual one (see
+    /// `ai::Choice`).
+    pub ai_command_models: BTreeMap<String, String>,
+    /// Let the AI look things up on the web. Unset: off.
+    pub ai_web: Option<bool>,
     /// Keep conversations with the AI until they are deleted. Unset: on.
     pub keep_chats: Option<bool>,
     /// Look for new releases and install them while Lamhix is hidden. Unset: on.
@@ -93,6 +98,8 @@ impl Default for Settings {
             ai_models: BTreeMap::new(),
             ai_efforts: BTreeMap::new(),
             ai_commands: BTreeMap::new(),
+            ai_command_models: BTreeMap::new(),
+            ai_web: None,
             keep_chats: None,
             auto_update: None,
         }
@@ -173,6 +180,10 @@ accent = "olive"
 # in the system's own store, never in this file. Unset means none.
 # ai = "ollama"
 
+# Let it look things up on the web when a question needs it, and show where from. Unset
+# means off. With a key, a search may cost a little more.
+# ai_web = true
+
 # Keep your last 50 conversations on this computer. false: they are gone when Lamhix closes.
 # keep_chats = true
 
@@ -181,6 +192,12 @@ accent = "olive"
 # [ai_commands]
 # "To bullet points" = "Turn it into short bullet points."
 # "Suggest a reply" = "show: Suggest a short reply to this message."
+
+# Another AI, model or effort for a command: ours are fix, shorter, friendlier, formal,
+# translate, summarize, explain and write.
+# [ai_command_models]
+# fix = "claude-code haiku low"
+# "Suggest a reply" = "ollama qwen3:8b"
 
 # Windows that open together, each in its place. Type "ws " and a name in Lamhix to save the
 # windows open now; "at" is x, y, width and height in percent of the display.

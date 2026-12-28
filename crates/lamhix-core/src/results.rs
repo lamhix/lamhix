@@ -239,6 +239,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     let specs: Vec<_> = COMMANDS
         .iter()
         .filter(|spec| sources.paired || !commands::needs_device(spec))
+        .filter(|spec| sources.ai.is_some() || !commands::needs_ai(spec))
         .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
         .collect();
     if browsing {
