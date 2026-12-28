@@ -84,6 +84,20 @@ if (-not $StoreOnly) {
     Send-LamhixKeys "{ESC}"; & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
     Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+    # Its place on the screen, the seventh option: up to the top with the arrow keys, there
+    # the next time too, and Backspace takes it to the usual one.
+    function Get-Top { $at = Select-String -Path $log -Pattern "window at \S+ (\S+)" | Select-Object -Last 1; [double]$at.Matches[0].Groups[1].Value }
+    Send-Lamhix $Exe "" "^,{DOWN 6}"; $usual = Get-Top
+    Send-LamhixKeys "{ENTER}{UP 21}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\interactive-place.png"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500; & $Exe hide
+    $saved = Select-String -Path $script:TestSettings -Pattern '^open_at = 100' -Quiet
+    Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen
+    Result "place, at the top" ($saved -and $top -lt $usual -and $top -le $area.WorkingArea.Y + 8) "from $usual to $top"
+    Send-Lamhix $Exe "" "^,{DOWN 6}{BACKSPACE}"; Start-Sleep -Milliseconds 500; & $Exe hide
+    $saved = Select-String -Path $script:TestSettings -Pattern '^open_at' -Quiet
+    Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
+    Result "place, the usual" (-not $saved -and $top -eq $usual) "back to $top"
     # A script command that shows its output: Enter on "greet Sam" runs the test script.
     Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3
     Save-LamhixWindow "$Out\interactive-script.png"

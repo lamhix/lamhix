@@ -110,6 +110,25 @@ press Escape; "$exe" hide
 grep -q '^tst = "Hello from settings"' "$test_settings" \
     && result OK "settings screen" "a snippet added there is in settings.toml" \
     || result FAIL "settings screen" "no tst snippet in $test_settings"
+# Its place on the screen, the seventh option: up to the top with the arrow keys, there the
+# next time too, and Backspace takes it to the usual one. Wayland tells no app where its
+# window is: there the picture shows it.
+top() { grep -o "window at [^ ]* [^ ]*" "$log" | tail -1 | awk '{print int($4)}'; }
+open_place() { "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Down Down Down Down Down Down; sleep 0.3; }
+if grep -q "layer shell isn't supported\|no layers" "$log"; then
+    result SKIP "place" "this desktop places every window itself"
+else
+    open_place; usual=$(top)
+    press Return; for _ in $(seq 21); do press Up; done; sleep 0.4; press Return; sleep 0.6; "$exe" hide
+    "$exe" search ""; sleep 1; capture "$out/interactive-place.png" "$log"; at=$(top); "$exe" hide
+    if grep -q '^open_at = 100' "$test_settings" && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$at" -lt "$usual" ]; }; then
+        result OK "place, at the top" "from $usual to $at"
+    else result FAIL "place, at the top" "from $usual to $at; $(grep open_at "$test_settings")"; fi
+    open_place; press BackSpace; sleep 0.6; "$exe" hide
+    "$exe" search ""; sleep 1; at=$(top); "$exe" hide
+    if ! grep -q '^open_at' "$test_settings" && [ "$at" = "$usual" ]; then result OK "place, the usual" "back to $at"
+    else result FAIL "place, the usual" "at $at, not $usual; $(grep open_at "$test_settings")"; fi
+fi
 # A script command that shows its output: Enter on "greet Sam" runs the test script.
 "$exe" search "greet Sam"; sleep 0.7; press Return; sleep 3
 capture "$out/interactive-script.png" "$log"
