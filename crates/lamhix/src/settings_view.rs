@@ -9,14 +9,17 @@ use std::path::PathBuf;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
-    actions, div, prelude::*, px, rgb, rgba,
+    actions, div, img, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
+use lamhix_core::items::Glyph;
+use lamhix_core::placement::{self, Area};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
 use crate::ai::Ready;
+use crate::grid_view::{Event as GridEvent, GridView};
 use crate::hotkey::Recorded;
 use crate::launcher::{back_arrow, keycap};
 use crate::text_input::TextInput;
@@ -57,6 +60,10 @@ enum Row {
     Entry(String, String),
     /// Something with a hotkey or a short name of its own.
     Shortcut(Shortcut),
+    /// The name of the rows below it. Not for choosing.
+    Heading(&'static str),
+    /// Hotkeys for the usual places of windows, or taking them away where all are there.
+    ReadyHotkeys(bool),
     OpenFile,
     ClearClipboard,
     /// A paired computer.
@@ -93,6 +100,8 @@ struct Shortcut {
     name: Option<String>,
     /// For an AI command: who answers it, as shown.
     who: Option<String>,
+    /// For a place of windows: its drawing.
+    place: Option<Glyph>,
 }
 
 /// The title of the choice of who answers an AI command, and the answer that leaves it open.
@@ -128,11 +137,13 @@ struct Editor {
     old: Option<String>,
     name: Entity<TextInput>,
     text: Entity<TextInput>,
+    /// For a place of windows: where it is on the screen.
+    grid: Option<(Entity<GridView>, Subscription)>,
     error: Option<String>,
 }
 
 /// What a single line is typed for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum LineFor {
     /// The code another computer shows.
     Code,
@@ -140,6 +151,8 @@ enum LineFor {
     NotFrom,
     /// The key of an AI.
     AiKey(Provider),
+    /// The short name of the result with this id, which has this title.
+    ShortName(String, String),
 }
 
 /// Typing one line under its section's title.
@@ -171,10 +184,12 @@ pub struct SettingsView {
     ai_lookup: Option<Task<()>>,
     /// The browser is open to sign in to ChatGPT.
     signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
-    /// Paired computers come and go while they are shown.
     /// Those of the chosen AI, once it told them.
     ai_models: Vec<Model>,
+    /// How many pixels one of ours is on this screen.
+    scale: f32,
     _installing: Subscription,
+    /// Paired computers come and go while they are shown.
     _devices: Subscription,
     _config: Subscription,
 }
@@ -237,7 +252,8 @@ fn check_box(on: bool) -> impl IntoElement {
 
 impl SettingsView {
     /// `at`: "snippets" for the snippets (from the welcome tour), "devices" for the
-    /// paired computers, or "ai".
+    /// paired computers, "ai", "windows", or "place" to keep the place of the window you
+    /// were in.
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::hotkey::look_for_spotlight(cx);
         let path = crate::config::path(cx);
@@ -264,6 +280,7 @@ impl SettingsView {
             ai_lookup: None,
             signing_in: None,
             ai_models: Vec::new(),
+            scale: window.scale_factor(),
             _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
@@ -278,6 +295,26 @@ impl SettingsView {
             this.section = Section::Computers;
         } else if at == Some("ai") {
             this.section = Section::Ai;
+        } else if at == Some("windows") {
+            this.section = Section::Windows;
+        } else if at == Some("place") {
+            this.section = Section::Windows;
+            this.open_editor(None, String::new(), window, cx);
+            let place = crate::move_windows::place_in_front(cx);
+            cx.spawn(async move |this, cx| {
+                let Some(area) = place.await else { return };
+                this.update(cx, |this, cx| {
+                    let Some(editor) = &this.editor else { return };
+                    editor
+                        .text
+                        .update(cx, |text, cx| text.set_text(&area.to_text(), cx));
+                    if let Some((grid, _)) = &editor.grid {
+                        grid.update(cx, |grid, cx| grid.mark(area, cx));
+                    }
+                })
+                .ok();
+            })
+            .detach();
         }
         this.look_up_ai(cx);
         this
@@ -293,6 +330,32 @@ impl SettingsView {
                 .chain([Row::OpenFile])
                 .collect(),
             Section::Hotkeys => self.shortcuts(cx),
+            Section::Windows => {
+                let field = |field: &&Field| {
+                    field.key != "mouse_keys" || crate::move_windows::mouse_works()
+                };
+                let mut rows: Vec<Row> = prefs::fields(Section::Windows)
+                    .filter(field)
+                    .map(Row::Field)
+                    .collect();
+                let none_left = prefs::add_ready_hotkeys(&mut doc.clone()) == 0;
+                rows.push(Row::ReadyHotkeys(none_left));
+                rows.extend([Row::Heading("Your own"), Row::Add]);
+                let own = prefs::entries(doc, "places").into_iter();
+                rows.extend(own.map(|(name, text)| Row::Entry(name, text)));
+                rows.push(Row::Shortcut(self.shortcut("cmd:gridplace", cx)));
+                for group in placement::GROUPS {
+                    let positions = group.positions.iter();
+                    let mut positions = positions
+                        .filter(|it| placement::is_possible(it.placement))
+                        .peekable();
+                    if positions.peek().is_some() {
+                        rows.push(Row::Heading(group.title));
+                    }
+                    rows.extend(positions.map(|it| Row::Shortcut(self.shortcut(it.command, cx))));
+                }
+                rows
+            }
             Section::Clipboard => prefs::fields(Section::Clipboard)
                 .map(Row::Field)
                 .chain([Row::ClearClipboard])
@@ -643,6 +706,20 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// To the next row that can be chosen, or the one before.
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let rows = self.rows(cx);
+        let count = rows.len().max(1) as isize;
+        let mut ix = self.selected as isize;
+        for _ in 0..count {
+            ix = (ix + by).rem_euclid(count);
+            if !matches!(rows.get(ix as usize), Some(Row::Heading(_))) {
+                break;
+            }
+        }
+        self.select(ix as usize, cx);
+    }
+
     fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(picker) = &mut self.picker {
             let count = picker.options.len();
@@ -650,8 +727,7 @@ impl SettingsView {
             picker.scroll.scroll_to_item(picker.selected);
             cx.notify();
         } else if self.editor.is_none() && self.line.is_none() {
-            let count = self.rows(cx).len().max(1);
-            self.select((self.selected + count - 1) % count, cx);
+            self.step(-1, cx);
         }
     }
 
@@ -661,8 +737,7 @@ impl SettingsView {
             picker.scroll.scroll_to_item(picker.selected);
             cx.notify();
         } else if self.editor.is_none() && self.line.is_none() {
-            let count = self.rows(cx).len().max(1);
-            self.select((self.selected + 1) % count, cx);
+            self.step(1, cx);
         }
     }
 
@@ -671,11 +746,11 @@ impl SettingsView {
             // Tab moves between the two fields.
             let name_focused = editor.name.focus_handle(cx).is_focused(window);
             let next = if name_focused {
-                &editor.text
+                editor.text.focus_handle(cx)
             } else {
-                &editor.name
+                editor.name.focus_handle(cx)
             };
-            window.focus(&next.focus_handle(cx), cx);
+            window.focus(&next, cx);
             return;
         }
         if self.picker.is_some() || self.line.is_some() {
@@ -733,6 +808,10 @@ impl SettingsView {
             };
             let key = picker.key;
             match &picker.entry {
+                None if is_number(key) => {
+                    let number = value.parse().unwrap_or(0);
+                    self.write(cx, |doc| prefs::set_number(doc, key, number));
+                }
                 None => self.write(cx, |doc| prefs::set_str(doc, key, value)),
                 Some(name) => self.write(cx, |doc| match value.as_str() {
                     "" => prefs::remove_entry(doc, key, name),
@@ -772,7 +851,7 @@ impl SettingsView {
                     let on = prefs::current(doc, field) == "true";
                     self.write(cx, |doc| prefs::set_bool(doc, field.key, !on));
                 }
-                Kind::Choice { options, .. } => {
+                Kind::Choice { options, .. } | Kind::Number { options } => {
                     let Ok(doc) = &self.doc else { return };
                     let options = options();
                     let current = prefs::current(doc, field);
@@ -809,7 +888,17 @@ impl SettingsView {
                 Kind::Hotkey { .. } => self.record(None, None, cx),
             },
             Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
-            Row::Shortcut(_) => {}
+            Row::Shortcut(_) | Row::Heading(_) => {}
+            Row::ReadyHotkeys(false) => {
+                let mut added = 0;
+                self.write(cx, |doc| added = prefs::add_ready_hotkeys(doc));
+                log::info!("{added} ready hotkeys added");
+                self.notice = Some(format!("{added} hotkeys are set.").into());
+            }
+            Row::ReadyHotkeys(true) => {
+                self.write(cx, prefs::remove_ready_hotkeys);
+                log::info!("the ready hotkeys are gone");
+            }
             Row::Add => self.open_editor(None, String::new(), window, cx),
             Row::Entry(name, text) => self.open_editor(Some(name), text, window, cx),
             Row::OpenFile => {
@@ -902,7 +991,7 @@ impl SettingsView {
         } else if self.section == Section::Computers {
             crate::devices::remove(name, cx);
         } else if self.section == Section::Hotkeys
-            || [commands::ID, "cmd:"]
+            || [commands::ID, "cmd:", "layout:", placement::OWN]
                 .iter()
                 .any(|kind| name.starts_with(kind))
         {
@@ -911,7 +1000,12 @@ impl SettingsView {
                 prefs::remove_entry(doc, "short_names", name);
             });
         } else if let Some(table) = self.section.table() {
-            self.write(cx, |doc| prefs::remove_entry(doc, table, name));
+            self.write(cx, |doc| {
+                prefs::remove_entry(doc, table, name);
+                if table == "places" {
+                    rename_place(doc, name, None);
+                }
+            });
         }
         let count = self.rows(cx).len();
         self.selected = self.selected.min(count.saturating_sub(1));
@@ -930,9 +1024,27 @@ impl SettingsView {
         let (name_hint, text_hint) = match table {
             "snippets" => ("sig", "Best regards,\\nSam"),
             "ai_commands" => ("To bullet points", "Turn it into short bullet points."),
+            "places" => ("Reading", "20 0 60 100"),
             _ => ("gh", "https://github.com/notifications"),
         };
         let name = new_input(name_hint, old.as_deref().unwrap_or_default(), cx);
+        let grid = (table == "places").then(|| {
+            let half = Area::parse("0 0 50 100").unwrap_or(Area::ALL);
+            let area = Area::parse(&text).unwrap_or(half);
+            let grid = cx.new(|cx| GridView::new(area, false, cx));
+            let chosen = cx.subscribe_in(&grid, window, |this, _, event, window, cx| {
+                match (event, &this.editor) {
+                    (GridEvent::Changed(area), Some(editor)) => {
+                        let area = area.to_text();
+                        editor.text.update(cx, |text, cx| text.set_text(&area, cx));
+                    }
+                    (GridEvent::Chosen(_), _) => this.save_editor(window, cx),
+                    (GridEvent::Back, _) => this.back(&Back, window, cx),
+                    _ => {}
+                }
+            });
+            (grid, chosen)
+        });
         let text = new_input(text_hint, &to_one_line(&text), cx);
         text.update(cx, |text, _| text.set_line_break("\\n"));
         window.focus(&name.focus_handle(cx), cx);
@@ -941,6 +1053,7 @@ impl SettingsView {
             old,
             name,
             text,
+            grid,
             error: None,
         });
         cx.notify();
@@ -957,6 +1070,7 @@ impl SettingsView {
             LineFor::Code => "482 913",
             LineFor::NotFrom => "KeePassXC, Signal",
             LineFor::AiKey(_) => "Paste the key",
+            LineFor::ShortName(..) => "for example: v",
         };
         let input = new_input(hint, text, cx);
         window.focus(&input.focus_handle(cx), cx);
@@ -976,7 +1090,30 @@ impl SettingsView {
             return;
         }
         let text = line.input.read(cx).text().trim().to_string();
-        match line.what {
+        match line.what.clone() {
+            LineFor::ShortName(id, title) => {
+                let fold = lamhix_core::lang::fold;
+                let names = match &self.doc {
+                    Ok(doc) => prefs::entries(doc, "short_names"),
+                    Err(_) => Vec::new(),
+                };
+                let taken = names
+                    .into_iter()
+                    .find(|(other, name)| *other != id && fold(name) == fold(&text));
+                if let Some((other, _)) = taken {
+                    let other = crate::launcher::item_title(&other, cx);
+                    line.error = Some(format!("\"{text}\" is already for {other}."));
+                    cx.notify();
+                    return;
+                }
+                log::info!("short name for {title}: {text:?}");
+                self.line = None;
+                window.focus(&self.focus, cx);
+                self.write(cx, |doc| match text.as_str() {
+                    "" => prefs::remove_entry(doc, "short_names", &id),
+                    name => prefs::set_entry(doc, "short_names", None, &id, name),
+                });
+            }
             LineFor::NotFrom => {
                 self.line = None;
                 window.focus(&self.focus, cx);
@@ -1061,6 +1198,12 @@ impl SettingsView {
         });
         let error = if name.is_empty() {
             Some("Give it a name.".to_string())
+        } else if editor.table == "places" && Area::parse(&text).is_none() {
+            Some(
+                "Four numbers from 0 to 100: how far from the left, how far from the top, how \
+                 wide and how high. Or drag over the squares."
+                    .to_string(),
+            )
         } else if text.is_empty() {
             Some(match editor.table {
                 "snippets" => "Write the text to paste.".to_string(),
@@ -1079,7 +1222,10 @@ impl SettingsView {
         }
         let editor = self.editor.take().expect("checked");
         self.write(cx, |doc| {
-            prefs::set_entry(doc, editor.table, editor.old.as_deref(), &name, &text)
+            prefs::set_entry(doc, editor.table, editor.old.as_deref(), &name, &text);
+            if let (Some(old), "places") = (&editor.old, editor.table) {
+                rename_place(doc, old, Some(&name));
+            }
         });
         log::info!("saved {} {name}", editor.table);
         self.selected = self
@@ -1198,6 +1344,10 @@ impl SettingsView {
         let item = crate::launcher::find_item(id, cx);
         Shortcut {
             gone: item.is_none(),
+            place: match &item {
+                Some(item) if id.starts_with("layout:") => Some(item.glyph.clone()),
+                _ => None,
+            },
             title: item.map_or_else(|| id.to_string(), |item| item.title),
             hotkey: get("hotkeys"),
             name: get("short_names"),
@@ -1212,6 +1362,31 @@ impl SettingsView {
                 })
             }),
             id: id.to_string(),
+        }
+    }
+}
+
+/// Whether the setting `key` is a number in the file.
+fn is_number(key: &str) -> bool {
+    let mut fields = prefs::FIELDS.iter();
+    fields.any(|field| field.key == key && matches!(field.kind, Kind::Number { .. }))
+}
+
+/// Have the hotkey and the short name of a place go with its new name, or be gone with it.
+fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
+    if new == Some(old) {
+        return;
+    }
+    let old = format!("{}{old}", placement::OWN);
+    for table in ["hotkeys", "short_names"] {
+        let entries = prefs::entries(doc, table).into_iter();
+        let Some((_, value)) = entries.into_iter().find(|(id, _)| *id == old) else {
+            continue;
+        };
+        prefs::remove_entry(doc, table, &old);
+        if let Some(new) = new {
+            let new = format!("{}{new}", placement::OWN);
+            prefs::set_entry(doc, table, None, &new, &value);
         }
     }
 }
@@ -1381,6 +1556,11 @@ pub(crate) fn hotkey_caps(spec: &str) -> impl IntoElement {
 /// A key of a hotkey as this keyboard labels it: on a Mac "Alt" is ⌥ Option and the
 /// Command key ⌘ Cmd, whichever way settings.toml spells them.
 fn key_name(part: &str) -> String {
+    if let Some(way) = part.strip_prefix("Arrow") {
+        let arrows = [("Left", "←"), ("Right", "→"), ("Up", "↑"), ("Down", "↓")];
+        let arrow = arrows.iter().find(|(name, _)| *name == way);
+        return arrow.map_or(part, |(_, arrow)| arrow).to_string();
+    }
     if !cfg!(target_os = "macos") {
         return part.to_string();
     }
@@ -1473,9 +1653,10 @@ impl SettingsView {
                     (Kind::Toggle { .. }, Some(doc)) => {
                         switch(prefs::current(doc, field) == "true").into_any_element()
                     }
-                    (Kind::Choice { .. } | Kind::Several { .. }, Some(doc)) => {
-                        value_button(prefs::current_label(doc, field)).into_any_element()
-                    }
+                    (
+                        Kind::Choice { .. } | Kind::Several { .. } | Kind::Number { .. },
+                        Some(doc),
+                    ) => value_button(prefs::current_label(doc, field)).into_any_element(),
                     (Kind::Hotkey { .. }, Some(_)) if self.recording_for(None) => {
                         press_the_keys(None).into_any_element()
                     }
@@ -1505,6 +1686,7 @@ impl SettingsView {
                 let what = match self.section {
                     Section::Snippets => "Add a snippet",
                     Section::Ai => "Add a command of your own",
+                    Section::Windows => "Add a place",
                     _ => "Add an alias",
                 };
                 base.text_color(rgb(theme::get().accent))
@@ -1555,6 +1737,10 @@ impl SettingsView {
                             .child("Press Delete again"),
                     )
                 })
+                .when(!armed && self.section == Section::Windows, |row| {
+                    let id = format!("{}{name}", placement::OWN);
+                    row.children(self.keys_and_name(ix, &self.shortcut(&id, cx), cx))
+                })
                 .when(!armed, |row| {
                     row.child(
                         remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
@@ -1564,6 +1750,47 @@ impl SettingsView {
                     )
                 })
                 .into_any_element()
+            }
+            Row::Heading(title) => div()
+                .px_3()
+                .pt_4()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::get().faint))
+                .child(*title)
+                .into_any_element(),
+            Row::ReadyHotkeys(set) => {
+                let arrows = match cfg!(target_os = "macos") {
+                    true => "⌃⌥ and an arrow",
+                    false if cfg!(windows) => "Ctrl+Alt and an arrow",
+                    false => "A few keys to press one after the other",
+                };
+                let (label, help, control) = match set {
+                    false => (
+                        "Set ready hotkeys",
+                        format!(
+                            "{arrows} for halves, and more for the rest. Yours stay as they are."
+                        ),
+                        "Set them",
+                    ),
+                    true => (
+                        "Ready hotkeys are set",
+                        "Each can be changed below.".to_string(),
+                        "Remove them",
+                    ),
+                };
+                base.child(label_block(label, help))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(rgb(theme::get().accent))
+                            .child(control),
+                    )
+                    .into_any_element()
+            }
+            Row::Shortcut(shortcut) if shortcut.place.is_some() => {
+                self.render_place(ix, base.min_h(px(44.)).py_1(), shortcut, cx)
             }
             Row::Shortcut(shortcut) => {
                 let armed = self.armed.as_deref() == Some(shortcut.id.as_str());
@@ -1994,11 +2221,123 @@ impl SettingsView {
         }
     }
 
+    /// The short name and the hotkey of a place of windows, each a button to change it.
+    fn keys_and_name(
+        &self,
+        ix: usize,
+        shortcut: &Shortcut,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let t = theme::get();
+        if self.recording_for(Some(&shortcut.id)) {
+            let first = self.recording.as_ref().and_then(|r| r.first.as_deref());
+            return vec![press_the_keys(first).into_any_element()];
+        }
+        let button = |id: &'static str| {
+            div()
+                .id((id, ix))
+                .flex_none()
+                .px_2()
+                .py_0p5()
+                .rounded(px(6.))
+                .text_xs()
+                .text_color(rgb(t.faint))
+                .hover(|b| b.bg(rgba(t.hover)).text_color(rgb(t.text)))
+        };
+        let named = button("short-name")
+            .map(|b| match &shortcut.name {
+                Some(name) => b
+                    .bg(rgba(t.keycap))
+                    .text_color(rgb(t.accent))
+                    .child(name.clone()),
+                None => b.child("+ short name"),
+            })
+            .on_click(cx.listener({
+                let (id, title) = (shortcut.id.clone(), shortcut.title.clone());
+                let name = shortcut.name.clone().unwrap_or_default();
+                move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    let what = LineFor::ShortName(id.clone(), title.clone());
+                    this.open_line(what, &name, window, cx);
+                }
+            }));
+        let keys = button("keys")
+            .map(|b| match &shortcut.hotkey {
+                Some(keys) => b.px_0().child(hotkey_caps(keys)),
+                None => b.child("+ hotkey"),
+            })
+            .on_click(cx.listener({
+                let id = shortcut.id.clone();
+                move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.record(Some(id.clone()), None, cx);
+                }
+            }));
+        vec![named.into_any_element(), keys.into_any_element()]
+    }
+
+    /// A place of windows: its drawing, its name, and what opens it.
+    fn render_place(
+        &self,
+        ix: usize,
+        base: gpui::Stateful<gpui::Div>,
+        shortcut: &Shortcut,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = theme::get();
+        let armed = self.armed.as_deref() == Some(shortcut.id.as_str());
+        let failed = shortcut.hotkey.is_some()
+            && self.recording.is_none()
+            && crate::hotkey::failed(&shortcut.id, cx);
+        let drawing = match &shortcut.place {
+            Some(Glyph::Svg(svg)) => crate::drawing::draw(svg, 24., self.scale, cx),
+            _ => None,
+        };
+        let problem = match (armed, failed) {
+            (true, _) => Some("Press Delete again"),
+            (_, true) => Some("Another app uses this hotkey"),
+            _ => None,
+        };
+        let set = shortcut.hotkey.is_some() || shortcut.name.is_some();
+        let id = shortcut.id.clone();
+        base.when(problem.is_some(), |row| {
+            row.bg(rgba(t.warn_soft)).border_color(rgba(t.warn_border))
+        })
+        .children(drawing.map(|drawing| img(drawing).size(px(24.)).flex_none()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(shortcut.title.clone()),
+        )
+        .children(problem.map(|problem| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(rgb(t.warn))
+                .child(problem)
+        }))
+        .children(self.keys_and_name(ix, shortcut, cx))
+        .when(set, |row| {
+            row.child(
+                remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.remove_entry(&id, cx);
+                })),
+            )
+        })
+        .into_any_element()
+    }
+
     fn render_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.editor.as_ref()?;
         let snippets = editor.table == "snippets";
         let ai = editor.table == "ai_commands";
+        let place = editor.table == "places";
         let title = match (&editor.old, snippets) {
+            (None, _) if place => "New place",
+            (Some(_), _) if place => "Change place",
             (None, _) if ai => "New AI command",
             (Some(_), _) if ai => "Change AI command",
             (None, true) => "New snippet",
@@ -2006,9 +2345,18 @@ impl SettingsView {
             (Some(_), true) => "Change snippet",
             (Some(_), false) => "Change alias",
         };
+        let text_label = match editor.table {
+            "snippets" => "Text",
+            "ai_commands" => "What to do",
+            "places" => "Left, top, width, height",
+            _ => "Opens",
+        };
         let hint = if ai {
             "What to do with the text you select. The answer takes its place; begin with show: \
              to only read it. {language} is the one you translate into."
+        } else if place {
+            "Drag over the squares, or write it in percent of the screen. Type its name in \
+             Lamhix to put a window there."
         } else if snippets && !crate::expander::works() {
             "Type its name in Lamhix and Enter pastes it. \\n is a new line; {date}, {time} and {clipboard} are filled in."
         } else if snippets {
@@ -2029,15 +2377,23 @@ impl SettingsView {
                 .border_color(rgba(theme::get().selected_border))
                 .bg(rgba(theme::get().footer))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(input_field("Name", &editor.name))
-                .child(input_field(
-                    match editor.table {
-                        "snippets" => "Text",
-                        "ai_commands" => "What to do",
-                        _ => "Opens",
-                    },
-                    &editor.text,
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_4()
+                        .children(editor.grid.as_ref().map(|(grid, _)| grid.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap_2p5()
+                                .child(input_field("Name", &editor.name))
+                                .child(input_field(text_label, &editor.text)),
+                        ),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -2101,7 +2457,17 @@ impl SettingsView {
 
     fn render_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.line.as_ref()?;
-        let (title, label, hint, save) = match line.what {
+        let short_name;
+        let (title, label, hint, save) = match &line.what {
+            LineFor::ShortName(_, title) => {
+                short_name = format!("Short name for {title}");
+                (
+                    short_name.as_str(),
+                    "Short name",
+                    "Type it in Lamhix and Enter does it. Empty removes it.",
+                    "Save",
+                )
+            }
             LineFor::Code => (
                 "Type a code",
                 "Six digits",
@@ -2155,7 +2521,11 @@ impl SettingsView {
                 .border_1()
                 .border_color(rgba(theme::get().selected_border))
                 .bg(rgba(theme::get().footer))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.to_string()),
+                )
                 .child(input_field(label, &line.input))
                 .child(
                     div()
@@ -2315,7 +2685,8 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scale = window.scale_factor();
         let rows = self.rows(cx);
         if self.selected >= rows.len() {
             self.selected = rows.len().saturating_sub(1);

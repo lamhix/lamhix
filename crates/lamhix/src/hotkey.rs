@@ -752,6 +752,22 @@ mod tests {
     }
 
     #[test]
+    fn ready_hotkeys_are_hotkeys() {
+        let ready = lamhix_core::placement::ready_hotkeys();
+        assert_eq!(ready.len(), 19);
+        let mut keys: Vec<(u32, Option<u32>)> = ready
+            .iter()
+            .map(|(id, spec)| {
+                let keys = Keys::parse(spec).unwrap_or_else(|err| panic!("{id} {spec}: {err}"));
+                (keys.first.id(), keys.second.map(|second| second.id()))
+            })
+            .collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), ready.len(), "one is used twice");
+    }
+
+    #[test]
     fn key_presses_become_hotkeys() {
         let alt = Modifiers {
             alt: true,
