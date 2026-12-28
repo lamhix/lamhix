@@ -92,7 +92,8 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
   (which macOS 27 calls Device Control and Data Access and 27.3 System & App Protection
   Override) to paste, expand snippets and move windows, Screen Recording to read text on the
   screen, Full Disk Access to find files, and Automation for sleep, restart and dark mode.
-  Each is up to you, and the rest works without it.
+  Each is up to you, and the rest works without it. The next page has a switch that starts
+  Lamhix when you log in.
 - **Windows:** run `lamhix-…-windows-x64-setup.exe`. It installs for you only (no
   administrator rights) and starts Lamhix when you sign in, unless you untick that.
   Windows may say it "protected your PC", because the installer isn't signed yet: choose

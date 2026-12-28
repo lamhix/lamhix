@@ -447,6 +447,11 @@ impl WelcomeView {
                 page.child(div().flex().child(open.on_click(|_, _, _| {
                     crate::native::open_settings_page(crate::native::KEYBOARD_SETTINGS)
                 })))
+            })
+            // The Windows and Linux installers turn it on; an app dragged into Applications
+            // has none.
+            .when(cfg!(target_os = "macos"), |page| {
+                page.child(self.login_row(cx))
             }),
             Step::Keys => page(
                 "One key for what you use most",
@@ -597,6 +602,43 @@ impl WelcomeView {
             button(id.unwrap_or("change-hotkey"), label, false)
                 .on_click(cx.listener(move |this, _, _, cx| this.record(id, cx))),
         )
+    }
+
+    /// Whether Lamhix starts with the computer, with a switch.
+    fn login_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::get();
+        let on = crate::autostart::is_enabled();
+        div()
+            .id("start-at-login")
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgba(t.border))
+            .cursor_pointer()
+            .hover(|row| row.bg(rgba(t.hover)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.problem = crate::autostart::set_enabled(!on)
+                    .err()
+                    .map(|err| format!("Could not change it: {err:#}"));
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .min_w_0()
+                    .child(div().text_color(rgb(t.text)).child("Start at login"))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(t.muted))
+                            .child("Lamhix is ready as soon as your Mac is."),
+                    ),
+            )
+            .child(crate::settings_view::switch(on))
     }
 
     /// The commands that are best with a hotkey, each with its own.

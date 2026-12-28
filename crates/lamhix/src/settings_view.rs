@@ -1566,7 +1566,7 @@ const OWN_EFFORT: &str = "Set by the model";
 
 // ---- drawing -----------------------------------------------------------------------------
 
-fn switch(on: bool) -> impl IntoElement {
+pub fn switch(on: bool) -> impl IntoElement {
     div()
         .flex_none()
         .w(px(36.))

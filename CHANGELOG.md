@@ -22,6 +22,7 @@ release takes them as its notes.
 - **Lamhix where you want it.** Settings › General › Place on the screen moves it up or down, from the bottom of the screen to the top, and it stays there.
 - **See how it works.** After an update, **What's new** has a button to the new [docs](https://lamhix.com/docs/): every feature with what you type and a short film of it.
 - **A shorter welcome tour.** Six pages from the hotkey to asking an AI, each with things to click and try.
+- **Ready when your Mac is.** The welcome tour has a switch that starts Lamhix when you log in, so its hotkey works right away. It is also in **Settings › General**.
 
 ## 0.2.1
 
