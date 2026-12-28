@@ -172,15 +172,14 @@ enum Step {
     Hotkey,
     /// Hotkeys for what is used most.
     Keys,
-    Search,
-    Answers,
-    Clipboard,
-    Snippets,
-    Windows,
-    Computer,
-    Languages,
+    /// Apps, files and answers.
+    Find,
+    /// The clipboard history and snippets.
+    Keep,
+    /// Windows, converting files and undo.
+    Work,
+    /// The AI, extensions and settings.
     Yours,
-    Ready,
 }
 
 fn steps() -> Vec<Step> {
@@ -192,14 +191,7 @@ fn steps() -> Vec<Step> {
     if crate::hotkey::supported() {
         steps.push(Step::Keys);
     }
-    steps.extend([Step::Search, Step::Answers, Step::Clipboard, Step::Snippets]);
-    steps.extend([
-        Step::Windows,
-        Step::Computer,
-        Step::Languages,
-        Step::Yours,
-        Step::Ready,
-    ]);
+    steps.extend([Step::Find, Step::Keep, Step::Work, Step::Yours]);
     steps
 }
 
@@ -208,6 +200,13 @@ const ACTIONS_KEY: &str = if cfg!(target_os = "macos") {
     "Cmd+K"
 } else {
     "Ctrl+K"
+};
+
+/// The key that takes back the last change.
+const UNDO_KEY: &str = if cfg!(target_os = "macos") {
+    "Cmd+Z"
+} else {
+    "Ctrl+Z"
 };
 
 pub fn tour_len() -> usize {
@@ -241,10 +240,9 @@ const HOTKEY_NOTE: &str = if cfg!(target_os = "macos") {
 
 fn snippets_text() -> &'static str {
     if !crate::expander::works() {
-        return "Text you type often. Type ; here and pick one: Lamhix pastes it where you were typing.";
+        return "For text you type often, type ; here and pick one: Lamhix pastes it where you were typing.";
     }
-    "Text you type often. Type ; and a snippet's name in any app (;sig) and it turns into \
-     the text. Or type ; here and pick one."
+    "For text you type often, type ; and a snippet's name in any app (;sig), or ; here and pick one."
 }
 
 /// What the launcher does when the user acts on the screen.
@@ -465,147 +463,114 @@ impl WelcomeView {
                  you later.",
             )
             .child(self.permission_list(cx)),
-            Step::Search => page(
-                "Find anything",
-                "Type part of an app's name and press Enter. Pages of the system settings and \
-                 your browser's bookmarks come up too, and a letter and a space look in one \
-                 place. Click one to try it:",
+            Step::Find => page(
+                "Find it, or get the answer",
+                "Type part of a name and press Enter. A letter and a space look in one place, and \
+                 answers show as you type. It understands you with the wrong keyboard on, too. \
+                 Click one to try it:",
             )
             .child(self.chips(
                 step,
                 &[
                     ("f ", "files"),
-                    ("fo ", "folders"),
-                    ("p ", "projects from your editor"),
                     ("b ", "bookmarks"),
                     ("bluetooth", "system settings"),
                     ("yt rust", "search YouTube"),
-                    ("wiki rust", "Wikipedia"),
-                ],
-                cx,
-            )),
-            Step::Answers => page(
-                "Get answers",
-                "The answer shows as you type, and Enter copies it:",
-            )
-            .child(self.chips(
-                step,
-                &[
                     ("128 * 7", "maths"),
                     ("100 usd to eur", "currencies"),
-                    ("5 km to mi", "units"),
                     ("time in tokyo", "time"),
-                    (":fire", "emoji"),
-                    ("#ff8800", "colours"),
                     ("tr hello", "translate"),
-                    ("password 24", "passwords"),
-                    ("uuid", "and other tools"),
+                    (":fire", "emoji"),
+                    ("срщьу", "finds Chrome"),
                 ],
                 cx,
             )),
-            Step::Clipboard => {
-                let chips = [
+            Step::Keep => page(
+                "Never lose what you copied",
+                &format!(
+                    "The text, images and files you copy stay on this computer, to find and paste \
+                     again. {}",
+                    snippets_text()
+                ),
+            )
+            .child(self.chips(
+                step,
+                &[
                     ("clip ", "what you copied"),
-                    ("clip images", "only images"),
+                    (";", "your snippets"),
                     ("copy text from screen", "drag over it"),
-                ];
-                page(
-                    "Never lose what you copied",
-                    "Lamhix keeps the text, images and files you copy: find one again and \
-                         press Enter to paste it. It also reads text out of a picture, a video or \
-                         an error message on your screen. All of it stays on your computer, and \
-                         the settings turn it off.",
-                )
-                .child(self.chips(step, &chips, cx))
-            }
-            Step::Snippets => {
-                page("Snippets", snippets_text())
-                    .child(self.chips(step, &[(";", "your snippets")], cx))
-                    .child(div().flex().child(
-                        button("add-snippet", "Add a snippet", false).on_click(cx.listener(
-                            move |_, _, _, cx| {
-                                cx.emit(Event::Settings {
-                                    at: "snippets",
-                                    step,
-                                })
-                            },
-                        )),
-                    ))
-            }
-            Step::Windows => page(
-                "Put your windows in order",
-                "Arrange your windows the way you work, type ws and a name, and press Enter. \
-                 That name then opens them all again, each in its place. You can also jump to a \
-                 window, or move the one you were in:",
-            )
-            .child(self.chips(
-                step,
-                &[
-                    ("ws ", "workspaces"),
-                    ("w ", "switch windows"),
-                    ("left half", "layouts"),
-                    ("center third", "layouts"),
-                    ("maximize", "layouts"),
+                    ("fix layout", "text typed on the wrong keyboard"),
                 ],
                 cx,
+            ))
+            .child(self.settings_button(
+                "add-snippet",
+                "Add a snippet",
+                "snippets",
+                step,
+                cx,
             )),
-            Step::Computer => page(
-                "Run your computer",
-                "Nothing happens until you press Enter, and the risky ones ask twice:",
+            Step::Work => page(
+                "Leave the work to it",
+                &format!(
+                    "Put a window in its place, or turn files into another kind. {UNDO_KEY} \
+                     takes back what you just did."
+                ),
             )
             .child(self.chips(
                 step,
                 &[
+                    ("left half", "move a window"),
+                    ("w ", "switch windows"),
+                    ("ws ", "open your windows together"),
+                    ("convert files", "to JPG, MP4, PDF…"),
                     ("timer 25m tea", "timers"),
                     ("kill ", "end a program"),
-                    ("port 3000", "who uses a port"),
                     ("dark mode", "light or dark"),
-                    ("mute", "sound"),
-                    ("lock", "also sleep, restart"),
-                ],
-                cx,
-            )),
-            Step::Languages => page(
-                "Any keyboard, any language",
-                "Forgot to switch the keyboard? Lamhix understands what you meant, and \
-                 \u{201c}fix layout\u{201d} corrects text you selected in any app. Words in other \
-                 languages work next to English ones:",
-            )
-            .child(self.chips(
-                step,
-                &[
-                    ("срщьу", "finds Chrome"),
-                    ("ؤاقخةث", "so does this"),
-                    ("fix layout", "correct selected text"),
-                    ("حاسبة", "Calculator"),
-                    ("الوقت في دبي", "time in Dubai"),
                 ],
                 cx,
             )),
             Step::Yours => page(
                 "Make it yours",
                 &format!(
-                    "Press {ACTIONS_KEY} or right-click a result for more: quit or uninstall an app, \
-                     pin what you use, give it a hotkey or a short name. Any script becomes a \
-                     command, extensions add more, and your settings move to another computer in one file."
+                    "Ask an AI in the same box, once you choose who answers. {ACTIONS_KEY} on a \
+                     result shows what else you can do with it, and extensions add more. Type \
+                     \u{201c}welcome tour\u{201d} to see this again."
                 ),
             )
             .child(self.chips(
                 step,
                 &[
-                    ("scripts", "your own commands"),
+                    ("ai why is the sky blue?", "ask"),
                     ("extensions", "add more"),
-                    ("export settings", "take them along"),
+                    ("scripts", "your own commands"),
+                    ("settings", "colours, hotkeys and the rest"),
                 ],
                 cx,
+            ))
+            .child(self.settings_button(
+                "choose-ai",
+                "Choose who answers",
+                "ai",
+                step,
+                cx,
             )),
-            Step::Ready => page(
-                "You're all set",
-                "Type \u{201c}welcome tour\u{201d} to see this again, or \u{201c}settings\u{201d} \
-                 for colours, hotkeys and snippets. Open Lamhix any time with:",
-            )
-            .child(div().flex().child(hotkey_caps(&hotkey))),
         }
+    }
+
+    /// A button that opens settings at a section, with the tour waiting at `step`.
+    fn settings_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        at: &'static str,
+        step: usize,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div().flex().child(
+            button(id, label, false)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Event::Settings { at, step }))),
+        )
     }
 
     /// The hotkey of `id` and a button to set it, or what is being pressed.
@@ -1058,11 +1023,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tour_ends_ready_and_asks_for_the_permission_only_on_a_mac() {
+    fn the_tour_is_short_and_asks_for_the_permission_only_on_a_mac() {
         let steps = steps();
         let first = [Step::Hotkey, Step::Access][usize::from(cfg!(target_os = "macos"))];
         assert_eq!(steps.first(), Some(&first));
-        assert_eq!(steps.last(), Some(&Step::Ready));
+        assert_eq!(steps.last(), Some(&Step::Yours));
+        assert!(steps.len() <= 6 + usize::from(cfg!(target_os = "macos")));
         assert_eq!(steps.contains(&Step::Access), cfg!(target_os = "macos"));
     }
 

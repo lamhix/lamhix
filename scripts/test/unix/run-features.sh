@@ -175,10 +175,11 @@ wait $server 2>/dev/null
     fi
     # It opens by itself. Opened again it goes on where it was, and the log says where it is.
     "$exe" hide; sleep 0.5; "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
-    # Twelve steps on macOS, fewer elsewhere.
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-        grep -q "welcome tour done" "$log" && break
+    # Seven steps on macOS, six elsewhere.
+    for page in 2 3 4 5 6 7 8 9; do
         press Return; sleep 0.6
+        grep -q "welcome tour done" "$log" && break
+        capture "$out/features-welcome-$page.png" "$log"
     done
     "$exe" hide; pkill -f -- "$exe --hidden"; sleep 0.5; rm -rf "$data/lamhix-test-welcome"
     grep -q "welcome tour done" "$log" && { [ "$(uname)" != Darwin ] || [ "$hidden" = yes ]; }

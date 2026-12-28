@@ -21,6 +21,7 @@ release takes them as its notes.
 - **Undo.** Take back what you last did: something you deleted from the clipboard history, a chat, a setting, a snippet, a text that was replaced, a window that was moved. Ctrl+Z (Cmd+Z on a Mac) does it in Lamhix, **Undo Last Change** from anywhere, with a hotkey if you like, and `undo` and a space lists the changes of the last day. The list is only in memory, and is gone after a day, when Lamhix starts again or when you clear it.
 - **Lamhix where you want it.** Settings › General › Place on the screen moves it up or down, from the bottom of the screen to the top, and it stays there.
 - **See how it works.** After an update, **What's new** has a button to the new [docs](https://lamhix.com/docs/): every feature with what you type and a short film of it.
+- **A shorter welcome tour.** Six pages from the hotkey to asking an AI, each with things to click and try.
 
 ## 0.2.1
 
