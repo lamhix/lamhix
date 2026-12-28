@@ -88,6 +88,18 @@ folder = ["carpeta"]                # then a space: search folders ("carpeta fot
 workspace = ["espacio"]             # "espacio trabajo": save or open a workspace
 translate = ["traducir"]            # "traducir hola"
 password = ["contraseña"]
+# Scheduled tasks: "cada lunes a las 9:00 correo", "recuérdame en 20 minutos llamar"
+every = ["cada", "todos los"]
+daily = ["diariamente"]              # "every day" in one word
+at = ["a las"]
+after = ["en"]                      # "en 20 minutos"
+today = ["hoy"]
+tomorrow = ["mañana"]
+day = ["día"]
+weekday = ["día laborable"]
+and = ["y"]
+remind = ["recuérdame"]
+monday = ["lunes"]                  # and the other six
 
 # For a script that isn't Latin: what each key types, as the US QWERTY key in the
 # same place, so a search typed with your layout still on finds what the keys spelled,
