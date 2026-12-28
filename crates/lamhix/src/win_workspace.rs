@@ -188,7 +188,7 @@ pub fn displays() -> Vec<Display> {
 }
 
 /// A window with its invisible resize border, and what you see of it.
-fn frames(window: HWND) -> Option<(Rect, Rect)> {
+pub fn frames(window: HWND) -> Option<(Rect, Rect)> {
     let mut outer = RECT::default();
     // SAFETY: both fill a RECT, or fail for a window that is gone.
     unsafe {
