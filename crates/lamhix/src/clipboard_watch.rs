@@ -14,12 +14,16 @@ use lamhix_core::now_secs;
 use crate::native;
 
 const POLL: Duration = Duration::from_millis(500);
+/// How often a new copy with nothing in it is looked at again.
+const LOOKS: u8 = 6;
 
 struct ClipboardHistory {
     history: History,
     enabled: bool,
     last_token: Option<u32>,
     last_text: Option<String>,
+    /// How often in a row a new copy had nothing in it.
+    empty: u8,
     /// Lamhix itself is using the clipboard (see `fix_layout`).
     paused: bool,
     /// Whether copies were looked at last time, for the history or to share them.
@@ -56,6 +60,7 @@ pub fn init(enabled: bool, cx: &mut App) {
         enabled: false,
         last_token: None,
         last_text: None,
+        empty: 0,
         paused: false,
         watching: false,
         own: None,
@@ -175,6 +180,12 @@ fn poll(cx: &mut App) {
         return;
     }
     let state = cx.global_mut::<ClipboardHistory>();
+    // macOS counts a copy when the app empties the clipboard, before it puts anything there.
+    if token.is_some() && !private && item.is_none() && state.empty < LOOKS {
+        state.empty += 1;
+        return;
+    }
+    state.empty = 0;
     state.last_token = token;
     let Some(item) = item else { return };
     // Without a token the clipboard is read again and again: text only then, compared with
