@@ -134,7 +134,7 @@ update it shows what is new.
 | Type | Get |
 |---|---|
 | `clip `, then Tab | The text, images, files and folders you copied on your [other computer](#copying-between-computers) (Linux, macOS, Windows) |
-| `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (on by default on Windows; turn it on in settings elsewhere) |
+| `clip ` (or `حافظة `) | Clipboard history: the text, images, files and folders you copied, with a preview; Enter pastes, Ctrl+K pins what you want to keep (what a password manager marks as secret is left out, and Settings › Clipboard turns it off) |
 | `screen text` (or `نص من صورة`), or its hotkey | Drag over any part of the screen and the text in it is copied: error messages, videos, pictures. Arabic too, and nothing leaves your computer |
 | `;` and your snippets | Saved text pasted where you were typing, with `{date}`, `{clipboard}`… |
 | `;sig` in any app | Turns into your snippet called sig as you type, no launcher needed (Linux with X11, macOS, Windows) |

@@ -3,7 +3,7 @@
 # the test copy to the front.
 hotkey = "Ctrl+Alt+Shift+F11"
 search_engine = "google"
-clipboard_history = true
+# clipboard_history is left out: it is on unless it is turned off.
 
 [aliases]
 docsrs = "https://docs.rs/{query}"

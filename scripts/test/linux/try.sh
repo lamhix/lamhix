@@ -194,6 +194,9 @@ for _ in $(seq 40); do grep -q "welcome: " /out/tour-again.log && break; sleep 0
 kill $tour 2>/dev/null
 if grep -q "welcome: Tour" /out/tour-first.log && grep -q "welcome: Nothing" /out/tour-again.log; then say OK "the tour" "shown once"
 else say FAIL "the tour" "$(grep -ho "welcome: .*" /out/tour-first.log /out/tour-again.log | paste -sd ' ' -)"; fi
+# Without a settings file.
+if grep -q "clipboard history is on" /out/tour-first.log; then say OK "clipboard history" "on from the start"
+else say FAIL "clipboard history" "$(grep -o "clipboard history is .*" /out/tour-first.log)"; fi
 
 part() { # $1 = its name, $2 = the script
     timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1

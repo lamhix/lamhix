@@ -81,7 +81,7 @@ Result "delete" ($stored.Count -eq 0) "$($stored.Count) image files left"
 
 # Clearing (it asks for a second Enter) works with the history turned off too, and leaves
 # the pinned one.
-$settings = [IO.File]::ReadAllText($script:TestSettings) -replace "clipboard_history = true", "clipboard_history = false"
+$settings = "clipboard_history = false`n" + [IO.File]::ReadAllText($script:TestSettings)
 [IO.File]::WriteAllText($script:TestSettings, $settings); Start-Sleep 1
 $before = [IO.File]::ReadAllText("$data\clipboard.json")
 Send-Lamhix $Exe "clear clipboard history" "{ENTER}{ENTER}"; Start-Sleep 1

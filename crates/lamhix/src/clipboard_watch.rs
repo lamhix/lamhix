@@ -3,8 +3,7 @@
 //!
 //! Copies also go to the paired computers (`devices`), with or without a history.
 //!
-//! Copies that apps mark as private (password managers) are skipped. History is off outside
-//! Windows unless turned on in settings.
+//! Copies that apps mark as private (password managers) are skipped.
 
 use std::time::Duration;
 
@@ -48,8 +47,8 @@ pub fn is_own(clip: &Clip, own: Own, cx: &mut App) {
     }
 }
 
-/// On by default only on Windows, where it always has been.
-pub const DEFAULT_ENABLED: bool = cfg!(target_os = "windows");
+/// On unless it is turned off in the settings.
+pub const DEFAULT_ENABLED: bool = true;
 
 pub fn init(enabled: bool, cx: &mut App) {
     cx.set_global(ClipboardHistory {
@@ -342,5 +341,19 @@ pub fn clear(cx: &mut App) {
     let state = cx.global_mut::<ClipboardHistory>();
     if !state.enabled {
         state.history = History::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lamhix_core::preferences::{FIELDS, Kind};
+
+    #[test]
+    fn the_settings_show_it_as_on_like_it_is() {
+        let field = FIELDS.iter().find(|field| field.key == "clipboard_history");
+        assert!(matches!(
+            field.map(|field| &field.kind),
+            Some(Kind::Toggle { default }) if *default == super::DEFAULT_ENABLED
+        ));
     }
 }
