@@ -69,13 +69,30 @@ fn follow_keys() -> anyhow::Result<()> {
         match event {
             Event::XinputRawKeyPress(key) if has(&modifiers, key.detail as usize) => {
                 // One that fails is as good as a key in between.
+                let mut remapped = false;
                 move_windows::follow(|| {
-                    look(&x, root, &modifiers).unwrap_or(Look {
+                    // A short press is up again by the next look, but its event is there.
+                    let mut pressed = false;
+                    while let Ok(Some(event)) = x.poll_for_event() {
+                        match event {
+                            Event::XinputRawKeyPress(key) => {
+                                pressed |= !has(&modifiers, key.detail as usize);
+                            }
+                            Event::MappingNotify(_) => remapped = true,
+                            _ => {}
+                        }
+                    }
+                    let mut look = look(&x, root, &modifiers).unwrap_or(Look {
                         held: Held::default(),
                         at: (0, 0),
                         busy: true,
-                    })
+                    });
+                    look.busy |= pressed;
+                    look
                 });
+                if remapped {
+                    modifiers = self::modifiers(&x)?;
+                }
             }
             // Another keyboard layout.
             Event::MappingNotify(_) => modifiers = self::modifiers(&x)?,
