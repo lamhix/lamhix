@@ -3587,7 +3587,7 @@ dependencies = [
 
 [[package]]
 name = "lamhix"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -3625,7 +3625,7 @@ dependencies = [
 
 [[package]]
 name = "lamhix-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -3653,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "lamhix-js"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "lamhix-core",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "lamhix-link"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -3802,7 +3802,7 @@ dependencies = [
 
 [[package]]
 name = "licenses"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -5475,7 +5475,7 @@ dependencies = [
 
 [[package]]
 name = "release"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -5970,7 +5970,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sign-release"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
