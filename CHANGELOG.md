@@ -5,6 +5,8 @@ release takes them as its notes.
 
 ## Next
 
+## 0.2.1
+
 - **Click outside, and it's gone.** Anywhere on the screen, however you opened it: with the hotkey, from the menu of your apps, from Finder or from the Dock.
 - **Clipboard history from the first start.** Copy a few things, then type `clip` and a space: text, images, files and folders, with a preview. What a password manager marks as secret is left out, and **Settings › Clipboard** turns it off.
 - **All macOS permissions on one page.** The welcome tour opens with it: what each one is for, whether it is on, and a button that takes you to the right place in System Settings. Type `permissions` to see it again.
