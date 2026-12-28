@@ -225,12 +225,23 @@ impl TextInput {
         self.replace_text_in_range(None, "", window, cx)
     }
 
+    /// Twice takes the word, three times all of it.
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if event.click_count > 1 {
+            let range = match event.click_count {
+                2 => word_at(&self.content, self.index_for_mouse_position(event.position)),
+                _ => 0..self.content.len(),
+            };
+            // The pointer may still move a little before the button is up.
+            self.is_selecting = false;
+            self.move_to(range.start, window, cx);
+            return self.select_to(range.end, window, cx);
+        }
         self.is_selecting = true;
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
@@ -801,9 +812,40 @@ impl Focusable for TextInput {
     }
 }
 
+/// The word at a byte of `text`, or the one that ends there; between words, what is there.
+pub fn word_at(text: &str, at: usize) -> Range<usize> {
+    let is_word = |part: &str| part.chars().any(char::is_alphanumeric);
+    let mut before = 0..0;
+    for (start, part) in text.split_word_bound_indices() {
+        let range = start..start + part.len();
+        if range.contains(&at) {
+            let ends_here = at == start && !is_word(part) && is_word(&text[before.clone()]);
+            return if ends_here { before } else { range };
+        }
+        before = range;
+    }
+    before
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_double_click_takes_the_word() {
+        let word = |text: &'static str, at| &text[word_at(text, at)];
+        let text = "make it blue, please";
+        assert_eq!(word(text, 0), "make");
+        assert_eq!(word(text, 9), "blue");
+        // Right of its last letter, too.
+        assert_eq!(word(text, 12), "blue");
+        assert_eq!(word(text, 4), "make");
+        assert_eq!(word(text, 13), " ");
+        assert_eq!(word(text, text.len()), "please");
+        assert_eq!(word("don't stop", 4), "don't");
+        assert_eq!(word("كلمة طويلة هنا", "كلمة طو".len()), "طويلة");
+        assert_eq!(word("", 0), "");
+    }
 
     #[test]
     fn pasted_lines_are_kept_and_drawn_as_one() {

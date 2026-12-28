@@ -12,6 +12,7 @@ release takes them as its notes.
 - **Answers from the web.** With the pages they are from.
 - **Your chats stay.** In a list beside the answer, also after a restart: find one by a word in it, name it, pin it.
 - **Write from nothing.** With no text selected, say what you need and it goes where your cursor is.
+- **Double-click what you typed.** Two clicks select a word in the search field, three select all of it.
 
 ## 0.2.1
 
