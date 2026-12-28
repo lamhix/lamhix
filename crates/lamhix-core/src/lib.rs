@@ -13,6 +13,7 @@ pub mod currency;
 pub mod emoji;
 pub mod files;
 pub mod frecency;
+pub mod gesture;
 mod hangul;
 pub mod icons;
 pub mod items;
