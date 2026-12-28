@@ -11,7 +11,7 @@ use gpui::{
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
     actions, div, prelude::*, px, rgb, rgba, svg,
 };
-use lamhix_core::ai::{Access, Model, Provider, effort_name, sign_in::USAGE_URL};
+use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::SELECTED_TEXT;
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
@@ -91,7 +91,13 @@ struct Shortcut {
     gone: bool,
     hotkey: Option<String>,
     name: Option<String>,
+    /// For an AI command: who answers it, as shown.
+    who: Option<String>,
 }
+
+/// The title of the choice of who answers an AI command, and the answer that leaves it open.
+const WHO: &str = "Who answers it";
+const USUAL: &str = "Usual model";
 
 /// Waiting for the keys of a new hotkey.
 struct Recording {
@@ -105,6 +111,8 @@ struct Recording {
 /// A choice being picked.
 struct Picker {
     key: &'static str,
+    /// The entry it is for, when `key` is a table.
+    entry: Option<String>,
     label: &'static str,
     options: Vec<(String, String)>,
     /// Each is turned on and off by itself. The first one stands for all of them.
@@ -318,13 +326,19 @@ impl SettingsView {
                         }
                         rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
                     }
-                    // The hotkey that shows the commands for a selected text.
-                    let hotkey = self.shortcuts(cx).into_iter();
-                    rows.extend(hotkey.filter(
-                        |row| matches!(row, Row::Shortcut(one) if one.id == SELECTED_TEXT),
-                    ));
                 }
                 rows.extend(fields);
+                if self.provider().is_some() {
+                    // What the AI does from any app: a hotkey for each, and a model of its own.
+                    let general = [SELECTED_TEXT, "cmd:aiwrite", "cmd:aiscreen"];
+                    let general = general.iter().map(|id| id.to_string());
+                    let theirs = &crate::config::get(cx).ai_commands;
+                    let ours = commands::all(&Default::default()).into_iter();
+                    let ours = ours.filter(|one| !theirs.contains_key(&one.name));
+                    let ours = ours.map(|one| format!("{}{}", commands::ID, one.name));
+                    let all = general.chain(ours).map(|id| self.shortcut(&id, cx));
+                    rows.extend(all.map(Row::Shortcut));
+                }
                 if self.provider().is_some() {
                     rows.push(Row::Add);
                 }
@@ -456,6 +470,7 @@ impl SettingsView {
                         scroll.scroll_to_item(selected);
                         this.picker = Some(Picker {
                             key: model_key(provider),
+                            entry: None,
                             label: "Model",
                             options,
                             several: false,
@@ -470,6 +485,96 @@ impl SettingsView {
             })
             .ok();
         }));
+    }
+
+    /// Who answers the AI command `name`, where that isn't left to the usual one.
+    fn command_ai(&self, name: &str) -> Option<Choice> {
+        let entries = prefs::entries(self.doc.as_ref().ok()?, "ai_command_models").into_iter();
+        let mut entries = entries.filter(|(command, _)| command == name);
+        entries.next().and_then(|(_, text)| Choice::parse(&text))
+    }
+
+    /// Choose who answers the AI command `name`, from the models of all that are set up.
+    fn pick_command_ai(&mut self, name: String, cx: &mut Context<Self>) {
+        let models = crate::ai::all_models(cx);
+        self.notice = Some("Looking for models…".into());
+        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
+            let all = models.await;
+            this.update(cx, |this, cx| {
+                let several = all.len() > 1;
+                let now = this.command_ai(&name).map(|choice| Choice {
+                    effort: None,
+                    ..choice
+                });
+                let now = now.map(|choice| choice.to_text()).unwrap_or_default();
+                let mut options = vec![(String::new(), USUAL.to_string())];
+                for (provider, models) in all {
+                    options.extend(models.into_iter().map(|model| {
+                        let choice = Choice {
+                            provider,
+                            model: Some(model.id).filter(|id| !id.is_empty()),
+                            effort: None,
+                        };
+                        let title = match several {
+                            true => format!("{} · {}", provider.title(), model.title),
+                            false => model.title,
+                        };
+                        (choice.to_text(), title)
+                    }));
+                }
+                let selected = options.iter().position(|(value, _)| *value == now);
+                let selected = selected.unwrap_or(0);
+                let scroll = ScrollHandle::new();
+                scroll.scroll_to_item(selected);
+                this.picker = Some(Picker {
+                    key: "ai_command_models",
+                    entry: Some(name),
+                    label: WHO,
+                    options,
+                    several: false,
+                    selected,
+                    scroll,
+                });
+                this.notice = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Then how hard that model thinks for it, where it can be told.
+    fn pick_command_effort(&mut self, name: &str, choice: &str, cx: &mut Context<Self>) {
+        let Some(choice) = Choice::parse(choice) else {
+            return;
+        };
+        log::info!("{} answers {name}", choice.to_text());
+        let model = choice.model.as_deref();
+        let model = model.or(choice.provider.default_model()).unwrap_or("");
+        let efforts = crate::ai::efforts(choice.provider, model, cx);
+        if efforts.is_empty() {
+            return;
+        }
+        let own = (choice.to_text(), OWN_EFFORT.to_string());
+        let efforts = efforts.into_iter().map(|effort| {
+            let title = effort_name(&effort).to_string();
+            let effort = Some(effort);
+            let choice = Choice {
+                effort,
+                ..choice.clone()
+            };
+            (choice.to_text(), title)
+        });
+        self.picker = Some(Picker {
+            key: "ai_command_models",
+            entry: Some(name.to_string()),
+            label: "Effort",
+            options: std::iter::once(own).chain(efforts).collect(),
+            several: false,
+            selected: 0,
+            scroll: ScrollHandle::new(),
+        });
+        cx.notify();
     }
 
     /// The model picked for `provider`, or the one used until then.
@@ -507,6 +612,7 @@ impl SettingsView {
         let selected = options.iter().position(|(id, _)| *id == current);
         self.picker = Some(Picker {
             key: effort_key(provider),
+            entry: None,
             label: "Effort",
             options,
             several: false,
@@ -653,9 +759,21 @@ impl SettingsView {
             return;
         }
         if let Some(picker) = self.picker.take() {
-            if let Some((value, _)) = picker.options.get(picker.selected) {
-                let (key, value) = (picker.key, value.clone());
-                self.write(cx, |doc| prefs::set_str(doc, key, &value));
+            let Some((value, _)) = picker.options.get(picker.selected) else {
+                return;
+            };
+            let key = picker.key;
+            match &picker.entry {
+                None => self.write(cx, |doc| prefs::set_str(doc, key, value)),
+                Some(name) => {
+                    self.write(cx, |doc| match value.as_str() {
+                        "" => prefs::remove_entry(doc, key, name),
+                        value => prefs::set_entry(doc, key, None, name, value),
+                    });
+                    if picker.label == WHO {
+                        self.pick_command_effort(name, value, cx);
+                    }
+                }
             }
             return;
         }
@@ -702,6 +820,7 @@ impl SettingsView {
                     scroll.scroll_to_item(selected);
                     self.picker = Some(Picker {
                         key: field.key,
+                        entry: None,
                         label: field.label,
                         options,
                         several: false,
@@ -714,6 +833,7 @@ impl SettingsView {
                     let everything = (String::new(), "Everything".to_string());
                     self.picker = Some(Picker {
                         key: field.key,
+                        entry: None,
                         label: field.label,
                         options: [everything].into_iter().chain(options()).collect(),
                         several: true,
@@ -817,7 +937,11 @@ impl SettingsView {
             }
         } else if self.section == Section::Computers {
             crate::devices::remove(name, cx);
-        } else if self.section == Section::Hotkeys {
+        } else if self.section == Section::Hotkeys
+            || [commands::ID, "cmd:"]
+                .iter()
+                .any(|kind| name.starts_with(kind))
+        {
             self.write(cx, |doc| {
                 prefs::remove_entry(doc, "hotkeys", name);
                 prefs::remove_entry(doc, "short_names", name);
@@ -1072,9 +1196,6 @@ impl SettingsView {
         };
         let hotkeys = prefs::entries(doc, "hotkeys");
         let names = prefs::entries(doc, "short_names");
-        let get = |list: &[(String, String)], id: &str| {
-            list.iter().find(|(i, _)| i == id).map(|(_, v)| v.clone())
-        };
         let mut ids: Vec<&str> = hotkeys
             .iter()
             .chain(&names)
@@ -1092,22 +1213,42 @@ impl SettingsView {
                     .chain(self.provider().map(|_| SELECTED_TEXT))
                     .filter(|id| !ids.contains(id)),
             )
-            .map(|id| {
-                let item = crate::launcher::find_item(id, cx);
-                Shortcut {
-                    gone: item.is_none(),
-                    title: item.map_or_else(|| id.to_string(), |item| item.title),
-                    hotkey: get(&hotkeys, id),
-                    name: get(&names, id),
-                    id: id.to_string(),
-                }
-            })
+            .map(|id| self.shortcut(id, cx))
             .collect();
         set.sort_by_key(|s| {
             let unset = s.hotkey.is_none() && s.name.is_none();
             (unset, s.title.to_lowercase())
         });
         set.into_iter().map(Row::Shortcut).collect()
+    }
+
+    /// The result `id` with the hotkey and short name it has.
+    fn shortcut(&self, id: &str, cx: &App) -> Shortcut {
+        let get = |table: &str| {
+            let entries = prefs::entries(self.doc.as_ref().ok()?, table).into_iter();
+            entries
+                .into_iter()
+                .find(|(name, _)| name == id)
+                .map(|(_, v)| v)
+        };
+        let item = crate::launcher::find_item(id, cx);
+        Shortcut {
+            gone: item.is_none(),
+            title: item.map_or_else(|| id.to_string(), |item| item.title),
+            hotkey: get("hotkeys"),
+            name: get("short_names"),
+            who: id.strip_prefix(commands::ID).map(|name| {
+                let choice = self.command_ai(name);
+                choice.map_or(USUAL.to_string(), |choice| {
+                    match (crate::ai::chosen_model(&choice, cx), &choice.effort) {
+                        (model, _) if model.is_empty() => choice.provider.title().to_string(),
+                        (model, Some(effort)) => format!("{model} · {}", effort_name(effort)),
+                        (model, None) => model,
+                    }
+                })
+            }),
+            id: id.to_string(),
+        }
     }
 }
 
@@ -1496,6 +1637,29 @@ impl SettingsView {
                         .border_color(rgba(theme::get().warn_border))
                 })
                 .child(label_block(shortcut.title.clone(), help))
+                .children(shortcut.who.clone().filter(|_| !recording).map(|who| {
+                    let name = shortcut.id.strip_prefix(commands::ID);
+                    let name = name.unwrap_or_default().to_string();
+                    div()
+                        .id(("who", ix))
+                        .flex_none()
+                        .max_w(px(170.))
+                        .truncate()
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(6.))
+                        .text_xs()
+                        .text_color(rgb(theme::get().faint))
+                        .hover(|b| {
+                            b.bg(rgba(theme::get().hover))
+                                .text_color(rgb(theme::get().text))
+                        })
+                        .child(format!("{who} ▾"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.pick_command_ai(name.clone(), cx);
+                        }))
+                }))
                 .when(recording, |row| row.child(press_the_keys(first)))
                 .when(!recording, |row| {
                     row.children(
@@ -1725,7 +1889,14 @@ impl SettingsView {
                 let picked = !self.model(*provider).is_empty();
                 let shown = match crate::ai::model_shown(*provider, cx) {
                     model if picked => model,
-                    model if provider != &Provider::ClaudeCode => model,
+                    model if provider != &Provider::ClaudeCode => match model.is_empty() {
+                        // The first it has is taken.
+                        true => match self.ai_models.first() {
+                            Some(first) => first.title.clone(),
+                            None => "Choose…".into(),
+                        },
+                        false => model,
+                    },
                     model if model.is_empty() => "As in Claude Code".into(),
                     model => format!("As in Claude Code: {model}"),
                 };
@@ -2062,6 +2233,17 @@ impl SettingsView {
             .as_ref()
             .ok()
             .and_then(|doc| {
+                if let Some(name) = &picker.entry {
+                    let choice = self.command_ai(name)?;
+                    return Some(match picker.label {
+                        WHO => Choice {
+                            effort: None,
+                            ..choice
+                        }
+                        .to_text(),
+                        _ => choice.to_text(),
+                    });
+                }
                 prefs::FIELDS
                     .iter()
                     .find(|f| f.key == picker.key)
