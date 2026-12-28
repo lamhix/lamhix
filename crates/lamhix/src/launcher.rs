@@ -8,6 +8,7 @@ mod chat_picks;
 mod chat_select;
 mod chat_view;
 mod clips;
+mod convert_view;
 mod moving;
 mod panel;
 mod perform;
@@ -35,6 +36,7 @@ use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortc
 
 use crate::catalog::{self, Catalog};
 use crate::chat::Chat;
+use crate::convert::Conversion;
 use crate::grid_view::{Event as GridEvent, GridView};
 use crate::native;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
@@ -652,6 +654,10 @@ pub struct Launcher {
     script: Option<Task<()>>,
     /// The conversation with the AI shown in place of the rows.
     chat: Option<(Entity<Chat>, Subscription)>,
+    /// Files that are turned into another kind, shown in place of the rows.
+    conversion: Option<(Entity<Conversion>, Subscription)>,
+    /// Whether its copies were put on the clipboard.
+    copied_files: bool,
     /// A text selected in another app, to pick an AI command for.
     on_text: Option<String>,
     /// The answer of the open conversation that was copied last.
@@ -703,6 +709,10 @@ impl Launcher {
                 // The next thing to say.
                 if this.chat.is_some() {
                     cx.notify();
+                    return;
+                }
+                if this.conversion.is_some() {
+                    this.conversion_typed(cx);
                     return;
                 }
                 // Typing leaves a script's output for the search.
@@ -787,6 +797,8 @@ impl Launcher {
             import: None,
             script: None,
             chat: None,
+            conversion: None,
+            copied_files: false,
             on_text: None,
             copied_answer: None,
             selection: RefCell::default(),
@@ -864,6 +876,7 @@ impl Launcher {
         self.device = None;
         self.output = None;
         self.close_chat(cx);
+        self.close_conversion(window, cx);
         self.leave_text(cx);
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
@@ -937,6 +950,7 @@ impl Launcher {
         }
         self.import = None;
         self.leave_text(cx);
+        self.close_conversion(window, cx);
         // An extension runs only while it is being used.
         self.plugin = None;
         self.previews.clear();
@@ -1038,6 +1052,7 @@ impl Launcher {
             ),
             None => results::build(&mut self.searcher, &query, &sources),
         };
+        self.offer_conversion(&query, cx);
         if self.device.is_some() {
             for item in &mut self.items {
                 if let Some(progress) = crate::devices::progress(&item.id, cx) {
@@ -1080,6 +1095,7 @@ impl Launcher {
             || self.import.is_some()
             || self.plugin.is_some()
             || self.on_text.is_some()
+            || self.conversion.is_some()
             || self.chat.is_some();
         let input = self.input.read(cx);
         if other || self.panel.is_some() || !input.at_end() {
@@ -1119,6 +1135,7 @@ impl Launcher {
             cx.notify();
         } else if self.chat.is_some() {
             self.scroll_chat(1., cx);
+        } else if self.step_conversion(1, cx) {
         } else if self.row_count() > 0 {
             self.selected = (self.selected + 1) % self.row_count();
             self.armed = None;
@@ -1134,6 +1151,7 @@ impl Launcher {
             cx.notify();
         } else if self.chat.is_some() {
             self.scroll_chat(-1., cx);
+        } else if self.step_conversion(-1, cx) {
         } else if self.row_count() > 0 {
             self.selected = self.selected.checked_sub(1).unwrap_or(self.row_count() - 1);
             self.armed = None;
@@ -1172,7 +1190,7 @@ impl Launcher {
             }
             return;
         }
-        if self.open_found_chat(window, cx) {
+        if self.open_found_chat(window, cx) || self.confirm_conversion(window, cx) {
             return;
         }
         if self.chat.is_some() {
@@ -1256,6 +1274,7 @@ impl Launcher {
             }
         }
         self.close_chat(cx);
+        self.close_conversion(window, cx);
         self.leave_text(cx);
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
@@ -1312,7 +1331,8 @@ impl Launcher {
         if self.close_panel(window, cx) {
             return;
         }
-        if self.stop_finding(window, cx) || self.leave_chat(cx) {
+        if self.stop_finding(window, cx) || self.leave_chat(cx) || self.close_conversion(window, cx)
+        {
             return;
         }
         self.hide(window, cx);

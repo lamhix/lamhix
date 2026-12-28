@@ -47,7 +47,7 @@ impl Launcher {
     }
 
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.is_some() || self.chat.is_some() {
+        if self.settings.is_some() || self.chat.is_some() || self.conversion.is_some() {
             return;
         }
         let Some(item) = self.items.get(ix).cloned() else {
@@ -299,6 +299,20 @@ impl Launcher {
                 self.attach(files.clone(), cx);
                 return;
             }
+            Action::Convert(files, wish) => {
+                let open = match files.is_empty() {
+                    true => crate::convert::working(cx),
+                    false => None,
+                };
+                let open = open.unwrap_or_else(|| crate::convert::new(files.clone(), *wish, cx));
+                self.open_conversion(open, cx);
+                return;
+            }
+            Action::ConvertSelected(wish) => {
+                self.hide(window, cx);
+                convert_selected(*wish, true, cx);
+                return;
+            }
             Action::ChooseAi(name) => {
                 self.list_models(super::chat_picks::For::Command(name.clone()), cx);
                 return;
@@ -499,6 +513,10 @@ impl Launcher {
                 self.hide(window, cx);
                 pick_for_text(true, cx);
             }
+            Command::ConvertFiles => {
+                self.hide(window, cx);
+                convert_selected(None, true, cx);
+            }
             Command::ScreenText => {
                 self.hide(window, cx);
                 pick_screen(For::Text, true, cx);
@@ -623,6 +641,12 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             let shown = is_visible(cx);
             hide(cx);
             pick_for_text(shown, cx);
+            Ok(())
+        }
+        Action::Run(Command::ConvertFiles) => {
+            let shown = is_visible(cx);
+            hide(cx);
+            convert_selected(None, shown, cx);
             Ok(())
         }
         Action::Run(Command::FixLayout) => {
@@ -774,6 +798,24 @@ fn pick_for_text(shown: bool, cx: &mut App) {
             super::show_chat(chat, cx);
         }
     });
+}
+
+/// Turn the files selected in the file manager into another kind.
+fn convert_selected(wish: Option<lamhix_core::convert::Wish>, shown: bool, cx: &mut App) {
+    if !selection::begin(cx) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        if shown {
+            selection::pause(cx, 150).await;
+        }
+        let files = selection::files(cx).await;
+        cx.update(|cx| {
+            selection::end(cx);
+            Launcher::show_conversion(files, wish, cx);
+        });
+    })
+    .detach();
 }
 
 /// Read what is selected in the app in front, once the launcher (if it was `shown`) is out

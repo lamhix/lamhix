@@ -86,8 +86,9 @@ impl Render for Launcher {
         let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
-        let list = if let Some(chat) = self.render_chat(cx) {
-            chat
+        let instead = self.render_chat(cx).or_else(|| self.render_conversion(cx));
+        let list = if let Some(instead) = instead {
+            instead
         } else if count == 0 {
             div()
                 .flex_1()
@@ -130,13 +131,15 @@ impl Render for Launcher {
             .items
             .get(self.selected)
             .map(|item| title_case(item.action.verb()));
-        let primary = match self.chat_verb(cx) {
+        let verb = self.chat_verb(cx).or_else(|| self.conversion_verb(cx));
+        let primary = match verb {
             Some(verb) => Some(verb.to_string()),
             None if self.on_text.is_some() => Some("Run on selection".into()),
             None => primary,
         };
         let mode = self
             .chat_label(cx)
+            .or_else(|| self.conversion_label())
             .or_else(|| self.on_text.as_ref().map(|_| "Selected text".into()))
             .or_else(|| self.output.clone())
             .or_else(|| mode_label(&query).map(Into::into))
@@ -249,15 +252,17 @@ impl Render for Launcher {
                             .child(div().text_color(rgb(theme::get().text)).child(label))
                             .child(keycap("enter"))
                     }))
-                    .child(div().w(px(1.)).h(px(14.)).bg(rgba(theme::get().border)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child("Actions")
-                            .child(keycap(ACTIONS_KEY)),
-                    ),
+                    .when(self.has_actions(cx), |footer| {
+                        let line = div().w(px(1.)).h(px(14.)).bg(rgba(theme::get().border));
+                        footer.child(line).child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child("Actions")
+                                .child(keycap(ACTIONS_KEY)),
+                        )
+                    }),
             );
 
         let root = div()
