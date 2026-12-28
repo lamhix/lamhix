@@ -631,8 +631,15 @@ fn carry_out_for(
     };
     match move_windows::decide(order, &now, displays)? {
         Step::Put { to, .. } => {
+            let mut to = to;
             let moved = put(&app, window, to);
-            let is = window.frame().unwrap_or(frame);
+            let mut is = window.frame().unwrap_or(frame);
+            // One that can't be that small is kept on the screen.
+            let kept = move_windows::kept_on(is, to, displays);
+            if moved && (is.width > to.width || is.height > to.height) {
+                put(&app, window, kept);
+                (to, is) = (kept, window.frame().unwrap_or(kept));
+            }
             move_windows::came_to(*id, is);
             // The test script reads this line.
             log::info!("window moved: {moved}, wanted {to:?}, is {is:?}");

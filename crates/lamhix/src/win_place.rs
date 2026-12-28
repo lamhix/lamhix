@@ -116,13 +116,14 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         }
         match step? {
             Step::Put { to, maximized } => {
+                let mut to = to;
                 if maximized {
                     if order.placement != Placement::Maximize || !on_it(window, to, &displays) {
-                        put(window, to)?;
+                        put(window, to, &displays)?;
                     }
                     let _ = ShowWindow(window, SW_MAXIMIZE);
                 } else {
-                    put(window, to)?;
+                    to = put(window, to, &displays)?;
                 }
                 let (_, frame) = frames(window).context("The window is gone.")?;
                 move_windows::came_to(now.window, frame);
@@ -186,24 +187,28 @@ fn on_it(window: HWND, place: Rect, displays: &[Display]) -> bool {
     frames(window).is_some_and(|(_, frame)| on(frame) == on(place))
 }
 
-/// Give a window its place and size.
-fn put(window: HWND, to: Rect) -> anyhow::Result<()> {
+/// Give a window its place and size. Where it goes: one that can't be that small is kept on
+/// the screen.
+fn put(window: HWND, place: Rect, displays: &[Display]) -> anyhow::Result<Rect> {
     // SAFETY: plain calls on a window.
     let fixed = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_THICKFRAME.0 == 0;
+    let mut to = place;
     // Twice: on a display with another scale it changes its size by itself after the first.
-    for _ in 0..2 {
+    // Then it has the size it can have, and the same again for where that goes.
+    for time in 0..4 {
         let (outer, frame) = frames(window).context("The window is gone.")?;
+        let larger = frame.width > place.width || frame.height > place.height;
+        if time > 1 && !larger {
+            break;
+        }
+        if fixed || time > 1 {
+            to = move_windows::kept_on(frame, place, displays);
+        }
         // One that can't change its size goes to the middle of the place.
-        let to = if fixed {
-            Rect::new(
-                to.x + (to.width - frame.width) / 2,
-                to.y + (to.height - frame.height) / 2,
-                frame.width,
-                frame.height,
-            )
-        } else {
-            to
-        };
+        if fixed {
+            to.x += (place.width - frame.width).max(0) / 2;
+            to.y += (place.height - frame.height).max(0) / 2;
+        }
         if near(frame, to) {
             break;
         }
@@ -224,7 +229,7 @@ fn put(window: HWND, to: Rect) -> anyhow::Result<()> {
             anyhow::anyhow!("It runs as administrator, and Windows lets only such apps move it.")
         })?;
     }
-    Ok(())
+    Ok(to)
 }
 
 fn press(key: VIRTUAL_KEY) {

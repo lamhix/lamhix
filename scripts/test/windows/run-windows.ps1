@@ -24,11 +24,11 @@ $state = "$Out\testform-windows.txt"
 Remove-Item $state -ErrorAction SilentlyContinue
 Start-Lamhix $Exe $log
 $text = [IO.File]::ReadAllText($script:TestSettings)
-$text = "mouse_keys = `"Ctrl+Alt`"`n$text`n[hotkeys]`n`"layout:left`" = `"Ctrl+Alt+Shift+F7`"`n"
+$text = "mouse_keys = `"Ctrl+Alt`"`n$text`n[hotkeys]`n`"layout:left`" = `"Ctrl+Alt+Shift+F7`"`n[places]`n`"Far Corner`" = `"90 90 10 10`"`n"
 [IO.File]::WriteAllText($script:TestSettings, $text, (New-Object Text.UTF8Encoding $false))
 Send-Lamhix $Exe "" ""; & $Exe hide
 
-$form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`""
+$form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`" -Least 240"
 for ($i = 0; $i -lt 30 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 300 }
 $handle = (Get-Process -Id $form.Id).MainWindowHandle
 $script:fails = 0
@@ -96,6 +96,10 @@ function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
 try {
 By-Name "left half"; Test-Place "left half" 0, 0, 50, 100
 By-Name "center third"; Test-Place "center third" 33, 0, 33, 100
+# Smaller than the window can be: it still ends where the screen does.
+By-Name "far corner"; Start-Sleep -Milliseconds 500
+$r = [LamhixPlace]::Frame($handle)
+Result "larger than its place" ([math]::Abs($r.Rt - $work.Right) -le 2 -and [math]::Abs($r.B - $work.Bottom) -le 2 -and ($r.Rt - $r.L) -gt $work.Width * 0.11) "it ends at $($r.Rt) $($r.B), the screen at $($work.Right) $($work.Bottom)"
 By-Name "last fourth"; Test-Place "last fourth" 75, 0, 25, 100
 By-Name "bottom left"; Test-Place "a corner" 0, 50, 50, 50
 By-Name "maximize height"; Test-Place "its height only" 0, 0, 50, 100

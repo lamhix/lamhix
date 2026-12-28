@@ -21,7 +21,7 @@ start_lamhix "$log"
 {
     printf 'mouse_keys = "Ctrl+Alt"\n'
     cat "$test_settings"
-    printf '\n[hotkeys]\n"layout:left" = "Ctrl+Alt+Shift+F7"\n'
+    printf '\n[hotkeys]\n"layout:left" = "Ctrl+Alt+Shift+F7"\n[places]\n"Far Corner" = "90 90 10 10"\n'
 } >"$test_settings.new"
 mv "$test_settings.new" "$test_settings"
 "$exe" search ""; sleep 1; "$exe" hide
@@ -67,6 +67,11 @@ read -r left top wide high <<<"$(numbers)"
 result OK "maximize" "$left $top $wide $high"
 by_name "left half"; check "left half" "0 0 50 100"
 by_name "center third"; check "center third" "33 0 33 100"
+# Smaller than the editor can be: it still ends where the screen does.
+by_name "far corner"
+if numbers | awk -v x="$left" -v y="$top" -v w="$wide" -v h="$high" 'NF != 4 { exit 1 }
+    { right = $1 + $3 - x - w; bottom = $2 + $4 - y - h; exit !(right * right <= 100 && bottom * bottom <= 100) }'
+then result OK "larger than its place" "$(numbers), at the edges"; else result FAIL "larger than its place" "${line:-nothing in the log}"; fi
 by_name "bottom right"; check "a corner" "50 50 50 50"
 by_name "restore window"
 [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "restore" "$line" || result FAIL "restore" "${line:-nothing in the log}"

@@ -457,18 +457,36 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         std::thread::sleep(Duration::from_millis(60));
     }
     desktop.put(window.id, to, maximized)?;
-    let mut is = now.seen;
+    let (mut is, mut asked, mut still) = (now.seen, to, 0);
     for look in 0..24 {
         std::thread::sleep(Duration::from_millis(25));
         if look == 10 {
             // Its frame has other sides once it is no longer maximized.
-            desktop.put(window.id, to, maximized)?;
+            desktop.put(window.id, asked, maximized)?;
         }
+        let was = is;
         is = frame_of(desktop, window.id)?.unwrap_or(is);
         if near(is, to) {
             break;
         }
+        // One that can't be that small is kept on the screen. It is still asked for the size
+        // it should have: it may only be slow. GNOME moves some only with the size they have.
+        still = if is == was { still + 1 } else { 0 };
+        let kept = move_windows::kept_on(is, to, &displays);
+        if still >= 4 && !maximized && !near(is, kept) && asked != kept {
+            let again = (kept.x, kept.y) == (asked.x, asked.y);
+            asked = match again {
+                true => kept,
+                false => Rect::new(kept.x, kept.y, to.width, to.height),
+            };
+            desktop.put(window.id, asked, maximized)?;
+            still = 0;
+        }
     }
+    let to = match is.width > to.width || is.height > to.height {
+        true if !maximized => move_windows::kept_on(is, to, &displays),
+        _ => to,
+    };
     move_windows::came_to(window.id, is);
     // The test script reads this line.
     log::info!("window moved: {}, wanted {to:?}, is {is:?}", near(is, to));

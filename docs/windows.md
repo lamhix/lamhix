@@ -20,7 +20,8 @@ in **Settings › Windows**, where each place can have a hotkey and a short name
 
 **Place Window on Grid** shows the screen as squares: drag over some, or go with the arrow keys
 and hold Shift to take more, and Enter puts the window there. **Save This Window's Place** keeps
-where a window is under a name of yours, which then works like the others. Several windows at
+where a window is under a name of yours, which then works like the others. A window that can't be
+as small as its place goes to the edge there, and all of it stays on the screen. Several windows at
 once are a [workspace](../README.md#workspaces).
 
 ## Hotkeys

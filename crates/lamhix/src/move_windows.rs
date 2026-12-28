@@ -97,6 +97,15 @@ pub fn decide(order: &Order, now: &Now, displays: &[Display]) -> anyhow::Result<
     with_memory(|memory| memory.decide(order, now, &whole, &work)).map_err(anyhow::Error::msg)
 }
 
+/// Where a window goes that came out as `is` and should have come to `to`.
+pub fn kept_on(is: Rect, to: Rect, displays: &[Display]) -> Rect {
+    let (whole, works) = parts(displays);
+    match placement::display_of(to, &whole) {
+        Some(on) => placement::kept_on(is, to, works[on]),
+        None => is,
+    }
+}
+
 /// Where a window really came to be.
 pub fn came_to(window: u64, frame: Rect) {
     with_memory(|memory| memory.came_to(window, frame));

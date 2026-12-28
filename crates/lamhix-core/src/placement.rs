@@ -1112,6 +1112,30 @@ impl Memory {
     }
 }
 
+/// Where a window goes that came out as `is` in `place`, as it can't be that small: to the
+/// side of the screen that the place is nearer to, and all of it on the screen.
+pub fn kept_on(is: Rect, place: Rect, work: Rect) -> Rect {
+    // Along one side: the window's length, then where place and screen begin and how long.
+    let along = |long: i32, (from, size): (i32, i32), (start, whole): (i32, i32)| {
+        if long <= size {
+            return from;
+        }
+        let (before, after) = (from - start, start + whole - from - size);
+        let from = match before - after {
+            -2..=2 => from + (size - long) / 2,
+            ..-2 => from,
+            _ => from + size - long,
+        };
+        from.min(start + whole - long).max(start)
+    };
+    let (across, down) = ((work.x, work.width), (work.y, work.height));
+    Rect {
+        x: along(is.width, (place.x, place.width), across),
+        y: along(is.height, (place.y, place.height), down),
+        ..is
+    }
+}
+
 pub fn near(a: Rect, b: Rect) -> bool {
     let near = |a: i32, b: i32| (a - b).abs() <= 2;
     near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
@@ -1165,6 +1189,24 @@ mod tests {
 
     fn put(id: &str, work: Rect) -> Rect {
         place(at(id), work, WINDOW, Gaps::default())
+    }
+
+    #[test]
+    fn one_that_is_too_large_for_its_place_stays_on_the_screen() {
+        let kept = |place: Rect, width: i32, height: i32| {
+            let kept = kept_on(Rect::new(place.x, place.y, width, height), place, WORK);
+            assert_eq!((kept.width, kept.height), (width, height));
+            (kept.x, kept.y)
+        };
+        // The last square of the first row: at the right edge.
+        assert_eq!(kept(Rect::new(1760, 0, 160, 173), 500, 600), (1420, 0));
+        assert_eq!(kept(Rect::new(0, 867, 160, 173), 500, 600), (0, 440));
+        // With a gap around it, the gap stays.
+        assert_eq!(kept(Rect::new(1752, 8, 160, 165), 500, 600), (1412, 8));
+        assert_eq!(kept(Rect::new(640, 0, 640, 1040), 800, 1040), (560, 0));
+        // A little smaller, as a terminal: it begins where the place does.
+        assert_eq!(kept(Rect::new(960, 0, 960, 1040), 951, 1030), (960, 0));
+        assert_eq!(kept(Rect::new(1760, 0, 160, 173), 2400, 600), (0, 0));
     }
 
     const WORK: Rect = Rect {
