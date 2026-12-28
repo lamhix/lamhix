@@ -100,7 +100,8 @@ wrong keyboard each a hotkey; **Welcome Tour** in Lamhix shows it again.
 
 Lamhix keeps itself up to date: it checks for a new release every few hours and installs
 it while you aren't using it. **Check for Updates** in Lamhix does it now, and after an
-update it shows what is new.
+update it shows what is new. Every feature, with a short film of it, is in the
+[docs](https://lamhix.com/docs/).
 
 ## What you can type
 

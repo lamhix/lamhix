@@ -813,6 +813,12 @@ impl WelcomeView {
     }
 }
 
+fn open_page(url: &str) {
+    if let Err(err) = lamhix_core::open_target(url) {
+        log::warn!("could not open {url}: {err:#}");
+    }
+}
+
 const PERMISSION_BUTTONS: [&str; permissions::ALL.len()] =
     ["allow-control", "allow-screen", "allow-files", "allow-apps"];
 
@@ -952,13 +958,17 @@ impl Render for WelcomeView {
                     .items_center()
                     .justify_between()
                     .child(
-                        button("full-notes", "Full release notes ↗", false).on_click(
-                            move |_, _, _| {
-                                if let Err(err) = lamhix_core::open_target(&page_url) {
-                                    log::warn!("could not open the release notes: {err:#}");
-                                }
-                            },
-                        ),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                button("docs", "See how it works ↗", false)
+                                    .on_click(|_, _, _| open_page(welcome::DOCS)),
+                            )
+                            .child(
+                                button("full-notes", "Full release notes ↗", false)
+                                    .on_click(move |_, _, _| open_page(&page_url)),
+                            ),
                     )
                     .child(
                         button("news-done", "Got it", true)

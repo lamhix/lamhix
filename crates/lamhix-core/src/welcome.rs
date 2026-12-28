@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// Every feature with what it does and a short film of it.
+pub const DOCS: &str = "https://lamhix.com/docs/";
+
 /// What the user has been shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
