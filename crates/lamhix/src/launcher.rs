@@ -25,11 +25,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, DisplayId, Entity, FocusHandle, Focusable, Global,
-    ImageSource, KeyBinding, Pixels, ScrollHandle, ScrollStrategy, SharedString, Subscription,
-    Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, actions, point, px, size,
+    ImageSource, KeyBinding, Pixels, PlatformDisplay, ScrollHandle, ScrollStrategy, SharedString,
+    Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
 };
-use lamhix_core::placement::{Area, Placement};
+use lamhix_core::placement::{Area, LauncherTop, Placement};
 use lamhix_core::transfer::Bundle;
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
@@ -83,6 +83,8 @@ const CONTEXT: &str = "Launcher";
 const CHAT_CONTEXT: &str = "Chat";
 const WIDTH: f32 = 720.;
 const HEIGHT: f32 = 468.;
+/// Between it and the edges of the screen.
+const MARGIN: f32 = 8.;
 const ROW_HEIGHT: f32 = 48.;
 const ICON_SIZE: f32 = 30.;
 /// How far below its place the window starts when it opens, rising into place.
@@ -477,28 +479,53 @@ pub fn prewarm(cx: &mut App) {
     }
 }
 
+/// Where the top of the launcher can be on `display`.
+fn top_on(display: &dyn PlatformDisplay) -> LauncherTop {
+    let sides =
+        |bounds: Bounds<Pixels>| (f32::from(bounds.origin.y), f32::from(bounds.size.height));
+    let (screen, visible) = (display.bounds(), display.visible_bounds());
+    LauncherTop::new(sides(screen), sides(visible), HEIGHT, MARGIN)
+}
+
 /// Where the launcher rests on `display` (the primary one when `None` or gone), and the
-/// display it ended up on: centred across, its top edge on the screen's middle line,
-/// so the results open downwards. It rises into place on show.
-fn home_on(display: Option<DisplayId>, cx: &App) -> (Bounds<Pixels>, Option<DisplayId>) {
+/// display it ended up on: centred across, and as high as `level` says (see `LauncherTop`).
+/// It rises into place on show.
+fn home_on(
+    display: Option<DisplayId>,
+    level: Option<u32>,
+    cx: &App,
+) -> (Bounds<Pixels>, Option<DisplayId>) {
     let display = display
         .and_then(|id| cx.find_display(id))
         .or_else(|| cx.primary_display());
     let id = display.as_ref().map(|display| display.id());
     let mut bounds = Bounds::centered(id, size(px(WIDTH), px(HEIGHT)), cx);
     if let Some(display) = display {
-        let screen = display.bounds();
-        let visible = display.visible_bounds();
-        bounds.origin.y = px(lamhix_core::placement::launcher_top(
-            f32::from(screen.origin.y),
-            f32::from(screen.size.height),
-            f32::from(visible.origin.y),
-            f32::from(visible.size.height),
-            HEIGHT,
-            8.,
-        ));
+        bounds.origin.y = px(top_on(&*display).at(level));
     }
     (bounds, id)
+}
+
+/// Move the open launcher to this level, for the settings; where it is by itself for `None`.
+pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &App) {
+    let display = window.display(cx).map(|display| display.id());
+    let (bounds, display) = home_on(display, level, cx);
+    window.set_bounds(bounds, display);
+    log_place(bounds, native::display_origin(display), window);
+}
+
+/// The level of its usual place on the screen it is on.
+pub fn usual_level(window: &Window, cx: &App) -> u32 {
+    let display = window.display(cx).or_else(|| cx.primary_display());
+    display.map_or(0, |display| top_on(&*display).usual_level())
+}
+
+/// Whether the desktop lets it choose its own place: GNOME on Wayland doesn't.
+pub fn can_choose_level() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !native::on_wayland() || !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    true
 }
 
 /// Set once the desktop turned out not to have the layer of [`kind`] (GNOME).
@@ -507,16 +534,35 @@ static NO_LAYERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 
 /// What the desktop takes the window for. On Wayland a layer above all windows, as other
 /// launchers have: an ordinary window gets a tile of the screen in sway and Hyprland.
-fn kind() -> WindowKind {
+fn kind(cx: &App) -> WindowKind {
     #[cfg(all(unix, not(target_os = "macos")))]
     if native::on_wayland() && !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed) {
-        use gpui::layer_shell::{KeyboardInteractivity, LayerShellOptions};
+        use gpui::layer_shell::{Anchor, KeyboardInteractivity, LayerShellOptions};
+        // In the middle, or so far from the closer edge: bars take their room there.
+        let level = crate::config::get(cx).open_at;
+        let screen = cx.displays().into_iter().next();
+        let place = level.zip(screen).map(|(level, screen)| {
+            let height = screen.bounds().size.height;
+            let top = px(top_on(&*screen).at(Some(level))) - screen.bounds().origin.y;
+            let zero = px(0.);
+            match level > 50 {
+                true => (Anchor::TOP, (top, zero, zero, zero)),
+                false => {
+                    let bottom = height - top - px(HEIGHT);
+                    (Anchor::BOTTOM, (zero, zero, bottom, zero))
+                }
+            }
+        });
+        let (anchor, margin) = place.unzip();
         return WindowKind::LayerShell(LayerShellOptions {
             namespace: "lamhix".into(),
+            anchor: anchor.unwrap_or_default(),
+            margin,
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
             ..Default::default()
         });
     }
+    let _ = cx;
     WindowKind::PopUp
 }
 
@@ -534,14 +580,14 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
     if show {
         look_again(cx);
     }
-    let (bounds, _) = home_on(None, cx);
+    let (bounds, _) = home_on(None, crate::config::get(cx).open_at, cx);
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: None,
         focus: show,
         show,
-        kind: kind(),
+        kind: kind(cx),
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
@@ -901,7 +947,11 @@ impl Launcher {
         self.shown += 1;
         self.shown_at = now_secs();
         // On the screen you are working on: the one under the pointer.
-        (self.home, self.display) = home_on(native::display_under_pointer(), cx);
+        (self.home, self.display) = home_on(
+            native::display_under_pointer(),
+            crate::config::get(cx).open_at,
+            cx,
+        );
         self.rise(window, cx);
         native::set_visible(window, true, cx);
         #[cfg(unix)]

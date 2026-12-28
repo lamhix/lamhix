@@ -4,12 +4,15 @@
 //!
 //! What it shows comes from `lamhix_core::preferences`: add a field there and it appears.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
-    actions, div, img, prelude::*, px, rgb, rgba,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, FontWeight, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, ScrollHandle, SharedString, Subscription, Task, Window, actions, canvas, div, img,
+    prelude::*, px, relative, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
@@ -120,6 +123,13 @@ struct Shortcut {
 const WHO: &str = "Who answers it";
 const USUAL: &str = "Usual model";
 
+/// The place on the screen, while it is being chosen.
+struct Raising {
+    level: u32,
+    /// The mouse holds it, until it lets go. Otherwise the arrow keys move it until Enter.
+    by_mouse: bool,
+}
+
 /// Waiting for the keys of a new hotkey.
 struct Recording {
     /// The result it is for; `None` for the launcher's own.
@@ -187,6 +197,9 @@ pub struct SettingsView {
     doc: Result<Document, String>,
     picker: Option<Picker>,
     recording: Option<Recording>,
+    raising: Option<Raising>,
+    /// Where the line for it was drawn.
+    line_at: Rc<Cell<Bounds<Pixels>>>,
     editor: Option<Editor>,
     line: Option<LineEditor>,
     /// Entry waiting for a second Delete.
@@ -285,6 +298,8 @@ impl SettingsView {
             doc,
             picker: None,
             recording: None,
+            raising: None,
+            line_at: Rc::default(),
             editor: None,
             line: None,
             armed: None,
@@ -341,6 +356,7 @@ impl SettingsView {
         };
         match self.section {
             Section::General => prefs::fields(Section::General)
+                .filter(|field| field.key != "open_at" || crate::launcher::can_choose_level())
                 .map(Row::Field)
                 .chain([Row::OpenFile])
                 .chain(crate::convert::ffmpeg::own().map(|_| Row::RemoveFfmpeg))
@@ -706,14 +722,61 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The place on the screen that is chosen, or being chosen.
+    fn level(&self) -> Option<u32> {
+        match &self.raising {
+            Some(raising) => Some(raising.level),
+            None => prefs::level(self.doc.as_ref().ok()?, "open_at"),
+        }
+    }
+
+    fn raise(&mut self, level: u32, by_mouse: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let level = level.min(100);
+        if self.raising.is_none() || self.level() != Some(level) {
+            crate::launcher::preview_level(Some(level), window, cx);
+        }
+        self.raising = Some(Raising { level, by_mouse });
+        cx.notify();
+    }
+
+    /// One step up or down with the arrow keys, if that is what they are for now.
+    fn raise_by(&mut self, steps: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(raising) = &self.raising else {
+            return false;
+        };
+        let step = placement::LauncherTop::STEP;
+        let level = (raising.level / step) as i32 + steps;
+        self.raise(level.max(0) as u32 * step, false, window, cx);
+        true
+    }
+
+    /// Where on the line the mouse is.
+    fn raise_to(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        let line = self.line_at.get();
+        let along = ((x - line.origin.x) / line.size.width).clamp(0., 1.);
+        self.raise((along * 100.).round() as u32, true, window, cx);
+    }
+
+    /// Lamhix stays at this level from now on; at its usual place for `None`.
+    fn keep_level(&mut self, level: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.raising = None;
+        self.write(cx, |doc| prefs::set_level(doc, "open_at", level));
+        crate::launcher::preview_level(self.level(), window, cx);
+    }
+
     /// Take back what was last changed since the settings are open.
-    fn undo_here(&mut self, _: &UndoHere, _: &mut Window, cx: &mut Context<Self>) {
+    fn undo_here(&mut self, _: &UndoHere, window: &mut Window, cx: &mut Context<Self>) {
+        let level = self.level();
+        self.raising = None;
         if let Some(undone) = crate::undo::run_here(self.opened, cx) {
             self.read_again();
             self.notice = Some(format!("Undone: {undone}").into());
             self.armed = None;
             self.selected = self.selected.min(self.rows(cx).len().saturating_sub(1));
             cx.notify();
+        }
+        if self.level() != level {
+            crate::launcher::preview_level(self.level(), window, cx);
         }
     }
 
@@ -750,8 +813,9 @@ impl SettingsView {
         self.select(ix as usize, cx);
     }
 
-    fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(picker) = &mut self.picker {
+    fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
+        if self.raise_by(1, window, cx) {
+        } else if let Some(picker) = &mut self.picker {
             let count = picker.options.len();
             picker.selected = (picker.selected + count - 1) % count;
             picker.scroll.scroll_to_item(picker.selected);
@@ -761,8 +825,9 @@ impl SettingsView {
         }
     }
 
-    fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(picker) = &mut self.picker {
+    fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
+        if self.raise_by(-1, window, cx) {
+        } else if let Some(picker) = &mut self.picker {
             picker.selected = (picker.selected + 1) % picker.options.len();
             picker.scroll.scroll_to_item(picker.selected);
             cx.notify();
@@ -783,7 +848,7 @@ impl SettingsView {
             window.focus(&next, cx);
             return;
         }
-        if self.picker.is_some() || self.line.is_some() {
+        if self.picker.is_some() || self.line.is_some() || self.raise_by(1, window, cx) {
             return;
         }
         let ix = Section::ALL
@@ -798,7 +863,7 @@ impl SettingsView {
             self.next_section(&NextSection, window, cx);
             return;
         }
-        if self.picker.is_some() || self.line.is_some() {
+        if self.picker.is_some() || self.line.is_some() || self.raise_by(-1, window, cx) {
             return;
         }
         let ix = Section::ALL
@@ -812,6 +877,8 @@ impl SettingsView {
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.stop_recording(cx);
+        } else if self.raising.take().is_some() {
+            crate::launcher::preview_level(self.level(), window, cx);
         } else if self.picker.take().is_some() || self.armed.take().is_some() {
         } else if self.editor.take().is_some() || self.line.take().is_some() {
             window.focus(&self.focus, cx);
@@ -822,6 +889,10 @@ impl SettingsView {
     }
 
     fn activate(&mut self, _: &Activate, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(raising) = &self.raising {
+            self.keep_level(Some(raising.level), window, cx);
+            return;
+        }
         if let Some(picker) = self.picker.take_if(|picker| picker.several) {
             // It stays open for the next one.
             if let Some((value, _)) = picker.options.get(picker.selected) {
@@ -929,6 +1000,10 @@ impl SettingsView {
                     });
                     cx.notify();
                 }
+                Kind::Level => {
+                    let usual = crate::launcher::usual_level(window, cx);
+                    self.raise(self.level().unwrap_or(usual), false, window, cx);
+                }
                 Kind::Hotkey { .. } => self.record(None, None, cx),
             },
             Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
@@ -1013,11 +1088,17 @@ impl SettingsView {
         }
     }
 
-    fn remove(&mut self, _: &Remove, _: &mut Window, cx: &mut Context<Self>) {
+    fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.is_some() || self.picker.is_some() || self.line.is_some() {
             return;
         }
         let name = match self.rows(cx).get(self.selected).cloned() {
+            Some(Row::Field(Field {
+                kind: Kind::Level, ..
+            })) => {
+                self.keep_level(None, window, cx);
+                return;
+            }
             Some(Row::Entry(name, _)) => name,
             Some(Row::Device(device)) => device.id,
             Some(Row::AiAccess(provider, Some(Ready::Yes(_)))) if removable(provider) => {
@@ -1674,7 +1755,102 @@ fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) ->
 }
 
 impl SettingsView {
-    fn render_row(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+    /// The line from the bottom of the screen to the top, and where on it Lamhix is.
+    fn render_level(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::get();
+        let chosen = self.level();
+        let level = chosen.unwrap_or_else(|| crate::launcher::usual_level(window, cx));
+        let (line_at, this) = (self.line_at.clone(), cx.entity());
+        let held = matches!(&self.raising, Some(raising) if raising.by_mouse);
+        // The mouse leaves the line, and Lamhix moves away under it.
+        let follow = canvas(
+            move |bounds, _, _| line_at.set(bounds),
+            move |_, _, window, _| {
+                if !held {
+                    return;
+                }
+                let moved = this.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase.capture() {
+                        moved.update(cx, |this, cx| this.raise_to(event.position.x, window, cx));
+                    }
+                });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                    if phase.capture() {
+                        this.update(cx, |this, cx| {
+                            let level = this.level();
+                            this.keep_level(level, window, cx);
+                        });
+                    }
+                });
+            },
+        );
+        let part = relative(level as f32 / 100.);
+        let line = div()
+            .id("level")
+            .relative()
+            .w(px(150.))
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&this.focus, cx);
+                    this.raise_to(event.position.x, window, cx);
+                }),
+            )
+            .child(follow.absolute().size_full())
+            .child(
+                div()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(rgba(t.border))
+                    .child(div().h_full().w(part).rounded_full().bg(rgb(t.accent))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(part)
+                    .ml(px(-7.))
+                    .size(px(14.))
+                    .rounded_full()
+                    .bg(rgb(t.accent))
+                    .border_2()
+                    .border_color(rgb(match self.raising.is_some() {
+                        true => t.text,
+                        false => t.panel_solid,
+                    })),
+            );
+        let label = match chosen {
+            Some(level) => format!("{level}%"),
+            None => "Usual".to_string(),
+        };
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(line)
+            .child(
+                div()
+                    .w(px(44.))
+                    .text_right()
+                    .text_color(rgb(t.muted))
+                    .child(label),
+            )
+    }
+
+    fn render_row(
+        &self,
+        ix: usize,
+        row: &Row,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let selected = ix == self.selected && self.editor.is_none() && self.line.is_none();
         let doc = self.doc.as_ref().ok();
         let base = div()
@@ -1724,6 +1900,7 @@ impl SettingsView {
                     (Kind::Hotkey { .. }, Some(doc)) => {
                         hotkey_caps(&prefs::current(doc, field)).into_any_element()
                     }
+                    (Kind::Level, Some(_)) => self.render_level(window, cx).into_any_element(),
                     _ => div().into_any_element(),
                 };
                 // While a hotkey is being recorded: why a press might not arrive.
@@ -1736,6 +1913,8 @@ impl SettingsView {
                 {
                     "Opens Spotlight until you turn that off in System Settings > Keyboard > \
                      Keyboard Shortcuts > Spotlight."
+                } else if matches!(field.kind, Kind::Level) && self.raising.is_some() {
+                    "Arrow keys move it, Enter keeps it there. Backspace: its usual place."
                 } else {
                     field.help
                 };
@@ -2911,7 +3090,7 @@ impl Render for SettingsView {
                     .children(
                         rows.iter()
                             .enumerate()
-                            .map(|(ix, row)| self.render_row(ix, row, cx)),
+                            .map(|(ix, row)| self.render_row(ix, row, window, cx)),
                     ),
             );
 
