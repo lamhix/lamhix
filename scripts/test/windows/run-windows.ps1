@@ -100,9 +100,8 @@ By-Name "center third"; Test-Place "center third" 33, 0, 33, 100
 By-Name "far corner"; Start-Sleep -Milliseconds 500
 $r = [LamhixPlace]::Frame($handle)
 Result "larger than its place" ([math]::Abs($r.Rt - $work.Right) -le 2 -and [math]::Abs($r.B - $work.Bottom) -le 2 -and ($r.Rt - $r.L) -gt $work.Width * 0.11) "it ends at $($r.Rt) $($r.B), the screen at $($work.Right) $($work.Bottom)"
-By-Name "last fourth"; Test-Place "last fourth" 75, 0, 25, 100
+By-Name "right two thirds"; Test-Place "two thirds" 33, 0, 67, 100
 By-Name "bottom left"; Test-Place "a corner" 0, 50, 50, 50
-By-Name "maximize height"; Test-Place "its height only" 0, 0, 50, 100
 By-Name "maximize window"; Start-Sleep -Milliseconds 300
 Result "maximized" ([LamhixPlace]::IsZoomed($handle)) ""
 By-Name "right half"; Test-Place "from maximized" 50, 0, 50, 100

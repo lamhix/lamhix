@@ -585,38 +585,11 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     };
     let displays = displays();
     let mut done = Err(anyhow::anyhow!("The window is gone."));
-    let mut minimize = None;
-    with_known(id, |known| {
-        done = carry_out_for(order, known, &displays, &mut minimize);
-    });
-    if let Some(display) = minimize {
-        // All that `list` sees, with the numbers it gives them.
-        let windows = list();
-        let mut count = 0;
-        for window in windows {
-            with_known(window.id, |known| {
-                let middle = |it: Rect| (it.x + it.width / 2, it.y + it.height / 2);
-                let middle = known.window.frame().map(middle);
-                if middle.is_some_and(|(x, y)| display.contains(x, y))
-                    && known.window.set_flag("AXMinimized", true)
-                {
-                    count += 1;
-                }
-            });
-        }
-        // The test script reads this line, and those of the other steps.
-        log::info!("{count} windows minimized");
-    }
+    with_known(id, |known| done = carry_out_for(order, known, &displays));
     done
 }
 
-/// `minimize`: the display whose windows all have to go, for after this.
-fn carry_out_for(
-    order: &Order,
-    known: &Known,
-    displays: &[Display],
-    minimize: &mut Option<Rect>,
-) -> anyhow::Result<()> {
+fn carry_out_for(order: &Order, known: &Known, displays: &[Display]) -> anyhow::Result<()> {
     let Known { id, pid, window } = known;
     let app = Element::app(*pid).context("The app is gone.")?;
     let full = window.is("AXFullScreen");
@@ -656,10 +629,6 @@ fn carry_out_for(
                 "This window can't be minimized."
             );
             log::info!("window minimized");
-            return Ok(());
-        }
-        Step::MinimizeAll(display) => {
-            *minimize = Some(display);
             return Ok(());
         }
         Step::FullScreen => {

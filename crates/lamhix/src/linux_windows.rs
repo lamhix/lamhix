@@ -412,19 +412,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
             log::info!("window minimized");
             return Ok(());
         }
-        Step::MinimizeAll(display) => {
-            let windows = desktop.windows()?.into_iter().filter(|window| {
-                let middle = |it: Rect| (it.x + it.width / 2, it.y + it.height / 2);
-                let middle = window.frame.map(middle);
-                !window.away && middle.is_some_and(|(x, y)| display.contains(x, y))
-            });
-            let windows: Vec<u64> = windows.map(|window| window.id).collect();
-            for id in &windows {
-                desktop.minimize(*id)?;
-            }
-            log::info!("{} windows minimized", windows.len());
-            return Ok(());
-        }
         Step::FullScreen => {
             desktop.full_screen(window.id)?;
             log::info!("window full screen or back");

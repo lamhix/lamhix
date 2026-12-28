@@ -3,8 +3,8 @@
 
 use crate::items::{Action, Glyph, Item};
 
-/// The sides of an [`Area`] count from 0 to this: halves, thirds, quarters, sixths, eighths
-/// and hundredths are all whole numbers of it.
+/// The sides of an [`Area`] count from 0 to this: halves, thirds, quarters and hundredths are
+/// all whole numbers of it.
 pub const WHOLE: i32 = 1200;
 
 /// A part of the screen.
@@ -97,18 +97,7 @@ pub enum Placement {
     Reasonable,
     AlmostMaximize,
     Maximize,
-    MaximizeHeight,
-    MaximizeWidth,
-    Larger,
-    Smaller,
-    /// To an edge, as large as it is.
-    MoveLeft,
-    MoveRight,
-    MoveUp,
-    MoveDown,
     Minimize,
-    /// Every window on the display it is on.
-    MinimizeAll,
     FullScreen,
     /// Back to where it was before Lamhix moved it.
     Restore,
@@ -188,9 +177,6 @@ pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rec
     } = room;
     let (wide, high) = (current.width.min(w), current.height.min(h));
     let middle = |nw: i32, nh: i32| Rect::new(x + (w - nw) / 2, y + (h - nh) / 2, nw, nh);
-    // Where it is now, but not over the edges.
-    let at_x = |width: i32, at: i32| at.clamp(x, x + w - width);
-    let at_y = |height: i32, at: i32| at.clamp(y, y + h - height);
     match placement {
         Area(area) => {
             // As if there were one more gap after the last window: then all parts of one
@@ -213,27 +199,13 @@ pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rec
         AlmostMaximize => middle(w * 9 / 10, h * 9 / 10),
         // Without a gap it is maximized as by its own button.
         Maximize => room,
-        MaximizeHeight => Rect::new(at_x(wide, current.x), y, wide, h),
-        MaximizeWidth => Rect::new(x, at_y(high, current.y), w, high),
-        Larger | Smaller => {
-            let step = |size: i32, whole: i32| match placement {
-                Larger => (size + whole / 10).min(whole),
-                // Smaller than this nothing can be read; one that is stays as it is.
-                _ => (size - whole / 10).max((whole / 5).min(size)),
-            };
-            let (nw, nh) = (step(wide, w), step(high, h));
-            let left = at_x(nw, current.x + (current.width - nw) / 2);
-            let top = at_y(nh, current.y + (current.height - nh) / 2);
-            Rect::new(left, top, nw, nh)
-        }
-        MoveLeft => Rect::new(x, at_y(high, current.y), wide, high),
-        MoveRight => Rect::new(x + w - wide, at_y(high, current.y), wide, high),
-        MoveUp => Rect::new(at_x(wide, current.x), y, wide, high),
-        MoveDown => Rect::new(at_x(wide, current.x), y + h - high, wide, high),
         NextDisplay | PreviousDisplay => {
-            Rect::new(at_x(wide, current.x), at_y(high, current.y), wide, high)
+            // Where it is now, but not over the edges.
+            let left = current.x.clamp(x, x + w - wide);
+            let top = current.y.clamp(y, y + h - high);
+            Rect::new(left, top, wide, high)
         }
-        Minimize | MinimizeAll | FullScreen | Restore | NextDesktop | PreviousDesktop => current,
+        Minimize | FullScreen | Restore | NextDesktop | PreviousDesktop => current,
     }
 }
 
@@ -365,12 +337,6 @@ pub const GROUPS: &[Group] = &[
             ),
             part(id!("top"), "Top Half", &["top"], [0, 0, 24, 12]),
             part(id!("bottom"), "Bottom Half", &["bottom"], [0, 12, 24, 24]),
-            part(
-                id!("center2"),
-                "Center Half",
-                &["middle half"],
-                [6, 0, 18, 24],
-            ),
         ],
     },
     Group {
@@ -418,18 +384,6 @@ pub const GROUPS: &[Group] = &[
                 Placement::AlmostMaximize,
             ),
             position(
-                id!("maxheight"),
-                "Maximize Height",
-                &["full height", "tall"],
-                Placement::MaximizeHeight,
-            ),
-            position(
-                id!("maxwidth"),
-                "Maximize Width",
-                &["full width", "wide"],
-                Placement::MaximizeWidth,
-            ),
-            position(
                 id!("fullscreen"),
                 "Toggle Full Screen",
                 &["full screen", "fullscreen"],
@@ -453,42 +407,6 @@ pub const GROUPS: &[Group] = &[
                 Placement::Reasonable,
             ),
             position(
-                id!("larger"),
-                "Make Window Larger",
-                &["bigger", "grow"],
-                Placement::Larger,
-            ),
-            position(
-                id!("smaller"),
-                "Make Window Smaller",
-                &["shrink"],
-                Placement::Smaller,
-            ),
-            position(
-                id!("moveleft"),
-                "Move Window Left",
-                &["to the left edge"],
-                Placement::MoveLeft,
-            ),
-            position(
-                id!("moveright"),
-                "Move Window Right",
-                &["to the right edge"],
-                Placement::MoveRight,
-            ),
-            position(
-                id!("moveup"),
-                "Move Window Up",
-                &["to the top edge"],
-                Placement::MoveUp,
-            ),
-            position(
-                id!("movedown"),
-                "Move Window Down",
-                &["to the bottom edge"],
-                Placement::MoveDown,
-            ),
-            position(
                 id!("restore"),
                 "Put Window Back",
                 &["restore window", "undo", "previous size"],
@@ -499,12 +417,6 @@ pub const GROUPS: &[Group] = &[
                 "Minimize Window",
                 &["hide"],
                 Placement::Minimize,
-            ),
-            position(
-                id!("minall"),
-                "Minimize All on This Display",
-                &["show desktop", "hide all"],
-                Placement::MinimizeAll,
             ),
         ],
     },
@@ -524,19 +436,6 @@ pub const GROUPS: &[Group] = &[
                 &["last third"],
                 [16, 0, 24, 24],
             ),
-            part(id!("top3"), "Top Third", &["upper third"], [0, 0, 24, 8]),
-            part(
-                id!("middle3"),
-                "Middle Third",
-                &["center row"],
-                [0, 8, 24, 16],
-            ),
-            part(
-                id!("bottom3"),
-                "Bottom Third",
-                &["lower third"],
-                [0, 16, 24, 24],
-            ),
             part(
                 id!("left23"),
                 "Left Two Thirds",
@@ -548,138 +447,6 @@ pub const GROUPS: &[Group] = &[
                 "Right Two Thirds",
                 &["last two thirds"],
                 [8, 0, 24, 24],
-            ),
-            part(
-                id!("center23"),
-                "Center Two Thirds",
-                &["middle two thirds"],
-                [4, 0, 20, 24],
-            ),
-            part(id!("top23"), "Top Two Thirds", &["upper"], [0, 0, 24, 16]),
-            part(
-                id!("bottom23"),
-                "Bottom Two Thirds",
-                &["lower"],
-                [0, 8, 24, 24],
-            ),
-            part(
-                id!("topcenter23"),
-                "Top Center Two Thirds",
-                &["upper middle"],
-                [4, 0, 20, 12],
-            ),
-            part(
-                id!("bottomcenter23"),
-                "Bottom Center Two Thirds",
-                &["lower middle"],
-                [4, 12, 20, 24],
-            ),
-        ],
-    },
-    Group {
-        title: "Fourths",
-        positions: &[
-            part(
-                id!("first4"),
-                "First Fourth",
-                &["quarter column"],
-                [0, 0, 6, 24],
-            ),
-            part(
-                id!("second4"),
-                "Second Fourth",
-                &["quarter column"],
-                [6, 0, 12, 24],
-            ),
-            part(
-                id!("third4"),
-                "Third Fourth",
-                &["quarter column"],
-                [12, 0, 18, 24],
-            ),
-            part(
-                id!("last4"),
-                "Last Fourth",
-                &["fourth fourth", "quarter column"],
-                [18, 0, 24, 24],
-            ),
-            part(
-                id!("left34"),
-                "Left Three Fourths",
-                &["first three fourths"],
-                [0, 0, 18, 24],
-            ),
-            part(
-                id!("right34"),
-                "Right Three Fourths",
-                &["last three fourths"],
-                [6, 0, 24, 24],
-            ),
-            part(
-                id!("center34"),
-                "Center Three Fourths",
-                &["middle three fourths"],
-                [3, 0, 21, 24],
-            ),
-            part(id!("top4"), "Top Fourth", &["quarter row"], [0, 0, 24, 6]),
-            part(
-                id!("bottom4"),
-                "Bottom Fourth",
-                &["quarter row"],
-                [0, 18, 24, 24],
-            ),
-            part(
-                id!("top34"),
-                "Top Three Fourths",
-                &["upper"],
-                [0, 0, 24, 18],
-            ),
-            part(
-                id!("bottom34"),
-                "Bottom Three Fourths",
-                &["lower"],
-                [0, 6, 24, 24],
-            ),
-        ],
-    },
-    Group {
-        title: "Sixths",
-        positions: &[
-            part(
-                id!("topleft6"),
-                "Top Left Sixth",
-                &["corner"],
-                [0, 0, 8, 12],
-            ),
-            part(
-                id!("topcenter6"),
-                "Top Center Sixth",
-                &["middle"],
-                [8, 0, 16, 12],
-            ),
-            part(
-                id!("topright6"),
-                "Top Right Sixth",
-                &["corner"],
-                [16, 0, 24, 12],
-            ),
-            part(
-                id!("bottomleft6"),
-                "Bottom Left Sixth",
-                &["corner"],
-                [0, 12, 8, 24],
-            ),
-            part(
-                id!("bottomcenter6"),
-                "Bottom Center Sixth",
-                &["middle"],
-                [8, 12, 16, 24],
-            ),
-            part(
-                id!("bottomright6"),
-                "Bottom Right Sixth",
-                &["corner"],
-                [16, 12, 24, 24],
             ),
         ],
     },
@@ -762,32 +529,8 @@ pub fn icon(placement: Placement) -> Glyph {
         Placement::AlmostMaximize => window(area(2, 2, 22, 22)),
         Placement::Center => window(area(6, 6, 18, 18)),
         Placement::Reasonable => window(area(4, 3, 20, 21)) + &light("M12 13h8M12 16h8M12 19h4"),
-        Placement::MaximizeHeight => {
-            window(area(6, 0, 18, 24)) + &light("M16 12v8M14 13.500l2-2 2 2M14 18.500l2 2 2-2")
-        }
-        Placement::MaximizeWidth => {
-            window(area(0, 6, 24, 18)) + &light("M10 16h12M11.500 14l-2 2 2 2M20.500 14l2 2-2 2")
-        }
-        Placement::Larger => window(area(4, 3, 20, 21)) + &light("M16 12.500v7M12.500 16h7"),
-        Placement::Smaller => window(area(4, 3, 20, 21)) + &light("M12.500 16h7"),
-        Placement::MoveLeft => {
-            window(area(0, 6, 9, 18)) + &ink("M25 16h-8M19.500 13.500l-2.500 2.500 2.500 2.500")
-        }
-        Placement::MoveRight => {
-            window(area(15, 6, 24, 18)) + &ink("M7 16h8M12.500 13.500l2.500 2.500-2.500 2.500")
-        }
-        Placement::MoveUp => {
-            window(area(6, 0, 18, 10)) + &ink("M16 23v-5M13.800 19.700l2.200-2.200 2.200 2.200")
-        }
-        Placement::MoveDown => {
-            window(area(6, 14, 18, 24)) + &ink("M16 9v5M13.800 12.300l2.200 2.200 2.200-2.200")
-        }
         Placement::Minimize => {
             window(area(7, 18, 17, 24)) + &ink("M16 10v5.500M13.500 13.200l2.500 2.500 2.500-2.500")
-        }
-        Placement::MinimizeAll => {
-            let row = [(1, 7), (9, 15), (17, 23)].map(|(from, to)| window(area(from, 18, to, 24)));
-            row.concat() + &ink("M16 10v5.500M13.500 13.200l2.500 2.500 2.500-2.500")
         }
         Placement::FullScreen => ink("M8 14v-3h4M20 11h4v3M24 18v3h-4M12 21h-4v-3"),
         Placement::Restore => {
@@ -965,8 +708,6 @@ pub enum Step {
         maximized: bool,
     },
     Minimize,
-    /// All windows on the display with this frame.
-    MinimizeAll(Rect),
     FullScreen,
     /// So many desktops on.
     Desktop(i32),
@@ -1014,7 +755,6 @@ impl Memory {
         let mut times = 0;
         let step = match order.placement {
             Minimize => return Ok(Step::Minimize),
-            MinimizeAll => return Ok(Step::MinimizeAll(displays[on])),
             FullScreen => return Ok(Step::FullScreen),
             NextDesktop => return Ok(Step::Desktop(1)),
             PreviousDesktop => return Ok(Step::Desktop(-1)),
@@ -1305,7 +1045,7 @@ mod tests {
         assert_eq!((left.x, left.y, left.height), (20, 20, 1000));
         assert_eq!(right.x - (left.x + left.width), 10);
         assert_eq!(right.x + right.width, 1900);
-        let (top, bottom) = (put("topleft6"), put("bottomleft6"));
+        let (top, bottom) = (put("topleft"), put("bottomleft"));
         assert_eq!(bottom.y - (top.y + top.height), 10);
         assert_eq!(put("max"), Rect::new(20, 20, 1880, 1000));
     }
@@ -1336,23 +1076,6 @@ mod tests {
             (item.id.as_str(), item.title.as_str()),
             ("place:Reading", "Reading")
         );
-    }
-
-    #[test]
-    fn larger_and_smaller_stay_on_the_screen() {
-        let larger = put("larger", WORK);
-        assert_eq!(larger, Rect::new(4, 48, 992, 704));
-        let mut window = WINDOW;
-        for _ in 0..20 {
-            window = place(Placement::Larger, WORK, window, Gaps::default());
-        }
-        assert_eq!(window, WORK);
-        for _ in 0..20 {
-            window = place(Placement::Smaller, WORK, window, Gaps::default());
-        }
-        assert_eq!((window.width, window.height), (384, 208));
-        assert_eq!(put("moveright", WORK), Rect::new(1120, 100, 800, 600));
-        assert_eq!(put("maxheight", WORK), Rect::new(100, 0, 800, 1040));
     }
 
     #[test]

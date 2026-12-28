@@ -8,17 +8,16 @@ in **Settings › Windows**, where each place can have a hotkey and a short name
 
 | | |
 |---|---|
-| Halves | Left, right, top, bottom, center |
+| Halves | Left, right, top, bottom |
 | Corners | A quarter of the screen each |
-| Thirds and fourths | One of them, or two or three together, as columns and as rows |
-| Sixths | Three above and three below |
-| The whole screen | Maximize, almost maximize, all of its height or width, full screen |
-| Size and place | Center, a reasonable size, larger, smaller, to an edge without another size |
+| Thirds | Left, center or right, or two of them together |
+| The whole screen | Maximize, almost maximize, full screen |
+| The middle | Center it as large as it is, or in a reasonable size |
 | Displays and desktops | The next or previous display, and on Linux the next or previous desktop |
-| Out of the way | Minimize the window, or all on this display |
+| Out of the way | Minimize the window |
 | Put Window Back | To where it was before Lamhix placed it |
 
-**Place Window on Grid** shows the screen as squares: drag over some, or go with the arrow keys
+Any other place is yours to make. **Place Window on Grid** shows the screen as squares: drag over some, or go with the arrow keys
 and hold Shift to take more, and Enter puts the window there. **Save This Window's Place** keeps
 where a window is under a name of yours, which then works like the others. A window that can't be
 as small as its place goes to the edge there, and all of it stays on the screen. Several windows at

@@ -38,12 +38,12 @@ dwm=false; pgrep -x dwm >/dev/null && dwm=true
 # Out of its layout: dwm moves what floats.
 ! $dwm || { xdotool key alt+shift+space; sleep 0.5; }
 
-lines() { grep -cE "window (moved|minimized|full screen|back in)|windows minimized|could not move" "$log"; }
+lines() { grep -cE "window (moved|minimized|full screen|back in)|could not move" "$log"; }
 # What became of the last one, once there is a line more than $1.
 told() {
     local i
     for ((i = 0; i < 25; i++)); do [ "$(lines)" -gt "$1" ] && break; sleep 0.2; done
-    [ "$(lines)" -gt "$1" ] && grep -E "window (moved|minimized|full screen|back in)|windows minimized|could not move" "$log" | tail -1 | sed 's/^\[[^]]*\] //'
+    [ "$(lines)" -gt "$1" ] && grep -E "window (moved|minimized|full screen|back in)|could not move" "$log" | tail -1 | sed 's/^\[[^]]*\] //'
 }
 by_name() { # $1 = what to type; sets $line
     local before; before=$(lines)

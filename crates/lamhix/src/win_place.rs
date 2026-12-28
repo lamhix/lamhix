@@ -138,22 +138,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
                 log::info!("window minimized");
                 return Ok(());
             }
-            Step::MinimizeAll(display) => {
-                let windows = crate::native::list_windows(&[]);
-                let mut count = 0;
-                for window in windows.iter().map(|window| hwnd(window.id)) {
-                    let middle = frames(window)
-                        .map(|(_, frame)| (frame.x + frame.width / 2, frame.y + frame.height / 2));
-                    if middle.is_some_and(|(x, y)| display.contains(x, y))
-                        && !IsIconic(window).as_bool()
-                    {
-                        let _ = ShowWindowAsync(window, SW_MINIMIZE);
-                        count += 1;
-                    }
-                }
-                log::info!("{count} windows minimized");
-                return Ok(());
-            }
             Step::FullScreen => {
                 // Windows has none of its own: F11 is what nearly every app that has one takes.
                 let _ = SetForegroundWindow(window);

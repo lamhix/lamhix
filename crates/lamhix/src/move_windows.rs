@@ -79,7 +79,7 @@ pub fn moves(order: &Order) -> bool {
     use Placement::*;
     match order.placement {
         Maximize => order.gaps.screen > 0,
-        Minimize | MinimizeAll | FullScreen | NextDesktop | PreviousDesktop => false,
+        Minimize | FullScreen | NextDesktop | PreviousDesktop => false,
         _ => true,
     }
 }
