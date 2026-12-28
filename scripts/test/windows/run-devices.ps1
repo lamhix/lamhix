@@ -288,7 +288,7 @@ try {
     [IO.File]::WriteAllText($laptop.Settings, "accent = `"teal`"`n$theirs")
     $from = (Read-Log $laptop).Length
     Open-Copy $laptop "connect another computer" "{ENTER}"
-    Send-LamhixKeys "{DOWN 3}{ENTER}{DOWN}{ENTER}{DOWN 5}{ENTER}"; Save-LamhixWindow "$Out\devices-alike.png"
+    Send-LamhixKeys "{DOWN 3}{ENTER}{DOWN}{ENTER}{DOWN 6}{ENTER}"; Save-LamhixWindow "$Out\devices-alike.png"
     $came = Wait-Log $laptop "from another computer: .*scripts/desk.ps1" $from; Start-Sleep 1
     $here = [IO.File]::ReadAllText($desk.Settings); $there = [IO.File]::ReadAllText($laptop.Settings)
     Result "the same settings" ($here -match '(?m)^mine = ' -and $here -notmatch 'teal' -and $there -match "Best regards" -and $there -notmatch "From the laptop") "the snippets are, the colour isn't"

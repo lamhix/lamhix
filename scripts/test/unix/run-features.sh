@@ -240,7 +240,7 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
     { echo 'accent = "teal"'; sed 's/^sig = .*/sig = "From the laptop"\nmine = "only on the laptop"/' "$laptop_settings"; } >"$laptop_settings.new"; mv "$laptop_settings.new" "$laptop_settings"
     laptop search "connect another computer"; sleep 0.8; press Return; sleep 0.6
     capture "$out/features-computers.png" "$laptop_log"
-    press Down Down Down Return Down Return Down Down Down Down Down Return; sleep 0.4
+    press Down Down Down Return Down Return Down Down Down Down Down Down Return; sleep 0.4
     capture "$out/features-alike.png" "$laptop_log"
     wait_for "$laptop_log" "from another computer: .*scripts/desk.sh" 8; sleep 1; press Escape; sleep 0.4; capture "$out/features-alike-row.png" "$laptop_log"; laptop hide
     grep -q "^mine = " "$desk_settings" && ! grep -q teal "$desk_settings" && grep -q "Best regards" "$laptop_settings" && ! grep -q "From the laptop" "$laptop_settings" \
