@@ -592,15 +592,20 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     if let Some(display) = minimize {
         // All that `list` sees, with the numbers it gives them.
         let windows = list();
+        let mut count = 0;
         for window in windows {
             with_known(window.id, |known| {
                 let middle = |it: Rect| (it.x + it.width / 2, it.y + it.height / 2);
                 let middle = known.window.frame().map(middle);
-                if middle.is_some_and(|(x, y)| display.contains(x, y)) {
-                    known.window.set_flag("AXMinimized", true);
+                if middle.is_some_and(|(x, y)| display.contains(x, y))
+                    && known.window.set_flag("AXMinimized", true)
+                {
+                    count += 1;
                 }
             });
         }
+        // The test script reads this line, and those of the other steps.
+        log::info!("{count} windows minimized");
     }
     done
 }
@@ -646,7 +651,11 @@ fn carry_out_for(
             anyhow::ensure!(moved, "The app doesn't let its window be moved.");
         }
         Step::Minimize => {
-            window.set_flag("AXMinimized", true);
+            anyhow::ensure!(
+                window.set_flag("AXMinimized", true),
+                "This window can't be minimized."
+            );
+            log::info!("window minimized");
             return Ok(());
         }
         Step::MinimizeAll(display) => {
@@ -658,6 +667,7 @@ fn carry_out_for(
                 window.set_flag("AXFullScreen", !full),
                 "This window has no full screen."
             );
+            log::info!("window full screen or back");
         }
         Step::Desktop(_) => anyhow::bail!("macOS lets no app do that."),
     }

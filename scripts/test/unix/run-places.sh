@@ -167,10 +167,12 @@ JS
 fi
 
 by_name "toggle full screen"; first=$line
-sleep 1; if ! $mac; then if [ -n "${WAYLAND_DISPLAY:-}" ]; then grim "$out/places-full.png"; else maim "$out/places-full.png"; fi 2>/dev/null; fi
+# macOS takes its time with it, on a desktop of its own.
+if $mac; then sleep 2; else sleep 1; fi
+if ! $mac; then if [ -n "${WAYLAND_DISPLAY:-}" ]; then grim "$out/places-full.png"; else maim "$out/places-full.png"; fi 2>/dev/null; fi
 by_name "toggle full screen"
 [[ "$first$line" == *"full screen or back"*"full screen or back"* ]] && result OK "full screen" "and back" || result FAIL "full screen" "$first; $line"
-sleep 1
+if $mac; then sleep 2; else sleep 1; fi
 
 if ! $mac; then
     # KDE begins with only one.
