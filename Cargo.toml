@@ -36,5 +36,17 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# To try a change in the app itself: nearly as fast as a release, and quick to build again.
+# `cargo build --profile try -p lamhix`
+[profile.try]
+inherits = "release"
+lto = "off"
+opt-level = 1
+codegen-units = 256
+incremental = true
+
+[profile.try.package."*"]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 2
