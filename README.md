@@ -268,7 +268,7 @@ and press Enter. Two windows side by side: `left half` in one, `right half` in t
 There are many more, all in **Settings › Windows**: give the ones you use a hotkey there, or add
 a ready set with one press. The same hotkey again goes on to the next size.
 
-**With the mouse.** Choose two keys in the same place, such as Ctrl+Alt. Hold them over a
+**With the mouse.** Choose the keys in the same place, such as Ctrl+Alt. Hold them over a
 window and move the mouse to a side of the screen, a corner or the top: a shadow shows the
 place, and the window goes there when you let go. It works on macOS, Windows, and Linux with
 X11. [More](docs/windows.md).

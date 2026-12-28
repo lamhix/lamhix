@@ -1,4 +1,4 @@
-//! Placing windows with the mouse on macOS: noticing that the two keys are held, and the
+//! Placing windows with the mouse on macOS: noticing that the keys are held, and the
 //! shadow's window, which clicks go through. Needs Accessibility, as moving windows does.
 
 use std::ffi::c_void;
@@ -36,7 +36,7 @@ unsafe extern "C" {
     fn CGEventTapEnable(tap: Ref, enable: bool);
     fn CGEventSourceFlagsState(state: i32) -> u64;
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
-    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    fn CGEventSourceCounterForEventType(state: i32, kind: u32) -> u32;
     fn CGEventCreate(source: *const c_void) -> Ref;
     fn CGEventGetLocation(event: Ref) -> Point;
 }
@@ -51,7 +51,9 @@ unsafe extern "C" {
     fn CFRelease(cf: *const c_void);
 }
 
+const KEY_DOWN: u32 = 10;
 const FLAGS_CHANGED: u32 = 12;
+const SESSION: i32 = 0;
 const DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
 const DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
 
@@ -71,7 +73,8 @@ pub fn watch() {
         std::thread::spawn(move || {
             while told.recv().is_ok() {
                 while told.try_recv().is_ok() {}
-                move_windows::follow(look);
+                let keys = keys_pressed();
+                move_windows::follow(|| look(keys));
             }
         });
     }
@@ -91,7 +94,7 @@ pub fn stop() {
 /// Without Accessibility the tap can't be made: say so once and try again every few seconds,
 /// so allowing it takes effect.
 fn tap(turn: usize) {
-    const SESSION: u32 = 1;
+    const SESSION_TAP: u32 = 1;
     const FIRST: u32 = 0;
     const LISTEN_ONLY: u32 = 1;
     let current = || TURN.load(Ordering::Relaxed) == turn;
@@ -103,7 +106,7 @@ fn tap(turn: usize) {
         // SAFETY: the callback is a function that lives as long as the program.
         let tap = unsafe {
             CGEventTapCreate(
-                SESSION,
+                SESSION_TAP,
                 FIRST,
                 LISTEN_ONLY,
                 1 << FLAGS_CHANGED,
@@ -157,9 +160,14 @@ extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
     event
 }
 
-fn look() -> Look {
-    const SESSION: i32 = 0;
-    const ESCAPE: u16 = 53;
+/// How many keys were pressed so far, those that only change others aside.
+fn keys_pressed() -> u32 {
+    // SAFETY: a plain question.
+    unsafe { CGEventSourceCounterForEventType(SESSION, KEY_DOWN) }
+}
+
+/// `keys`: how many were pressed when this began.
+fn look(keys: u32) -> Look {
     // SAFETY: plain questions; the event is released once it has told where the pointer is.
     unsafe {
         let flags = CGEventSourceFlagsState(SESSION);
@@ -181,7 +189,7 @@ fn look() -> Look {
             },
             at: (at.x as i32, at.y as i32),
             busy: (0..3).any(|button| CGEventSourceButtonState(SESSION, button))
-                || CGEventSourceKeyState(SESSION, ESCAPE),
+                || keys_pressed() != keys,
         }
     }
 }

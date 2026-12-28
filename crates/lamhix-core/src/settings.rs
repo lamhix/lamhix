@@ -61,7 +61,7 @@ pub struct Settings {
     pub screen_gap: u32,
     /// The hotkey of a half, pressed again, goes on to two thirds and a third. Unset: on.
     pub cycle_sizes: Option<bool>,
-    /// The two keys that, held, let the mouse place windows (see `gesture::KEYS`). Unset: off.
+    /// The keys that, held, let the mouse place windows (see `gesture::KEYS`). Unset: off.
     pub mouse_keys: String,
     /// Your own places for windows: name to "x y width height" in percent of the screen.
     pub places: BTreeMap<String, String>,
@@ -220,8 +220,8 @@ accent = "olive"
 # screen_gap = 8
 # The hotkey of a half, pressed again, goes on to two thirds and a third (on unless false).
 # cycle_sizes = true
-# Two keys to hold while the mouse moves: the window under it goes left, right, up or into a
-# corner. "Ctrl+Alt", "Ctrl+Super", "Alt+Super" or "Ctrl+Shift". Unset means off.
+# Keys to hold while the mouse goes to a side of the screen, a corner or the top: the window it
+# was over goes there. Any of Ctrl, Alt, Shift and Super, one or more. Unset means off.
 # mouse_keys = "Ctrl+Super"
 
 # Your own places for windows: x, y, width and height in percent of the screen.

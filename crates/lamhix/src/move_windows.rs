@@ -1,7 +1,7 @@
 //! Placing windows of other apps: what a command, a hotkey or the mouse asks for. Where a
 //! window goes is worked out in `lamhix_core::placement`; each system carries it out.
 //!
-//! With the mouse: a thread of the system's own notices that the two keys are down and
+//! With the mouse: a thread of the system's own notices that the keys are down and
 //! follows the pointer until they are up ([`follow`]). The UI thread shows where the window
 //! would go ([`place_shadow`](crate::place_shadow)) and puts it there.
 
@@ -108,7 +108,7 @@ pub fn came_to(window: u64, frame: Rect) {
 pub struct Look {
     pub held: Held,
     pub at: (i32, i32),
-    /// A mouse button or Esc is down: this isn't for a window.
+    /// A mouse button is down or another key was pressed: this isn't for a window.
     pub busy: bool,
 }
 
@@ -124,8 +124,8 @@ enum Move {
 /// The keys to hold, while that is on, and where to say what the pointer does.
 static WATCHED: Mutex<Option<(Held, async_channel::Sender<Move>)>> = Mutex::new(None);
 
-/// Follow the pointer while the keys are held. Called when a key went down; returns at once
-/// where these aren't the two.
+/// Follow the pointer while the keys are held. Called when Ctrl, Alt, Shift or Super went
+/// down; returns at once where these aren't the keys.
 pub fn follow(mut look: impl FnMut() -> Look) {
     let watched = WATCHED
         .lock()
@@ -133,8 +133,17 @@ pub fn follow(mut look: impl FnMut() -> Look) {
         .clone();
     let Some((keys, tell)) = watched else { return };
     let first = look();
-    if first.held != keys || first.busy {
+    if first.held != keys {
         return;
+    }
+    // A click or another key with these held: they are for that until they are let go.
+    let let_go = |look: &mut dyn FnMut() -> Look| {
+        while look().held == keys {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    if first.busy {
+        return let_go(&mut look);
     }
     let mut at = first.at;
     let _ = tell.try_send(Move::Start(at));
@@ -148,7 +157,7 @@ pub fn follow(mut look: impl FnMut() -> Look) {
                 || more(|it| it.shift)
                 || more(|it| it.command);
             let _ = tell.try_send(Move::End(!now.busy && !another));
-            return;
+            return let_go(&mut look);
         }
         if now.at != at {
             at = now.at;

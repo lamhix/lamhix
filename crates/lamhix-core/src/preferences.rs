@@ -122,6 +122,8 @@ pub enum Kind {
     Several {
         options: Options,
     },
+    /// Keys to hold (see `gesture::KEYS`), one or more; none while the key is unset.
+    Held,
     /// A key combination, recorded by pressing it.
     Hotkey {
         default: &'static str,
@@ -136,11 +138,6 @@ pub struct Field {
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
-}
-
-fn mouse_keys() -> Vec<(String, String)> {
-    let keys = crate::gesture::KEYS.iter();
-    keys.map(|(v, l)| (v.to_string(), l.to_string())).collect()
 }
 
 fn gaps() -> Vec<(String, String)> {
@@ -279,12 +276,9 @@ pub const FIELDS: &[Field] = &[
         section: Section::Windows,
         key: "mouse_keys",
         label: "Place windows with the mouse",
-        help: "Hold these two keys over a window and move the mouse to a side of the screen, a \
-               corner or the top: the window goes there when you let go. The bottom puts it back.",
-        kind: Kind::Choice {
-            options: mouse_keys,
-            default: "",
-        },
+        help: "Hold the keys you choose over a window and move the mouse to a side of the screen, \
+               a corner or the top: the window goes there when you let go. The bottom puts it back.",
+        kind: Kind::Held,
     },
     Field {
         section: Section::Windows,
@@ -397,6 +391,7 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
         Kind::Choice { default, .. } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
         Kind::Number { .. } => get_number(doc, field.key).unwrap_or(0).to_string(),
         Kind::Several { .. } => get_list(doc, field.key).join(", "),
+        Kind::Held => get_held(doc, field.key).join("+"),
         Kind::Hotkey { default } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
     }
 }
@@ -423,6 +418,18 @@ pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
                 [one] => one.clone(),
                 _ if on.len() == count => "Everything".into(),
                 _ => format!("{} of {count}", on.len()),
+            }
+        }
+        Kind::Held => {
+            let on = get_held(doc, field.key);
+            let keys = crate::gesture::KEYS.iter();
+            let on: Vec<&str> = keys
+                .filter(|(key, _)| on.contains(key))
+                .map(|(_, label)| *label)
+                .collect();
+            match &on[..] {
+                [] => "Off".into(),
+                on => on.join(" + "),
             }
         }
         _ => value,
@@ -563,6 +570,23 @@ pub fn toggle_in_list(doc: &mut DocumentMut, key: &str, options: &[(String, Stri
         let list: toml_edit::Array = on.iter().map(String::as_str).collect();
         put(table, last, toml_edit::Value::Array(list));
     }
+}
+
+/// The keys to hold that are chosen, as `gesture::KEYS` writes them.
+pub fn get_held(doc: &DocumentMut, key: &str) -> Vec<&'static str> {
+    let keys = get_str(doc, key).and_then(|keys| crate::gesture::Held::parse(&keys));
+    keys.map(|keys| keys.names()).unwrap_or_default()
+}
+
+/// Add one of the keys to hold, or take it away; an empty `value` takes them all.
+pub fn toggle_held(doc: &mut DocumentMut, key: &str, value: &str) {
+    let on = get_held(doc, key);
+    let keys: Vec<&str> = crate::gesture::KEYS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !value.is_empty() && on.contains(name) != (*name == value))
+        .collect();
+    set_str(doc, key, &keys.join("+"));
 }
 
 /// Put a value in, keeping the comment that was beside the old one.
@@ -707,6 +731,23 @@ mod tests {
         assert_eq!(toggle(""), "Everything");
         assert_eq!(toggle(""), "Nothing");
         assert_eq!(doc.to_string(), "theme = \"dark\"\n[snippets]\n");
+    }
+
+    #[test]
+    fn any_keys_can_be_held() {
+        let field = FIELDS.iter().find(|f| f.key == "mouse_keys").unwrap();
+        let [ctrl, alt, _, _] = crate::gesture::KEYS.map(|(name, _)| name);
+        let mut doc: DocumentMut = "theme = \"dark\"\n".parse().unwrap();
+        let mut toggle = |value: &str| {
+            toggle_held(&mut doc, field.key, value);
+            current_label(&doc, field)
+        };
+        assert_eq!(toggle(alt), alt);
+        assert_eq!(toggle(ctrl), format!("Ctrl + {alt}"));
+        assert_eq!(toggle("Shift"), format!("Ctrl + {alt} + Shift"));
+        assert_eq!(toggle(alt), "Ctrl + Shift");
+        assert_eq!(toggle(""), "Off");
+        assert_eq!(doc.to_string(), "theme = \"dark\"\n");
     }
 
     #[test]

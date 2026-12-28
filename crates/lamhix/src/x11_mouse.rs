@@ -1,4 +1,4 @@
-//! Placing windows with the mouse on X11: noticing that the two keys are held, and the
+//! Placing windows with the mouse on X11: noticing that the keys are held, and the
 //! shadow's window, which clicks go through.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,30 +60,56 @@ fn follow_keys() -> anyhow::Result<()> {
         mask: vec![XIEventMask::RAW_KEY_PRESS],
     };
     x.xinput_xi_select_events(root, &[events])?.check()?;
+    let mut modifiers = modifiers(&x)?;
     loop {
         let event = x.wait_for_event()?;
         if !ON.load(Ordering::Relaxed) {
             return Ok(());
         }
-        if matches!(event, Event::XinputRawKeyPress(_)) {
-            // One that fails is as good as a key in between.
-            move_windows::follow(|| {
-                look(&x, root).unwrap_or(Look {
-                    held: Held::default(),
-                    at: (0, 0),
-                    busy: true,
-                })
-            });
+        match event {
+            Event::XinputRawKeyPress(key) if has(&modifiers, key.detail as usize) => {
+                // One that fails is as good as a key in between.
+                move_windows::follow(|| {
+                    look(&x, root, &modifiers).unwrap_or(Look {
+                        held: Held::default(),
+                        at: (0, 0),
+                        busy: true,
+                    })
+                });
+            }
+            // Another keyboard layout.
+            Event::MappingNotify(_) => modifiers = self::modifiers(&x)?,
+            _ => {}
         }
     }
 }
 
-fn look(x: &RustConnection, root: Id) -> anyhow::Result<Look> {
+/// One bit for each key, as X tells which are down.
+type Keys = [u8; 32];
+
+fn has(keys: &Keys, key: usize) -> bool {
+    keys.get(key / 8)
+        .is_some_and(|byte| byte & 1 << (key % 8) != 0)
+}
+
+/// The keys that are Ctrl, Alt, Shift, Super or a lock.
+fn modifiers(x: &RustConnection) -> anyhow::Result<Keys> {
+    let mut keys = Keys::default();
+    // Unused places are 0, which is no key.
+    for key in x.get_modifier_mapping()?.reply()?.keycodes {
+        keys[usize::from(key) / 8] |= 1 << (key % 8);
+    }
+    Ok(keys)
+}
+
+fn look(x: &RustConnection, root: Id, modifiers: &Keys) -> anyhow::Result<Look> {
     let pointer = x.query_pointer(root)?.reply()?;
     let down = |key: KeyButMask| pointer.mask.contains(key);
-    // The key of Esc on every keyboard Linux knows.
-    const ESCAPE: usize = 9;
     let keys = x.query_keymap()?.reply()?.keys;
+    let other = keys
+        .iter()
+        .zip(modifiers)
+        .any(|(down, not)| down & !not != 0);
     let buttons = [
         KeyButMask::BUTTON1,
         KeyButMask::BUTTON2,
@@ -97,7 +123,7 @@ fn look(x: &RustConnection, root: Id) -> anyhow::Result<Look> {
             command: down(KeyButMask::MOD4),
         },
         at: (pointer.root_x.into(), pointer.root_y.into()),
-        busy: buttons.into_iter().any(down) || keys[ESCAPE / 8] & 1 << (ESCAPE % 8) != 0,
+        busy: buttons.into_iter().any(down) || other,
     })
 }
 

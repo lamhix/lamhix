@@ -795,8 +795,9 @@ impl SettingsView {
         if let Some(picker) = self.picker.take_if(|picker| picker.several) {
             // It stays open for the next one.
             if let Some((value, _)) = picker.options.get(picker.selected) {
-                self.write(cx, |doc| {
-                    prefs::toggle_in_list(doc, picker.key, &picker.options[1..], value)
+                self.write(cx, |doc| match is_held(picker.key) {
+                    true => prefs::toggle_held(doc, picker.key, value),
+                    false => prefs::toggle_in_list(doc, picker.key, &picker.options[1..], value),
                 });
             }
             self.picker = Some(picker);
@@ -881,6 +882,19 @@ impl SettingsView {
                         options: [everything].into_iter().chain(options()).collect(),
                         several: true,
                         selected: 0,
+                        scroll: ScrollHandle::new(),
+                    });
+                    cx.notify();
+                }
+                Kind::Held => {
+                    let keys = [("", "Off")].into_iter().chain(lamhix_core::gesture::KEYS);
+                    self.picker = Some(Picker {
+                        key: field.key,
+                        entry: None,
+                        label: field.label,
+                        options: keys.map(|(v, l)| (v.into(), l.into())).collect(),
+                        several: true,
+                        selected: 1,
                         scroll: ScrollHandle::new(),
                     });
                     cx.notify();
@@ -1372,6 +1386,12 @@ fn is_number(key: &str) -> bool {
     fields.any(|field| field.key == key && matches!(field.kind, Kind::Number { .. }))
 }
 
+/// Whether the setting `key` is keys to hold.
+fn is_held(key: &str) -> bool {
+    let mut fields = prefs::FIELDS.iter();
+    fields.any(|field| field.key == key && matches!(field.kind, Kind::Held))
+}
+
 /// Have the hotkey and the short name of a place go with its new name, or be gone with it.
 fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
     if new == Some(old) {
@@ -1654,7 +1674,10 @@ impl SettingsView {
                         switch(prefs::current(doc, field) == "true").into_any_element()
                     }
                     (
-                        Kind::Choice { .. } | Kind::Several { .. } | Kind::Number { .. },
+                        Kind::Choice { .. }
+                        | Kind::Several { .. }
+                        | Kind::Held
+                        | Kind::Number { .. },
                         Some(doc),
                     ) => value_button(prefs::current_label(doc, field)).into_any_element(),
                     (Kind::Hotkey { .. }, Some(_)) if self.recording_for(None) => {
@@ -2582,10 +2605,18 @@ impl SettingsView {
             })
             .unwrap_or_default();
         let on = match &self.doc {
+            Ok(doc) if is_held(picker.key) => {
+                let keys = prefs::get_held(doc, picker.key).into_iter();
+                keys.map(String::from).collect()
+            }
             Ok(doc) if picker.several => prefs::get_list(doc, picker.key),
             _ => Vec::new(),
         };
-        let all = picker.options.iter().skip(1).all(|(v, _)| on.contains(v));
+        // The first one: everything, or of keys to hold none.
+        let all = match is_held(picker.key) {
+            true => on.is_empty(),
+            false => picker.options.iter().skip(1).all(|(v, _)| on.contains(v)),
+        };
         let rows = picker
             .options
             .iter()

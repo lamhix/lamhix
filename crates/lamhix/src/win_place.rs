@@ -15,16 +15,16 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F11, VK_LBUTTON, VK_LWIN,
-    VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RMENU, VK_RWIN, VK_SHIFT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_F11, VK_LBUTTON, VK_LWIN, VK_MBUTTON,
+    VK_MENU, VK_RBUTTON, VK_RMENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GA_ROOT, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetMessageW,
     GetWindowLongPtrW, GetWindowThreadProcessId, HC_ACTION, HWND_TOP, IsIconic, IsWindow, IsZoomed,
-    MSG, PostThreadMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    ShowWindowAsync, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
-    WS_THICKFRAME, WindowFromPoint,
+    KBDLLHOOKSTRUCT, MSG, PostThreadMessageW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, ShowWindowAsync, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT,
+    WM_SYSKEYDOWN, WS_THICKFRAME, WindowFromPoint,
 };
 
 use crate::move_windows::{self, Look};
@@ -243,16 +243,20 @@ fn press(key: VIRTUAL_KEY) {
     unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
 }
 
+const BETWEEN: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
 /// Win or Alt let go of with nothing pressed between opens the Start menu or a menu of the
 /// app. A key that no program knows is something between.
 pub fn keep_menus_closed() {
-    press(VIRTUAL_KEY(0xE8));
+    press(BETWEEN);
 }
 
 // ---- the mouse ---------------------------------------------------------------------------
 
-/// Tells the thread that follows the mouse that a key went down.
+/// Tells the thread that follows the mouse that Ctrl, Alt, Shift or Win went down.
 static KEY_DOWN: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+/// How many other keys were pressed so far.
+static OTHERS: AtomicU32 = AtomicU32::new(0);
 /// The thread with the hook, 0 while there is none.
 static HOOK: AtomicU32 = AtomicU32::new(0);
 static STARTING: Mutex<()> = Mutex::new(());
@@ -265,10 +269,11 @@ pub fn watch() {
         let _ = KEY_DOWN.set(tell);
         let follow = move || {
             while told.recv().is_ok() {
+                let others = OTHERS.load(Ordering::Relaxed);
                 // Its state is known only after the hook.
                 std::thread::sleep(Duration::from_millis(10));
                 while told.try_recv().is_ok() {}
-                move_windows::follow(look_at_keys);
+                move_windows::follow(|| look_at_keys(others));
             }
         };
         let spawned = std::thread::Builder::new()
@@ -321,12 +326,20 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         && down
         && let Some(tell) = KEY_DOWN.get()
     {
-        let _ = tell.send(());
+        // SAFETY: what this hook is given with HC_ACTION.
+        let key = unsafe { *(lparam.0 as *const KBDLLHOOKSTRUCT) }.vkCode as u16;
+        // Shift, Ctrl and Alt, of either side or not told; then Win.
+        if matches!(key, 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C) {
+            let _ = tell.send(());
+        } else if key != BETWEEN.0 {
+            OTHERS.fetch_add(1, Ordering::Relaxed);
+        }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-fn look_at_keys() -> Look {
+/// `others`: how many other keys were pressed when this began.
+fn look_at_keys(others: u32) -> Look {
     // SAFETY: plain questions about the keys and the pointer.
     let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0 as i32) } < 0;
     let mut at = POINT::default();
@@ -340,9 +353,8 @@ fn look_at_keys() -> Look {
         },
         at: (at.x, at.y),
         // AltGr is Ctrl and Alt too, and types letters.
-        busy: [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_ESCAPE]
-            .into_iter()
-            .any(down)
+        busy: [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down)
+            || OTHERS.load(Ordering::Relaxed) != others
             || down(VK_CONTROL) && down(VK_RMENU),
     }
 }

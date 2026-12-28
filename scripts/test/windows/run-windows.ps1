@@ -1,4 +1,4 @@
-# Placing windows: by name, by hotkey (and again for the next size), with the mouse while two
+# Placing windows: by name, by hotkey (and again for the next size), with the mouse while
 # keys are held, on the squares, and all of it in the settings. Uses its own test window and
 # the first display (about a minute and a half).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-windows.ps1
@@ -70,14 +70,17 @@ function Save-Screen([string]$Path) {
     [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($all.X, $all.Y, 0, 0, $bmp.Size)
     $bmp.Save($Path)
 }
-# Hold the two keys over the window's middle, go through $Moves (in percent of the screen), and
-# let go. $Shot is a picture before that; $Stop presses Esc first.
+# Hold the keys over the window's middle, go through $Moves (in percent of the screen), and let
+# go. $Shot is a picture before that; $Stop presses Esc first.
+$held = @($ctrl, $alt)
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
 function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
     $r = [LamhixPlace]::Frame($handle)
     $x, $y = (($r.L + $r.Rt) / 2), (($r.T + $r.B) / 2)
     Pointer $x $y
-    Key $ctrl; Key $alt; Start-Sleep -Milliseconds 80
+    foreach ($key in $held) { Key $key }
+    Start-Sleep -Milliseconds 80
     foreach ($move in $Moves) {
         $toX, $toY = ($screen.X + $screen.Width * $move[0] / 100), ($screen.Y + $screen.Height * $move[1] / 100)
         foreach ($i in 1..8) { Pointer ($x + ($toX - $x) * $i / 8) ($y + ($toY - $y) * $i / 8) }
@@ -86,7 +89,7 @@ function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
     }
     if ($Shot) { Start-Sleep -Milliseconds 350; Save-Screen $Shot }
     if ($Stop) { Key $escape; Key $escape -Up }
-    Key $alt -Up; Key $ctrl -Up
+    foreach ($key in $held) { Key $key -Up }
     Start-Sleep -Milliseconds 300
 }
 
@@ -124,6 +127,15 @@ Result "the top maximizes" ([LamhixPlace]::IsZoomed($handle)) ""
 With-Mouse @(, @(50, 92)); Test-Place "the bottom again" $first
 With-Mouse @(, @(10, 50)) -Stop; Test-Place "Esc leaves it" $first
 With-Mouse @(); Test-Place "without moving" $first
+
+# Only one key, chosen while Lamhix runs.
+$both = Settings-Text
+[IO.File]::WriteAllText($script:TestSettings, $both.Replace('mouse_keys = "Ctrl+Alt"', 'mouse_keys = "Shift"'), (New-Object Text.UTF8Encoding $false))
+# Read again when Lamhix opens.
+Send-Lamhix $Exe "" ""; & $Exe hide; Focus-Form
+$held = @(0x10)
+With-Mouse @(, @(90, 50)); Test-Place "with one key" 50, 0, 50, 100
+With-Mouse @(, @(10, 50)) -Stop; Test-Place "another key meanwhile" 50, 0, 50, 100
 
 # On the squares: from the left half to the right one, a step less wide.
 By-Name "place window on grid"
@@ -163,7 +175,7 @@ $r = [LamhixPlace]::Frame($handle)
 Result "in two steps" ([math]::Abs(($r.L + $r.Rt) / 2 - $work.X - $work.Width / 2) -le 3 -and [math]::Abs($r.Rt - $r.L - ($work.Width - 4 * $gap) / 3) -le 3) "Ctrl+Alt+W, then S"
 }
 finally {
-    Key $alt -Up; Key $ctrl -Up
+    Key $alt -Up; Key $ctrl -Up; Key 0x10 -Up
     [System.Windows.Forms.Cursor]::Position = $before
     Stop-Process -Id $form.Id -Force -ErrorAction SilentlyContinue
     Get-TestLamhix | Stop-Process -Force

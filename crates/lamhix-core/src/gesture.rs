@@ -1,34 +1,31 @@
-//! Placing a window with the mouse while two keys are held: at the left of the screen for the
+//! Placing a window with the mouse while some keys are held: at the left of the screen for the
 //! left half, nearer the middle for two thirds, in a corner for a quarter, at the top for the
 //! whole screen, at the bottom to put it back. Pure geometry; the app watches the keys and the
 //! pointer.
 
 use crate::placement::{Placement, Rect, display_of, find};
 
-/// The pairs of keys to choose from: as in settings.toml, and as shown.
-pub const KEYS: &[(&str, &str)] = if cfg!(target_os = "macos") {
-    &[
-        ("", "Off"),
-        ("Ctrl+Option", "Ctrl + Option"),
-        ("Ctrl+Cmd", "Ctrl + Cmd"),
-        ("Option+Cmd", "Option + Cmd"),
-        ("Ctrl+Shift", "Ctrl + Shift"),
+/// The keys to choose from, one or more: as in settings.toml, and as shown.
+pub const KEYS: [(&str, &str); 4] = if cfg!(target_os = "macos") {
+    [
+        ("Ctrl", "Ctrl"),
+        ("Option", "Option"),
+        ("Shift", "Shift"),
+        ("Cmd", "Cmd"),
     ]
 } else if cfg!(windows) {
-    &[
-        ("", "Off"),
-        ("Ctrl+Alt", "Ctrl + Alt"),
-        ("Ctrl+Super", "Ctrl + Win"),
-        ("Alt+Super", "Alt + Win"),
-        ("Ctrl+Shift", "Ctrl + Shift"),
+    [
+        ("Ctrl", "Ctrl"),
+        ("Alt", "Alt"),
+        ("Shift", "Shift"),
+        ("Super", "Win"),
     ]
 } else {
-    &[
-        ("", "Off"),
-        ("Ctrl+Alt", "Ctrl + Alt"),
-        ("Ctrl+Super", "Ctrl + Super"),
-        ("Alt+Super", "Alt + Super"),
-        ("Ctrl+Shift", "Ctrl + Shift"),
+    [
+        ("Ctrl", "Ctrl"),
+        ("Alt", "Alt"),
+        ("Shift", "Shift"),
+        ("Super", "Super"),
     ]
 };
 
@@ -42,10 +39,9 @@ pub struct Held {
 }
 
 impl Held {
-    /// Two keys as in the settings; `None` where the setting is off or a mistake.
+    /// The keys as in the settings; `None` where the setting is off or a mistake.
     pub fn parse(text: &str) -> Option<Self> {
         let mut held = Self::default();
-        let mut count = 0;
         for key in text.split('+') {
             let key = match key.trim().to_lowercase().as_str() {
                 "ctrl" | "control" => &mut held.ctrl,
@@ -54,9 +50,16 @@ impl Held {
                 "super" | "win" | "cmd" | "command" => &mut held.command,
                 _ => return None,
             };
-            count += u32::from(!std::mem::replace(key, true));
+            *key = true;
         }
-        (count == 2).then_some(held)
+        Some(held)
+    }
+
+    /// Those that are down, as [`KEYS`] writes them.
+    pub fn names(self) -> Vec<&'static str> {
+        let down = [self.ctrl, self.alt, self.shift, self.command];
+        let names = KEYS.iter().zip(down).filter(|(_, down)| *down);
+        names.map(|((name, _), _)| *name).collect()
     }
 }
 
@@ -235,13 +238,15 @@ mod tests {
     }
 
     #[test]
-    fn two_keys_are_read_as_written() {
-        for (keys, _) in KEYS {
-            assert_eq!(Held::parse(keys).is_some(), !keys.is_empty(), "{keys}");
+    fn keys_are_read_as_written() {
+        for (key, _) in KEYS {
+            assert_eq!(Held::parse(key).unwrap().names(), [key]);
         }
+        let all = KEYS.map(|(key, _)| key);
+        assert_eq!(Held::parse(&all.join("+")).unwrap().names(), all);
         let both = Held::parse("Ctrl+Win").unwrap();
         assert!(both.ctrl && both.command && !both.alt && !both.shift);
-        for wrong in ["Ctrl", "Ctrl+Ctrl", "Ctrl+Alt+Shift", "Ctrl+K"] {
+        for wrong in ["", "Ctrl+", "K", "Ctrl+K"] {
             assert_eq!(Held::parse(wrong), None, "{wrong}");
         }
     }

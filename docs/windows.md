@@ -44,9 +44,10 @@ hotkey again, next size** turns that off.
 
 ## With the mouse
 
-Choose two keys under **Place windows with the mouse**. Hold them with the pointer over a
-window, which needn't be the one in front, and move the mouse to where the window should be. A
-shadow shows its place with the name of it, and the window goes there when you let go of the keys.
+Choose the keys under **Place windows with the mouse**, one or more: Ctrl, Alt, Shift and Super
+(on macOS Option and Cmd, on Windows Win). Hold them with the pointer over a window, which
+needn't be the one in front, and move the mouse to where the window should be. A shadow shows its
+place with the name of it, and the window goes there when you let go of the keys.
 
 | The mouse is | The window goes |
 |---|---|
@@ -58,7 +59,7 @@ shadow shows its place with the name of it, and the window goes there when you l
 | At the bottom | Back to where it was |
 
 Only where the mouse is counts, not where it came from, and each display has the same places.
-Esc or a click leaves the window alone.
+A click or any other key leaves the window alone, so with Ctrl chosen, Ctrl+C still only copies.
 
 ## Gaps
 

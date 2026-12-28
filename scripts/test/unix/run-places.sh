@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Placing windows on Linux and macOS: by name, by hotkey (and again for the next size), on
-# the squares, with the mouse while two keys are held, minimized, full screen, on another
+# the squares, with the mouse while keys are held, minimized, full screen, on another
 # desktop. It opens a text editor (Mousepad, on a Mac TextEdit) on a file of its own. About a
 # minute.
 #
@@ -93,8 +93,10 @@ else
     cat >"$mouse_script" <<'JS'
 ObjC.import("CoreGraphics");
 function run(argv) {
-    let [x, y, ...to] = argv.map(Number);
-    const keys = [[59, 0x40000], [58, 0x80000]];
+    const known = { ctrl: [59, 0x40000], alt: [58, 0x80000], shift: [56, 0x20000] };
+    const keys = argv[0].split(" ").map((name) => known[name]);
+    const left = argv[1] === "Left";
+    let [x, y, ...to] = argv.slice(2).map(Number);
     let flags = 0;
     const move = (x, y) => {
         const e = $.CGEventCreateMouseEvent($(), 5, { x, y }, 0);
@@ -108,11 +110,13 @@ function run(argv) {
     for (const [code, flag] of keys) { flags |= flag; key(code, true); }
     for (; to.length > 1; [x, y, ...to] = to)
         for (let i = 1; i <= 8; i++) move(x + (to[0] - x) * i / 8, y + (to[1] - y) * i / 8);
+    if (left) { key(123, true); key(123, false); }
     delay(0.6);
     for (const [code, flag] of keys.reverse()) { flags &= ~flag; key(code, false); }
 }
 JS
-    # Holds the keys over the window's middle and goes to each place in turn.
+    held="ctrl alt"; other=""
+    # Holds $held over the window's middle and goes to each place in turn, then presses $other.
     with_mouse() { # $1 = a picture before letting go, or "", then places in percent of the screen
         local x y w h before picture=$1 to=(); before=$(lines); shift
         read -r x y w h <<<"$(numbers)"
@@ -120,17 +124,18 @@ JS
         while [ $# -gt 1 ]; do to+=($((left + wide * $1 / 100)) $((top + high * $2 / 100))); shift 2; done
         if $mac; then
             [ -z "$picture" ] || { (sleep 0.9; screencapture -x "$picture") & }
-            osascript -l JavaScript "$mouse_script" "$x" "$y" "${to[@]}"
+            osascript -l JavaScript "$mouse_script" "$held" "$other" "$x" "$y" ${to[@]+"${to[@]}"}
         else
-            local i at
-            xdotool mousemove $x $y; sleep 0.1; xdotool keydown ctrl keydown alt; sleep 0.1
+            local i at key
+            xdotool mousemove $x $y; sleep 0.1; for key in $held; do xdotool keydown "$key"; done; sleep 0.1
             for ((at = 0; at < ${#to[@]}; at += 2)); do
                 for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $((x + (to[at] - x) * i / 8)) $((y + (to[at + 1] - y) * i / 8)); sleep 0.03; done
                 x=${to[at]}; y=${to[at + 1]}
             done
+            [ -z "$other" ] || xdotool key "$other"
             sleep 0.4
             [ -z "$picture" ] || maim "$picture"
-            xdotool keyup alt keyup ctrl
+            for key in $held; do xdotool keyup "$key"; done
         fi
         line=$(told "$before")
     }
@@ -145,6 +150,15 @@ JS
     line=$(grep "window moved" "$log" | tail -1)
     with_mouse "" 50 92; [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "the bottom puts it back" "$line" \
         || result FAIL "the bottom puts it back" "${line:-nothing in the log}"
+
+    # Only one key, chosen while Lamhix runs.
+    sed 's/^mouse_keys = .*/mouse_keys = "Shift"/' "$test_settings" >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
+    sleep 2; by_name "center third"; held=shift
+    with_mouse "" 10 50; check "with one key" "0 0 50 100"
+    before=$(grep -c "with the mouse" "$log"); was=$line
+    other=Left; with_mouse "" 90 50; other=""
+    [ "$(grep -c "with the mouse" "$log")" = "$before" ] && result OK "another key meanwhile" "it stays" \
+        || result FAIL "another key meanwhile" "$line"
 fi
 
 by_name "toggle full screen"; first=$line
