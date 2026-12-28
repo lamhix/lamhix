@@ -13,8 +13,10 @@ Nothing goes to an AI until you choose who answers, in **Settings › AI**.
 | **Gemini** | A key from [aistudio.google.com](https://aistudio.google.com/apikey), which has a free tier |
 | **Ollama** | [Ollama](https://ollama.com) on this computer with a model, such as `ollama pull gemma3`. Nothing leaves the computer |
 
-You can set up several and change who answers at any time. Each has its own model, also in
-the settings.
+You can set up several and change who answers at any time. Each has its own **Model** and
+**Effort**, also in the settings: a higher effort thinks longer and is better at hard
+questions, a lower one answers sooner. It shows for the models that can be told. A
+conversation says at the top which model answers.
 
 ## A question
 

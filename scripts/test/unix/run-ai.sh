@@ -129,7 +129,7 @@ esac
 EOF
     chmod +x "$bin/curl"
     answers_with claude-code
-    "$exe" search "lamhix settings"; sleep 1; press Return; sleep 1; press Tab Tab Tab Tab Tab; sleep 1; press Down Down; sleep 0.3; capture "$out/ai-install.png" "$log"
+    "$exe" search "lamhix settings"; sleep 1; press Return; sleep 1; press Tab Tab Tab Tab Tab; sleep 1; press Down; sleep 0.3; capture "$out/ai-install.png" "$log"
     press Return; sleep 1; capture "$out/ai-installing.png" "$log"; sleep 5; capture "$out/ai-installed.png" "$log"
     grep -q "Claude Code is installed" "$log" && result OK "install Claude Code" "from Settings, with its installer" \
         || result FAIL "install Claude Code" "$(grep "Claude Code" "$log" | tail -1)"
