@@ -23,6 +23,12 @@ pub struct Saved {
     /// The model that answered last, and how hard it thought, as shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The name the user gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Stays at the top, and is never let go for newer ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 pub fn load(path: &Path) -> Vec<Saved> {
@@ -57,9 +63,11 @@ pub fn save(path: &Path, chats: &[Saved]) -> anyhow::Result<()> {
     Ok(crate::replace_file(path, &serde_json::to_vec(chats)?)?)
 }
 
-/// What a conversation is called: the first line that was said.
+/// What a conversation is called until the user names it: the first line that was said.
 pub fn title<'a>(command: Option<&'a (AiCommand, String)>, turns: &'a [Turn]) -> &'a str {
-    if let Some((command, _)) = command {
+    if let Some((command, _)) = command
+        && !command.is_writing()
+    {
         return &command.title;
     }
     let said = turns.first().map_or("", |turn| turn.text.trim());
@@ -67,6 +75,21 @@ pub fn title<'a>(command: Option<&'a (AiCommand, String)>, turns: &'a [Turn]) ->
         Some(line) if !line.is_empty() => line,
         _ => "New chat",
     }
+}
+
+/// Whether every word of `query` is in one of `texts`.
+pub fn is_found<'a>(query: &str, texts: impl Iterator<Item = &'a str>) -> bool {
+    let fold = crate::lang::fold;
+    let query = fold(query);
+    let mut missing: Vec<&str> = query.split_whitespace().collect();
+    for text in texts {
+        if missing.is_empty() {
+            break;
+        }
+        let text = fold(text);
+        missing.retain(|word| !text.contains(word));
+    }
+    missing.is_empty()
 }
 
 #[cfg(test)]
@@ -83,6 +106,8 @@ mod tests {
             command: None,
             provider: Some("ollama".into()),
             model: None,
+            name: None,
+            pinned: false,
         };
         let many: Vec<Saved> = (0..MOST + 5).map(|n| chat(&format!("why {n}"))).collect();
         save(&path, &many).unwrap();
@@ -101,5 +126,15 @@ mod tests {
             "why is it blue"
         );
         assert_eq!(title(None, &[]), "New chat");
+        let writing = (super::super::commands::writing(), String::new());
+        let said = [Turn::mine("an apology for being late")];
+        assert_eq!(title(Some(&writing), &said), "an apology for being late");
+    }
+
+    #[test]
+    fn are_found_by_any_of_their_words() {
+        let texts = ["Why is the sky blue?", "Because air scatters blue light."];
+        let found = |query: &str| is_found(query, texts.into_iter());
+        assert!(found("SKY light") && found("") && !found("sky green"));
     }
 }

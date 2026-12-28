@@ -7,6 +7,8 @@ pub enum Style {
     Bold,
     Italic,
     Code,
+    /// Opens the page that [`Block::links`] has for it.
+    Link,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +29,8 @@ pub struct Block {
     pub text: String,
     /// Parts of `text`, in bytes, in order.
     pub styles: Vec<(Range<usize>, Style)>,
+    /// Parts of `text` that lead to a page of the web, and which.
+    pub links: Vec<(Range<usize>, String)>,
 }
 
 /// Take `text` apart. It may end anywhere: an answer is drawn while it comes.
@@ -49,6 +53,7 @@ pub fn parse(text: &str) -> Vec<Block> {
                 kind: Kind::Code,
                 text: code.join("\n"),
                 styles: Vec::new(),
+                links: Vec::new(),
             });
             open = false;
             continue;
@@ -70,11 +75,12 @@ pub fn parse(text: &str) -> Vec<Block> {
             kind,
             text: rest.to_string(),
             styles: Vec::new(),
+            links: Vec::new(),
         });
     }
     for block in &mut blocks {
         if block.kind != Kind::Code {
-            (block.text, block.styles) = inline(&block.text);
+            (block.text, block.styles, block.links) = inline(&block.text);
         }
     }
     blocks
@@ -120,9 +126,17 @@ fn kind(line: &str, depth: usize) -> (Kind, &str) {
 }
 
 /// The text without its marks, and what they were for.
-fn inline(text: &str) -> (String, Vec<(Range<usize>, Style)>) {
+#[allow(clippy::type_complexity)]
+fn inline(
+    text: &str,
+) -> (
+    String,
+    Vec<(Range<usize>, Style)>,
+    Vec<(Range<usize>, String)>,
+) {
     let mut out = String::with_capacity(text.len());
     let mut styles = Vec::new();
+    let mut links = Vec::new();
     let mut rest = text;
     while let Some(next) = rest.chars().next() {
         if next == '\\'
@@ -162,8 +176,15 @@ fn inline(text: &str) -> (String, Vec<(Range<usize>, Style)>) {
             && !label.contains(['[', '\n'])
             && !url.contains(char::is_whitespace)
         {
+            let start = out.len();
             out.push_str(label);
-            if label != url {
+            // Only pages: an answer can't open a file or a program.
+            if url.starts_with("https://") || url.starts_with("http://") {
+                if !label.is_empty() {
+                    styles.push((start..out.len(), Style::Link));
+                    links.push((start..out.len(), url.to_string()));
+                }
+            } else if label != url {
                 out.push_str(&format!(" ({url})"));
             }
             rest = after;
@@ -172,7 +193,7 @@ fn inline(text: &str) -> (String, Vec<(Range<usize>, Style)>) {
         out.push(next);
         rest = &rest[next.len_utf8()..];
     }
-    (out, styles)
+    (out, styles, links)
 }
 
 /// Whether `text` is read from right to left: its first letter decides.
@@ -214,11 +235,14 @@ mod tests {
 
     #[test]
     fn marks_become_styles() {
-        let text = "a **b c** `d*e*` *f* snake_case_name 2*3*4 [x](https://x.y) \\*g\\*";
-        let (out, styles) = inline(text);
+        let text =
+            "a **b c** `d*e*` *f* snake_case_name 2*3*4 [x](https://x.y) [z](file:z) \\*g\\*";
+        let (out, styles, links) = inline(text);
+        assert_eq!(out, "a b c d*e* f snake_case_name 2*3*4 x z (file:z) *g*");
+        assert_eq!(links.len(), 1);
         assert_eq!(
-            out,
-            "a b c d*e* f snake_case_name 2*3*4 x (https://x.y) *g*"
+            (&out[links[0].0.clone()], links[0].1.as_str()),
+            ("x", "https://x.y")
         );
         let styled: Vec<(&str, Style)> = styles
             .iter()
@@ -229,7 +253,8 @@ mod tests {
             [
                 ("b c", Style::Bold),
                 ("d*e*", Style::Code),
-                ("f", Style::Italic)
+                ("f", Style::Italic),
+                ("x", Style::Link)
             ]
         );
     }
