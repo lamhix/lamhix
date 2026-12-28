@@ -66,9 +66,11 @@ cargo test -p lamhix
 cargo test -p licenses
 cargo test -p sign-release
 cargo run -p licenses          # whether every library has a license that fits
+scripts/check-macos.sh         # the code for macOS, from Linux and without a Mac
 ```
 
-CI runs them on Linux, macOS and Windows, so code for one system only must be behind
+CI runs them on Linux and Windows for every pull request, with the code for macOS checked on
+Linux, and on a Mac for what is on `main`. Code for one system only must be behind
 `#[cfg(...)]`. The same checks with screenshots and key presses on top, in one command:
 [testing.md](testing.md).
 
@@ -86,7 +88,7 @@ Measured with `lamhix bench` on Windows 11 (release build):
 | Memory while waiting in the background | under 2 MB: 30 s after hiding, Lamhix hands its pages back to Windows, and the next open takes 10-20 ms |
 | Apps found (Start menu, Store, Steam, system tools) | about 200 in 350 ms, then cached |
 
-CI runs the same bench on every system on each push and shows it in the run's summary
+CI runs the same bench on every system for what is on `main` and shows it in the run's summary
 (macOS: 2.4 ms to open again).
 
 ## Trying a build on a Mac

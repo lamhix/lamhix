@@ -4,7 +4,7 @@ name: Again
 # ran. Those jobs are started again, five times at most. What really failed is left alone.
 on:
   workflow_run:
-    workflows: [CI, Packages, Release]
+    workflows: [CI, macOS, Packages, Release]
     types: [completed]
 
 permissions: {}
