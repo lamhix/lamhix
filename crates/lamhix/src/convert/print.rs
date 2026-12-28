@@ -1,15 +1,23 @@
 //! Documents as PDF. LibreOffice does it where there is one, as it knows all that Word can
 //! do. Everywhere else a browser prints the page that `lamhix_core::convert::page` makes of
-//! the document, and there is one on every computer with Windows.
+//! the document, and there is one on every computer with Windows. macOS prints that page
+//! itself, but not what is at the top and bottom of each sheet: with that a browser is first.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::work::{Stop, quietly};
 
 /// None takes longer; one that does waits for something that never comes.
 const LONGEST: Duration = Duration::from_secs(120);
+/// A browser on macOS, where there is another way. One that a company looks after may open
+/// and never print.
+const LONGEST_BESIDE: Duration = Duration::from_secs(20);
+
+/// A browser printed nothing here, and isn't asked again until Lamhix starts anew.
+static NO_BROWSER: AtomicBool = AtomicBool::new(false);
 
 /// Where programs are that PATH doesn't say: an app that was started at login may have a
 /// short one.
@@ -101,11 +109,12 @@ pub fn to_pdf(
 ) -> Result<(), String> {
     let is_there = |file: &Path| file.metadata().is_ok_and(|about| about.len() > 0);
     // Without what they complain about: that is only for the log.
-    let run = |command: Command, made: &Path| {
+    let run = |command: Command, made: &Path, longest: Duration| {
+        let program = command.get_program().to_owned();
         // A browser may stay open with the page printed, so what counts is the file.
-        match stop.run_for(command, LONGEST, || is_whole(made)) {
+        match stop.run_for(command, longest, || is_whole(made)) {
             Err(complaints) if !is_whole(made) => {
-                log::warn!("not printed: {}", complaints.trim());
+                log::warn!("not printed by {program:?}: {}", complaints.trim());
                 false
             }
             _ => !stop.is_stopped(),
@@ -130,17 +139,43 @@ pub fn to_pdf(
         let made = folder
             .join(source.file_name().unwrap_or_default())
             .with_extension("pdf");
-        if run(command, &made) && is_there(&made) && std::fs::copy(&made, copy).is_ok() {
+        if run(command, &made, LONGEST) && is_there(&made) && std::fs::copy(&made, copy).is_ok() {
             log::info!("printed by LibreOffice");
             return Ok(());
         }
     }
-    let browsers = browsers();
-    if browsers.is_empty() && !stop.is_stopped() {
+    let mac = cfg!(target_os = "macos");
+    let mut browsers = browsers();
+    if NO_BROWSER.load(Ordering::Relaxed) {
+        browsers.clear();
+    }
+    if browsers.is_empty() && !mac && !stop.is_stopped() {
         return Err("This takes LibreOffice, or a browser like Chrome or Chromium.".into());
     }
     let page = folder.join("page.html");
     as_page(&page)?;
+    let by_macos = || {
+        let made = folder.join("sheets.pdf");
+        let mut command = quietly(Path::new("/usr/bin/osascript"));
+        command
+            .args(["-l", "JavaScript", "-e", include_str!("print.js")])
+            .args([&page, &made]);
+        let done = run(command, &made, LONGEST) && std::fs::copy(&made, copy).is_ok();
+        if done {
+            log::info!("printed by macOS");
+        }
+        done
+    };
+    // Nothing at the top and bottom of the sheets, and all of them the same.
+    let simple = mac
+        && std::fs::read_to_string(&page).is_ok_and(|page| {
+            !["@top-", "@bottom-", "@page s1"]
+                .iter()
+                .any(|part| page.contains(part))
+        });
+    if simple && by_macos() {
+        return Ok(());
+    }
     for browser in browsers {
         if stop.is_stopped() {
             break;
@@ -174,12 +209,20 @@ pub fn to_pdf(
             .arg(told("--user-data-dir=", &folder.join("browser")))
             .arg(told("--print-to-pdf=", &made))
             .arg(url(&their_page));
-        let done = run(command, &made) && is_there(&made) && std::fs::copy(&made, copy).is_ok();
+        let longest = if mac { LONGEST_BESIDE } else { LONGEST };
+        let done =
+            run(command, &made, longest) && is_there(&made) && std::fs::copy(&made, copy).is_ok();
         if let Some(theirs) = &theirs {
             let _ = std::fs::remove_dir_all(theirs);
         }
         if done {
             log::info!("printed by a browser");
+            return Ok(());
+        }
+    }
+    if mac && !simple && !stop.is_stopped() {
+        NO_BROWSER.store(true, Ordering::Relaxed);
+        if by_macos() {
             return Ok(());
         }
     }

@@ -42,7 +42,8 @@ Lamhix again to see how far it is, or to stop it.
 ## Word to PDF
 
 [LibreOffice](https://www.libreoffice.org) makes the PDF if it is on your computer. If not, a
-browser that you have does: Chrome, Chromium, Edge, Brave or Vivaldi. It works in the background
+browser that you have does: Chrome, Chromium, Edge, Brave or Vivaldi. macOS needs neither; there
+a browser is for documents with something at the top or bottom of each page. It works in the background
 with nothing of yours, and the document stays on your computer. Letters, lists, tables, pictures
 and what is at the top and bottom of the pages look as they do in Word. Lines may end elsewhere
 where a font is missing, and charts take LibreOffice.

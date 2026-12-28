@@ -94,7 +94,7 @@ check people.csv "to json" people.json "^\["
 check talk.srt "to vtt" talk.vtt "^WEBVTT"
 check letter.docx "to text" letter.txt "^Dear Sara,"
 check photo.pdf "to png" "photo 2.png" PNG
-# It takes LibreOffice or a browser, and says so where there is none.
+# On Linux it takes LibreOffice or a browser, and says so where there is none.
 convert "$files/letter.docx" to pdf
 if [ $code = 0 ] && head -c 4 "$files/letter.pdf" | grep -aq "%PDF"; then
     result OK "letter.docx to pdf" "$told"
