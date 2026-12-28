@@ -460,6 +460,22 @@ pub const COMMANDS: &[Spec] = &[
         confirm: false,
     },
     Spec {
+        id: crate::tasks::LIST,
+        title: "Scheduled Tasks",
+        subtitle: "What Lamhix does by itself at a time. Or type every day at 9:00 and what to do",
+        keywords: &[
+            "tasks",
+            "schedule",
+            "automate",
+            "cron",
+            "reminders",
+            "every day",
+        ],
+        glyph: "◷",
+        target: Target::Mode(crate::tasks::PREFIX),
+        confirm: false,
+    },
+    Spec {
         id: "mode:projects",
         title: "Recent Projects",
         subtitle: "Folders opened in VS Code or Zed. Or type p and a space",

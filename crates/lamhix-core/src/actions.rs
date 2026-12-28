@@ -24,6 +24,10 @@ pub fn for_item(
     state: &AppState,
 ) -> Vec<(String, Action)> {
     let mut actions = vec![(title_case(item.action.verb()), item.action.clone())];
+    // Its own come from the app, which has the task.
+    if matches!(item.action, Action::Task(..)) {
+        return actions;
+    }
     match &item.action {
         Action::Launch(app) => {
             if state.admin {
@@ -107,6 +111,10 @@ pub fn for_item(
             "Delete from history".into(),
             Action::DeleteClip(item.id.clone()),
         ));
+    }
+    if crate::tasks::allowed(item) {
+        let query = format!("tomorrow at 9:00 {}", item.title);
+        actions.push(("Schedule…".into(), Action::SetQuery(query)));
     }
     // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
@@ -193,6 +201,7 @@ mod tests {
                 "Open",
                 "Show in folder",
                 "Copy name",
+                "Schedule…",
                 "Pin to top",
                 "Set hotkey…",
                 "Set short name…"
@@ -201,7 +210,7 @@ mod tests {
         frecency.toggle_pin(&steam.id);
         frecency.record(&steam.id, 1);
         assert_eq!(
-            labels(&steam, &frecency)[3..5],
+            labels(&steam, &frecency)[4..6],
             ["Unpin".to_string(), "Reset ranking".to_string()]
         );
 
@@ -212,6 +221,7 @@ mod tests {
                 "Open",
                 "Show in folder",
                 "Copy path",
+                "Schedule…",
                 "Pin to top",
                 "Set hotkey…",
                 "Set short name…"
@@ -278,7 +288,7 @@ mod tests {
             .map(|(label, _)| label)
             .collect();
         assert_eq!(
-            labels[4..],
+            labels[5..],
             [
                 "Change hotkey (Ctrl+Alt+S)…",
                 "Add a second key (Ctrl+Alt+S then…)",

@@ -78,6 +78,7 @@ messages = ["رسائل", "الرسائل"]
 "mode:windows" = ["نوافذ", "النوافذ", "شبابيك"]
 "mode:workspaces" = ["جلسات", "جلسات الشغل", "جلسة عمل", "حفظ جلسة", "احفظ النوافذ"]
 "cmd:undo" = ["تراجع", "رجع", "استرجاع"]
+"mode:tasks" = ["المهام المجدولة", "مهام مجدولة", "جدولة"]
 "mode:projects" = ["مشاريع", "المشاريع"]
 "mode:kill" = ["إنهاء مهمة", "إنهاء البرنامج", "إغلاق إجباري"]
 "mode:port" = ["بورت", "منفذ"]
@@ -243,6 +244,24 @@ password = ["كلمة", "باسورد"]
 # so "ؤاقخةث" (typed with the Arabic layout still on) finds Chrome, and selected text typed
 # in the wrong layout can be fixed. This is the Windows one, which macOS calls "Arabic – PC"
 # (its plain "Arabic" has some letters elsewhere). A capital letter or shifted symbol means Shift is held.
+every = ["كل"]
+daily = ["يوميا"]
+at = ["الساعة", "ساعة", "على الساعة", "في"]
+after = ["بعد", "خلال"]
+today = ["اليوم"]
+tomorrow = ["بكرا", "بكرة", "غدا"]
+day = ["يوم"]
+weekday = ["يوم عمل"]
+and = ["و"]
+remind = ["ذكرني", "فكرني"]
+monday = ["الاثنين", "اثنين", "يوم الاثنين"]
+tuesday = ["الثلاثاء", "ثلاثاء", "يوم الثلاثاء"]
+wednesday = ["الأربعاء", "أربعاء", "يوم الأربعاء"]
+thursday = ["الخميس", "خميس", "يوم الخميس"]
+friday = ["الجمعة", "جمعة", "يوم الجمعة"]
+saturday = ["السبت", "سبت", "يوم السبت"]
+sunday = ["الأحد", "أحد", "يوم الأحد"]
+
 [keyboard]
 "لا" = "b"
 "لأ" = "G"

@@ -39,6 +39,7 @@ pub mod spotlight;
 pub mod store;
 pub mod sync;
 pub mod system_settings;
+pub mod tasks;
 pub mod text_tools;
 pub mod timers;
 pub mod tools;

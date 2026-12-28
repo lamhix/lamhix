@@ -47,6 +47,8 @@ pub struct Sources<'a> {
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
+    /// What Lamhix does by itself at a time.
+    pub tasks: &'a [crate::tasks::Task],
     /// What can be taken back, newest first.
     pub changes: &'a [crate::undo::Change],
     /// The file index, once built.
@@ -91,6 +93,7 @@ impl<'a> Sources<'a> {
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
+            tasks: &[],
             changes: &[],
             files: &[],
             bookmarks: &[],
@@ -126,6 +129,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::undo::PREFIX,
+        crate::tasks::PREFIX,
         crate::store::PREFIX,
         crate::ai::PREFIX,
     ]
@@ -206,6 +210,9 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     if let Some(items) = crate::undo::search(searcher, query, sources.changes, sources.now) {
         return items;
     }
+    if let Some(items) = crate::tasks::search(searcher, query, sources.tasks, sources.now) {
+        return items;
+    }
     if let Some(items) = crate::store::search(query, sources.plugins) {
         return items;
     }
@@ -215,6 +222,14 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     let latest_clip = sources.latest_text();
     if let Some(items) = crate::snippets::browse(searcher, query, sources.snippets, latest_clip) {
         return items;
+    }
+
+    // A time and what to do then: nothing else is written like this.
+    let scheduled = crate::tasks::asked(query, sources.now, sources.ai.is_some(), |what| {
+        build_rows(searcher, what, sources)
+    });
+    if !scheduled.is_empty() {
+        return scheduled;
     }
 
     let convert = crate::convert::asked(query);
