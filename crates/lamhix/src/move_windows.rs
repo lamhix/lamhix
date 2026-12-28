@@ -94,7 +94,11 @@ fn parts(displays: &[Display]) -> (Vec<Rect>, Vec<Rect>) {
 /// What to do with a window, or why not. Remembers where it was.
 pub fn decide(order: &Order, now: &Now, displays: &[Display]) -> anyhow::Result<Step> {
     let (whole, work) = parts(displays);
-    with_memory(|memory| memory.decide(order, now, &whole, &work)).map_err(anyhow::Error::msg)
+    let step = with_memory(|memory| memory.decide(order, now, &whole, &work));
+    if matches!(step, Ok(Step::Put { .. })) && order.back.is_none() {
+        crate::undo::moved(now.window, now.frame, now.maximized, order.placement);
+    }
+    step.map_err(anyhow::Error::msg)
 }
 
 /// Where a window goes that came out as `is` and should have come to `to`.

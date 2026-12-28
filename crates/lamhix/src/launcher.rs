@@ -52,6 +52,7 @@ actions!(
     launcher,
     [
         SelectNext,
+        UndoHere,
         SelectPrev,
         NextList,
         PrevList,
@@ -104,6 +105,11 @@ const ACTIONS_KEY: &str = "Ctrl K";
 #[cfg(not(target_os = "macos"))]
 const SCREEN_KEY: &str = "Ctrl S";
 
+#[cfg(target_os = "macos")]
+const UNDO_KEYS: &str = "⌘Z";
+#[cfg(not(target_os = "macos"))]
+const UNDO_KEYS: &str = "Ctrl Z";
+
 const PLACEHOLDER: &str = "Search apps, files, commands…";
 
 /// Rows of the clipboard history have ids that start with this.
@@ -129,6 +135,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("o"), ChooseFiles, Some(CONTEXT)),
         KeyBinding::new(primary!("k"), ToggleActions, Some(CONTEXT)),
         KeyBinding::new(primary!(","), OpenSettings, Some(CONTEXT)),
+        KeyBinding::new(crate::text_input::UNDO_KEY, UndoHere, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
         // After Ctrl+N for the next row, which it takes the place of.
         KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
@@ -297,6 +304,7 @@ fn sources<'a>(
         snippets: &settings.snippets,
         rates: crate::rates::get(cx),
         timers: crate::timers::running(cx),
+        changes: crate::undo::list(cx),
         files: crate::file_index::get(cx),
         bookmarks: crate::bookmarks::get(cx),
         projects: crate::projects::get(cx),
@@ -635,6 +643,8 @@ pub struct Launcher {
     was_active: bool,
     /// Bumped on every show; keys the open animation so it replays.
     shown: u64,
+    /// When that was, in seconds since the Unix epoch.
+    shown_at: u64,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
     /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
@@ -783,6 +793,7 @@ impl Launcher {
             visible: show,
             was_active: false,
             shown: 0,
+            shown_at: 0,
             last_open: None,
             measured: None,
             trim: None,
@@ -888,6 +899,7 @@ impl Launcher {
         self.visible = true;
         self.was_active = false;
         self.shown += 1;
+        self.shown_at = now_secs();
         // On the screen you are working on: the one under the pointer.
         (self.home, self.display) = home_on(native::display_under_pointer(), cx);
         self.rise(window, cx);
@@ -1009,6 +1021,7 @@ impl Launcher {
             return;
         }
         self.plugin = None;
+        crate::undo::gather(cx);
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {

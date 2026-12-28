@@ -35,6 +35,7 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
         .background_executor()
         .spawn(async { native::keyboards_installed() })
         .await;
+    let typed = copied.clone();
     let result = match copied {
         None => Err("Select the text you typed in the wrong language first."),
         Some(text) => lamhix_core::layouts::fix(&text, &installed)
@@ -42,6 +43,8 @@ async fn fix_selection(cx: &mut AsyncApp) -> Result<(), &'static str> {
     };
     if let Ok(fixed) = &result {
         log::info!("fix layout: {} characters", fixed.chars().count());
+        let (typed, text) = (typed.unwrap_or_default(), fixed.clone());
+        cx.update(|cx| crate::undo::replaced(typed, text, cx));
         if !selection::paste(fixed.clone(), cx).await {
             return Ok(());
         }

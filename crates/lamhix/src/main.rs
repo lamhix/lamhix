@@ -76,6 +76,7 @@ mod text_input;
 mod theme;
 mod timers;
 mod tray;
+mod undo;
 mod updater;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod wayland_clipboard;

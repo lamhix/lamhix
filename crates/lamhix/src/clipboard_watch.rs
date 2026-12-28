@@ -67,6 +67,16 @@ pub fn init(enabled: bool, cx: &mut App) {
         shared: None,
     });
     set_enabled(enabled, cx);
+    if !enabled {
+        // Images that were deleted while it was off, too.
+        cx.background_spawn(async {
+            if let Some(dir) = images_dir() {
+                let mut history = History::load(History::default_path());
+                history.snapshot().delete_strays(&dir);
+            }
+        })
+        .detach();
+    }
     // Runs even while history is off (then it only checks the flag), so turning it on in
     // settings takes effect at once.
     cx.spawn(async move |cx| {
@@ -318,10 +328,19 @@ pub fn clips(cx: &App) -> &[Clip] {
 }
 
 pub fn remove(id: &str, cx: &mut App) {
-    if cx.has_global::<ClipboardHistory>() && cx.global_mut::<ClipboardHistory>().history.remove(id)
-    {
-        save(cx);
+    if !cx.has_global::<ClipboardHistory>() {
+        return;
     }
+    let removed = cx.global_mut::<ClipboardHistory>().history.remove(id);
+    if let Some(clip) = removed {
+        save(cx);
+        crate::undo::deleted(vec![clip], cx);
+    }
+}
+
+/// Put back what was removed.
+pub fn put_back(clip: Clip, cx: &mut App) {
+    change_file(cx, |history| history.put_back(clip));
 }
 
 pub fn set_pinned(id: &str, pinned: bool, cx: &mut App) {
@@ -340,14 +359,23 @@ pub fn clear(cx: &mut App) {
     if !cx.has_global::<ClipboardHistory>() {
         return;
     }
-    crate::devices::clear(cx);
+    let mut cleared = crate::devices::clear(cx);
+    change_file(cx, |history| cleared.extend(history.clear()));
+    log::info!("clipboard history cleared");
+    crate::undo::deleted(cleared, cx);
+}
+
+/// Change the history and save it, also while it is off.
+fn change_file(cx: &mut App, change: impl FnOnce(&mut History)) {
+    if !cx.has_global::<ClipboardHistory>() {
+        return;
+    }
     let state = cx.global_mut::<ClipboardHistory>();
     if !state.enabled {
         // Turned off it isn't loaded, but its file is still there.
         state.history = History::load(History::default_path());
     }
-    state.history.clear();
-    log::info!("clipboard history cleared");
+    change(&mut state.history);
     save(cx);
     let state = cx.global_mut::<ClipboardHistory>();
     if !state.enabled {

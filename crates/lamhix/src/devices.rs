@@ -498,7 +498,34 @@ fn change(id: &str, cx: &mut App, change: impl FnOnce(&mut History) -> bool) {
 }
 
 pub fn remove_clip(id: &str, cx: &mut App) {
-    change(id, cx, |history| history.remove(id));
+    let mut removed = None;
+    change(id, cx, |history| {
+        removed = history.remove(id);
+        removed.is_some()
+    });
+    crate::undo::deleted(removed.into_iter().collect(), cx);
+}
+
+/// Put back what was removed, unless that computer isn't paired any more.
+pub fn put_back(clip: Clip, cx: &mut App) {
+    if !cx.has_global::<Devices>() {
+        return;
+    }
+    let lists = &mut cx.global_mut::<Devices>().lists;
+    let list = lists.iter_mut().find(|(_, history)| history.is_of(&clip));
+    if let Some((device, history)) = list {
+        let device = device.id.clone();
+        history.put_back(clip);
+        save(&device, cx);
+    }
+}
+
+/// What was copied on all of them.
+pub fn all_clips(cx: &App) -> impl Iterator<Item = &Clip> {
+    let devices = cx.try_global::<Devices>().into_iter();
+    devices
+        .flat_map(|devices| &devices.lists)
+        .flat_map(|(_, history)| history.clips())
 }
 
 pub fn set_pinned(id: &str, pinned: bool, cx: &mut App) {
@@ -506,18 +533,19 @@ pub fn set_pinned(id: &str, pinned: bool, cx: &mut App) {
 }
 
 /// Forget what was copied on other computers, except what is pinned.
-pub fn clear(cx: &mut App) {
+pub fn clear(cx: &mut App) -> Vec<Clip> {
     if !cx.has_global::<Devices>() {
-        return;
+        return Vec::new();
     }
-    let mut cleared = Vec::new();
+    let (mut cleared, mut clips) = (Vec::new(), Vec::new());
     for (device, history) in &mut cx.global_mut::<Devices>().lists {
-        history.clear();
+        clips.extend(history.clear());
         cleared.push(device.id.clone());
     }
     for device in cleared {
         save(&device, cx);
     }
+    clips
 }
 
 /// Paste what was copied last on another computer.

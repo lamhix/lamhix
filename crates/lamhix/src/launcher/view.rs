@@ -11,7 +11,7 @@ use lamhix_core::clipboard;
 use super::clips::CLIP_LIST_WIDTH;
 use super::{
     ACTIONS_KEY, CONTEXT, ChatScreen, Launcher, OPEN_ANIMATION, OpenSettings, Quick1, Quick2,
-    Quick3, Quick4, Quick5, Quick6, Quick7, Quick8, Quick9, SCREEN_KEY,
+    Quick3, Quick4, Quick5, Quick6, Quick7, Quick8, Quick9, SCREEN_KEY, UNDO_KEYS,
 };
 use crate::theme;
 use crate::welcome_view::{self, Page};
@@ -252,6 +252,16 @@ impl Render for Launcher {
                             .child(div().text_color(rgb(theme::get().text)).child(label))
                             .child(keycap("enter"))
                     }))
+                    .when(crate::undo::is_here(self.shown_at, cx), |footer| {
+                        footer.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child("Undo")
+                                .child(keycap(UNDO_KEYS)),
+                        )
+                    })
                     .when(self.has_actions(cx), |footer| {
                         let line = div().w(px(1.)).h(px(14.)).bg(rgba(theme::get().border));
                         footer.child(line).child(
@@ -279,6 +289,7 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
             .on_action(cx.listener(Self::choose_files))
+            .on_action(cx.listener(Self::undo_here))
             .on_action(cx.listener(Self::toggle_actions))
             .on_action(cx.listener(Self::new_chat))
             .on_action(cx.listener(Self::find_chat))
@@ -444,6 +455,7 @@ pub(super) fn mode_label(query: &str) -> Option<&'static str> {
         (projects::PREFIX, "Projects"),
         (processes::KILL_PREFIX, "Processes"),
         (processes::PORT_PREFIX, "Ports"),
+        (lamhix_core::undo::PREFIX, "Undo"),
     ]
     .into_iter()
     .find(|(prefix, _)| query.starts_with(prefix))

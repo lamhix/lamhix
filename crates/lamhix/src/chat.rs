@@ -9,6 +9,7 @@ use lamhix_core::ai::chats::{self, Saved};
 use lamhix_core::ai::commands::{self, AiCommand};
 use lamhix_core::ai::markdown::{self, Block};
 use lamhix_core::ai::{self, Choice, Event, Provider, Turn};
+use lamhix_core::undo::Kind;
 
 use crate::ai::attach;
 
@@ -175,13 +176,30 @@ pub fn new(cx: &mut App) -> Entity<Chat> {
 }
 
 pub fn delete(chat: &Entity<Chat>, cx: &mut App) {
-    cx.default_global::<Chats>().all.retain(|one| one != chat);
-    let turns = chat.update(cx, |chat, _| {
+    let all = &mut cx.default_global::<Chats>().all;
+    let place = all.iter().position(|one| one == chat);
+    all.retain(|one| one != chat);
+    let saved = chat.update(cx, |chat, _| {
         chat.asking = None;
-        chat.turns.clone()
+        chat.to_keep()
     });
-    cx.background_spawn(async move { attach::forget(&turns) })
-        .detach();
+    save(cx);
+    // Nothing was said in the others.
+    if let Some(place) = place {
+        let title = format!(
+            "Deleted the chat “{}”",
+            lamhix_core::undo::short(chat.read(cx).title())
+        );
+        crate::undo::add(title, Kind::Chat(Box::new(saved), place), cx);
+    }
+}
+
+/// Bring a deleted one back to its place.
+pub fn put_back(saved: Saved, place: usize, cx: &mut App) {
+    let chat = cx.new(|_| Chat::kept(saved));
+    let all = &mut cx.default_global::<Chats>().all;
+    all.insert(place.min(all.len()), chat);
+    sort(cx);
     save(cx);
 }
 
@@ -305,6 +323,11 @@ impl Chat {
     pub fn answer(&self) -> Option<&str> {
         let last = self.turns.last().filter(|turn| !turn.mine)?;
         matches!(self.state, State::Done | State::Cut).then_some(last.text.as_str())
+    }
+
+    /// The text it is about, for a command.
+    pub fn selected(&self) -> Option<String> {
+        self.command.as_ref().map(|(_, text)| text.clone())
     }
 
     /// What goes in the place of the selected text, for a command that does that.

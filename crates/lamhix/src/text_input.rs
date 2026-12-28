@@ -48,6 +48,13 @@ macro_rules! primary {
 }
 pub(crate) use primary;
 
+/// Takes back what was last changed in Lamhix, wherever its keys go.
+pub const UNDO_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-z"
+} else {
+    "ctrl-z"
+};
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(CONTEXT)),

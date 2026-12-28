@@ -170,7 +170,7 @@ fn apply(
             home: dirs::home_dir(),
             apps,
         };
-        config::change(cx, |doc| sync::put(doc, &turn.settings, &computer))?;
+        config::change_quietly(cx, |doc| sync::put(doc, &turn.settings, &computer))?;
     }
     if let Some(pinned) = &turn.pinned {
         catalog::get(cx).update(cx, |catalog, _| {

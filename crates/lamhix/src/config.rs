@@ -114,14 +114,36 @@ pub fn change(
     cx: &mut App,
     change: impl FnOnce(&mut lamhix_core::preferences::Document),
 ) -> anyhow::Result<()> {
+    let (before, after) = write(cx, change)?;
+    crate::undo::settings_changed(&before, &after, cx);
+    Ok(())
+}
+
+/// The same for what the user didn't change here, or takes back: it can't be undone.
+pub fn change_quietly(
+    cx: &mut App,
+    change: impl FnOnce(&mut lamhix_core::preferences::Document),
+) -> anyhow::Result<()> {
+    write(cx, change).map(drop)
+}
+
+/// The settings before and after.
+fn write(
+    cx: &mut App,
+    change: impl FnOnce(&mut lamhix_core::preferences::Document),
+) -> anyhow::Result<(
+    lamhix_core::preferences::Document,
+    lamhix_core::preferences::Document,
+)> {
     use lamhix_core::preferences as prefs;
     let path = path(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     let mut doc =
         prefs::load(&path).map_err(|err| anyhow::anyhow!("settings.toml has a mistake: {err}"))?;
+    let before = doc.clone();
     change(&mut doc);
     prefs::save(&path, &doc)?;
     reload(cx);
-    Ok(())
+    Ok((before, doc))
 }
 
 /// Create the file if needed and open it in the user's editor.

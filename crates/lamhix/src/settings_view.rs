@@ -27,7 +27,16 @@ use crate::theme;
 
 actions!(
     settings,
-    [Up, Down, Activate, Back, NextSection, PrevSection, Remove]
+    [
+        Up,
+        Down,
+        Activate,
+        Back,
+        NextSection,
+        PrevSection,
+        Remove,
+        UndoHere
+    ]
 );
 
 const CONTEXT: &str = "Settings";
@@ -45,6 +54,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PrevSection, Some(CONTEXT)),
         KeyBinding::new("delete", Remove, Some(CONTEXT)),
         KeyBinding::new("backspace", Remove, Some(CONTEXT)),
+        KeyBinding::new(crate::text_input::UNDO_KEY, UndoHere, Some(CONTEXT)),
     ]);
 }
 
@@ -170,6 +180,8 @@ pub struct SettingsView {
     focus: FocusHandle,
     section: Section,
     selected: usize,
+    /// When, in seconds since the Unix epoch.
+    opened: u64,
     path: Option<PathBuf>,
     /// The file, or why it can't be changed here.
     doc: Result<Document, String>,
@@ -283,6 +295,7 @@ impl SettingsView {
             signing_in: None,
             ai_models: Vec::new(),
             scale: window.scale_factor(),
+            opened: lamhix_core::now_secs(),
             _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
@@ -676,11 +689,14 @@ impl SettingsView {
         let (Ok(doc), Some(path)) = (&mut self.doc, &self.path) else {
             return;
         };
+        let before = doc.clone();
         change(doc);
         match prefs::save(path, doc) {
             Ok(()) => {
+                let after = doc.clone();
                 self.notice = None;
                 crate::config::reload(cx);
+                crate::undo::settings_changed(&before, &after, cx);
             }
             Err(err) => {
                 log::error!("could not save settings: {err:#}");
@@ -688,6 +704,17 @@ impl SettingsView {
             }
         }
         cx.notify();
+    }
+
+    /// Take back what was last changed since the settings are open.
+    fn undo_here(&mut self, _: &UndoHere, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(undone) = crate::undo::run_here(self.opened, cx) {
+            self.read_again();
+            self.notice = Some(format!("Undone: {undone}").into());
+            self.armed = None;
+            self.selected = self.selected.min(self.rows(cx).len().saturating_sub(1));
+            cx.notify();
+        }
     }
 
     fn select(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -972,7 +999,7 @@ impl SettingsView {
             Row::NotFrom(apps) => self.open_line(LineFor::NotFrom, &apps, window, cx),
             Row::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
-                self.notice = Some("Clipboard history cleared.".into());
+                self.notice = Some("Clipboard history cleared. Undo brings it back.".into());
                 cx.notify();
             }
             Row::RemoveFfmpeg => {
@@ -2935,6 +2962,7 @@ impl Render for SettingsView {
             .on_action(cx.listener(Self::next_section))
             .on_action(cx.listener(Self::prev_section))
             .on_action(cx.listener(Self::remove))
+            .on_action(cx.listener(Self::undo_here))
             .size_full()
             .flex()
             .flex_col()

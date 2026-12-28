@@ -8,9 +8,10 @@ use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::preferences as prefs;
+use lamhix_core::undo::Kind;
 use lamhix_core::{Action, Glyph, Item, plugins};
 
-use super::{Launcher, find_item, hide, is_visible, search, typed, with_launcher};
+use super::{Launcher, UndoHere, find_item, hide, is_visible, search, typed, with_launcher};
 use crate::app_control::{Then, failed};
 use crate::catalog::{self, Catalog};
 use crate::native;
@@ -64,6 +65,50 @@ impl Launcher {
         self.perform(item, action, window, cx);
     }
 
+    /// Take back a change from the list of them, or the last one.
+    fn undo(&mut self, id: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        crate::undo::gather(cx);
+        if crate::undo::list(cx).is_empty() {
+            self.hide(window, cx);
+            let hint = "What you delete, replace, move or set can be taken back for a day.";
+            native::notify(lamhix_core::undo::NOTHING.into(), hint.into());
+            return;
+        }
+        let elsewhere = crate::undo::is_elsewhere(id, cx);
+        if id.is_none() || elsewhere {
+            self.hide(window, cx);
+        }
+        let undone = crate::undo::run(id, cx);
+        if id.is_some() {
+            let selected = self.selected;
+            self.refresh(cx);
+            self.selected = selected.min(self.items.len().saturating_sub(1));
+        } else if let Some(undone) = undone.filter(|_| !elsewhere) {
+            // Nothing on the screen shows it.
+            native::notify("Undone".into(), undone);
+        }
+    }
+
+    /// Ctrl+Z / Cmd+Z: take back what was last changed since the launcher is open.
+    pub(super) fn undo_here(&mut self, _: &UndoHere, _window: &mut Window, cx: &mut Context<Self>) {
+        let place = match crate::undo::last_here(self.shown_at, cx).map(|change| &change.kind) {
+            Some(Kind::Chat(_, place)) => Some(*place),
+            _ => None,
+        };
+        if crate::undo::run_here(self.shown_at, cx).is_none() {
+            return;
+        }
+        let all = crate::chat::all(cx);
+        match place
+            .and_then(|place| all.get(place).or(all.last()))
+            .cloned()
+        {
+            Some(chat) if self.chat.is_some() => self.open_chat(chat, cx),
+            _ if self.chat.is_some() => cx.notify(),
+            _ => self.refresh_in_place(cx),
+        }
+    }
+
     /// Do `action` for `item` (its Enter action, or one from the action panel).
     pub(super) fn perform(
         &mut self,
@@ -88,8 +133,13 @@ impl Launcher {
             }
             Action::Forget(id) => {
                 let id = id.clone();
+                let usage = self.catalog.read(cx).frecency.usage(&id);
                 self.catalog
                     .update(cx, |catalog, _| catalog.change_frecency(|f| f.forget(&id)));
+                if let Some(usage) = usage {
+                    let title = format!("Reset the ranking of {}", item.title);
+                    crate::undo::add(title, Kind::Ranking(id, usage), cx);
+                }
                 self.refresh(cx);
                 return;
             }
@@ -147,8 +197,12 @@ impl Launcher {
                 return;
             }
             Action::RemoveExtension(id) => {
-                if let Err(err) = plugin_host::remove(id, cx) {
-                    failed(format!("Could not remove {}", item.title), &err);
+                match plugin_host::remove(id, cx) {
+                    Ok(()) => {
+                        let title = format!("Removed the extension {}", item.title);
+                        crate::undo::add(title, Kind::Extension(id.clone()), cx);
+                    }
+                    Err(err) => failed(format!("Could not remove {}", item.title), &err),
                 }
                 self.refresh_in_place(cx);
                 return;
@@ -334,7 +388,20 @@ impl Launcher {
                     .update(cx, |catalog, _| catalog.record_launch(&item.id));
                 return;
             }
+            Action::Undo(id) => {
+                self.undo(*id, window, cx);
+                return;
+            }
+            Action::ForgetChanges => {
+                crate::undo::forget(cx);
+                self.refresh(cx);
+                return;
+            }
             Action::Replace(text) => {
+                let chat = self.chat.as_ref().map(|(chat, _)| chat.read(cx));
+                if let Some(before) = chat.and_then(|chat| chat.selected()) {
+                    crate::undo::replaced(before, text.clone(), cx);
+                }
                 self.hide(window, cx);
                 replace_selection(text.clone(), cx);
                 return;
@@ -535,6 +602,7 @@ impl Launcher {
                 let chat = crate::chat::write(cx);
                 self.open_chat(chat, cx);
             }
+            Command::UndoLast => self.undo(None, window, cx),
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
                 self.input.update(cx, |input, cx| input.clear(cx));
