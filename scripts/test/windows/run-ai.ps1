@@ -1,8 +1,9 @@
-# Asking the AI, on Windows: a question and one more, copying the answer, a command on
-# selected text, several conversations, and Claude Code. Those who answer are made up (scripts\test\ai.py), so it
-# needs no account and sends nothing; it needs Python. Hands off the keyboard while it runs
-# (about a minute): it types into a window of its own and into the test copy, never
-# anywhere else.
+# Asking the AI, on Windows: a question and one more, copying the answer, several
+# conversations, a command on selected text and what it changes, writing something new, a
+# picture and a part of the screen with a question, other models, the web, and Claude Code.
+# Those who answer are made up (scripts\test\ai.py), so it needs no account and sends
+# nothing; it needs Python. Hands off the keyboard and the mouse while it runs (about two
+# minutes): it types into a window of its own and into the test copy, never anywhere else.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-ai.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
@@ -88,13 +89,65 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
     Send-LamhixKeys "fix"; Start-Sleep -Milliseconds 400; Send-LamhixKeys "{ENTER}"
     Wait-Answer 5; Save-LamhixWindow "$Out\ai-selected.png"
     Result "the selected text" ((Read-Log).Contains("the AI answered: the sky is blue")) "it was read, and the answer shown"
+    Result "what changed" ((Read-Log).Contains("changes shown: 2,")) "the word that went and the one that came"
     Send-LamhixKeys "{ENTER}"; Start-Sleep 1.5
     $text = (Get-Content $state -Encoding UTF8 | Select-Object -Skip 1) -join " "
     Result "replace it" ($text -eq "the sky is blue") "the window says: $text"
     $got = [System.Windows.Forms.Clipboard]::GetText()
     Result "clipboard kept" ($got -eq "copied before") "the clipboard has: $got"
+
+    # With nothing to begin with it writes, and that goes where the cursor is.
+    $before = Count-Answers
+    Send-Lamhix $Exe "write with ai" "{ENTER}"; Start-Sleep -Milliseconds 600
+    Send-LamhixKeys "a short note"; Send-LamhixKeys "{ENTER}"
+    Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-write.png"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep 1.5
+    $text = (Get-Content $state -Encoding UTF8 | Select-Object -Skip 1) -join " "
+    Result "write" ($text.Contains("Here is a note")) "the window says: $text"
 }
 Stop-Process -Id $form.Id -ErrorAction SilentlyContinue
+
+# A picture goes with a question, and what an answer can be asked for with one press.
+function Last-Asked { Get-Content $asked -Tail 1 }
+$before = Count-Answers
+[System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile("$Root\assets\lamhix-256.png"))
+Send-Lamhix $Exe "ai chats" "{ENTER}"; Start-Sleep -Milliseconds 500
+Send-LamhixKeys "^n"; Send-LamhixKeys "^v"; Start-Sleep 1; Save-LamhixWindow "$Out\ai-picture.png"
+Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-picture-answer.png"
+Result "a picture" ((Read-Log).Contains("files attached: 1") -and (Last-Asked).Contains('"files": 1')) "pasted, and sent with the question"
+Send-LamhixKeys "^k"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-panel.png"
+Send-LamhixKeys "{DOWN 2}{ENTER}"; Wait-Answer ($before + 2)
+Result "shorter" ((Last-Asked).Contains("Make it shorter")) "asked with one press"
+Send-LamhixKeys "^k"; Send-LamhixKeys "{DOWN 5}{ENTER}"; Start-Sleep 2; Save-LamhixWindow "$Out\ai-models.png"
+Send-LamhixKeys "{DOWN}{ENTER}"; Wait-Answer ($before + 3); Save-LamhixWindow "$Out\ai-another-model.png"
+Result "another model" ((Last-Asked).Contains('"model": "pretend:2b"')) "it answers the same question"
+Send-LamhixKeys "^k"; Send-LamhixKeys "{UP 3}{ENTER}"; Start-Sleep -Milliseconds 400
+Send-LamhixKeys " of circles"; Save-LamhixWindow "$Out\ai-rename.png"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
+Send-LamhixKeys "^k"; Send-LamhixKeys "{UP 2}{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\ai-pinned.png"
+$kept = Get-Content $chats -Raw -Encoding UTF8
+Result "name and pin a chat" ($kept.Contains(' of circles"') -and $kept.Contains('"pinned":true')) "both are kept"
+Send-LamhixKeys "^f"; Send-LamhixKeys "saturn"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-find.png"
+Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
+Result "find a chat" (((Read-Log) -split "`n" -match "conversations found")[-1] -match " 1 conversations") "by a word in it"
+
+# A part of the screen with a question.
+$before = Count-Answers
+$pointer = [System.Windows.Forms.Cursor]::Position
+function Pointer([int]$X, [int]$Y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point $X, $Y; Start-Sleep -Milliseconds 80 }
+Pointer 200 200
+Send-Lamhix $Exe "ask ai about the screen" "{ENTER}"; Start-Sleep 1
+if (Test-LamhixInFront) {
+    [LamhixTestWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Pointer 350 300; Pointer 500 400
+    [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1.5
+    Send-LamhixKeys "what is this"; Save-LamhixWindow "$Out\ai-screen.png"; Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 1)
+    Result "the screen" ((Last-Asked).Contains('"what is this", "files": 1')) "the part goes with the question"
+} else { Result "the screen" $false "the screen was not covered" }
+[System.Windows.Forms.Cursor]::Position = $pointer
+
+# A model of its own for one command, in the settings.
+Send-Lamhix $Exe "lamhix settings" "{ENTER}"; Start-Sleep 1
+Send-LamhixKeys "{TAB 5}"; Start-Sleep 1; Save-LamhixWindow "$Out\ai-settings.png"
+Send-LamhixKeys "{UP 4}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-settings-commands.png"
 
 # Signed out, Settings lets it sign in, with its own sign-in.
 [IO.File]::WriteAllText("$asked.signed-out", "")
@@ -111,6 +164,14 @@ Set-Answers "claude-code"
 Send-Lamhix $Exe "ai why is the sky blue" "{ENTER}"
 Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-claude.png"
 Result "Claude Code" ((Count-Answers) -eq $before + 1 -and (Get-Content $asked -Tail 1).Contains("--print")) "its program was asked"
+
+# With the web, the pages it is from are below the answer.
+$rest = Get-Content $script:TestSettings -Encoding UTF8
+[IO.File]::WriteAllLines($script:TestSettings, [string[]](@("ai_web = true") + $rest), (New-Object Text.UTF8Encoding $false)); & $Exe hide
+$before = Count-Answers
+Send-Lamhix $Exe "ai how is the weather" "{ENTER}"
+Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-web.png"
+Result "the web" ((Last-Asked).Contains("WebSearch") -and (Read-Log).Contains("sources: 2")) "with the pages it is from"
 
 & $Exe hide
 Stop-Process -Id $server.Id -ErrorAction SilentlyContinue

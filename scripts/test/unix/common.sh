@@ -93,6 +93,11 @@ copy() {
     elif command -v xclip >/dev/null; then printf %s "$1" | xclip -selection clipboard >/dev/null 2>&1
     else printf %s "$1" | xsel -ib >/dev/null 2>&1; fi
 }
+copy_picture() { # $1 = a PNG file
+    if [ "$(uname)" = Darwin ]; then osascript -e "set the clipboard to (read (POSIX file \"$1\") as «class PNGf»)"
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wl-copy --type image/png <"$1"
+    else xclip -selection clipboard -t image/png -i "$1" >/dev/null 2>&1; fi
+}
 
 # Whether the test copy's window is on the screen: true or false.
 shown() {
@@ -144,8 +149,8 @@ lamhix_in_front() {
     exit 1
 }
 
-# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, Delete, ctrl+k, ctrl+n and ctrl+comma
-# (cmd on macOS).
+# Press keys in Lamhix. Names: Return, Down, Up, Right, Tab, Escape, Delete, ctrl+k, ctrl+n,
+# ctrl+f, ctrl+v and ctrl+comma (cmd on macOS).
 press() {
     if [ "$(uname)" = Darwin ]; then
         lamhix_in_front
@@ -163,6 +168,8 @@ press() {
                 Escape) script+=$'\n key code 53' ;;
                 ctrl+k) script+=$'\n keystroke "k" using command down' ;;
                 ctrl+n) script+=$'\n keystroke "n" using command down' ;;
+                ctrl+f) script+=$'\n keystroke "f" using command down' ;;
+                ctrl+v) script+=$'\n keystroke "v" using command down' ;;
                 ctrl+comma) script+=$'\n keystroke "," using command down' ;;
             esac
             script+=$'\n delay 0.3'
@@ -173,6 +180,8 @@ press() {
             case "$key" in
                 ctrl+k) wtype -M ctrl k -m ctrl ;;
                 ctrl+n) wtype -M ctrl n -m ctrl ;;
+                ctrl+f) wtype -M ctrl f -m ctrl ;;
+                ctrl+v) wtype -M ctrl v -m ctrl ;;
                 ctrl+comma) wtype -M ctrl , -m ctrl ;;
                 *) wtype -k "$key" ;;
             esac

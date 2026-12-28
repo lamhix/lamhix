@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Asking the AI, on macOS and Linux: a question and one more, copying the answer, a command
-# on selected text, several conversations, and Claude Code. Those who answer are made up (scripts/test/ai.py), so
-# it needs no account and sends nothing. About a minute.
+# Asking the AI, on macOS and Linux: a question and one more, copying the answer, several
+# conversations, a command on selected text and what it changes, writing something new, a
+# picture and a part of the screen with a question, other models, and Claude Code. Those who
+# answer are made up (scripts/test/ai.py), so it needs no account and sends nothing. About
+# two minutes.
 #
 # It opens a text file in your text editor and changes it: leave the keyboard and the mouse
 # alone. The permissions and tools are those of run-interactive.sh, and python3.
@@ -98,6 +100,8 @@ if ! grep -q "the AI answered: the sky is blue" "$log"; then
     result FAIL "the selected text" "$(grep -E "nothing is selected|with [0-9]+ characters|the AI" "$log" | tail -1)"
 else
     result OK "the selected text" "it was read, and the answer shown"
+    grep -q "changes shown: 2," "$log" && result OK "what changed" "the word that went and the one that came" \
+        || result FAIL "what changed" "$(grep "changes shown" "$log" | tail -1)"
     press Return; sleep 2
     # The first time, GNOME asks whether Lamhix may press keys.
     if [ -n "${ANSWER_GNOME:-}" ] && [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ] && [ ! -f "$data/lamhix-test/paste-token" ]; then
@@ -107,6 +111,50 @@ else
     if grep -q "the sky is blue" "$text"; then result OK "replace it" "the file has the answer"
     elif grep -q "this desktop would ask each time" "$log"; then result SKIP "replace it" "this GNOME can't remember the answer to its question"
     else result FAIL "replace it" "the file says: $(head -c 80 "$text"); $(grep "could not paste\|replaced" "$log" | tail -1)"; fi
+fi
+
+# With nothing to begin with it writes, and that goes where the cursor is.
+before=$(answered)
+"$exe" search "write with ai"; sleep 1; press Return; sleep 0.8
+type_text "a short note"; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-write.png" "$log"
+press Return; sleep 2; in_editor s; sleep 0.5
+if grep -q "Here is a note" "$text"; then result OK "write" "it is in the file"
+elif grep -q "this desktop would ask each time" "$log"; then result SKIP "write" "this GNOME can't remember the answer to its question"
+else result FAIL "write" "the file says: $(head -c 80 "$text"); $(last_asked)"; fi
+
+# A picture goes with a question, and what an answer can be asked for with one press.
+copied_picture="$root/assets/lamhix-256.png"
+copy_picture "$copied_picture"; before=$(answered)
+"$exe" search "ai chats"; sleep 1; press Return; sleep 0.6; press ctrl+n; sleep 0.4; press ctrl+v; sleep 1.5
+capture "$out/ai-picture.png" "$log"; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-picture-answer.png" "$log"
+grep -q "files attached: 1" "$log" && last_asked | grep -q '"files": 1' && result OK "a picture" "pasted, and sent with the question" \
+    || result FAIL "a picture" "$(grep "attached\|paste" "$log" | tail -1) $(last_asked)"
+press ctrl+k; sleep 0.4; capture "$out/ai-panel.png" "$log"; press Down Down Return; wait_for_answer $((before + 2)); sleep 0.5
+last_asked | grep -q "Make it shorter" && result OK "shorter" "asked with one press" || result FAIL "shorter" "$(last_asked)"
+press ctrl+k Down Down Down Down Down Return; sleep 2; capture "$out/ai-models.png" "$log"
+press Down Return; wait_for_answer $((before + 3)); sleep 0.5; capture "$out/ai-another-model.png" "$log"
+last_asked | grep -q '"model": "pretend:2b"' && result OK "another model" "it answers the same question" || result FAIL "another model" "$(last_asked)"
+
+press ctrl+k Up Up Up Return; sleep 0.5; type_text " of circles"; capture "$out/ai-rename.png" "$log"; press Return; sleep 0.8
+press ctrl+k Up Up Return; sleep 0.8; capture "$out/ai-pinned.png" "$log"
+grep -q ' of circles"' "$kept" && grep -q '"pinned":true' "$kept" && result OK "name and pin a chat" "both are kept" \
+    || result FAIL "name and pin a chat" "$(grep "conversation" "$log" | tail -2 | tr '\n' ' ')"
+before=$(opened); press ctrl+f; sleep 0.4; type_text "saturn"; sleep 0.4; capture "$out/ai-find.png" "$log"; press Return; sleep 0.6
+grep -q "conversations found" "$log" && [ "$(grep "conversations found" "$log" | tail -1 | grep -c " 1 conversations")" = 1 ] && [ "$(opened)" = $((before + 1)) ] \
+    && result OK "find a chat" "by a word in it" || result FAIL "find a chat" "$(grep "conversations found" "$log" | tail -1)"
+"$exe" hide
+
+# A part of the screen with a question. Elsewhere it is picked in the desktop's own dialog.
+if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    before=$(answered)
+    "$exe" search "ask ai about the screen"; sleep 1; press Return; sleep 1
+    xdotool mousemove 200 200 mousedown 1; sleep 0.2; xdotool mousemove 350 300; sleep 0.2; xdotool mousemove 500 400 mouseup 1; sleep 2
+    capture "$out/ai-screen.png" "$log"; type_text "what is this"; press Return; wait_for_answer $((before + 1)); sleep 0.5
+    grep -q "a part of the screen to ask about" "$log" && last_asked | grep -q '"what is this", "files": 1' && result OK "the screen" "the part goes with the question" \
+        || result FAIL "the screen" "$(grep "screen" "$log" | tail -1) $(last_asked)"
+    "$exe" hide
+else
+    result SKIP "the screen" "a part of it is picked by hand here"
 fi
 
 # Where Claude Code is missing, Lamhix installs it and lets it sign in. The installer is
@@ -145,6 +193,12 @@ answers_with claude-code
 wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-claude.png" "$log"
 [ "$(answered)" = $((before + 1)) ] && last_asked | grep -q -- "--print" && result OK "Claude Code" "its program was asked" \
     || result FAIL "Claude Code" "$(grep "the AI" "$log" | tail -1)"
+
+# With the web, the pages it is from are below the answer.
+{ echo 'ai_web = true'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"; "$exe" hide; sleep 1.5
+before=$(answered); "$exe" search "ai how is the weather"; sleep 1; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-web.png" "$log"
+last_asked | grep -q "WebSearch" && grep -q "sources: 2" "$log" && result OK "the web" "with the pages it is from" \
+    || result FAIL "the web" "$(grep "sources:" "$log" | tail -1) $(last_asked)"
 
 # Both again in the dark, to look at.
 "$exe" hide; { echo 'theme = "dark"'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"

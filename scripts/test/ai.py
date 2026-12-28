@@ -4,7 +4,8 @@
     python ai.py claude LOG       answers as the program of Claude Code does; it is signed out
                                   while there is a file LOG.signed-out
 
-LOG gets a line of JSON for each question. A text with "teh" in it comes back with "the".
+LOG gets a line of JSON for each question: who was asked, what was said, and how many
+files went with it. A text with "teh" in it comes back with "the".
 """
 
 import http.server
@@ -24,8 +25,17 @@ light(450)
 """
 
 
-def answer(turns):
+def answer(turns, web=False):
     last = turns[-1]["content"]
+    if web:
+        pages = "[Weather](https://example.com/weather)\n- [News](https://news.example.org/today)"
+        return f"It is sunny.\n\nSources:\n- {pages}"
+    if turns[-1].get("files"):
+        return "It is a picture with three circles."
+    if "shorter" in last:
+        return "Air scatters blue light."
+    if "a short note" in last:
+        return "Here is a note."
     if "teh" in last:
         inside = last.replace("<text>", "").replace("</text>", "").strip()
         return inside.replace("teh", "the")
@@ -39,9 +49,18 @@ def pieces(text):
     return [text[at : at + 12] for at in range(0, len(text), 12)]
 
 
-def note(log, turns, instructions):
+def note(log, turns, instructions, model=None):
     with open(log, "a", encoding="utf-8") as file:
-        file.write(json.dumps({"instructions": instructions, "turns": turns}) + "\n")
+        file.write(json.dumps({"model": model, "instructions": instructions, "turns": turns}) + "\n")
+
+
+def said(turn):
+    """A turn with its files only counted."""
+    content, files = turn["content"], len(turn.get("images", []))
+    if isinstance(content, list):
+        files = sum(part["type"] != "text" for part in content)
+        content = "\n".join(part["text"] for part in content if part["type"] == "text")
+    return {"role": turn["role"], "content": content, "files": files}
 
 
 class Ollama(http.server.BaseHTTPRequestHandler):
@@ -57,12 +76,14 @@ class Ollama(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.start()
-        self.wfile.write(json.dumps({"models": [{"name": "pretend:1b", "model": "pretend:1b"}]}).encode())
+        models = [{"name": name, "model": name} for name in ("pretend:1b", "pretend:2b")]
+        self.wfile.write(json.dumps({"models": models}).encode())
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        turns = [m for m in asked["messages"] if m["role"] != "system"]
-        note(self.log, turns, next((m["content"] for m in asked["messages"] if m["role"] == "system"), ""))
+        turns = [said(m) for m in asked["messages"] if m["role"] != "system"]
+        instructions = next((m["content"] for m in asked["messages"] if m["role"] == "system"), "")
+        note(self.log, turns, instructions, asked["model"])
         self.start()
         time.sleep(0.3)
         for piece in pieces(answer(turns)):
@@ -89,16 +110,22 @@ def account(log, wish):
 def claude(log):
     if sys.argv[3:4] == ["auth"]:
         account(log, sys.argv[4])
-    turns = [{"role": "user", "content": sys.stdin.buffer.read().decode("utf-8")}]
-    note(log, turns, " ".join(sys.argv[3:]))
+    question, told = sys.stdin.buffer.read().decode("utf-8"), sys.argv[3:]
+    if "--input-format" in told:
+        turns = [said(json.loads(line)["message"]) for line in question.splitlines()]
+    else:
+        turns = [{"role": "user", "content": question}]
+    model = told[told.index("--model") + 1] if "--model" in told else None
+    note(log, turns, " ".join(told), model)
+    text = answer(turns, "WebSearch" in told)
 
     def say(line):
         print(json.dumps(line), flush=True)
 
-    for piece in pieces(answer(turns)):
+    for piece in pieces(text):
         delta = {"type": "text_delta", "text": piece}
         say({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": delta}})
-    say({"type": "result", "subtype": "success", "is_error": False, "result": answer(turns)})
+    say({"type": "result", "subtype": "success", "is_error": False, "result": text})
 
 
 if sys.argv[1] == "serve":
