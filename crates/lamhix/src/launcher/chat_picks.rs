@@ -190,12 +190,11 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Who answers the AI command `name`, and then how hard it thinks.
+    /// Who answers the AI command `name`.
     pub(super) fn set_command_ai(
         &mut self,
         name: &str,
         choice: Option<&Choice>,
-        from: Item,
         cx: &mut Context<Self>,
     ) {
         let saved = crate::config::change(cx, |doc| match choice {
@@ -210,16 +209,6 @@ impl Launcher {
         }
         let who = choice.map_or("the usual one".into(), Choice::to_text);
         log::info!("{who} answers {name}");
-        if let Some(choice) = choice.filter(|_| from.id == MODELS) {
-            let action = |effort: Option<String>| {
-                let choice = Choice {
-                    effort,
-                    ..choice.clone()
-                };
-                Action::SetAi(name.to_string(), Some(choice))
-            };
-            self.show_efforts(choice, action, cx);
-        }
         self.refresh_behind_panel(cx);
     }
 

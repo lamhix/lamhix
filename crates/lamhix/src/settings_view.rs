@@ -543,40 +543,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Then how hard that model thinks for it, where it can be told.
-    fn pick_command_effort(&mut self, name: &str, choice: &str, cx: &mut Context<Self>) {
-        let Some(choice) = Choice::parse(choice) else {
-            return;
-        };
-        log::info!("{} answers {name}", choice.to_text());
-        let model = choice.model.as_deref();
-        let model = model.or(choice.provider.default_model()).unwrap_or("");
-        let efforts = crate::ai::efforts(choice.provider, model, cx);
-        if efforts.is_empty() {
-            return;
-        }
-        let own = (choice.to_text(), OWN_EFFORT.to_string());
-        let efforts = efforts.into_iter().map(|effort| {
-            let title = effort_name(&effort).to_string();
-            let effort = Some(effort);
-            let choice = Choice {
-                effort,
-                ..choice.clone()
-            };
-            (choice.to_text(), title)
-        });
-        self.picker = Some(Picker {
-            key: "ai_command_models",
-            entry: Some(name.to_string()),
-            label: "Effort",
-            options: std::iter::once(own).chain(efforts).collect(),
-            several: false,
-            selected: 0,
-            scroll: ScrollHandle::new(),
-        });
-        cx.notify();
-    }
-
     /// The model picked for `provider`, or the one used until then.
     fn efforts(&self, provider: Provider) -> Vec<String> {
         let id = match self.model(provider) {
@@ -765,15 +731,10 @@ impl SettingsView {
             let key = picker.key;
             match &picker.entry {
                 None => self.write(cx, |doc| prefs::set_str(doc, key, value)),
-                Some(name) => {
-                    self.write(cx, |doc| match value.as_str() {
-                        "" => prefs::remove_entry(doc, key, name),
-                        value => prefs::set_entry(doc, key, None, name, value),
-                    });
-                    if picker.label == WHO {
-                        self.pick_command_effort(name, value, cx);
-                    }
-                }
+                Some(name) => self.write(cx, |doc| match value.as_str() {
+                    "" => prefs::remove_entry(doc, key, name),
+                    value => prefs::set_entry(doc, key, None, name, value),
+                }),
             }
             return;
         }
@@ -2234,15 +2195,11 @@ impl SettingsView {
             .ok()
             .and_then(|doc| {
                 if let Some(name) = &picker.entry {
-                    let choice = self.command_ai(name)?;
-                    return Some(match picker.label {
-                        WHO => Choice {
-                            effort: None,
-                            ..choice
-                        }
-                        .to_text(),
-                        _ => choice.to_text(),
-                    });
+                    let choice = Choice {
+                        effort: None,
+                        ..self.command_ai(name)?
+                    };
+                    return Some(choice.to_text());
                 }
                 prefs::FIELDS
                     .iter()

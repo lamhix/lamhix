@@ -299,7 +299,7 @@ impl Launcher {
                 return;
             }
             Action::SetAi(name, choice) => {
-                self.set_command_ai(name, choice.as_ref(), item, cx);
+                self.set_command_ai(name, choice.as_ref(), cx);
                 return;
             }
             Action::AskAbout(name) => {
