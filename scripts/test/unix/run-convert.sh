@@ -86,12 +86,16 @@ check short.mov "to gif" short.gif "^GIF89a"
 check people.csv "to json" people.json "^\["
 check talk.srt "to vtt" talk.vtt "^WEBVTT"
 check letter.docx "to text" letter.txt "^Dear Sara,"
+check photo.pdf "to png" "photo 2.png" PNG
 convert "$files/photo.jpg" to jpg under 60 kb
 [ $code = 0 ] && [ "$(bytes "$files/photo smaller.jpg")" -le 60000 ] && result OK "under a size" "$told" || result FAIL "under a size" "$told"
 convert "$files/short.mov" to mp3
 [ $code = 1 ] && [[ "$told" == *"no sound"* ]] && result OK "no sound in it" "$told" || result FAIL "no sound in it" "$told"
 convert "$files/photo.pdf" "$files/photo.pdf" merge
 [ $code = 0 ] && result OK "one PDF of two" "$told" || result FAIL "one PDF of two" "$told"
+convert "$files/photo merged.pdf" to jpg
+[ $code = 0 ] && [ "$(ls "$files/photo merged")" = "$(printf 'Page 1.jpg\nPage 2.jpg')" ] \
+    && result OK "a picture of each page" "$told" || result FAIL "a picture of each page" "$told"
 [ -z "${TERMINAL_ONLY:-}" ] || { [ $fails = 0 ]; exit; }
 
 # In the window.

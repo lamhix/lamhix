@@ -125,6 +125,19 @@ pub fn convert(source: &Path, wish: Wish, copy: &Path) -> Result<(), String> {
     write(copy, &bytes)
 }
 
+/// Write a picture that was made here.
+pub fn save(image: DynamicImage, ending: &str, copy: &Path) -> Result<(), String> {
+    let open = Open {
+        image,
+        profile: None,
+    };
+    let bytes = match ending {
+        "jpg" => jpg(&open, 90)?,
+        _ => png(&open)?,
+    };
+    write(copy, &bytes)
+}
+
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|err| format!("The copy can't be written: {err}"))
 }

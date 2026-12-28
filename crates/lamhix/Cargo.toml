@@ -18,6 +18,8 @@ async-channel.workspace = true
 unicode-segmentation.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+# Draws the pages of a PDF.
+hayro = "0.10"
 # Finds the few colours that fit a picture best.
 color_quant = "1.1"
 image.workspace = true

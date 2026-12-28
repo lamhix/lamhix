@@ -97,7 +97,8 @@ foreach ($case in @(
     @("short.mov", "to gif", "short.gif", "GIF89a", 0),
     @("people.csv", "to json", "people.json", "[", 0),
     @("talk.srt", "to vtt", "talk.vtt", "WEBVTT", 0),
-    @("letter.docx", "to text", "letter.txt", "Dear Sara,", 0)
+    @("letter.docx", "to text", "letter.txt", "Dear Sara,", 0),
+    @("photo.pdf", "to png", "photo 2.png", "PNG", 1)
 )) {
     $told = Convert-Files (@("$files\$($case[0])") + $case[1].Split(" "))
     Result "$($case[0]) $($case[1])" ($code -eq 0 -and (Test-Start "$files\$($case[2])" $case[3] $case[4])) ($told -replace [regex]::Escape("$files\"), "")
@@ -109,6 +110,9 @@ $told = Convert-Files "$files\short.mov", "to", "mp3"
 Result "no sound in it" ($code -eq 1 -and $told -match "no sound") ($told -replace [regex]::Escape("$files\"), "")
 $told = Convert-Files "$files\photo.pdf", "$files\photo.pdf", "merge"
 Result "one PDF of two" ($code -eq 0 -and $told -match "\.pdf \(") ($told -replace [regex]::Escape("$files\"), "")
+$told = Convert-Files "$files\photo merged.pdf", "to", "jpg"
+$pages = (Get-ChildItem "$files\photo merged" -ErrorAction SilentlyContinue).Name -join ", "
+Result "a picture of each page" ($code -eq 0 -and $pages -eq "Page 1.jpg, Page 2.jpg") $pages
 Result "the original stays" ((Get-FileHash "$files\photo.png").Hash -eq $before) ""
 if ($NoScreen) { if ($script:fails) { exit 1 }; "All passed"; exit 0 }
 

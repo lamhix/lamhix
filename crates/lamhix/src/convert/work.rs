@@ -9,13 +9,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use lamhix_core::convert::{self, Job, Kind, Target, documents, ffmpeg, pdf, subtitles, tables};
 
-use super::pictures;
+use super::{pictures, sheets};
 
 /// The first argument of the copy of Lamhix that converts.
 pub const ONE: &str = "convert-one";
+
+/// Before the file and the size, to only see what is on its first page.
+pub const LOOK: &str = "convert-look";
 
 /// Ends what is under way.
 #[derive(Default)]
@@ -36,8 +40,46 @@ impl Stop {
         self.stopped.load(Ordering::SeqCst)
     }
 
+    /// The same as [`Self::run`], but it is ended after `longest`.
+    pub fn run_for(
+        &self,
+        command: Command,
+        longest: Duration,
+        said: impl FnMut(&str),
+    ) -> Result<(), String> {
+        let (over, waits) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(None);
+        std::thread::scope(|scope| {
+            let started = &started;
+            scope.spawn(move || {
+                let late = waits.recv_timeout(longest);
+                if late != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    return;
+                }
+                let mut running = self.running.lock().unwrap();
+                let id = *started.lock().unwrap();
+                if let Some(child) = running.iter_mut().find(|child| Some(child.id()) == id) {
+                    log::warn!("it takes too long and is stopped");
+                    let _ = child.kill();
+                }
+            });
+            let done = self.run_known(command, said, |id| *started.lock().unwrap() = Some(id));
+            drop(over);
+            done
+        })
+    }
+
     /// Run `command` to its end, reading each line it says. Its last words if it failed.
-    fn run(&self, mut command: Command, mut said: impl FnMut(&str)) -> Result<(), String> {
+    fn run(&self, command: Command, said: impl FnMut(&str)) -> Result<(), String> {
+        self.run_known(command, said, |_| {})
+    }
+
+    fn run_known(
+        &self,
+        mut command: Command,
+        mut said: impl FnMut(&str),
+        started: impl FnOnce(u32),
+    ) -> Result<(), String> {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn().map_err(|err| {
             log::warn!("could not start {:?}: {err}", command.get_program());
@@ -47,6 +89,7 @@ impl Stop {
         on_any_core(&child);
         let (out, err) = (child.stdout.take(), child.stderr.take());
         let id = child.id();
+        started(id);
         self.running.lock().unwrap().push(child);
         if self.is_stopped() {
             self.stop();
@@ -225,7 +268,8 @@ fn make(
         wish: convert::Wish::new(target),
         copy: copy.into(),
     };
-    let in_steps = job.wish.target.joins() || job.wish.target == Target::Ico;
+    let source = &job.sources[0];
+    let in_steps = job.wish.target.joins(source) || job.wish.target == Target::Ico;
     if !in_steps && convert::needs_ffmpeg(&job.sources[0], job.wish) {
         return with_ffmpeg(job, program.ok_or(NO_PROGRAM)?, stop, copy, told);
     }
@@ -256,11 +300,11 @@ fn make(
         }
     }
     job.copy = copy.into();
-    itself(&job, stop)
+    itself(&job, stop, told)
 }
 
 /// By a second copy of Lamhix.
-fn itself(job: &Job, stop: &Stop) -> Result<(), String> {
+fn itself(job: &Job, stop: &Stop, told: &mut impl FnMut(f32)) -> Result<(), String> {
     let failed = |err: &dyn std::fmt::Display| {
         log::warn!("could not convert: {err}");
         "It could not be converted.".to_string()
@@ -275,6 +319,9 @@ fn itself(job: &Job, stop: &Stop) -> Result<(), String> {
         if let Some(said) = line.strip_prefix("problem: ") {
             problem = Some(said.to_string());
         }
+        if let Some(Ok(far)) = line.strip_prefix("far: ").map(str::parse) {
+            told(far);
+        }
     });
     drop(file);
     match (done, problem) {
@@ -285,7 +332,7 @@ fn itself(job: &Job, stop: &Stop) -> Result<(), String> {
 }
 
 /// A file with `bytes`, gone with the value.
-struct Note(PathBuf);
+pub struct Note(pub PathBuf);
 
 impl Drop for Note {
     fn drop(&mut self) {
@@ -299,6 +346,34 @@ fn tempfile_with(bytes: &[u8]) -> std::io::Result<Note> {
     let note = Note(path);
     file.write_all(bytes)?;
     Ok(note)
+}
+
+/// A picture of the first page of a PDF that fits into `size`, gone with the value.
+pub fn first_page(source: &Path, size: (u32, u32)) -> Option<Note> {
+    let picture = Note(unfinished(&std::env::temp_dir().join("page"), "png"));
+    let mut command = in_background(&std::env::current_exe().ok()?);
+    command.arg(LOOK).arg(source).arg(&picture.0);
+    command.args([size.0.to_string(), size.1.to_string()]);
+    let drawn = Stop::default().run_for(command, Duration::from_secs(10), |_| {});
+    drawn.is_ok().then_some(picture)
+}
+
+/// `lamhix convert-look FILE PICTURE WIDTH HEIGHT`.
+pub fn look(args: &[std::ffi::OsString]) -> i32 {
+    let [source, copy, width, height] = args else {
+        return 2;
+    };
+    let side = |side: &std::ffi::OsString| side.to_str()?.parse::<f32>().ok();
+    let (Some(width), Some(height)) = (side(width), side(height)) else {
+        return 2;
+    };
+    match sheets::first(Path::new(source), Path::new(copy), width, height) {
+        Ok(()) => 0,
+        Err(problem) => {
+            eprintln!("{problem}");
+            1
+        }
+    }
 }
 
 /// `lamhix convert-one FILE`: do the job in the file.
@@ -357,6 +432,9 @@ fn convert_here(job: &Job) -> Result<(), String> {
         (Some(Kind::Document), _) => {
             let text = documents::text(&read(source)?, &convert::ending(source))?;
             write(text.as_bytes())
+        }
+        (Some(Kind::Pdf), Target::Jpg | Target::Png) => {
+            sheets::convert(source, target, &job.copy, |far| println!("far: {far}"))
         }
         (Some(Kind::Pdf), Target::Txt) => write(pdf::text(&read(source)?)?.as_bytes()),
         (Some(Kind::Pdf), Target::Merged) => {

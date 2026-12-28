@@ -116,6 +116,11 @@ fn main() {
         let job = args.next().unwrap_or_default();
         std::process::exit(convert::work::one(std::path::Path::new(&job)));
     }
+    // Or one that draws the first page of a PDF.
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == convert::work::LOOK) {
+        std::process::exit(convert::work::look(&args[1..]));
+    }
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!("lamhix {}", updater::VERSION);
         return;

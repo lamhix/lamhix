@@ -211,9 +211,9 @@ impl Target {
         .into()
     }
 
-    /// Whether all files become one.
-    pub fn joins(self) -> bool {
-        matches!(self, Target::Pdf | Target::Merged)
+    /// Whether all files become one, by the first of them.
+    pub fn joins(self, first: &Path) -> bool {
+        self == Target::Merged || self == Target::Pdf && kind(first) == Some(Kind::Picture)
     }
 }
 
@@ -235,7 +235,7 @@ pub fn targets(path: &Path) -> Vec<Target> {
         Some(Kind::Subtitles) => &[Srt, Vtt, Txt],
         Some(Kind::Table) => &[Csv, Json],
         Some(Kind::Document) => &[Txt],
-        Some(Kind::Pdf) => &[Txt, Merged, Pages],
+        Some(Kind::Pdf) => &[Jpg, Png, Txt, Merged, Pages],
         None => &[],
     };
     let mut all = all.to_vec();
@@ -271,6 +271,10 @@ pub fn targets_of(files: &[PathBuf]) -> Vec<Target> {
     }
     if rest.is_empty() {
         all.retain(|target| *target != Target::Merged);
+    }
+    // Pictures become one together, and documents one each.
+    if rest.iter().any(|file| kind(file) != kind(first)) {
+        all.retain(|target| *target != Target::Pdf);
     }
     all
 }
@@ -330,7 +334,13 @@ pub fn parse(text: &str) -> Option<Wish> {
         "split pdf" | "تقسيم pdf" => return plain(Target::Pages),
         "extract audio" | "extract sound" => return plain(Target::Mp3),
         "extract text" => return plain(Target::Txt),
-        "images to pdf" | "photos to pdf" | "pictures to pdf" => return plain(Target::Pdf),
+        "images to pdf" | "photos to pdf" | "pictures to pdf" => {
+            return plain(Target::Pdf);
+        }
+        "pdf to images" | "pdf to photos" | "pdf to pictures" => return plain(Target::Jpg),
+        "pdf to jpg" | "pdf to jpeg" => return plain(Target::Jpg),
+        "pdf to png" => return plain(Target::Png),
+        "pdf to text" | "pdf to txt" | "word to text" => return plain(Target::Txt),
         _ => {}
     }
     let starts = [
@@ -362,8 +372,7 @@ impl Wish {
             Target::NoDetails => "Remove where it was taken".into(),
             Target::Merged => "Join PDFs into one".into(),
             Target::Pages => "Make a PDF of each page".into(),
-            Target::Pdf => "Make one PDF".into(),
-            Target::Txt => "Take out the text".into(),
+            Target::Txt => "Text only".into(),
             target => format!("Convert to {}", target.title()),
         };
         match self.limit {
@@ -582,7 +591,7 @@ pub fn jobs(files: &[PathBuf], wish: Wish, folder: &Path) -> Vec<Job> {
     let Some(first) = files.first() else {
         return Vec::new();
     };
-    if wish.target.joins() {
+    if wish.target.joins(first) {
         let name = match files.len() {
             1 => name(first),
             _ if wish.target == Target::Merged => format!("{} merged", name(first)),
@@ -678,6 +687,7 @@ mod tests {
             ("under 8", wish(Target::Smaller, Some(8_000_000))),
             ("merge pdfs", wish(Target::Merged, None)),
             ("split pdf", wish(Target::Pages, None)),
+            ("pdf to jpg", wish(Target::Jpg, None)),
             ("remove location", wish(Target::NoDetails, None)),
             ("حول الى pdf", wish(Target::Pdf, None)),
             ("to do", None),
@@ -760,6 +770,8 @@ mod tests {
         assert!(of(&["a.png", "b.jpg"]).contains(&Target::Jpg));
         assert!(!of(&["a.png", "b.mp4"]).contains(&Target::Webp));
         assert!(!of(&["a.pdf"]).contains(&Target::Merged));
+        assert!(of(&["a.pdf"]).contains(&Target::Jpg));
+        assert!(!of(&["a.docx", "b.png"]).contains(&Target::Pdf));
         assert!(of(&["a.pdf", "b.pdf"]).contains(&Target::Merged));
         assert_eq!(of(&["a.xlsx"]), [Target::Csv, Target::Json]);
         assert_eq!(of(&["a.csv"]), [Target::Json]);
@@ -817,6 +829,8 @@ mod tests {
             ["one merged.pdf"]
         );
         assert_eq!(names(&["one.pdf"], Target::Pages), ["one pages"]);
+        // Each document is a PDF of its own.
+        assert_eq!(names(&["a.docx", "b.odt"], Target::Pdf), ["a.pdf", "b.pdf"]);
         // Nothing is left of the look whether it can be written to.
         assert_eq!(dir.path().read_dir().unwrap().count(), 5);
     }

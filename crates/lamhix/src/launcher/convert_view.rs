@@ -725,8 +725,8 @@ fn render_cards(
     let t = theme::get();
     let original = &conversion.files[0];
     let points = |look: Option<&Look>| match look {
-        Some(look) => format!(" · {} × {}", look.size.0, look.size.1),
-        None => String::new(),
+        Some(look) if look.size.0 > 0 => format!(" · {} × {}", look.size.0, look.size.1),
+        _ => String::new(),
     };
     let before = conversion.before.as_ref();
     let left = card(
@@ -815,7 +815,7 @@ fn render_list(
     change: Option<gpui::Stateful<gpui::Div>>,
 ) -> impl IntoElement + use<> {
     let t = theme::get();
-    let joins = conversion.wish.target.joins();
+    let joins = conversion.wish.target.joins(&conversion.files[0].path);
     let rows = conversion.files.iter().enumerate().map(|(ix, file)| {
         let part = match joins {
             true => None,

@@ -4,6 +4,7 @@
 
 pub mod ffmpeg;
 pub mod pictures;
+pub mod sheets;
 pub mod work;
 
 use std::path::{Path, PathBuf};
@@ -23,7 +24,7 @@ pub struct Original {
     pub size: u64,
 }
 
-/// How a file looks, and how large it really is.
+/// How a file looks, and how large it really is; nothing for a page.
 #[derive(Clone)]
 pub struct Look {
     pub image: Arc<gpui::RenderImage>,
@@ -136,6 +137,15 @@ fn look(path: PathBuf, cx: &App) -> Task<Option<Look>> {
             && let Some((image, size)) = small(&path)
         {
             return Some(Look { image, size });
+        }
+        if kind == Kind::Pdf {
+            let drawn = work::first_page(&path, SHOWN)?;
+            let (image, _) = small(&drawn.0)?;
+            // Its size is that of paper, not of a picture.
+            return Some(Look {
+                image,
+                size: (0, 0),
+            });
         }
         if !matches!(kind, Kind::Picture | Kind::Video) {
             return None;
