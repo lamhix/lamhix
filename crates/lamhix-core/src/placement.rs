@@ -493,6 +493,23 @@ pub fn title(placement: Placement) -> &'static str {
         .map_or("", |position| position.title)
 }
 
+/// What it does with the window, in the line under its name.
+pub fn subtitle(placement: Placement) -> &'static str {
+    use Placement::*;
+    match placement {
+        Area(_) => "Move the window you were in",
+        Maximize => "Over the whole screen",
+        AlmostMaximize => "Over nearly the whole screen",
+        Center => "In the middle, as large as it is",
+        Reasonable => "In the middle, in a size that is good to read in",
+        FullScreen => "The window you were in, or back from it",
+        Minimize => "Out of the way, until you open it again",
+        Restore => "Where it was before Lamhix moved it",
+        NextDisplay | PreviousDisplay => "The window you were in, to another display",
+        NextDesktop | PreviousDesktop => "The window you were in, to another desktop",
+    }
+}
+
 pub fn all() -> impl Iterator<Item = &'static Position> {
     GROUPS.iter().flat_map(|group| group.positions)
 }
@@ -639,7 +656,7 @@ pub fn own(name: &str, text: &str) -> Option<Item> {
     let item = Item::new(format!("{OWN}{name}"), name, action);
     Some(
         item.kind("Command")
-            .subtitle("Move the window you were in")
+            .subtitle(subtitle(placement))
             .glyph(icon(placement))
             .highlighted(),
     )

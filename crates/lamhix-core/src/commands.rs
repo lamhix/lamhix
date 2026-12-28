@@ -132,7 +132,7 @@ static PLACES: LazyLock<Vec<Spec>> = LazyLock::new(|| {
         .map(|position| Spec {
             id: position.command,
             title: position.title,
-            subtitle: "Move the window you were in",
+            subtitle: placement::subtitle(position.placement),
             keywords: position.keywords,
             glyph: "",
             target: Target::Run(Command::Place(position.placement)),
