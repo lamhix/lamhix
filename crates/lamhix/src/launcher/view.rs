@@ -278,6 +278,7 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::dismiss))
             .on_action(cx.listener(Self::rescan))
+            .on_action(cx.listener(Self::choose_files))
             .on_action(cx.listener(Self::toggle_actions))
             .on_action(cx.listener(Self::new_chat))
             .on_action(cx.listener(Self::find_chat))

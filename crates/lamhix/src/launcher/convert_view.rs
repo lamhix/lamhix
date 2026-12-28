@@ -12,16 +12,30 @@ use lamhix_core::{Action, Item};
 
 use super::panel::{ActionPanel, PanelMode};
 use super::view::{keycap, mark};
-use super::{Launcher, PLACEHOLDER};
+use super::{ChooseFiles, Launcher, PLACEHOLDER};
 use crate::convert::{Conversion, Look, Part, State, Step};
 use crate::theme;
 
 /// The row that leads back to a conversion under way.
 const GO_ON: &str = "convert-on";
 
+#[cfg(target_os = "macos")]
+const CHOOSE_KEY: &str = "⌘O";
+#[cfg(not(target_os = "macos"))]
+const CHOOSE_KEY: &str = "Ctrl O";
+
 fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
+}
+
+/// Other kinds of file, and what else can be done with one, each the likeliest first.
+fn sorted(targets: &[Target]) -> (Vec<Target>, Vec<Target>) {
+    let other = |target: &Target| {
+        use Target::*;
+        !matches!(target, Smaller | NoDetails | Merged | Pages)
+    };
+    targets.iter().copied().partition(other)
 }
 
 /// Sizes that are often asked for, for files like these.
@@ -137,7 +151,9 @@ impl Launcher {
             return false;
         };
         conversion.update(cx, |conversion, cx| {
-            let all = &conversion.targets;
+            // As they are on the screen.
+            let (kinds, more) = sorted(&conversion.targets);
+            let all = [kinds, more].concat();
             if all.is_empty() {
                 return;
             }
@@ -236,6 +252,14 @@ impl Launcher {
         cx.notify();
     }
 
+    /// Ctrl+O / Cmd+O: other files, unless these are being converted.
+    pub(super) fn choose_files(&mut self, _: &ChooseFiles, _: &mut Window, cx: &mut Context<Self>) {
+        let open = self.conversion.as_ref();
+        if open.is_some_and(|(conversion, _)| !conversion.read(cx).is_busy()) {
+            self.pick_files_to_convert(cx);
+        }
+    }
+
     fn pick_files_to_convert(&mut self, cx: &mut Context<Self>) {
         let wish = self.conversion.as_ref().map(|(it, _)| it.read(cx).wish);
         // Something was typed before the files were there.
@@ -290,9 +314,16 @@ impl Launcher {
         }
         // Several that become one are one thing to look at, and so is one alone.
         let alone = conversion.files.len() == 1;
+        let change = (!conversion.is_busy()).then(|| {
+            button("change-files", false)
+                .bg(rgb(theme::get().tile))
+                .child("Choose files…")
+                .child(keycap(CHOOSE_KEY))
+                .on_click(cx.listener(|this, _, _, cx| this.pick_files_to_convert(cx)))
+        });
         let main = match alone {
-            true => render_cards(conversion).into_any_element(),
-            false => render_list(conversion).into_any_element(),
+            true => render_cards(conversion, change).into_any_element(),
+            false => render_list(conversion, change).into_any_element(),
         };
         Some(
             div()
@@ -456,10 +487,42 @@ impl Launcher {
                     false => chip.cursor_pointer(),
                 })
         };
-        let kinds = conversion.targets.iter().enumerate().map(|(ix, target)| {
-            chip(("kind", ix), *target == wish.target)
+        // What the chips after it are.
+        let row = |label: &'static str, chips: Vec<gpui::Stateful<gpui::Div>>| {
+            (!chips.is_empty()).then(|| {
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(76.))
+                            .pt(px(5.))
+                            .text_size(px(12.5))
+                            .text_color(rgb(t.muted))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(chips),
+                    )
+            })
+        };
+        let (kinds, more) = sorted(&conversion.targets);
+        let kinds = kinds.into_iter().enumerate().map(|(ix, target)| {
+            chip(("kind", ix), target == wish.target)
                 .child(target.title())
-                .on_click(choose(Wish::new(*target)))
+                .on_click(choose(Wish::new(target)))
+        });
+        let more = more.into_iter().enumerate().map(|(ix, target)| {
+            chip(("more", ix), target == wish.target)
+                .child(Wish::new(target).title())
+                .on_click(choose(Wish::new(target)))
         });
         let largest = conversion.files.iter().map(|file| file.size).max();
         let kind = conversion
@@ -480,16 +543,20 @@ impl Launcher {
                 limit,
             }))
         });
-        let limited: Vec<_> = limited.collect();
+        let mut limited: Vec<_> = limited.collect();
+        if !limited.is_empty() {
+            let any = chip(("any-size", 0), wish.limit.is_none());
+            let any = any.child("Any").on_click(choose(Wish::new(wish.target)));
+            limited.insert(0, any);
+        }
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().flex().flex_wrap().gap_1p5().children(kinds))
-            .when(!limited.is_empty(), |kinds| {
-                kinds.child(div().flex().flex_wrap().gap_1p5().children(limited))
-            })
+            .children(row("Convert to", kinds.collect()))
+            .children(row("Or", more.collect()))
+            .children(row("Size", limited))
     }
 }
 
@@ -564,10 +631,10 @@ fn card(
     look: Option<&Look>,
     ending: &str,
     title: String,
-    about: String,
-    less: Option<String>,
+    (about, less): (String, Option<String>),
     line: f32,
     faint: bool,
+    change: Option<gpui::Stateful<gpui::Div>>,
 ) -> impl IntoElement + use<> {
     let t = theme::get();
     let picture = match look {
@@ -603,26 +670,35 @@ fn card(
         .child(
             div()
                 .flex_none()
-                .child(div().truncate().child(title))
+                .flex()
+                .items_center()
+                .gap_2()
                 .child(
                     div()
-                        .flex()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .child(div().truncate().child(about))
-                        .children(less.map(|less| {
-                            // Larger is nothing to be glad about.
-                            let good = less.ends_with("smaller");
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().child(title))
+                        .child(
                             div()
-                                .flex_none()
-                                .when(good, |less| {
-                                    less.font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(t.accent))
-                                })
-                                .child(less)
-                        })),
-                ),
+                                .flex()
+                                .gap_2()
+                                .text_xs()
+                                .text_color(rgb(t.muted))
+                                .child(div().truncate().child(about))
+                                .children(less.map(|less| {
+                                    // Larger is nothing to be glad about.
+                                    let good = less.ends_with("smaller");
+                                    div()
+                                        .flex_none()
+                                        .when(good, |less| {
+                                            less.font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(t.accent))
+                                        })
+                                        .child(less)
+                                })),
+                        ),
+                )
+                .children(change),
         )
         .child(
             div()
@@ -642,7 +718,10 @@ fn card(
 }
 
 /// One file and its copy.
-fn render_cards(conversion: &Conversion) -> impl IntoElement + use<> {
+fn render_cards(
+    conversion: &Conversion,
+    change: Option<gpui::Stateful<gpui::Div>>,
+) -> impl IntoElement + use<> {
     let t = theme::get();
     let original = &conversion.files[0];
     let points = |look: Option<&Look>| match look {
@@ -654,10 +733,10 @@ fn render_cards(conversion: &Conversion) -> impl IntoElement + use<> {
         before,
         &convert::ending(&original.path),
         name(&original.path),
-        size(original.size) + &points(before),
-        None,
+        (size(original.size) + &points(before), None),
         1.,
         false,
+        change,
     );
     let ending = conversion.wish.target.ending(&original.path);
     let part = conversion.parts.first();
@@ -671,26 +750,34 @@ fn render_cards(conversion: &Conversion) -> impl IntoElement + use<> {
                 ending => ending,
             },
             name(&part.job.copy),
-            size(*made) + &points(after),
-            compared(part.before, *made),
+            (size(*made) + &points(after), compared(part.before, *made)),
             *made as f32 / part.before.max(1) as f32,
             false,
+            None,
         ),
         Some((Step::Failed(_), _)) => card(
             None,
             &ending,
             "Not converted".into(),
-            " ".into(),
-            None,
+            (" ".into(), None),
             0.,
             true,
+            None,
         ),
         Some((Step::Working(_), _)) => {
             let about = match far > 0. {
                 true => format!("{:.0}%", far * 100.),
                 false => "A moment…".into(),
             };
-            card(None, &ending, "Converting…".into(), about, None, far, true)
+            card(
+                None,
+                &ending,
+                "Converting…".into(),
+                (about, None),
+                far,
+                true,
+                None,
+            )
         }
         _ => {
             let title = conversion.wish.title();
@@ -698,7 +785,7 @@ fn render_cards(conversion: &Conversion) -> impl IntoElement + use<> {
                 State::Getting(far) => getting(*far),
                 _ => " ".into(),
             };
-            card(None, &ending, title, about, None, 0., true)
+            card(None, &ending, title, (about, None), 0., true, None)
         }
     };
     div()
@@ -723,7 +810,10 @@ fn getting(far: f32) -> String {
 }
 
 /// Several files, a row for each.
-fn render_list(conversion: &Conversion) -> impl IntoElement + use<> {
+fn render_list(
+    conversion: &Conversion,
+    change: Option<gpui::Stateful<gpui::Div>>,
+) -> impl IntoElement + use<> {
     let t = theme::get();
     let joins = conversion.wish.target.joins();
     let rows = conversion.files.iter().enumerate().map(|(ix, file)| {
@@ -830,6 +920,21 @@ fn render_list(conversion: &Conversion) -> impl IntoElement + use<> {
         .border_color(rgba(t.border))
         .bg(rgba(t.footer))
         .overflow_hidden()
+        .child(
+            div()
+                .flex_none()
+                .h(px(40.))
+                .pl_3()
+                .pr_2()
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_b_1()
+                .border_color(rgba(t.divider))
+                .text_color(rgb(t.muted))
+                .child(format!("{} files", conversion.files.len()))
+                .children(change),
+        )
         .child(
             div()
                 .id("files-to-convert")
