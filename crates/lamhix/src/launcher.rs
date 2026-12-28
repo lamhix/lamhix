@@ -507,11 +507,17 @@ fn home_on(
 }
 
 /// Move the open launcher to this level, for the settings; where it is by itself for `None`.
-pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &App) {
+pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
     let display = window.display(cx).map(|display| display.id());
     let (bounds, display) = home_on(display, level, cx);
     window.set_bounds(bounds, display);
     log_place(bounds, native::display_origin(display), window);
+    // What is outside of it has moved too.
+    #[cfg(target_os = "macos")]
+    with_launcher(cx, move |this, window, cx| {
+        (this.home, this.display) = (bounds, display);
+        this.watch_outside(window, cx);
+    });
 }
 
 /// The level of its usual place on the screen it is on.
