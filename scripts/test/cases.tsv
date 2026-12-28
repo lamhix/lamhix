@@ -22,6 +22,8 @@ command-ar	إطفاء	Shut Down first	Shut Down
 dangerous	restart	Restart first (Enter would ask twice)	Restart
 settings-page	bluetooth	A Bluetooth row of kind Settings	Bluetooth
 settings-page2	display	A Display row of kind Settings among the first (Next Display may come first)	
+convert	to mp4 under 10 mb	"Convert to MP4, under 10 MB"	Convert to MP4
+convert-cmd	convert files	Convert Files command	Convert Files
 layout-cmd	left half	Left Half command, "Move the window you were in"	Left Half
 layout-cmd-ar	نص يمين	Right Half command	Right Half
 lang-es	bloquear	Lock Screen first (do not press Enter)	Lock Screen

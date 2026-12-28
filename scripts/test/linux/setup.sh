@@ -37,7 +37,7 @@ case "$ID $ID_LIKE" in
     add sway wtype wl-clipboard grim python3-gi tesseract-ocr
     has i3 && add i3-wm
     has dwm && add dwm
-    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings
+    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar
     has kde && add kwin-wayland plasma-workspace kde-spectacle
     has gnome && add gnome-shell gnome-session-bin gnome-settings-daemon xwayland xdg-desktop-portal-gnome pipewire wireplumber
     export DEBIAN_FRONTEND=noninteractive
@@ -51,7 +51,7 @@ case "$ID $ID_LIKE" in
     add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject tesseract
     has i3 && add i3
     has dwm && add git gcc make libX11-devel libXft-devel libXinerama-devel
-    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings
+    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings thunar
     has kde && add kwin plasma-workspace spectacle
     has gnome && add gnome-shell gnome-session gnome-settings-daemon xorg-x11-server-Xwayland xdg-desktop-portal-gnome pipewire wireplumber
     dnf install -y -q --setopt=install_weak_deps=False $packages >/dev/null
@@ -63,7 +63,7 @@ case "$ID $ID_LIKE" in
     add libvulkan1 libvulkan_lvp dejavu-fonts google-noto-sans-arabic-fonts google-noto-coloremoji-fonts
     add xorg-x11-server-Xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python3-gobject tesseract-ocr
     has i3 && add i3
-    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings
+    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings thunar
     has kde && add kwin6 plasma6-workspace spectacle
     has gnome && add gnome-shell gnome-session gnome-settings-daemon xwayland xdg-desktop-portal-gnome pipewire wireplumber
     zypper -q --non-interactive refresh >/dev/null
@@ -76,7 +76,7 @@ case "$ID $ID_LIKE" in
     add xorg-server-xvfb xdotool xclip maim mousepad sway wtype wl-clipboard grim python-gobject tesseract tesseract-data-eng
     has i3 && add i3-wm
     has dwm && add git base-devel libx11 libxft libxinerama
-    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings
+    has xfce && add xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings thunar
     has kde && add kwin plasma-workspace spectacle
     has gnome && add gnome-shell gnome-session gnome-settings-daemon xorg-xwayland xdg-desktop-portal-gnome pipewire wireplumber
     has hyprland && add hyprland seatd libxkbcommon-x11

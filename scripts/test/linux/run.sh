@@ -6,7 +6,7 @@
 #   bash scripts/test/linux/run.sh                      # all of it, about an hour
 #   bash scripts/test/linux/run.sh arch fedora/gnome    # these only
 #   ARCHIVE=lamhix-linux-x86_64.tar.gz bash scripts/test/linux/run.sh  # one that is built
-#   PARTS="keys windows" bash scripts/test/linux/run.sh  # some of visual, keys, features, ai, windows, places
+#   PARTS="keys windows" bash scripts/test/linux/run.sh  # some of visual, keys, features, ai, windows, places, convert
 #
 # Hyprland, on Arch and as Omarchy has it, runs in the virtual computer of vm.sh.
 #
@@ -57,18 +57,33 @@ docker run --rm -v "$(path "$out/in"):/out" -v "$(path "$out/in/src"):/src:ro" \
     ubuntu:22.04 sh /src/scripts/test/linux/build.sh >"$out/build.log" 2>&1 \
     || { tail -20 "$out/build.log"; exit 1; }
 fi
+# What they read is in a volume, and what they write is copied out at the end: Docker on
+# Windows loses sight of a folder that was just made anew ("Input/output error").
+tar cf - -C "$out/in" . | docker run --rm -i -v lamhix-test-in:/in ubuntu:22.04 \
+    sh -c 'rm -rf /in/* && tar xf - -C /in' || { echo "The files can't be copied for Docker."; exit 1; }
 
+# Run a container and bring what it wrote to /out here. $1 = the folder for it, $2 = the
+# script in it and its word, and then what docker run takes, the image last.
+in_container() {
+    local to="$1" script="$2" word="$3" name="lamhix-test-$(basename "$1")"; shift 3
+    docker rm -f "$name" >/dev/null 2>&1
+    # Without the limit Docker on Windows keeps the memory of each program that crashes,
+    # 700 MB at a time.
+    docker run --name "$name" --init --ulimit core=1 -e "PARTS=${PARTS:-}" -v lamhix-test-in:/in:ro "$@" \
+        sh -c "mkdir -p /out && chmod 777 /out && exec bash /in/src/scripts/test/linux/$script $word" >"$to/run.log" 2>&1
+    docker cp "$name:/out/." "$(path "$to")" >/dev/null 2>&1 || echo "its results can't be copied" >>"$to/run.log"
+    docker rm -f "$name" >/dev/null 2>&1
+    [ -f "$to/checks.txt" ] || echo "FAIL  desktop                $(tail -1 "$to/run.log")" >"$to/checks.txt"
+}
 try() { # $1 = distribution, $2 = desktop
     local to="$out/$1-$2"
-    rm -rf "$to"; mkdir -p "$to"; chmod 777 "$to"
+    rm -rf "$to"; mkdir -p "$to"
     if [ "$2" = hyprland ]; then in_vm "$1" "$to"; count "$1" "$2"; return; fi
     local card=()
     [ "$2" = kde ] && $has_card && card=(--device /dev/dri --cap-add SYS_ADMIN)
-    # Desktops start threads with a priority that containers don't allow. Without the limit
-    # Docker on Windows keeps the memory of each program that crashes, 700 MB at a time.
-    docker run --rm --init --cap-add SYS_NICE "${card[@]}" --ulimit core=1 --shm-size 512m -e "PARTS=${PARTS:-}" \
-        -v "$(path "$out/in"):/in:ro" -v "$(path "$to"):/out" \
-        "lamhix-test:$1" sh /in/src/scripts/test/linux/start.sh "$2" >"$to/run.log" 2>&1
+    # Desktops start threads with a priority that containers don't allow.
+    # GTK reads its icons in a sandbox, which Docker doesn't let it make otherwise.
+    in_container "$to" start.sh "$2" --cap-add SYS_NICE --security-opt seccomp=unconfined "${card[@]}" --shm-size 512m "lamhix-test:$1"
     count "$1" "$2"
 }
 count() {
@@ -79,10 +94,8 @@ in_vm() { # $1 = arch or omarchy, $2 = where the results go
         echo "SKIP  desktop                Hyprland needs a virtual computer: no /dev/kvm or /dev/dri here" >"$2/checks.txt"
         return
     fi
-    docker run --rm --init --device /dev/kvm --device /dev/dri -e NODEVICE_SELECT=1 -e "PARTS=${PARTS:-}" --ulimit core=1 \
-        -v lamhix-test-vm:/vm -v "$(path "$out/in"):/in:ro" -v "$(path "$2"):/out" \
-        lamhix-test:vm bash /in/src/scripts/test/linux/vm.sh "$1" >"$2/run.log" 2>&1
-    [ -f "$2/checks.txt" ] || echo "FAIL  desktop                $(tail -1 "$2/run.log")" >"$2/checks.txt"
+    in_container "$2" vm.sh "$1" --device /dev/kvm --device /dev/dri -e NODEVICE_SELECT=1 \
+        -v lamhix-test-vm:/vm lamhix-test:vm
 }
 # KDE takes pictures only with a graphics device, if a made-up one.
 if docker run --rm --device /dev/dri ubuntu:22.04 true >/dev/null 2>&1; then has_card=true; else has_card=false; fi

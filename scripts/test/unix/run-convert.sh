@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Checks turning files into another kind on Linux and macOS: every kind from a terminal, then
+# in the window with files that were copied, files selected in the file manager, a size to
+# stay under, and one that goes on and is stopped. FFmpeg is fetched for the test copy, once.
+# About a minute and a half.
+#
+# Leave the keyboard and the mouse alone while it runs. It needs the tools of
+# run-interactive.sh, and python3 to make the files. TERMINAL_ONLY=1 leaves out the window.
+set -uo pipefail
+source "$(dirname "$0")/common.sh"
+command -v python3 >/dev/null || { result SKIP "converting files" "python3 isn't installed"; exit 0; }
+one_run_at_a_time
+log="$out/lamhix-convert.log"
+files="$root/target/test-convert"; rm -rf "$files"; mkdir -p "$files/pick"
+
+# A tone, a photo with noise in it, a table, subtitles and a letter.
+python3 - "$files" <<'PY'
+import math, random, struct, sys, wave, zipfile, zlib
+folder = sys.argv[1] + "/"
+with wave.open(folder + "tone.wav", "wb") as tone:
+    tone.setparams((1, 2, 44100, 0, "NONE", ""))
+    tone.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.06))) for i in range(44100 * 6)))
+random.seed(7)
+width, height = 1200, 800
+rows = bytearray()
+for y in range(height):
+    rows.append(0)
+    for x in range(width):
+        off = random.randrange(24)
+        rows += bytes((60 + x * 120 // width + off, 90 + y * 130 // height + off, 190 - x * 60 // width + off))
+def part(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+head = part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+png = b"\x89PNG\r\n\x1a\n" + head + part(b"IDAT", zlib.compress(bytes(rows), 6)) + part(b"IEND", b"")
+open(folder + "photo.png", "wb").write(png)
+open(folder + "people.csv", "w").write("name,age\nSara,31\nOmar,28\n")
+open(folder + "talk.srt", "w").write("1\n00:00:01,000 --> 00:00:02,500\nHello <i>there</i>\n")
+with zipfile.ZipFile(folder + "letter.docx", "w") as letter:
+    letter.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>Dear Sara,</w:t></w:r></w:p></w:body></w:document>")
+PY
+
+# From a terminal: its words are in $told, its exit code in $code.
+convert() { told=$(RUST_LOG=off "$exe" convert "$@" 2>&1); code=$?; told=${told//"$files/"/}; }
+bytes() { wc -c <"$1" 2>/dev/null | tr -d ' '; }
+wait_file() { # $1 = the file, $2 = seconds
+    local i
+    for ((i = 0; i < ${2:-20} * 5; i++)); do [ -e "$1" ] && return 0; sleep 0.2; done
+    return 1
+}
+
+# What takes FFmpeg says so, and gets it only when it is told to.
+rm -rf "$data/lamhix-test/ffmpeg"
+if ! command -v ffmpeg >/dev/null; then
+    convert "$files/tone.wav" to mp3
+    [ $code = 1 ] && [[ "$told" == *--download* ]] && result OK "it needs FFmpeg" "$told" || result FAIL "it needs FFmpeg" "$told"
+fi
+convert --download "$files/tone.wav" to mp3
+[ $code = 0 ] && [ "$(bytes "$files/tone.mp3")" -lt 200000 ] && result OK "sound" "$told" \
+    || { result FAIL "sound" "$told"; exit 1; }
+ffmpeg="$data/lamhix-test/ffmpeg/ffmpeg"; [ -x "$ffmpeg" ] || ffmpeg=ffmpeg
+make_film() { "$ffmpeg" -loglevel error -nostdin -y -f lavfi -i "$1" -c:v libx264 -preset ultrafast "$files/$2"; }
+make_film "testsrc2=s=640x360:r=25:d=2" short.mov
+make_film "testsrc2=s=1920x1080:r=30:d=40" film.mov
+
+# Each: a file, what is asked, the copy, and a pattern for how that begins.
+check() {
+    convert "$files/$1" $2
+    if [ $code = 0 ] && head -c 48 "$files/$3" 2>/dev/null | LC_ALL=C grep -aq "$4"; then
+        result OK "$1 $2" "$told"
+    else
+        result FAIL "$1 $2" "$told"
+    fi
+}
+check photo.png "to jpg" photo.jpg JFIF
+check photo.png "to webp" photo.webp WEBP
+check photo.png "to avif" photo.avif ftypavif
+check photo.png "to pdf" photo.pdf "^%PDF"
+check photo.png smaller "photo smaller.png" PNG
+check photo.png "to bmp" photo.bmp "^BM"
+check tone.wav "to flac" tone.flac "^fLaC"
+check tone.wav "to ogg" tone.ogg "^OggS"
+check short.mov "to mp4" short.mp4 ftyp
+check short.mov "to webm" short.webm webm
+check short.mov "to gif" short.gif "^GIF89a"
+check people.csv "to json" people.json "^\["
+check talk.srt "to vtt" talk.vtt "^WEBVTT"
+check letter.docx "to text" letter.txt "^Dear Sara,"
+convert "$files/photo.jpg" to jpg under 60 kb
+[ $code = 0 ] && [ "$(bytes "$files/photo smaller.jpg")" -le 60000 ] && result OK "under a size" "$told" || result FAIL "under a size" "$told"
+convert "$files/short.mov" to mp3
+[ $code = 1 ] && [[ "$told" == *"no sound"* ]] && result OK "no sound in it" "$told" || result FAIL "no sound in it" "$told"
+convert "$files/photo.pdf" "$files/photo.pdf" merge
+[ $code = 0 ] && result OK "one PDF of two" "$told" || result FAIL "one PDF of two" "$told"
+[ -z "${TERMINAL_ONLY:-}" ] || { [ $fails = 0 ]; exit; }
+
+# In the window.
+copy_file() {
+    if [ "$(uname)" = Darwin ]; then osascript -e "set the clipboard to (POSIX file \"$1\")"
+    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then printf 'file://%s\r\n' "$1" | wl-copy --type text/uri-list
+    else printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list >/dev/null 2>&1; fi
+}
+open_with() { "$exe" hide; sleep 0.3; "$exe" search "$1"; sleep 0.8; }
+find "$files" -maxdepth 1 -type f ! -name photo.png ! -name film.mov ! -name short.mov -delete
+start_lamhix "$log"
+copy_file "$files/photo.png"
+open_with "to jpg"; capture "$out/convert-row.png" "$log"; press Return
+wait_file "$files/photo.jpg" && result OK "copied, to jpg" "" || result FAIL "copied, to jpg" "$(tail -1 "$log")"
+sleep 0.7; capture "$out/convert-done.png" "$log"
+type_text "webp under 90 kb"; capture "$out/convert-choose.png" "$log"; press Return
+wait_file "$files/photo.webp" && [ "$(bytes "$files/photo.webp")" -le 90000 ] \
+    && result OK "typed in the window" "webp under 90 kb" || result FAIL "typed in the window" "$(tail -1 "$log")"
+press Escape Escape
+
+# Selected in the file manager, with the clipboard as it was.
+cp "$files/short.mov" "$files/pick/"
+selected=
+if [ "$(uname)" = Darwin ]; then open -R "$files/pick/short.mov"; sleep 2; selected=yes
+elif command -v thunar >/dev/null; then
+    thunar "$files/pick" >/dev/null 2>&1 & sleep 4
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl a -m ctrl; else xdotool key ctrl+a; fi
+    sleep 0.5; capture "$out/convert-pick.png" "$log"; selected=yes
+fi
+if [ -n "$selected" ]; then
+    copy kept
+    open_with "to gif"; press Return
+    wait_file "$files/pick/short.gif" && result OK "selected files" "" || result FAIL "selected files" "$(tail -1 "$log")"
+    [ "$(clipboard)" = kept ] && result OK "the clipboard stays" "" || result FAIL "the clipboard stays" "it has: $(clipboard)"
+    sleep 0.7; capture "$out/convert-video.png" "$log"
+    press Escape Escape
+    if [ "$(uname)" = Darwin ]; then osascript -e 'tell application "Finder" to close front window' >/dev/null
+    else pkill -xi thunar; fi
+else
+    result SKIP "selected files" "Thunar isn't installed"
+fi
+
+# A long one that is left alone, gone back to, and stopped.
+copy_file "$files/film.mov"
+open_with "convert files"; press Return; sleep 1.5
+type_text webm; press Return; sleep 2; capture "$out/convert-working.png" "$log"
+press Escape; sleep 0.5; capture "$out/convert-goes-on.png" "$log"
+pgrep -x ffmpeg >/dev/null && result OK "it goes on" "while something else is searched" || result FAIL "it goes on" "$(tail -1 "$log")"
+press Return; sleep 0.6; capture "$out/convert-back.png" "$log"
+press Return; sleep 1
+if ! pgrep -x ffmpeg >/dev/null && ! ls "$files" | grep -q "film.*webm\|lamhix"; then result OK "stopped" "nothing half done is left"
+else result FAIL "stopped" "$(ls "$files" | tr '\n' ' ')"; fi
+"$exe" hide; pkill -f -- "$exe --hidden"
+[ $fails = 0 ]

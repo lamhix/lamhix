@@ -221,6 +221,7 @@ if $keys; then
     ! wanted windows || part windows run-windows.sh
     pkill -x mousepad; sleep 1
     ! wanted places || part places run-places.sh
+    ! wanted convert || part convert run-convert.sh
 else
     say SKIP "keys" "$desktop takes none from a program: $(tail -1 /out/keys.log)"
 fi

@@ -49,6 +49,7 @@ if (-not $SkipInteractive) {
     Step "transfer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-transfer.ps1" -Out $out }
     Step "app actions" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-apps.ps1" -Out $out }
     Step "placing windows" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-windows.ps1" -Out $out }
+    Step "converting files" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-convert.ps1" -Out $out }
     Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
     Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }

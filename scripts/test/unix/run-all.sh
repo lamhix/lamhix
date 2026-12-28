@@ -63,7 +63,7 @@ if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
     exit 1
 fi
 # From an earlier run.
-rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log"
+rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log" "$out/step-converting-files.log"
 rm -rf "$out/store"
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
 step "version" test "$("$exe" --version)" = "lamhix $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -77,6 +77,7 @@ if $all || [[ " $* " == *" --interactive "* ]]; then
     command -v python3 >/dev/null && step "ask the AI" bash "$here/run-ai.sh"
     [ "$(uname)" = Darwin ] || step "windows" bash "$here/run-windows.sh"
     step "placing windows" bash "$here/run-places.sh"
+    step "converting files" bash "$here/run-convert.sh"
 fi
 
 # Contact sheets of the screenshots, if ffmpeg is there.
@@ -116,7 +117,7 @@ fi
             echo "| [$id](test-shots/$id.png) | $mark $status | $want | ${got//|//} |"
         done
     fi
-    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features" "ask-the-AI:Asking the AI" "placing-windows:Placing windows"; do
+    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features" "ask-the-AI:Asking the AI" "placing-windows:Placing windows" "converting-files:Converting files"; do
         [ -f "$out/step-${part%%:*}.log" ] || continue
         echo; echo "## ${part#*:}"; echo; echo '```'
         grep -E "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-${part%%:*}.log"
