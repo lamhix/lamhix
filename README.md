@@ -259,10 +259,18 @@ and press Enter. Two windows side by side: `left half` in one, `right half` in t
 | `left half`, `right half`, `top half`, `bottom half` | To that half of the screen |
 | `left third`, `center third`, `right third` | To a third of it, for wide screens |
 | `left two thirds`, `right two thirds` | To two thirds, beside a window in the third left |
+| `top left`, `bottom right` | To that corner, a quarter of the screen |
 | `maximize`, `almost maximize`, `center` | Over the whole screen, nearly all of it, or to the middle |
 | `next display` | To your other screen |
+| `place window on grid` | Where you say, on a picture of the screen |
+| `put window back` | To where it was before |
 
-Give the ones you use a hotkey (Ctrl+K, **Set hotkey…**) and you don't need to open Lamhix.
+There are many more, all in **Settings › Windows**: give the ones you use a hotkey there, or add
+a ready set with one press. The same hotkey again goes on to the next size.
+
+**With the mouse.** Choose two keys in the same place, such as Ctrl+Alt. Hold them and move the
+mouse: a shadow shows the half, the corner or the whole screen that the window under it goes to
+when you let go. It works on macOS, Windows, and Linux with X11. [More](docs/windows.md).
 
 **Switch to a window.** Type `w` and a space for a list of the open windows, then a part of
 the title or the app's name, and Enter brings it to the front.

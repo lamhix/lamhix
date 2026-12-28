@@ -67,7 +67,8 @@ other users and other computers can't. `./install.sh --uninstall` removes it too
 
 **Windows on tiling window managers.** `left half` and the others take the window out of the
 layout. In a workspace, windows that were in the layout go back into it, in the order the
-window manager gives them, and those that floated go to their place.
+window manager gives them, and those that floated go to their place. **Put Window Back** puts a
+window that Lamhix took out into the layout again. [All about placing windows](windows.md).
 
 **Larger or smaller.** On X11, Lamhix goes by `Xft.dpi` in `~/.Xresources`, like other programs:
 96 is the usual size, 144 half as large again. Without it Lamhix is a little larger on screens

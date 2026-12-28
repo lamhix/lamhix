@@ -1,0 +1,87 @@
+# Placing windows
+
+Click the window you want to move, open Lamhix, type where it should go and press Enter:
+`left half` in one window and `right half` in another, and they are side by side. All of it is
+in **Settings › Windows**, where each place can have a hotkey and a short name.
+
+## The places
+
+| | |
+|---|---|
+| Halves | Left, right, top, bottom, center |
+| Corners | A quarter of the screen each |
+| Thirds and fourths | One of them, or two or three together, as columns and as rows |
+| Sixths | Three above and three below |
+| The whole screen | Maximize, almost maximize, all of its height or width, full screen |
+| Size and place | Center, a reasonable size, larger, smaller, to an edge without another size |
+| Displays and desktops | The next or previous display, and on Linux the next or previous desktop |
+| Out of the way | Minimize the window, or all on this display |
+| Put Window Back | To where it was before Lamhix placed it |
+
+**Place Window on Grid** shows the screen as squares: drag over some, or go with the arrow keys
+and hold Shift to take more, and Enter puts the window there. **Save This Window's Place** keeps
+where a window is under a name of yours, which then works like the others. Several windows at
+once are a [workspace](../README.md#workspaces).
+
+## Hotkeys
+
+None is taken until you say so. Press Enter on a place in the settings to record one, or choose
+**Set ready hotkeys** for a set of them; those you have already stay as they are.
+
+| On macOS and Windows | |
+|---|---|
+| Ctrl+Alt (Ctrl+Option) and ← → ↑ ↓ | The halves |
+| …and Enter, Backspace | Maximize, put back |
+| Ctrl+Alt+W (Ctrl+Option+W), then Q E Z C | The corners, as they are on the keyboard |
+| …then A S D | The left, center and right third |
+| …then W, X, R, F, M, N | Almost maximize, center, reasonable size, full screen, minimize, next display |
+
+On Linux the arrows, Enter and Backspace come after Ctrl+Alt+W too, for desktops use them
+otherwise.
+
+A hotkey of a half pressed again gives two thirds, then a third, then a half again. **Same
+hotkey again, next size** turns that off.
+
+## With the mouse
+
+Choose two keys under **Place windows with the mouse**. Hold them with the pointer over a
+window, which needn't be the one in front, and move the mouse. A shadow shows where the window
+would go, with the name of the place, and it goes there when you let go of the keys.
+
+| Move | The window goes |
+|---|---|
+| To the left or right | To that half; further, to two thirds, and then to a third |
+| To a corner | To that quarter |
+| Up | Over the whole screen |
+| Down | Back to where it was |
+| To another display | To the same places there |
+
+Esc, a click, or going back to where you started leaves the window alone.
+
+## Gaps
+
+**Gap between windows** and **Gap at the edges** leave room around the windows you place.
+
+## What differs between systems
+
+| | By name and hotkey | With the mouse | Another desktop | Minimize |
+|---|---|---|---|---|
+| Linux, X11 | ✓ | ✓ | ✓ | ✓ |
+| Linux, Wayland: KDE, GNOME | ✓ | | ✓ | ✓ |
+| Linux, Wayland: sway, Hyprland | ✓ | | ✓ | |
+| macOS | ✓ | ✓ | | ✓ |
+| Windows | ✓ | ✓ | | ✓ |
+
+- **Wayland** tells no app which keys are held in the others, so there is nothing to follow the
+  mouse with. Most of its desktops move a window with Super and the mouse themselves.
+- **GNOME on Wayland** shows windows only to its extensions: Lamhix
+  [offers to add one](linux.md#what-differs-between-desktops). After an update of Lamhix, what
+  is new in it works once you have signed in again.
+- **Tiling window managers** (i3, sway, Hyprland) give windows a place themselves. Lamhix takes
+  the window out of the layout, and **Put Window Back** puts it into it again.
+- **dwm** moves only windows that float: press Mod+Shift+Space on it first. Its tags and
+  layouts stay its own.
+- **macOS** needs the Accessibility permission, for this as for pasting. A window that is full
+  screen has to leave that first.
+- **macOS and Windows** let no app move a window of another one to another desktop.
+- Some windows keep to sizes of their own, or can't be made smaller than they need.
