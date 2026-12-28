@@ -7,6 +7,8 @@ fn ask(provider: Provider, model: &str) -> Ask {
         effort: None,
         instructions: "Be brief.".into(),
         turns: vec![Turn::mine("Hi"), Turn::theirs("Hello"), Turn::mine("Why?")],
+        files: Default::default(),
+        web: false,
     }
 }
 
@@ -305,6 +307,90 @@ fn thinks_as_hard_as_told() {
     };
     let (args, _) = program(&ask);
     assert!(args.ends_with(&["--model", "opus", "--effort", "high"].map(String::from)));
+}
+
+#[test]
+fn looks_things_up_only_when_told() {
+    let with = |provider, model: &str, web: bool| {
+        let ask = Ask {
+            web,
+            ..ask(provider, model)
+        };
+        let body = request(&ask, "secret").unwrap().body.unwrap();
+        serde_json::from_str::<Value>(&body).unwrap()["tools"].clone()
+    };
+    for (provider, model, tool) in [
+        (Provider::ChatGpt, "gpt-6", r#""type":"web_search""#),
+        (
+            Provider::Claude,
+            "claude-opus-5-6",
+            r#""name":"web_search""#,
+        ),
+        (Provider::Gemini, "gemini-4-neon", "google_search"),
+    ] {
+        assert!(with(provider, model, true).to_string().contains(tool));
+        assert!(with(provider, model, false).is_null());
+    }
+    let ask = Ask {
+        web: true,
+        ..ask(Provider::ClaudeCode, "")
+    };
+    let (args, _) = program(&ask);
+    let at = args.iter().position(|arg| arg == "--tools").unwrap();
+    assert_eq!(args[at + 1], "WebSearch");
+    assert!(args.ends_with(&["--allowedTools", "WebSearch"].map(String::from)));
+}
+
+#[test]
+fn says_where_an_answer_is_from() {
+    let page = |title: &str, url: &str| Source {
+        title: title.into(),
+        url: url.into(),
+    };
+    let blue = page("Why blue", "https://www.example.com/blue?a=1");
+    assert_eq!(blue.site(), "example.com");
+    let openai = r#"data: {"type":"response.output_text.annotation.added","annotation":{"type":"url_citation","url":"https://www.example.com/blue?a=1","title":"Why blue"}}"#;
+    let claude = r#"data: {"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://www.example.com/blue?a=1","title":"Why blue"}}}"#;
+    for (provider, line) in [(Provider::OpenAi, openai), (Provider::Claude, claude)] {
+        assert_eq!(
+            read(provider, line),
+            Some(Event::Sources(vec![blue.clone()]))
+        );
+    }
+    let gemini = r#"data: {"candidates":[{"content":{"parts":[{"text":"."}]},"finishReason":"STOP","groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://www.example.com/blue?a=1","title":"Why blue"}},{"web":{"uri":"javascript:x"}}]}}]}"#;
+    assert_eq!(
+        sources(Provider::Gemini, gemini),
+        std::slice::from_ref(&blue)
+    );
+    assert_eq!(
+        read(Provider::Gemini, gemini),
+        Some(Event::Text(".".into()))
+    );
+    let search = r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"WebSearch"}}}"#;
+    assert_eq!(read(Provider::ClaudeCode, search), Some(Event::Searching));
+
+    // Claude Code writes them under its answer.
+    let answer = "It is **blue**.\n\n**Sources:**\n- [Why blue](https://www.example.com/blue?a=1)\n- [Air](https://air.example)\n";
+    let (text, found) = take_sources(answer);
+    assert_eq!(text, "It is **blue**.");
+    assert_eq!(found, [blue, page("Air", "https://air.example")]);
+    for whole in ["No pages.", "Sources:\nthe river and the lake", "Sources:"] {
+        assert_eq!(take_sources(whole), (whole, Vec::new()));
+    }
+}
+
+#[test]
+fn a_choice_is_written_in_a_word_or_three() {
+    for text in [
+        "claude-code haiku low",
+        "ollama qwen3:8b",
+        "gemini",
+        "claude-code default low",
+    ] {
+        assert_eq!(Choice::parse(text).unwrap().to_text(), text);
+    }
+    assert_eq!(Choice::parse("nobody"), None);
+    assert_eq!(Choice::parse(""), None);
 }
 
 #[test]

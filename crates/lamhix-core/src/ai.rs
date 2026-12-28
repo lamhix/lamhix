@@ -3,10 +3,14 @@
 //! Nothing here goes on the network. The app sends a [`Request`], or runs the program of
 //! [`program`], and gives every line of the reply to [`read`].
 
+pub mod changes;
 pub mod chats;
 pub mod commands;
+pub mod files;
 pub mod markdown;
 pub mod sign_in;
+
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -156,17 +160,88 @@ pub fn is_question(query: &str) -> bool {
 pub struct Turn {
     pub mine: bool,
     pub text: String,
+    /// Files that go with what was said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PathBuf>,
+    /// Pages of the web that the answer is from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
 }
 
 impl Turn {
+    fn new(mine: bool, text: String) -> Self {
+        Self {
+            mine,
+            text,
+            files: Vec::new(),
+            sources: Vec::new(),
+        }
+    }
+
     pub fn mine(text: impl Into<String>) -> Self {
-        let text = text.into();
-        Self { mine: true, text }
+        Self::new(true, text.into())
     }
 
     pub fn theirs(text: impl Into<String>) -> Self {
-        let text = text.into();
-        Self { mine: false, text }
+        Self::new(false, text.into())
+    }
+}
+
+/// A page of the web.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Source {
+    pub title: String,
+    pub url: String,
+}
+
+impl Source {
+    fn read(value: &Value, url: &str) -> Option<Self> {
+        let url = text_of(&value[url]).filter(|url| url.starts_with("http"))?;
+        let title = text_of(&value["title"]).unwrap_or_else(|| self::site(&url).into());
+        Some(Self { title, url })
+    }
+
+    /// Where it is, in short: "example.com".
+    pub fn site(&self) -> &str {
+        site(&self.url)
+    }
+}
+
+fn site(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    host.trim_start_matches("www.")
+}
+
+/// In the place of a model in a [`Choice`]: the one the provider answers with by itself.
+const ITS_OWN: &str = "default";
+
+/// Who answers: a provider, one of its models and an effort. What is left out is as in the
+/// settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    pub provider: Provider,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl Choice {
+    /// As written in settings.toml: "claude-code haiku low", "ollama qwen3:8b".
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut words = text.split_whitespace();
+        Some(Self {
+            provider: Provider::by_id(words.next()?)?,
+            model: words.next().filter(|word| *word != ITS_OWN).map(Into::into),
+            effort: words.next().map(Into::into),
+        })
+    }
+
+    pub fn to_text(&self) -> String {
+        let model = self.model.as_deref().filter(|model| !model.is_empty());
+        let effort = self.effort.as_deref();
+        let model = model.or(effort.map(|_| ITS_OWN));
+        let words = [Some(self.provider.id()), model, effort];
+        words.into_iter().flatten().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -180,6 +255,10 @@ pub struct Ask {
     /// How to answer; the user doesn't see it.
     pub instructions: String,
     pub turns: Vec<Turn>,
+    /// The files of `turns`.
+    pub files: files::Files,
+    /// It may look things up on the web.
+    pub web: bool,
 }
 
 /// How to answer a question typed in Lamhix.
@@ -250,22 +329,27 @@ const FALLBACKS: [&str; 7] = [
 pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
     let mut headers = headers(ask.provider, secret);
     let role = |turn: &Turn, theirs: &'static str| if turn.mine { "user" } else { theirs };
-    let messages: Vec<Value> = ask
-        .turns
-        .iter()
-        .map(|turn| json!({ "role": role(turn, "assistant"), "content": turn.text }))
-        .collect();
+    let messages = || -> Vec<Value> {
+        let message = |turn: &Turn| {
+            let content = files::content(ask.provider, turn, &ask.files);
+            json!({ "role": role(turn, "assistant"), "content": content })
+        };
+        ask.turns.iter().map(message).collect()
+    };
     let (url, body) = match ask.provider {
         Provider::ChatGpt | Provider::OpenAi => {
             let mut body = json!({
                 "model": ask.model,
                 "instructions": ask.instructions,
-                "input": messages,
+                "input": messages(),
                 "store": false,
                 "stream": true,
             });
             if let Some(effort) = &ask.effort {
                 body["reasoning"] = json!({ "effort": effort });
+            }
+            if ask.web {
+                body["tools"] = json!([{ "type": "web_search" }]);
             }
             (format!("{OPENAI}/responses"), body)
         }
@@ -274,9 +358,18 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
                 "model": ask.model,
                 "max_tokens": 32000,
                 "system": ask.instructions,
-                "messages": messages,
+                "messages": messages(),
                 "stream": true,
             });
+            if ask.web {
+                // This version of it works with every model.
+                let tool = json!({
+                    "type": "web_search_20250305",
+                    "name": "web_search",
+                    "max_uses": 5,
+                });
+                body["tools"] = json!([tool]);
+            }
             if FALLBACKS.contains(&ask.model.as_str()) {
                 body["fallbacks"] = "default".into();
                 headers.push(("anthropic-beta", "server-side-fallback-2026-07-01".into()));
@@ -290,9 +383,10 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
             let contents: Vec<Value> = ask
                 .turns
                 .iter()
-                .map(
-                    |turn| json!({ "role": role(turn, "model"), "parts": [{ "text": turn.text }] }),
-                )
+                .map(|turn| {
+                    let parts = files::content(ask.provider, turn, &ask.files);
+                    json!({ "role": role(turn, "model"), "parts": parts })
+                })
                 .collect();
             let model = crate::web::encode(&ask.model);
             let mut body = json!({
@@ -303,6 +397,9 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
                 let level = effort.to_uppercase();
                 body["generationConfig"] = json!({ "thinkingConfig": { "thinkingLevel": level } });
             }
+            if ask.web {
+                body["tools"] = json!([{ "google_search": {} }]);
+            }
             (
                 format!("{GEMINI}/models/{model}:streamGenerateContent?alt=sse"),
                 body,
@@ -310,7 +407,9 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
         }
         Provider::Ollama => {
             let mut all = vec![json!({ "role": "system", "content": ask.instructions })];
-            all.extend(messages);
+            let message =
+                |turn: &Turn| files::ollama_message(role(turn, "assistant"), turn, &ask.files);
+            all.extend(ask.turns.iter().map(message));
             let mut body = json!({ "model": ask.model, "messages": all, "stream": true });
             if let Some(effort) = &ask.effort {
                 body["think"] = effort.as_str().into();
@@ -327,8 +426,16 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
     })
 }
 
-/// How to run Claude Code: its arguments, and what to write to it. It gets no tools, so it
-/// can only answer, and none of the user's own set-up, which is for their projects.
+impl Provider {
+    /// Whether it can look things up on the web.
+    pub fn has_web(self) -> bool {
+        self != Self::Ollama
+    }
+}
+
+/// How to run Claude Code: its arguments, and what to write to it. It gets no tools but the
+/// web search, so it can only answer, and none of the user's own set-up, which is for their
+/// projects.
 pub fn program(ask: &Ask) -> (Vec<String>, String) {
     let mut args: Vec<String> = [
         "--print",
@@ -340,7 +447,7 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
         "--strict-mcp-config",
         "--no-session-persistence",
         "--tools",
-        "",
+        if ask.web { "WebSearch" } else { "" },
         "--system-prompt",
     ]
     .map(String::from)
@@ -352,15 +459,18 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
     if let Some(effort) = &ask.effort {
         args.extend(["--effort".into(), effort.clone()]);
     }
+    if ask.web {
+        args.extend(["--allowedTools".into(), "WebSearch".into()]);
+    }
     // It takes one text: what was said before is told in it.
     let input = match ask.turns.as_slice() {
-        [only] => only.text.clone(),
+        [only] => files::said(only, &ask.files),
         turns => {
             let said: Vec<String> = turns
                 .iter()
                 .map(|turn| {
                     let who = if turn.mine { "User" } else { "You" };
-                    format!("{who}: {}", turn.text)
+                    format!("{who}: {}", files::said(turn, &ask.files))
                 })
                 .collect();
             format!(
@@ -369,7 +479,13 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
             )
         }
     };
-    (args, input)
+    match files::claude_code_message(&ask.turns, &ask.files, &input) {
+        Some(message) => {
+            args.extend(["--input-format".into(), "stream-json".into()]);
+            (args, message)
+        }
+        None => (args, input),
+    }
 }
 
 /// What a line of the reply says.
@@ -379,6 +495,10 @@ pub enum Event {
     Model(String),
     /// More of the answer.
     Text(String),
+    /// It looks something up on the web.
+    Searching,
+    /// Pages that the answer is from.
+    Sources(Vec<Source>),
     Done,
     /// It ended here because it got too long.
     Cut,
@@ -445,6 +565,11 @@ fn read_openai(provider: Provider, value: &Value) -> Option<Event> {
         "response.output_text.delta" | "response.refusal.delta" => {
             text_of(&value["delta"]).map(Event::Text)
         }
+        "response.web_search_call.in_progress" => Some(Event::Searching),
+        "response.output_text.annotation.added" => {
+            let source = Source::read(&value["annotation"], "url")?;
+            Some(Event::Sources(vec![source]))
+        }
         "response.completed" => Some(Event::Done),
         "response.incomplete" => Some(
             match value["response"]["incomplete_details"]["reason"].as_str() {
@@ -475,9 +600,19 @@ fn read_claude(value: &Value) -> Option<Event> {
         "content_block_delta" if value["delta"]["type"] == "text_delta" => {
             text_of(&value["delta"]["text"]).map(Event::Text)
         }
+        "content_block_start" => match value["content_block"]["type"].as_str()? {
+            "server_tool_use" => Some(Event::Searching),
+            // Claude Code has a search of its own.
+            "tool_use" if value["content_block"]["name"] == "WebSearch" => Some(Event::Searching),
+            _ => None,
+        },
+        "content_block_delta" if value["delta"]["type"] == "citations_delta" => {
+            let source = Source::read(&value["delta"]["citation"], "url")?;
+            Some(Event::Sources(vec![source]))
+        }
         "message_delta" => match value["delta"]["stop_reason"].as_str()? {
             "refusal" => Some(Event::Problem(REFUSED.into())),
-            "max_tokens" | "model_context_window_exceeded" => Some(Event::Cut),
+            "max_tokens" | "model_context_window_exceeded" | "pause_turn" => Some(Event::Cut),
             _ => None,
         },
         "message_stop" => Some(Event::Done),
@@ -516,12 +651,69 @@ fn read_gemini(value: &Value) -> Option<Event> {
     gemini_end(candidate)
 }
 
+/// The pages Gemini's answer is from, which come beside its text.
+fn gemini_sources(candidate: &Value) -> Vec<Source> {
+    let chunks = candidate["groundingMetadata"]["groundingChunks"].as_array();
+    let pages = chunks.into_iter().flatten();
+    pages
+        .filter_map(|chunk| Source::read(&chunk["web"], "uri"))
+        .collect()
+}
+
 fn gemini_end(candidate: &Value) -> Option<Event> {
     Some(match candidate["finishReason"].as_str()? {
         "STOP" => Event::Done,
         "MAX_TOKENS" => Event::Cut,
         _ => Event::Problem(REFUSED.into()),
     })
+}
+
+/// The pages named in a line that [`read`] took something else from.
+pub fn sources(provider: Provider, line: &str) -> Vec<Source> {
+    if provider != Provider::Gemini || !line.contains("groundingChunks") {
+        return Vec::new();
+    }
+    let data = line.trim().strip_prefix("data:").unwrap_or_default();
+    let value: Value = serde_json::from_str(data).unwrap_or_default();
+    gemini_sources(&value["candidates"][0])
+}
+
+/// Take the list of pages off the end of an answer, as Claude Code writes one.
+pub fn take_sources(answer: &str) -> (&str, Vec<Source>) {
+    let none = || (answer, Vec::new());
+    let is_title = |line: &str| {
+        let bare = line.trim_matches(|c: char| !c.is_alphanumeric());
+        bare.eq_ignore_ascii_case("sources")
+    };
+    let Some(at) = answer.lines().rev().position(is_title) else {
+        return none();
+    };
+    let count = answer.lines().count();
+    let mut sources: Vec<Source> = Vec::new();
+    for line in answer.lines().skip(count - at) {
+        let line = line.trim().trim_start_matches(['-', '*', '•', ' ']);
+        if line.is_empty() {
+            continue;
+        }
+        let link = line
+            .strip_prefix('[')
+            .and_then(|link| link.split_once("]("))
+            .and_then(|(title, url)| Some((title, url.strip_suffix(')')?)));
+        match link {
+            Some((title, url)) if url.starts_with("http") => sources.push(Source {
+                title: title.into(),
+                url: url.into(),
+            }),
+            // More than a list of links: it stays.
+            _ => return none(),
+        }
+    }
+    if sources.is_empty() {
+        return none();
+    }
+    let title = answer.lines().nth(count - at - 1).expect("the title");
+    let start = title.as_ptr() as usize - answer.as_ptr() as usize;
+    (answer[..start].trim_end(), sources)
 }
 
 /// How the reply ends, when the line that [`read`] took text from says that too.
