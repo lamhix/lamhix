@@ -16,7 +16,7 @@ release takes them as its notes.
 - **An arrow back.** At the top left of every page, such as a chat, the clipboard history or what a script printed: one click and you are at the search again.
 - **An app that opens after Lamhix has the keyboard, on i3 too.** Also when no other window was open.
 - **Place windows with the mouse.** Hold the keys you choose over a window and move it to a side of the screen, a corner or the top: a shadow shows the place, and the window goes there when you let go. The bottom puts it back. On Linux it needs X11.
-- **More places for windows.** The corners, a reasonable size in the middle, full screen, the display before, the next desktop on Linux, any part of the screen on a grid of squares, and places of your own with a name. All are in Settings › Windows, with a set of ready hotkeys if you want one, a gap between windows, and the next size when you press a hotkey again.
+- **More places for windows.** The corners, a reasonable size in the middle, full screen, the display before, the next desktop on Linux, any part of the screen on a grid of squares, and places of your own with a name. All are in Settings › Window Places, with a set of ready hotkeys if you want one, a gap between windows, and the next size when you press a hotkey again.
 
 ## 0.2.1
 

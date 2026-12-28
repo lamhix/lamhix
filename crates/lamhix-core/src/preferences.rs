@@ -41,7 +41,7 @@ impl Section {
         match self {
             Section::General => "General",
             Section::Hotkeys => "Hotkeys",
-            Section::Windows => "Windows",
+            Section::Windows => "Window Places",
             Section::Clipboard => "Clipboard",
             Section::Snippets => "Snippets",
             Section::Aliases => "Aliases",

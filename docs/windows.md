@@ -2,7 +2,7 @@
 
 Click the window you want to move, open Lamhix, type where it should go and press Enter:
 `left half` in one window and `right half` in another, and they are side by side. All of it is
-in **Settings › Windows**, where each place can have a hotkey and a short name.
+in **Settings › Window Places**, where each place can have a hotkey and a short name.
 
 ## The places
 
