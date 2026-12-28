@@ -1,8 +1,8 @@
 //! The action panel (Ctrl+K / Cmd+K), also while it takes a hotkey or a name.
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, Pixels, Point, ScrollStrategy,
-    Subscription, Window, anchored, deferred, div, prelude::*, px, rgb, rgba,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, Pixels, Point, ScrollHandle,
+    ScrollStrategy, Subscription, Window, anchored, deferred, div, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::preferences as prefs;
 use lamhix_core::shortcuts::Shortcuts;
@@ -41,6 +41,30 @@ pub(super) struct ActionPanel {
     /// Where it was right-clicked (window coordinates); `None` for Ctrl+K / Cmd+K, which
     /// opens it at the bottom right.
     pub(super) at: Option<Point<Pixels>>,
+    pub(super) scroll: ScrollHandle,
+}
+
+impl ActionPanel {
+    pub(super) fn new(item: Item, actions: Vec<(String, Action)>, mode: PanelMode) -> Self {
+        Self {
+            item,
+            actions,
+            mode,
+            error: None,
+            selected: 0,
+            armed: false,
+            at: None,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    /// Go to another action, `by` rows from this one.
+    pub(super) fn step(&mut self, by: isize) {
+        let count = self.actions.len().max(1) as isize;
+        self.selected = (self.selected as isize + by).rem_euclid(count) as usize;
+        self.armed = false;
+        self.scroll.scroll_to_item(self.selected);
+    }
 }
 
 impl Launcher {
@@ -80,15 +104,11 @@ impl Launcher {
                     .ok();
             },
         );
-        self.panel = Some(ActionPanel {
+        self.panel = Some(ActionPanel::new(
             item,
-            actions: Vec::new(),
-            mode: PanelMode::Hotkey(recording, first),
-            error: None,
-            selected: 0,
-            armed: false,
-            at: None,
-        });
+            Vec::new(),
+            PanelMode::Hotkey(recording, first),
+        ));
         cx.notify();
     }
 
@@ -137,15 +157,7 @@ impl Launcher {
             input
         });
         window.focus(&name.focus_handle(cx), cx);
-        self.panel = Some(ActionPanel {
-            item,
-            actions: Vec::new(),
-            mode: PanelMode::Name(name),
-            error: None,
-            selected: 0,
-            armed: false,
-            at: None,
-        });
+        self.panel = Some(ActionPanel::new(item, Vec::new(), PanelMode::Name(name)));
         cx.notify();
     }
 
@@ -236,15 +248,7 @@ impl Launcher {
             input
         });
         window.focus(&name.focus_handle(cx), cx);
-        self.panel = Some(ActionPanel {
-            item,
-            actions: Vec::new(),
-            mode: PanelMode::Rename(name),
-            error: None,
-            selected: 0,
-            armed: false,
-            at: None,
-        });
+        self.panel = Some(ActionPanel::new(item, Vec::new(), PanelMode::Rename(name)));
         cx.notify();
     }
 
@@ -329,15 +333,15 @@ impl Launcher {
             Action::Launch(app) => crate::app_control::state(app),
             _ => Default::default(),
         };
-        let actions = lamhix_core::actions::for_item(&item, frecency, shortcuts, &state);
+        let mut actions = lamhix_core::actions::for_item(&item, frecency, shortcuts, &state);
+        if settings.ai_provider().is_some()
+            && let Some(more) = lamhix_core::ai::commands::action_for(&item)
+        {
+            actions.insert(1, more);
+        }
         self.panel = Some(ActionPanel {
-            item,
-            actions,
-            mode: PanelMode::Actions,
-            error: None,
-            selected: 0,
-            armed: false,
             at,
+            ..ActionPanel::new(item, actions, PanelMode::Actions)
         });
         cx.notify();
     }
@@ -362,7 +366,10 @@ impl Launcher {
             )),
             PanelMode::Rename(input) => Some(panel_editor(
                 input.clone().into_any_element(),
-                "Its hotkey and short name stay with it.",
+                match panel.item.id.as_str() {
+                    super::chat::THIS_CHAT => "Leave it empty for the name it had by itself.",
+                    _ => "Its hotkey and short name stay with it.",
+                },
                 panel.error.clone(),
                 "Save",
                 "enter",
@@ -388,6 +395,7 @@ impl Launcher {
                 div()
                     .id(("action", ix))
                     .h(px(row_height))
+                    .flex_none()
                     .px_3()
                     .flex()
                     .items_center()
@@ -441,7 +449,18 @@ impl Launcher {
                     .child(panel.item.title.clone()),
             )
             // The editor takes the place of the list.
-            .when(setting.is_none(), |card| card.children(rows))
+            .when(setting.is_none(), |card| {
+                card.child(
+                    div()
+                        .id("actions")
+                        .max_h(px(300.))
+                        .overflow_y_scroll()
+                        .track_scroll(&panel.scroll)
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                )
+            })
             .children(setting)
             // A click outside closes it, and only closes it (like a menu).
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {

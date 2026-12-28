@@ -1,51 +1,36 @@
 //! The conversation with the AI, in the place of the rows. The search field is where the
 //! next thing is said.
 
-use std::sync::OnceLock;
+use std::path::PathBuf;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Context, Entity, FontStyle,
-    FontWeight, HighlightStyle, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
-    StyledText, Window, div, point, prelude::*, px, rgb, rgba,
+    AnyElement, App, AppContext as _, ClipboardEntry, Context, Entity, Focusable as _,
+    PathPromptOptions, Pixels, Point, SharedString, Window, div, point, prelude::*, px, rgb, rgba,
 };
-use lamhix_core::ai::markdown::{self, Block, Kind, Style};
-use lamhix_core::ai::{Provider, commands};
+use lamhix_core::ai::{Provider, commands, files, markdown};
 use lamhix_core::commands::Command;
+use lamhix_core::items::ChatDo;
 use lamhix_core::{Action, Item};
 
-use super::panel::{ActionPanel, PanelMode};
-use super::view::{keycap, mark};
-use super::{Launcher, NewChat, PLACEHOLDER};
-use crate::chat::{Chat, State};
+use super::panel::{ActionPanel, PanelMode, input_colours};
+use super::{FindChat, Launcher, NewChat, PLACEHOLDER};
+use crate::ai::attach;
+use crate::chat::Chat;
+use crate::text_input::{InputEdited, Paste, TextInput};
 use crate::theme;
 
-const CHAT_LIST_WIDTH: f32 = 190.;
-#[cfg(target_os = "macos")]
-const NEW_CHAT_KEY: &str = "⌘N";
-#[cfg(not(target_os = "macos"))]
-const NEW_CHAT_KEY: &str = "Ctrl N";
+/// Id of the panel in which the open conversation gets a name.
+pub(super) const THIS_CHAT: &str = "ai-chat";
 
-/// The font for code. On Linux it is the one chosen for "monospace", a name that GPUI
-/// doesn't look up itself.
-fn code_font() -> SharedString {
-    static FONT: OnceLock<SharedString> = OnceLock::new();
-    let find = || {
-        if cfg!(target_os = "macos") {
-            return "Menlo".into();
-        }
-        if cfg!(windows) {
-            return "Consolas".into();
-        }
-        let found = std::process::Command::new("fc-match")
-            .args(["--format=%{family[0]}", "monospace"])
-            .output();
-        let name = found.map(|found| String::from_utf8_lossy(&found.stdout).into_owned());
-        name.ok()
-            .filter(|name| !name.is_empty())
-            .map_or("DejaVu Sans Mono".into(), SharedString::from)
-    };
-    FONT.get_or_init(find).clone()
-}
+/// What can be said about an answer at the press of a button.
+pub(super) const WISHES: [(&str, &str); 3] = [
+    ("Shorter", "Make it shorter, in the same language."),
+    ("Friendlier", "Make it friendlier, in the same language."),
+    (
+        "Another version",
+        "Write another version, in the same language.",
+    ),
+];
 
 impl Launcher {
     /// The commands for a text that is selected in the app in front.
@@ -100,24 +85,25 @@ impl Launcher {
         if self.chat.as_ref().is_some_and(|(open, _)| *open != chat) {
             self.close_chat(cx);
         }
-        let empty = chat.update(cx, |chat, _| {
+        let (empty, writing) = chat.update(cx, |chat, _| {
             chat.draw();
             chat.scroll.scroll_to_bottom();
-            chat.turns.is_empty()
+            (chat.turns.is_empty(), chat.is_writing())
         });
         let at = crate::chat::all(cx).iter().position(|one| *one == chat);
         self.chats.scroll_to_item(at.unwrap_or(0));
         self.chat = Some((chat, watch));
         self.on_text = None;
         self.copied_answer = None;
+        self.attach_problem = None;
         self.panel = None;
         self.armed = None;
         self.output = None;
         self.input.update(cx, |input, cx| {
-            input.set_placeholder(if empty {
-                "Ask anything…"
-            } else {
-                "Ask more…"
+            input.set_placeholder(match (empty, writing) {
+                (true, true) => "What should it write?",
+                (true, false) => "Ask anything…",
+                _ => "Ask more…",
             });
             input.clear(cx);
         });
@@ -135,7 +121,7 @@ impl Launcher {
         let Some((chat, _)) = &self.chat else {
             return false;
         };
-        let all = crate::chat::all(cx);
+        let all = self.listed_chats(cx);
         if self.panel.is_none() && !all.is_empty() {
             let next = match all.iter().position(|one| one == chat) {
                 Some(at) => (at as isize + by).rem_euclid(all.len() as isize) as usize,
@@ -165,6 +151,8 @@ impl Launcher {
     pub(super) fn close_chat(&mut self, cx: &mut Context<Self>) {
         if let Some((chat, _)) = self.chat.take() {
             chat.update(cx, |chat, _| chat.in_place = false);
+            self.chat_filter = None;
+            self.attach_problem = None;
             self.input
                 .update(cx, |input, _| input.set_placeholder(PLACEHOLDER));
             cx.notify();
@@ -217,7 +205,10 @@ impl Launcher {
         let chat = self.chat.as_ref()?.0.read(cx);
         Some(if chat.is_busy() {
             "Stop"
-        } else if chat.turns.is_empty() || !self.input.read(cx).text().trim().is_empty() {
+        } else if chat.turns.is_empty()
+            || !chat.files.is_empty()
+            || !self.input.read(cx).text().trim().is_empty()
+        {
             "Ask"
         } else if chat.replacement().is_some() {
             "Replace"
@@ -234,8 +225,8 @@ impl Launcher {
         let (provider, model) = match chat.provider {
             Some(provider) => (provider, chat.model.clone().unwrap_or_default()),
             None => {
-                let provider = crate::config::get(cx).ai_provider()?;
-                (provider, crate::ai::model_shown(provider, cx))
+                let choice = self.who_answers(cx)?;
+                (choice.provider, crate::ai::chosen_model(&choice, cx))
             }
         };
         let who = match provider {
@@ -255,8 +246,12 @@ impl Launcher {
             chat.update(cx, |chat, cx| chat.stop(cx));
             return;
         }
-        let text = self.input.read(cx).text().trim().to_string();
+        let mut text = self.input.read(cx).text().trim().to_string();
+        if text.is_empty() && !chat.read(cx).files.is_empty() {
+            text = files::WORDLESS.into();
+        }
         if !text.is_empty() {
+            self.attach_problem = None;
             self.input.update(cx, |input, cx| {
                 input.set_placeholder("Ask more…");
                 input.clear(cx);
@@ -277,309 +272,211 @@ impl Launcher {
     /// A right-click in the list opens it `at` the mouse.
     pub(super) fn open_chat_panel(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
-        let mut actions = chat_actions(chat.read(cx));
-        actions.push((
-            "Change who answers…".into(),
-            Action::Run(Command::OpenSettings(Some("ai"))),
-        ));
-        if !chat.read(cx).turns.is_empty() {
-            actions.push(("Delete this chat".into(), Action::DeleteChat));
+        let chat = chat.read(cx);
+        let mut actions = chat_actions(chat);
+        let mut add = |label: &str, what| actions.push((label.to_string(), Action::Chat(what)));
+        if chat.answer().is_some() {
+            for (label, wish) in WISHES {
+                add(label, ChatDo::Say(wish));
+            }
+            add("Answer again with…", ChatDo::Models(true));
+        }
+        add("Change the model…", ChatDo::Models(false));
+        add("Change the effort…", ChatDo::Efforts);
+        if chat.command.is_none() {
+            let who = self.who_answers(cx);
+            if who.is_some_and(|who| who.provider.has_web()) {
+                let web = crate::config::get(cx).ai_web.unwrap_or(false);
+                let label = match web {
+                    true => "Stop searching the web",
+                    false => "Search the web",
+                };
+                add(label, ChatDo::Web(!web));
+            }
+            add("Add a file…", ChatDo::AddFiles);
+        }
+        let settings = Action::Run(Command::OpenSettings(Some("ai")));
+        actions.push(("AI settings…".into(), settings));
+        if !chat.turns.is_empty() {
+            let mut add = |label: &str, what| actions.push((label.to_string(), Action::Chat(what)));
+            add("Rename this chat…", ChatDo::Rename);
+            let pin = if chat.pinned { "Unpin" } else { "Pin to top" };
+            add(pin, ChatDo::Pin(!chat.pinned));
+            add("Delete this chat", ChatDo::Delete);
         }
         self.panel = Some(ActionPanel {
-            item: answer_item(&actions[0].1),
-            actions,
-            mode: PanelMode::Actions,
-            error: None,
-            selected: 0,
-            armed: false,
             at,
+            ..ActionPanel::new(answer_item(&actions[0].1), actions, PanelMode::Actions)
         });
         cx.notify();
     }
 
-    pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let chat = self.chat.as_ref()?.0.clone();
-        let list = self.render_chat_list(cx).into_any_element();
-        let chat = chat.read(cx);
-        let t = theme::get();
-        let (count, busy) = (chat.turns.len(), chat.is_busy());
-        let turns = chat.turns.iter().zip(&chat.drawn).enumerate();
-        let turns = turns.map(|(ix, (turn, blocks))| {
-            if !turn.mine {
-                return div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children(
-                        blocks
-                            .iter()
-                            .enumerate()
-                            .map(|(at, block)| render_block((ix << 16) + at, block)),
-                    )
-                    .when(ix + 1 < count || !busy, |answer| {
-                        answer.child(self.render_answer_buttons(ix, count, cx))
-                    })
-                    .into_any_element();
+    /// Have files go with the next question; one that can't is told about.
+    pub(super) fn attach(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some((chat, _)) = &self.chat else { return };
+        self.attach_problem = chat.update(cx, |chat, cx| chat.attach(files, cx));
+        match &self.attach_problem {
+            Some(problem) => log::warn!("not attached: {problem}"),
+            None => log::info!("files attached: {}", chat.read(cx).files.len()),
+        }
+        cx.notify();
+    }
+
+    /// Ask for files to go with the next question. The dialog takes the focus, so Lamhix
+    /// closes under it and comes back with them.
+    pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
+        let Some((chat, _)) = &self.chat else { return };
+        let chat = chat.clone();
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        // Not a task of the window: on Linux that is gone while it is hidden.
+        let app: &mut App = cx;
+        app.spawn(async move |cx| {
+            let picked = picked.await;
+            cx.update(|cx| {
+                super::show_chat(chat, cx);
+                if let Ok(Ok(Some(files))) = picked {
+                    super::with_launcher(cx, |launcher, _, cx| launcher.attach(files, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Pasting where a question is typed: copied files and pictures go with it.
+    pub(super) fn paste_files(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.is_none() || self.panel.is_some() || self.chat_filter.is_some() {
+            return;
+        }
+        let Some(item) = crate::native::read_copied(cx) else {
+            return;
+        };
+        let mut picture = None;
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => {
+                    cx.stop_propagation();
+                    self.attach(paths.paths().to_vec(), cx);
+                    return;
+                }
+                // Copied text may come with a picture of itself.
+                ClipboardEntry::String(text) if !text.text.trim().is_empty() => return,
+                ClipboardEntry::Image(image) => {
+                    picture.get_or_insert(image);
+                }
+                ClipboardEntry::String(_) => {}
             }
-            // The selected text goes with what is done to it.
-            let (above, text) = match &chat.command {
-                Some((command, text)) if ix == 0 => (Some(command.title.clone()), text.trim()),
-                _ => (None, turn.text.as_str()),
-            };
-            div()
-                .flex()
-                .justify_end()
-                .child(
-                    div()
-                        .max_w(px(400.))
-                        .px_3()
-                        .py_2()
-                        .rounded(px(12.))
-                        .bg(rgba(t.selected))
-                        .children(above.map(|title| {
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.accent))
-                                .child(title)
-                        }))
-                        .child(
-                            div()
-                                .line_clamp(if ix == 0 && chat.command.is_some() {
-                                    3
-                                } else {
-                                    8
-                                })
-                                .when(markdown::right_to_left(text), |text| text.text_right())
-                                .child(text.to_string()),
-                        ),
-                )
-                .into_any_element()
-        });
-        let below = match &chat.state {
-            State::Waiting => Some(
-                div()
-                    .text_color(rgb(t.muted))
-                    .child("Thinking…")
-                    .with_animation(
-                        "thinking",
-                        Animation::new(std::time::Duration::from_millis(1400)).repeat(),
-                        |text, at| text.opacity(0.45 + 0.55 * (at * std::f32::consts::PI).sin()),
-                    )
-                    .into_any_element(),
-            ),
-            State::Cut => Some(
-                div()
-                    .text_xs()
-                    .text_color(rgb(t.muted))
-                    .child("It ends here. Say “go on” for the rest.")
-                    .into_any_element(),
-            ),
-            State::Problem(problem) => Some(
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(rgba(t.warn_border))
-                    .bg(rgba(t.warn_soft))
-                    .text_color(rgb(t.warn))
-                    .child(problem.clone())
-                    .into_any_element(),
-            ),
-            State::Answering | State::Done => None,
+        }
+        let Some(picture) = picture.cloned() else {
+            return;
         };
-        let empty = chat.turns.is_empty().then(|| {
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(div().opacity(0.5).child(mark(48.)))
-                .child(
-                    div()
-                        .text_color(rgb(t.muted))
-                        .child("Type a question and press Enter"),
-                )
+        cx.stop_propagation();
+        let kept = cx.background_spawn(async move {
+            let png = crate::clip_images::prepare(&picture.bytes)?.into_png();
+            attach::keep(&png, "Picture")
         });
-        Some(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .child(list)
-                .child(
-                    div()
-                        .id("chat")
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&chat.scroll)
-                        .px_5()
-                        .py_4()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .line_height(px(21.))
-                        .children(empty)
-                        .children(turns)
-                        .children(below),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Under an answer: put it in the place of the selected text, or copy it.
-    fn render_answer_buttons(
-        &self,
-        ix: usize,
-        count: usize,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let t = theme::get();
-        let button = |id: &'static str| {
-            div()
-                .id((id, ix))
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_2()
-                .py_0p5()
-                .rounded(px(7.))
-                .border_1()
-                .text_size(px(12.))
-                .cursor_pointer()
-        };
-        let chat = self.chat.as_ref().map(|(chat, _)| chat.read(cx));
-        let replaces = ix + 1 == count && chat.is_some_and(|chat| chat.replacement().is_some());
-        let copied = self.copied_answer == Some(ix);
-        div()
-            .flex()
-            .gap_2()
-            .when(replaces, |row| {
-                row.child(
-                    button("replace-answer")
-                        .bg(rgba(t.selected))
-                        .border_color(rgba(t.selected_border))
-                        .text_color(rgb(t.accent))
-                        .child("Replace the selected text")
-                        .child(keycap("enter"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let chat = this.chat.as_ref().map(|(chat, _)| chat.read(cx));
-                            if let Some(text) = chat.and_then(|chat| chat.replacement()) {
-                                let action = Action::Replace(text);
-                                this.perform(answer_item(&action), action, window, cx);
-                            }
-                        })),
-                )
+        cx.spawn(async move |this, cx| {
+            let kept = kept.await;
+            this.update(cx, |this, cx| match kept {
+                Ok(path) => this.attach(vec![path], cx),
+                Err(err) => log::warn!("could not paste a picture: {err:#}"),
             })
-            .child(
-                button("copy-answer")
-                    .border_color(rgba(t.border))
-                    .text_color(rgb(if copied { t.accent } else { t.muted }))
-                    .hover(|button| button.bg(rgba(theme::get().hover)))
-                    .child(if copied { "Copied ✓" } else { "Copy" })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let chat = this.chat.as_ref().map(|(chat, _)| chat.read(cx));
-                        if let Some(turn) = chat.and_then(|chat| chat.turns.get(ix)) {
-                            let text = turn.text.trim().to_string();
-                            cx.write_to_clipboard(ClipboardItem::new_string(text));
-                            this.copied_answer = Some(ix);
-                            cx.notify();
-                        }
-                    })),
-            )
+            .ok();
+        })
+        .detach();
     }
 
-    /// The conversations beside the open one, with a button for another.
-    fn render_chat_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = theme::get();
-        let open = self.chat.as_ref().map(|(chat, _)| chat.clone());
-        let all = crate::chat::all(cx).to_vec();
-        let is_new = open.as_ref().is_some_and(|open| !all.contains(open));
-        let row = |on: bool| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .h(px(30.))
-                .px_2p5()
-                .rounded(px(8.))
-                .cursor_pointer()
-                .when(on, |row| row.bg(rgba(t.selected)))
-                .when(!on, |row| row.hover(|row| row.bg(rgba(theme::get().hover))))
+    /// The conversations in the list: all, or those in which the words looked for are.
+    pub(super) fn listed_chats(&self, cx: &App) -> Vec<Entity<Chat>> {
+        let all = crate::chat::all(cx).iter();
+        let query = self.chat_filter.as_ref();
+        let query = query.map_or("", |(input, _)| input.read(cx).text().trim());
+        all.filter(|chat| query.is_empty() || chat.read(cx).is_found(query))
+            .cloned()
+            .collect()
+    }
+
+    /// Ctrl+F / Cmd+F: look for a conversation.
+    pub(super) fn find_chat(&mut self, _: &FindChat, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.is_none() || self.panel.is_some() {
+            return;
+        }
+        if self.chat_filter.is_none() {
+            let input = cx.new(|cx| TextInput::new("Find a chat…", input_colours, cx));
+            let typed = cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
+                // The test runners in scripts/test read this line.
+                log::debug!("{} conversations found", this.listed_chats(cx).len());
+                cx.notify();
+            });
+            self.chat_filter = Some((input, typed));
+        }
+        if let Some((input, _)) = &self.chat_filter {
+            window.focus(&input.focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// Back from looking for a conversation; false if that wasn't going on.
+    pub(super) fn stop_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let found = self.chat_filter.take().is_some();
+        if found {
+            window.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+        }
+        found
+    }
+
+    /// Enter while looking for a conversation: the first one found.
+    pub(super) fn open_found_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((input, _)) = &self.chat_filter else {
+            return false;
         };
-        let rows = all.into_iter().enumerate().map(|(ix, chat)| {
-            let one = chat.read(cx);
-            let on = open.as_ref() == Some(&chat);
-            let title = one.title().to_string();
-            let busy = one.is_busy();
-            let clicked = chat.clone();
-            row(on)
-                .id(("one-chat", ix))
-                .text_color(rgb(if on { t.text } else { t.muted }))
-                .child(div().flex_1().min_w_0().truncate().child(title))
-                // Its answer is being written.
-                .when(busy, |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .size(px(6.))
-                            .rounded_full()
-                            .bg(rgb(t.accent)),
-                    )
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.open_chat(clicked.clone(), cx)))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        this.open_chat(chat.clone(), cx);
-                        this.open_chat_panel(Some(event.position), cx);
-                    }),
-                )
+        if !input.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        let first = self.listed_chats(cx).into_iter().next();
+        self.stop_finding(window, cx);
+        if let Some(chat) = first {
+            self.open_chat(chat, cx);
+        }
+        true
+    }
+
+    pub(super) fn edit_chat_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((chat, _)) = &self.chat else { return };
+        let title = chat.read(cx).title().to_string();
+        let name = cx.new(|cx| {
+            let mut input = TextInput::new("for example: trip", input_colours, cx);
+            input.set_text(&title, cx);
+            input
         });
-        let rows: Vec<_> = rows.collect();
-        div()
-            .w(px(CHAT_LIST_WIDTH))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .border_r_1()
-            .border_color(rgba(t.divider))
-            .text_size(px(13.))
-            .child(
-                row(is_new)
-                    .id("new-chat")
-                    .text_color(rgb(t.text))
-                    .child(div().text_color(rgb(t.accent)).child("+"))
-                    .child(div().flex_1().child("New chat"))
-                    .child(keycap(NEW_CHAT_KEY))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.new_chat(&NewChat, window, cx)),
-                    ),
-            )
-            .child(
-                div()
-                    .id("chats")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.chats)
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .children(rows),
-            )
+        window.focus(&name.focus_handle(cx), cx);
+        let item = Item::new(THIS_CHAT, title, Action::Copy(String::new()));
+        self.panel = Some(ActionPanel::new(item, Vec::new(), PanelMode::Rename(name)));
+        cx.notify();
+    }
+
+    pub(super) fn rename_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(panel), Some((chat, _))) = (&self.panel, &self.chat)
+            && let PanelMode::Rename(input) = &panel.mode
+        {
+            let name = input.read(cx).text().to_string();
+            // Left as it was: it goes on being named after what is said in it.
+            if name != panel.item.title {
+                crate::chat::rename(chat, &name, cx);
+                log::info!("conversation renamed");
+            }
+        }
+        self.close_panel(window, cx);
     }
 }
 
 /// What can be done with the last answer, the likeliest first.
-fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
+pub(super) fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
     let Some(answer) = chat.answer().map(|answer| answer.trim().to_string()) else {
         return Vec::new();
     };
@@ -593,104 +490,6 @@ fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
 }
 
 /// What the action is for, as a row would be.
-fn answer_item(action: &Action) -> Item {
+pub(super) fn answer_item(action: &Action) -> Item {
     Item::new("ai-answer", "the answer", action.clone())
-}
-
-fn render_block(id: usize, block: &Block) -> AnyElement {
-    let t = theme::get();
-    let rtl = markdown::right_to_left(&block.text);
-    let styles = block.styles.iter().map(|(range, style)| {
-        let style = match style {
-            Style::Bold => HighlightStyle {
-                font_weight: Some(FontWeight::SEMIBOLD),
-                ..Default::default()
-            },
-            Style::Italic => HighlightStyle {
-                font_style: Some(FontStyle::Italic),
-                ..Default::default()
-            },
-            Style::Code => HighlightStyle {
-                color: Some(rgb(t.accent).into()),
-                background_color: Some(rgba(t.keycap).into()),
-                ..Default::default()
-            },
-        };
-        (range.clone(), style)
-    });
-    let text = StyledText::new(block.text.clone()).with_highlights(styles);
-    let line = div()
-        .flex_1()
-        .min_w_0()
-        .when(rtl, |line| line.text_right())
-        .child(text);
-    match &block.kind {
-        Kind::Paragraph => line.into_any_element(),
-        Kind::Heading => line
-            .text_size(px(15.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .into_any_element(),
-        Kind::Quote => line
-            .pl_3()
-            .border_l_2()
-            .border_color(rgba(t.border))
-            .text_color(rgb(t.muted))
-            .into_any_element(),
-        Kind::Entry(mark, depth) => {
-            let mark = div()
-                .flex_none()
-                .min_w(px(16.))
-                .text_color(rgb(t.accent))
-                .child(mark.clone());
-            let indent = px(4. + 18. * (*depth).min(5) as f32);
-            let row = div().flex().gap_1p5();
-            if rtl {
-                row.pr(indent).child(line).child(mark).into_any_element()
-            } else {
-                row.pl(indent).child(mark).child(line).into_any_element()
-            }
-        }
-        Kind::Code => {
-            let code = block.text.clone();
-            div()
-                .relative()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(rgba(t.border))
-                .bg(rgba(t.keycap))
-                .child(
-                    div()
-                        .id(("code", id))
-                        .px_3()
-                        .py_2()
-                        .overflow_x_scroll()
-                        .font_family(code_font())
-                        .text_size(px(13.))
-                        .children(block.text.lines().map(|line| {
-                            // An empty line has no height of its own.
-                            let line = if line.is_empty() { " " } else { line };
-                            div().whitespace_nowrap().child(line.replace('\t', "    "))
-                        })),
-                )
-                .child(
-                    div()
-                        .id(("copy-code", id))
-                        .absolute()
-                        .top_1()
-                        .right_1()
-                        .px_2()
-                        .rounded(px(6.))
-                        .bg(rgb(t.panel_solid))
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .cursor_pointer()
-                        .hover(|button| button.text_color(rgb(theme::get().text)))
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                        })
-                        .child("Copy"),
-                )
-                .into_any_element()
-        }
-    }
 }

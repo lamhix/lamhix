@@ -32,6 +32,12 @@ pub struct Palette {
     pub warn: u32,
     pub warn_soft: u32,
     pub warn_border: u32,
+    /// Text that came in, and behind it.
+    pub added: u32,
+    pub added_soft: u32,
+    /// Text that was taken out, and behind it.
+    pub removed: u32,
+    pub removed_soft: u32,
     /// Behind a dialog, over the rest of the window.
     pub scrim: u32,
     /// The three circles of the Lamhix mark, small to large.
@@ -165,6 +171,10 @@ impl Palette {
                 warn: 0xe0a96a,
                 warn_soft: 0xe0a96a1c,
                 warn_border: 0xe0a96a33,
+                added: 0x9ad29a,
+                added_soft: 0x6fbf6f2e,
+                removed: 0xec9a93,
+                removed_soft: 0xe0665c2e,
                 scrim: 0x00000055,
                 mark: [accent.base, accent.light, 0xeef1de],
             }
@@ -191,6 +201,10 @@ impl Palette {
                 warn: 0xa8621c,
                 warn_soft: 0xe0a96a2e,
                 warn_border: 0xc0803a55,
+                added: 0x1f7a34,
+                added_soft: 0x4fb0622e,
+                removed: 0xb3322a,
+                removed_soft: 0xe0665c2e,
                 scrim: 0x00000033,
                 mark: [accent.light, accent.base, accent.deep],
             }
@@ -219,6 +233,10 @@ static CURRENT: RwLock<Palette> = RwLock::new(Palette {
     warn: 0xe0a96a,
     warn_soft: 0xe0a96a1c,
     warn_border: 0xe0a96a33,
+    added: 0x9ad29a,
+    added_soft: 0x6fbf6f2e,
+    removed: 0xec9a93,
+    removed_soft: 0xe0665c2e,
     scrim: 0x00000055,
     mark: [0xaab783, 0xc3cd9e, 0xeef1de],
 });

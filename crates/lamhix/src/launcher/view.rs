@@ -258,6 +258,8 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::rescan))
             .on_action(cx.listener(Self::toggle_actions))
             .on_action(cx.listener(Self::new_chat))
+            .on_action(cx.listener(Self::find_chat))
+            .capture_action(cx.listener(Self::paste_files))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 if this.settings.is_none() {
                     this.open_settings(None, window, cx);

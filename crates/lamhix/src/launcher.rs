@@ -4,6 +4,8 @@
 //! so the hotkey only has to flip visibility and paint one frame.
 
 mod chat;
+mod chat_picks;
+mod chat_view;
 mod clips;
 mod moving;
 mod panel;
@@ -53,6 +55,7 @@ actions!(
         Rescan,
         ToggleActions,
         NewChat,
+        FindChat,
         OpenSettings,
         Quick1,
         Quick2,
@@ -116,6 +119,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("q"), Quit, None),
         // After Ctrl+N for the next row, which it takes the place of.
         KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
+        KeyBinding::new(primary!("f"), FindChat, Some(CHAT_CONTEXT)),
     ]);
     cx.bind_keys(quick_bindings!(
         Quick1 => "1", Quick2 => "2", Quick3 => "3", Quick4 => "4", Quick5 => "5",
@@ -605,6 +609,10 @@ pub struct Launcher {
     copied_answer: Option<usize>,
     /// The list of conversations beside it.
     chats: ScrollHandle,
+    /// What the list is searched for, while it is.
+    chat_filter: Option<(Entity<TextInput>, Subscription)>,
+    /// Why a file can't go with a question.
+    attach_problem: Option<String>,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
     /// Icons of extensions, drawn at this many pixels; `None` for one that is no SVG.
@@ -730,6 +738,8 @@ impl Launcher {
             on_text: None,
             copied_answer: None,
             chats: ScrollHandle::new(),
+            chat_filter: None,
+            attach_problem: None,
             pictures: gpui::RetainAllImageCache::new(cx),
             drawn: HashMap::new(),
             previews: Default::default(),
@@ -1051,8 +1061,7 @@ impl Launcher {
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
-            panel.selected = (panel.selected + 1) % panel.actions.len().max(1);
-            panel.armed = false;
+            panel.step(1);
             cx.notify();
         } else if self.chat.is_some() {
             self.scroll_chat(1., cx);
@@ -1067,9 +1076,7 @@ impl Launcher {
 
     fn select_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &mut self.panel {
-            let count = panel.actions.len().max(1);
-            panel.selected = (panel.selected + count - 1) % count;
-            panel.armed = false;
+            panel.step(-1);
             cx.notify();
         } else if self.chat.is_some() {
             self.scroll_chat(-1., cx);
@@ -1088,7 +1095,10 @@ impl Launcher {
             return;
         }
         if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Rename(_))) {
-            self.rename_workspace(window, cx);
+            match &self.panel {
+                Some(panel) if panel.item.id == chat::THIS_CHAT => self.rename_chat(window, cx),
+                _ => self.rename_workspace(window, cx),
+            }
             return;
         }
         if let Some(panel) = &mut self.panel
@@ -1106,6 +1116,9 @@ impl Launcher {
             if let Some((_, action)) = panel.actions.into_iter().nth(panel.selected) {
                 self.perform(panel.item, action, window, cx);
             }
+            return;
+        }
+        if self.open_found_chat(window, cx) {
             return;
         }
         if self.chat.is_some() {
@@ -1219,7 +1232,7 @@ impl Launcher {
         if self.close_panel(window, cx) {
             return;
         }
-        if self.leave_chat(cx) {
+        if self.stop_finding(window, cx) || self.leave_chat(cx) {
             return;
         }
         self.hide(window, cx);

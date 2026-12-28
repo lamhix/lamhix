@@ -15,7 +15,8 @@ use crate::app_control::{Then, failed};
 use crate::catalog::{self, Catalog};
 use crate::native;
 use crate::plugin_host;
-use crate::selection;
+use crate::screen_text::For;
+use crate::selection::{self, Selected};
 use crate::welcome_view::Page;
 
 impl Launcher {
@@ -26,6 +27,15 @@ impl Launcher {
             let chat = crate::chat::about(command, text, cx);
             self.open_chat(chat, cx);
         }
+    }
+
+    /// Without an AI its settings come first: true then.
+    fn needs_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let missing = crate::config::get(cx).ai_provider().is_none();
+        if missing {
+            self.open_settings(Some("ai"), window, cx);
+        }
+        missing
     }
 
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -274,8 +284,22 @@ impl Launcher {
                 self.open_chat(chat, cx);
                 return;
             }
-            Action::DeleteChat => {
-                self.delete_chat(cx);
+            Action::Chat(what) => {
+                self.do_in_chat(what.clone(), window, cx);
+                return;
+            }
+            Action::AskFiles(files) => {
+                let chat = crate::chat::with_files(Vec::new(), cx);
+                self.open_chat(chat, cx);
+                self.attach(files.clone(), cx);
+                return;
+            }
+            Action::ChooseAi(name) => {
+                self.list_models(super::chat_picks::For::Command(name.clone()), cx);
+                return;
+            }
+            Action::SetAi(name, choice) => {
+                self.set_command_ai(name, choice.as_ref(), item, cx);
                 return;
             }
             Action::AskAbout(name) => {
@@ -470,7 +494,21 @@ impl Launcher {
             }
             Command::ScreenText => {
                 self.hide(window, cx);
-                pick_screen_text(true, cx);
+                pick_screen(For::Text, true, cx);
+            }
+            Command::AskScreen => {
+                if self.needs_ai(window, cx) {
+                    return;
+                }
+                self.hide(window, cx);
+                pick_screen(For::Ai, true, cx);
+            }
+            Command::AiWrite => {
+                if self.needs_ai(window, cx) {
+                    return;
+                }
+                let chat = crate::chat::write(cx);
+                self.open_chat(chat, cx);
             }
             Command::ClearClipboard => {
                 crate::clipboard_watch::clear(cx);
@@ -554,7 +592,22 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         Action::Run(Command::ScreenText) => {
             let shown = is_visible(cx);
             hide(cx);
-            pick_screen_text(shown, cx);
+            pick_screen(For::Text, shown, cx);
+            Ok(())
+        }
+        Action::Run(Command::AskScreen) => {
+            let shown = is_visible(cx);
+            if has_ai(cx) {
+                hide(cx);
+                pick_screen(For::Ai, shown, cx);
+            }
+            Ok(())
+        }
+        Action::Run(Command::AiWrite) => {
+            if has_ai(cx) {
+                let chat = crate::chat::write(cx);
+                super::show_chat(chat, cx);
+            }
             Ok(())
         }
         Action::Run(Command::SelectedText) => {
@@ -644,15 +697,15 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
     }
 }
 
-/// Pick text on the screen, once the launcher (if it was `shown`) is no longer on it.
-fn pick_screen_text(shown: bool, cx: &mut App) {
+/// Pick a part of the screen, once the launcher (if it was `shown`) is no longer on it.
+fn pick_screen(purpose: For, shown: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         if shown {
             cx.background_executor()
                 .timer(Duration::from_millis(150))
                 .await;
         }
-        cx.update(crate::screen_text::run);
+        cx.update(|cx| crate::screen_text::run(purpose, cx));
     })
     .detach();
 }
@@ -663,32 +716,67 @@ fn ask_about(name: String, shown: bool, cx: &mut App) {
     let Some(command) = commands::find(&name, theirs) else {
         return;
     };
-    with_selection(shown, cx, move |text, cx| {
+    with_selection(shown, cx, move |selected, cx| {
+        let text = match selected {
+            Some(Selected::Text(text)) => text,
+            Some(Selected::Files(files)) => return ask_about_files(files, cx),
+            None => {
+                native::notify("Nothing selected".into(), "Select some text first.".into());
+                return;
+            }
+        };
         log::info!("{} with {} characters", command.name, text.chars().count());
         let chat = crate::chat::about(command, text, cx);
         super::show_chat(chat, cx);
     });
 }
 
+/// Files selected in a file manager: what to ask about them is typed next.
+fn ask_about_files(files: Vec<std::path::PathBuf>, cx: &mut App) {
+    log::info!("files to ask about: {}", files.len());
+    let chat = crate::chat::new(cx);
+    super::show_chat(chat, cx);
+    with_launcher(cx, |launcher, _, cx| launcher.attach(files, cx));
+}
+
+/// Whether an AI was chosen. If not, that comes first: its settings are shown.
+fn has_ai(cx: &mut App) -> bool {
+    if crate::config::get(cx).ai_provider().is_some() {
+        return true;
+    }
+    search(String::new(), Instant::now(), cx);
+    with_launcher(cx, |launcher, window, cx| {
+        launcher.open_settings(Some("ai"), window, cx)
+    });
+    false
+}
+
 /// Show the AI commands for the text selected in the app in front.
 fn pick_for_text(shown: bool, cx: &mut App) {
-    if crate::config::get(cx).ai_provider().is_none() {
-        // Nobody answers yet: that is chosen first.
-        search(String::new(), Instant::now(), cx);
-        with_launcher(cx, |launcher, window, cx| {
-            launcher.open_settings(Some("ai"), window, cx)
-        });
+    if !has_ai(cx) {
         return;
     }
-    with_selection(shown, cx, |text, cx| {
-        log::info!("commands for {} characters", text.chars().count());
-        super::show_for_text(text, cx);
+    with_selection(shown, cx, |selected, cx| match selected {
+        Some(Selected::Text(text)) => {
+            log::info!("commands for {} characters", text.chars().count());
+            super::show_for_text(text, cx);
+        }
+        Some(Selected::Files(files)) => ask_about_files(files, cx),
+        // Then something new is written there.
+        None => {
+            let chat = crate::chat::write(cx);
+            super::show_chat(chat, cx);
+        }
     });
 }
 
 /// Read what is selected in the app in front, once the launcher (if it was `shown`) is out
-/// of the way, and go on with it. Without any, the user is told.
-fn with_selection(shown: bool, cx: &mut App, then: impl FnOnce(String, &mut App) + 'static) {
+/// of the way, and go on with it.
+fn with_selection(
+    shown: bool,
+    cx: &mut App,
+    then: impl FnOnce(Option<Selected>, &mut App) + 'static,
+) {
     if !selection::begin(cx) {
         return;
     }
@@ -696,16 +784,13 @@ fn with_selection(shown: bool, cx: &mut App, then: impl FnOnce(String, &mut App)
         if shown {
             selection::pause(cx, 150).await;
         }
-        let text = selection::read(cx).await;
+        let selected = selection::read(cx).await;
         cx.update(|cx| {
             selection::end(cx);
-            match text {
-                Some(text) => then(text, cx),
-                None => {
-                    log::info!("nothing is selected");
-                    native::notify("Nothing selected".into(), "Select some text first.".into());
-                }
+            if selected.is_none() {
+                log::info!("nothing is selected");
             }
+            then(selected, cx);
         });
     })
     .detach();
