@@ -5,12 +5,14 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 
+use anyhow::Context as _;
 use lamhix_core::AppEntry;
 use lamhix_core::open_windows::OpenWindow;
-use lamhix_core::placement::{Placement, Rect, display_of, place};
+use lamhix_core::placement::{Now, Order, Placement, Rect, Step};
 use lamhix_core::projects::Project;
 use lamhix_core::workspaces::{self, Display, Goal, Seen};
 
+use crate::move_windows;
 use crate::objc::{self, Id, class, items, send, text};
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -20,6 +22,8 @@ unsafe extern "C" {
     fn AXUIElementSetMessagingTimeout(element: Id, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(element: Id, name: Id, value: *mut Id) -> i32;
     fn AXUIElementSetAttributeValue(element: Id, name: Id, value: Id) -> i32;
+    fn AXUIElementCopyElementAtPosition(app: Id, x: f32, y: f32, element: *mut Id) -> i32;
+    fn AXUIElementGetPid(element: Id, pid: *mut i32) -> i32;
     fn AXUIElementPerformAction(element: Id, name: Id) -> i32;
     fn AXValueCreate(kind: u32, value: *const c_void) -> Id;
     fn AXValueGetValue(value: Id, kind: u32, into: *mut c_void) -> bool;
@@ -495,56 +499,166 @@ pub fn raise(ids: &[u64]) {
     }
 }
 
-/// Move the window that was in front before Lamhix showed.
-pub fn place_previous(placement: Placement) {
+pub use crate::mac_mouse::{stop, watch};
+
+/// The number that [`list`] gave a window, or a new one.
+fn number_of(pid: i32, window: Element) -> u64 {
+    STATE.with_borrow_mut(|state| {
+        // SAFETY: both are elements.
+        let same = |known: &&Known| unsafe { CFEqual(known.window.0.0, window.0.0) };
+        if let Some(known) = state.known.iter().find(same) {
+            return known.id;
+        }
+        state.last_id += 1;
+        let id = state.last_id;
+        state.known.push(Known { id, pid, window });
+        id
+    })
+}
+
+/// How a window is now. Zoomed ones are like all others here.
+fn look(pid: i32, window: Element) -> Option<Now> {
+    let frame = window.frame()?;
+    Some(Now {
+        window: number_of(pid, window),
+        seen: frame,
+        frame,
+        maximized: false,
+        scale: 1.,
+    })
+}
+
+/// The window at a point of the screen, that of another app, with the displays.
+pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
+    let _pool = objc::Pool::new();
+    set_timeout();
+    // SAFETY: what the call gives is ours to release where it says it worked.
+    let there = unsafe {
+        let all = Owned::new(AXUIElementCreateSystemWide())?;
+        let mut there = std::ptr::null_mut();
+        let error = AXUIElementCopyElementAtPosition(all.0, x as f32, y as f32, &mut there);
+        Element((error == 0).then(|| Owned::new(there)).flatten()?)
+    };
+    let mut pid = 0;
+    // SAFETY: fills a number.
+    unsafe { AXUIElementGetPid(there.0.0, &mut pid) };
+    if pid == own_pid() {
+        return None;
+    }
+    let window = match there.text("AXRole").as_str() {
+        "AXWindow" => there,
+        // The desktop, the menu bar and the dock are in no window.
+        _ => there.element("AXWindow")?,
+    };
+    Some((look(pid, window)?, displays()))
+}
+
+fn front() -> Option<Now> {
+    let pid = STATE.with_borrow(|state| state.previous)?;
+    let app = Element::app(pid)?;
+    let window = app.element("AXFocusedWindow");
+    look(pid, window.or_else(|| app.element("AXMainWindow"))?)
+}
+
+/// The window in front before Lamhix, with the displays.
+pub fn in_front() -> Option<(Now, Vec<Display>)> {
+    let _pool = objc::Pool::new();
+    set_timeout();
+    Some((front()?, displays()))
+}
+
+/// Do what `order` says.
+pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     if !crate::native::accessibility_allowed() {
         log::warn!("could not move the window: Accessibility is not allowed for Lamhix");
         crate::native::notify(
             "Lamhix can't move windows yet".into(),
             crate::native::how_to_allow(),
         );
-        return;
+        return Ok(());
     }
     let _pool = objc::Pool::new();
     set_timeout();
-    let Some(pid) = STATE.with_borrow(|state| state.previous) else {
-        log::warn!("no window to move");
-        return;
+    let id = match order.window {
+        Some(id) => id,
+        None => front().context("No window was in front.")?.window,
     };
-    let Some(app) = Element::app(pid) else { return };
-    let window = app
-        .element("AXFocusedWindow")
-        .or_else(|| app.element("AXMainWindow"));
-    let Some((window, current)) = window.and_then(|w| w.frame().map(|frame| (w, frame))) else {
-        log::warn!("no window to move");
-        return;
-    };
-    if window.is("AXFullScreen") {
-        log::warn!("the window is full screen");
-        crate::native::notify(
-            "This window is full screen".into(),
-            "Leave full screen first (Control+Command+F), then move it.".into(),
-        );
-        return;
-    }
     let displays = displays();
-    let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
-    let Some(mut display) = display_of(current, &whole) else {
-        return;
-    };
-    if placement == Placement::NextDisplay {
-        if displays.len() < 2 {
-            return;
+    let mut done = Err(anyhow::anyhow!("The window is gone."));
+    let mut minimize = None;
+    with_known(id, |known| {
+        done = carry_out_for(order, known, &displays, &mut minimize);
+    });
+    if let Some(display) = minimize {
+        // All that `list` sees, with the numbers it gives them.
+        let windows = list();
+        for window in windows {
+            with_known(window.id, |known| {
+                let middle = |it: Rect| (it.x + it.width / 2, it.y + it.height / 2);
+                let middle = known.window.frame().map(middle);
+                if middle.is_some_and(|(x, y)| display.contains(x, y)) {
+                    known.window.set_flag("AXMinimized", true);
+                }
+            });
         }
-        display = (display + 1) % displays.len();
     }
-    let to = place(placement, displays[display].work, current);
+    done
+}
 
-    let moved = put(&app, &window, to);
-    // The test script reads this line.
-    log::info!(
-        "window moved: {moved}, wanted {to:?}, is {:?}",
-        window.frame()
+/// `minimize`: the display whose windows all have to go, for after this.
+fn carry_out_for(
+    order: &Order,
+    known: &Known,
+    displays: &[Display],
+    minimize: &mut Option<Rect>,
+) -> anyhow::Result<()> {
+    let Known { id, pid, window } = known;
+    let app = Element::app(*pid).context("The app is gone.")?;
+    let full = window.is("AXFullScreen");
+    anyhow::ensure!(
+        !full || !move_windows::moves(order) && order.placement != Placement::Maximize,
+        "It is full screen. Leave that first (Control+Command+F), then move it."
     );
-    activate(pid);
+    let frame = window
+        .frame()
+        .context("The window doesn't say where it is.")?;
+    let now = Now {
+        window: *id,
+        seen: frame,
+        frame,
+        maximized: false,
+        scale: 1.,
+    };
+    match move_windows::decide(order, &now, displays)? {
+        Step::Put { to, .. } => {
+            let moved = put(&app, window, to);
+            let is = window.frame().unwrap_or(frame);
+            move_windows::came_to(*id, is);
+            // The test script reads this line.
+            log::info!("window moved: {moved}, wanted {to:?}, is {is:?}");
+            anyhow::ensure!(moved, "The app doesn't let its window be moved.");
+        }
+        Step::Minimize => {
+            window.set_flag("AXMinimized", true);
+            return Ok(());
+        }
+        Step::MinimizeAll(display) => {
+            *minimize = Some(display);
+            return Ok(());
+        }
+        Step::FullScreen => {
+            anyhow::ensure!(
+                window.set_flag("AXFullScreen", !full),
+                "This window has no full screen."
+            );
+        }
+        Step::Desktop(_) => anyhow::bail!("macOS lets no app do that."),
+    }
+    if order.window.is_none() {
+        activate(*pid);
+    } else {
+        // In sight, but the keyboard stays where it is.
+        window.perform("AXRaise");
+    }
+    Ok(())
 }
