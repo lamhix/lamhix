@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 
-const LOCKED: &str = "It is closed with a password.";
+pub(super) const LOCKED: &str = "It is closed with a password.";
 
 fn load(bytes: &[u8]) -> Result<Document, String> {
     let document = Document::load_mem(bytes).map_err(|err| {
@@ -22,11 +22,7 @@ fn load(bytes: &[u8]) -> Result<Document, String> {
 
 /// The text of all pages, with an empty line between them.
 pub fn text(bytes: &[u8]) -> Result<String, String> {
-    load(bytes)?;
-    let pages = pdf_extract::extract_text_from_mem_by_pages(bytes).map_err(|err| {
-        log::warn!("could not read the text: {err}");
-        "Its text can't be read.".to_string()
-    })?;
+    let pages = super::reading::pages(bytes)?;
     let mut out = String::new();
     for page in pages {
         let mut empty = 0;

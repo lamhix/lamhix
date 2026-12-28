@@ -8,6 +8,7 @@ pub mod documents;
 pub mod fetch;
 pub mod ffmpeg;
 pub mod pdf;
+mod reading;
 pub mod subtitles;
 pub mod tables;
 
