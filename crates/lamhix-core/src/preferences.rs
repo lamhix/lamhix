@@ -141,13 +141,14 @@ pub struct Field {
 }
 
 fn gaps() -> Vec<(String, String)> {
-    let label = |pixels: u32| match pixels {
-        0 => "None".to_string(),
-        _ => format!("{pixels} pixels"),
-    };
-    [0, 4, 8, 12, 16, 24, 32, 48]
-        .map(|pixels| (pixels.to_string(), label(pixels)))
-        .to_vec()
+    [
+        ("0", "None"),
+        ("8", "Small"),
+        ("16", "Medium"),
+        ("32", "Large"),
+    ]
+    .map(|(pixels, label)| (pixels.into(), label.into()))
+    .to_vec()
 }
 
 fn alike() -> Vec<(String, String)> {
@@ -283,15 +284,8 @@ pub const FIELDS: &[Field] = &[
     Field {
         section: Section::Windows,
         key: "window_gap",
-        label: "Gap between windows",
-        help: "Room to leave between two windows side by side.",
-        kind: Kind::Number { options: gaps },
-    },
-    Field {
-        section: Section::Windows,
-        key: "screen_gap",
-        label: "Gap at the edges",
-        help: "Room to leave between windows and the edges of the screen.",
+        label: "Gap around windows",
+        help: "Room to leave between two windows side by side, and at the edges of the screen.",
         kind: Kind::Number { options: gaps },
     },
     Field {
@@ -900,7 +894,7 @@ sig = "Best,\nSam"
         assert_eq!(current_label(&doc, field), "10");
         set_number(&mut doc, field.key, 8);
         assert_eq!(doc.to_string(), "window_gap = 8 # mine\n");
-        assert_eq!(current_label(&doc, field), "8 pixels");
+        assert_eq!(current_label(&doc, field), "Small");
         set_number(&mut doc, field.key, 0);
         assert_eq!(current_label(&doc, field), "None");
     }

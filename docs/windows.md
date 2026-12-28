@@ -61,9 +61,10 @@ place with the name of it, and the window goes there when you let go of the keys
 Only where the mouse is counts, not where it came from, and each display has the same places.
 A click or any other key leaves the window alone, so with Ctrl chosen, Ctrl+C still only copies.
 
-## Gaps
+## A gap
 
-**Gap between windows** and **Gap at the edges** leave room around the windows you place.
+**Gap around windows** leaves room between the windows you place and at the edges of the screen:
+small, medium or large.
 
 ## What differs between systems
 

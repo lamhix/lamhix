@@ -55,10 +55,8 @@ pub struct Settings {
     pub snippets: BTreeMap<String, String>,
     /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
     pub snippet_expansion: Option<bool>,
-    /// Room between two windows that Lamhix places, in pixels.
+    /// Room around the windows that Lamhix places, in pixels.
     pub window_gap: u32,
-    /// Room between them and the edges of the screen.
-    pub screen_gap: u32,
     /// The hotkey of a half, pressed again, goes on to two thirds and a third. Unset: on.
     pub cycle_sizes: Option<bool>,
     /// The keys that, held, let the mouse place windows (see `gesture::KEYS`). Unset: off.
@@ -104,7 +102,6 @@ impl Default for Settings {
             snippets: BTreeMap::new(),
             snippet_expansion: None,
             window_gap: 0,
-            screen_gap: 0,
             cycle_sizes: None,
             mouse_keys: String::new(),
             places: BTreeMap::new(),
@@ -217,7 +214,6 @@ accent = "olive"
 # Windows that Lamhix places ("Left Half" and the others): the room between two of them and
 # at the edges of the screen, in pixels.
 # window_gap = 8
-# screen_gap = 8
 # The hotkey of a half, pressed again, goes on to two thirds and a third (on unless false).
 # cycle_sizes = true
 # Keys to hold while the mouse goes to a side of the screen, a corner or the top: the window it
@@ -241,10 +237,10 @@ impl Settings {
     /// The room to leave around windows.
     pub fn gaps(&self) -> crate::placement::Gaps {
         // More than this is a mistake, and leaves no room for the windows.
-        let gap = |gap: u32| gap.min(200) as i32;
+        let gap = self.window_gap.min(200) as i32;
         crate::placement::Gaps {
-            windows: gap(self.window_gap),
-            screen: gap(self.screen_gap),
+            windows: gap,
+            screen: gap,
         }
     }
 

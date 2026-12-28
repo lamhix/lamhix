@@ -161,17 +161,16 @@ By-Name "reading"; Test-Place "a place of your own" 50, 0, 42, 100
 Send-Lamhix $Exe "lamhix settings" "{ENTER}"
 Send-LamhixKeys "{TAB}{TAB}"
 Save-LamhixWindow "$Out\windows-settings.png"
-Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{DOWN}{ENTER}"
-Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{DOWN}{ENTER}"
-Result "gaps" ((Settings-Text) -match '(?m)^window_gap = 12\r?$' -and (Settings-Text) -match '(?m)^screen_gap = 12\r?$') ""
+Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{ENTER}"
+Result "gap" ((Settings-Text) -match '(?m)^window_gap = 16\r?$') ""
 Send-LamhixKeys "{DOWN}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 400
 Result "ready hotkeys" ((Settings-Text) -match '"layout:right" = "Ctrl\+Alt\+ArrowRight"' -and (Settings-Text) -match '"layout:left" = "Ctrl\+Alt\+Shift\+F7"') "the one that was there stays"
 Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}"
 Save-LamhixWindow "$Out\windows-settings-list.png"
 & $Exe hide; Focus-Form
 [System.Windows.Forms.SendKeys]::SendWait("^%{RIGHT}"); Start-Sleep -Milliseconds 700
-$r = [LamhixPlace]::Frame($handle); $gap = [math]::Round(12 * $scale)
-Result "with the gaps" ([math]::Abs($work.Right - $r.Rt - $gap) -le 2 -and [math]::Abs($r.T - $work.Y - $gap) -le 2 -and [math]::Abs($r.L - $work.X - $work.Width / 2 - $gap / 2) -le 2) "$($r.L) $($r.T) $($r.Rt) $($r.B)"
+$r = [LamhixPlace]::Frame($handle); $gap = [math]::Round(16 * $scale)
+Result "with the gap" ([math]::Abs($work.Right - $r.Rt - $gap) -le 2 -and [math]::Abs($r.T - $work.Y - $gap) -le 2 -and [math]::Abs($r.L - $work.X - $work.Width / 2 - $gap / 2) -le 2) "$($r.L) $($r.T) $($r.Rt) $($r.B)"
 Focus-Form
 [System.Windows.Forms.SendKeys]::SendWait("^%w"); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait("s"); Start-Sleep -Milliseconds 700
 $r = [LamhixPlace]::Frame($handle)

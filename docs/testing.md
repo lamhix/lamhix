@@ -68,7 +68,7 @@ itself.
 | `windows/run-visual.ps1` | The cases, with screenshots |
 | `windows/run-interactive.ps1` | Pasting, window layouts, the action panel, settings, script commands, the store, links, timers |
 | `windows/run-ai.ps1` | Questions, commands on selected text and Claude Code, with made-up answers from `ai.py`. Needs Python |
-| `windows/run-windows.ps1` | Placing windows: by name, by hotkey, on the grid, with the mouse, gaps, and all of it in the settings |
+| `windows/run-windows.ps1` | Placing windows: by name, by hotkey, on the grid, with the mouse, a gap, and all of it in the settings |
 | `windows/run-clipboard.ps1` | Clipboard history with images and files |
 | `windows/run-hotkeys.ps1` | Hotkeys, short names, and text typed in the wrong layout |
 | `windows/run-devices.ps1` | Copying between computers, with two copies on this one |
