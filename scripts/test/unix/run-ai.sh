@@ -127,17 +127,15 @@ if grep -q "Here is a note" "$text"; then result OK "write" "it is in the file"
 elif grep -q "this desktop would ask each time" "$log"; then result SKIP "write" "this GNOME can't remember the answer to its question"
 else result FAIL "write" "the file says: $(head -c 80 "$text"); $(last_asked)"; fi
 
-# A picture goes with a question, and what an answer can be asked for with one press.
+# A picture goes with a question, and another model can answer it.
 copied_picture="$root/assets/lamhix-256.png"
 copy_picture "$copied_picture"; before=$(answered)
 "$exe" search "ai chats"; sleep 1; press Return; sleep 0.6; press ctrl+n; sleep 0.4; press ctrl+v; sleep 1.5
 capture "$out/ai-picture.png" "$log"; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-picture-answer.png" "$log"
 grep -q "files attached: 1" "$log" && last_asked | grep -q '"files": 1' && result OK "a picture" "pasted, and sent with the question" \
     || result FAIL "a picture" "$(grep "attached\|paste" "$log" | tail -1) $(last_asked)"
-press ctrl+k; sleep 0.4; capture "$out/ai-panel.png" "$log"; press Down Down Return; wait_for_answer $((before + 2)); sleep 0.5
-last_asked | grep -q "Make it shorter" && result OK "shorter" "asked with one press" || result FAIL "shorter" "$(last_asked)"
-press ctrl+k Down Down Down Down Down Return; sleep 2; capture "$out/ai-models.png" "$log"
-press Down Return; wait_for_answer $((before + 3)); sleep 0.5; capture "$out/ai-another-model.png" "$log"
+press ctrl+k; sleep 0.4; capture "$out/ai-panel.png" "$log"; press Down Down Return; sleep 2; capture "$out/ai-models.png" "$log"
+press Down Return; wait_for_answer $((before + 2)); sleep 0.5; capture "$out/ai-another-model.png" "$log"
 last_asked | grep -q '"model": "pretend:2b"' && result OK "another model" "it answers the same question" || result FAIL "another model" "$(last_asked)"
 
 press ctrl+k Up Up Up Return; sleep 0.5; type_text " of circles"; capture "$out/ai-rename.png" "$log"; press Return; sleep 0.8

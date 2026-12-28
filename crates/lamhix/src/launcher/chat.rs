@@ -285,33 +285,20 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Ctrl+K / Cmd+K: what can be done with the answer and the chat.
+    /// Ctrl+K / Cmd+K: what can be done with the answer and the chat. The rest has its button
+    /// in sight, or is said in words: "shorter".
     pub(super) fn open_chat_panel(&mut self, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         let chat = chat.read(cx);
         let mut actions = chat_actions(chat);
         let mut add = |label: &str, what| actions.push((label.to_string(), Action::Chat(what)));
         if chat.answer().is_some() {
-            for (label, wish) in WISHES {
-                add(label, ChatDo::Say(wish));
-            }
             add("Answer again with…", ChatDo::Models(true));
         }
         add("Change the model…", ChatDo::Models(false));
-        add("Change the effort…", ChatDo::Efforts);
         if chat.command.is_none() {
-            let who = self.who_answers(cx);
-            if who.is_some_and(|who| who.provider.has_web()) {
-                let web = crate::config::get(cx).ai_web.unwrap_or(false);
-                let label = match web {
-                    true => "Stop searching the web",
-                    false => "Search the web",
-                };
-                add(label, ChatDo::Web(!web));
-            }
             add("Add a file…", ChatDo::AddFiles);
         }
-        actions.push(ai_settings());
         if !chat.turns.is_empty() {
             actions.extend(whole_chat_actions(chat));
         }

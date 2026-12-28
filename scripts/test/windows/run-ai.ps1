@@ -110,7 +110,7 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
 }
 Stop-Process -Id $form.Id -ErrorAction SilentlyContinue
 
-# A picture goes with a question, and what an answer can be asked for with one press.
+# A picture goes with a question, and another model can answer it.
 function Last-Asked { Get-Content $asked -Tail 1 }
 $before = Count-Answers
 [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile("$Root\assets\lamhix-256.png"))
@@ -119,10 +119,8 @@ Send-LamhixKeys "^n"; Send-LamhixKeys "^v"; Start-Sleep 1; Save-LamhixWindow "$O
 Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-picture-answer.png"
 Result "a picture" ((Read-Log).Contains("files attached: 1") -and (Last-Asked).Contains('"files": 1')) "pasted, and sent with the question"
 Send-LamhixKeys "^k"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-panel.png"
-Send-LamhixKeys "{DOWN 2}{ENTER}"; Wait-Answer ($before + 2)
-Result "shorter" ((Last-Asked).Contains("Make it shorter")) "asked with one press"
-Send-LamhixKeys "^k"; Send-LamhixKeys "{DOWN 5}{ENTER}"; Start-Sleep 2; Save-LamhixWindow "$Out\ai-models.png"
-Send-LamhixKeys "{DOWN}{ENTER}"; Wait-Answer ($before + 3); Save-LamhixWindow "$Out\ai-another-model.png"
+Send-LamhixKeys "{DOWN 2}{ENTER}"; Start-Sleep 2; Save-LamhixWindow "$Out\ai-models.png"
+Send-LamhixKeys "{DOWN}{ENTER}"; Wait-Answer ($before + 2); Save-LamhixWindow "$Out\ai-another-model.png"
 Result "another model" ((Last-Asked).Contains('"model": "pretend:2b"')) "it answers the same question"
 Send-LamhixKeys "^k"; Send-LamhixKeys "{UP 3}{ENTER}"; Start-Sleep -Milliseconds 400
 Send-LamhixKeys " of circles"; Save-LamhixWindow "$Out\ai-rename.png"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
