@@ -80,6 +80,9 @@ pub struct Settings {
     pub ai_web: Option<bool>,
     /// Keep conversations with the AI until they are deleted. Unset: on.
     pub keep_chats: Option<bool>,
+    /// How high Lamhix opens, in percent: 0 is the bottom of the screen, 100 the top. Unset:
+    /// its usual place, from the middle down.
+    pub open_at: Option<u32>,
     /// Look for new releases and install them while Lamhix is hidden. Unset: on.
     pub auto_update: Option<bool>,
 }
@@ -113,6 +116,7 @@ impl Default for Settings {
             ai_command_models: BTreeMap::new(),
             ai_web: None,
             keep_chats: None,
+            open_at: None,
             auto_update: None,
         }
     }
@@ -141,6 +145,10 @@ translate_to = "auto"
 theme = "system"
 # The accent colour: olive, blue, purple, rose, teal, amber.
 accent = "olive"
+
+# How high Lamhix opens, in percent: 0 is the bottom of the screen, 100 the top. Unset means
+# its usual place, from the middle down.
+# open_at = 80
 
 # Keep a history of the text, images and files you copy (type "clip " to search it).
 # Copies that password managers mark as secret are skipped.

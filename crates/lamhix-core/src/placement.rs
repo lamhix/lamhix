@@ -932,22 +932,54 @@ pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
     (0..displays.len()).max_by_key(|i| fit(&displays[*i]))
 }
 
-/// Where the launcher's top edge rests, in logical pixels: on the screen's middle line,
-/// so the search field sits where the eye already is and the results open
-/// downwards. Pulled up only as far as needed to keep `margin` between the window and the
-/// dock or taskbar (the bottom of `visible`, the screen minus those), and never above the
-/// top of `visible` (the menu bar).
-pub fn launcher_top(
-    screen_top: f32,
-    screen_height: f32,
-    visible_top: f32,
-    visible_height: f32,
-    window_height: f32,
-    margin: f32,
-) -> f32 {
-    let middle = screen_top + screen_height / 2.;
-    let lowest = visible_top + visible_height - window_height - margin;
-    middle.min(lowest).max(visible_top)
+/// Where the top edge of the launcher can rest on a screen, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LauncherTop {
+    usual: f32,
+    lowest: f32,
+    highest: f32,
+}
+
+impl LauncherTop {
+    /// How far one press of an arrow key goes, in percent.
+    pub const STEP: u32 = 5;
+
+    /// Usually it is on the screen's middle line, so the search field sits where the eye
+    /// already is and the results open downwards. Pulled up only as far as needed to keep
+    /// `margin` between the window and the dock or taskbar (the bottom of the visible part,
+    /// the screen minus those), and never above its top (the menu bar).
+    pub fn new(
+        (screen_top, screen_height): (f32, f32),
+        (visible_top, visible_height): (f32, f32),
+        window_height: f32,
+        margin: f32,
+    ) -> Self {
+        let middle = screen_top + screen_height / 2.;
+        let lowest = visible_top + visible_height - window_height - margin;
+        Self {
+            usual: middle.min(lowest).max(visible_top),
+            lowest: lowest.max(visible_top),
+            highest: (visible_top + margin).min(lowest).max(visible_top),
+        }
+    }
+
+    /// `level`: in percent from the lowest place to the highest, or the usual place.
+    pub fn at(&self, level: Option<u32>) -> f32 {
+        let Some(level) = level else {
+            return self.usual;
+        };
+        let up = level.min(100) as f32 / 100.;
+        (self.lowest - (self.lowest - self.highest) * up).round()
+    }
+
+    /// The level that is closest to the usual place.
+    pub fn usual_level(&self) -> u32 {
+        let room = self.lowest - self.highest;
+        match room > 0. {
+            true => ((self.lowest - self.usual) / room * 100.).round() as u32,
+            false => 0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1038,32 +1070,51 @@ mod tests {
         assert_eq!(display_of(WINDOW, &[]), None);
     }
 
+    fn launcher_top(top: f32, height: f32, visible_top: f32, visible_height: f32) -> f32 {
+        LauncherTop::new((top, height), (visible_top, visible_height), 468., 8.).at(None)
+    }
+
+    #[test]
+    fn the_launcher_goes_from_the_bottom_to_the_top() {
+        let top = LauncherTop::new((0., 1080.), (25., 985.), 468., 8.);
+        let at = [0, 50, 100, 300].map(|level| top.at(Some(level)));
+        assert_eq!(at, [534., 284., 33., 33.]);
+        assert_eq!(top.usual_level(), 0);
+        // On a high screen the usual place isn't the lowest.
+        let top = LauncherTop::new((0., 2160.), (0., 2112.), 468., 8.);
+        assert_eq!(top.usual_level(), 34);
+        assert!((top.at(Some(34)) - top.at(None)).abs() < 10.);
+        // No room to move.
+        let top = LauncherTop::new((0., 480.), (0., 440.), 468., 8.);
+        assert_eq!((top.at(Some(70)), top.usual_level()), (0., 0));
+    }
+
     #[test]
     fn launcher_top_sits_on_the_middle_line() {
         // Windows, 1920 x 1080 with a 48 px taskbar.
-        assert_eq!(launcher_top(0., 1080., 0., 1032., 468., 8.), 540.);
+        assert_eq!(launcher_top(0., 1080., 0., 1032.), 540.);
         // macOS, 1920 x 1080 with a 25 px menu bar and a 70 px dock: 6 px short of the
         // middle, so the window stays clear of the dock.
-        assert_eq!(launcher_top(0., 1080., 25., 985., 468., 8.), 534.);
+        assert_eq!(launcher_top(0., 1080., 25., 985.), 534.);
     }
 
     #[test]
     fn launcher_top_keeps_clear_of_the_dock() {
         // A 14-inch MacBook: 982 points high, menu bar 38, dock 75. The middle (491) would
         // put the bottom under the dock, so it moves up just enough.
-        assert_eq!(launcher_top(0., 982., 38., 869., 468., 8.), 431.);
+        assert_eq!(launcher_top(0., 982., 38., 869.), 431.);
     }
 
     #[test]
     fn launcher_top_never_goes_above_the_menu_bar() {
-        assert_eq!(launcher_top(0., 600., 25., 520., 468., 8.), 69.);
-        assert_eq!(launcher_top(0., 500., 25., 420., 468., 8.), 25.);
+        assert_eq!(launcher_top(0., 600., 25., 520.), 69.);
+        assert_eq!(launcher_top(0., 500., 25., 420.), 25.);
     }
 
     #[test]
     fn launcher_top_follows_a_screen_that_does_not_start_at_zero() {
         // A second screen above the main one.
-        assert_eq!(launcher_top(-1080., 1080., -1080., 1080., 468., 8.), -540.);
+        assert_eq!(launcher_top(-1080., 1080., -1080., 1080.), -540.);
     }
 
     #[test]

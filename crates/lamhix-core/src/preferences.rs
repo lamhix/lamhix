@@ -126,6 +126,8 @@ pub enum Kind {
     },
     /// Keys to hold (see `gesture::KEYS`), one or more; none while the key is unset.
     Held,
+    /// Percent, moved along a line; the usual place while the key is unset.
+    Level,
     /// A key combination, recorded by pressing it.
     Hotkey {
         default: &'static str,
@@ -269,6 +271,13 @@ pub const FIELDS: &[Field] = &[
     },
     Field {
         section: Section::General,
+        key: "open_at",
+        label: "Place on the screen",
+        help: "How high Lamhix opens, from the bottom of the screen to the top.",
+        kind: Kind::Level,
+    },
+    Field {
+        section: Section::General,
         key: "auto_update",
         label: "Update automatically",
         help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
@@ -398,6 +407,7 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
         Kind::Number { .. } => get_number(doc, field.key).unwrap_or(0).to_string(),
         Kind::Several { .. } => get_list(doc, field.key).join(", "),
         Kind::Held => get_held(doc, field.key).join("+"),
+        Kind::Level => level(doc, field.key).map_or_else(String::new, |level| level.to_string()),
         Kind::Hotkey { default } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
     }
 }
@@ -438,6 +448,10 @@ pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
                 on => on.join(" + "),
             }
         }
+        Kind::Level => match value.as_str() {
+            "" => "Usual".into(),
+            level => format!("{level}%"),
+        },
         _ => value,
     }
 }
@@ -498,6 +512,23 @@ pub fn set_number(doc: &mut DocumentMut, key: &str, number: i64) {
         table.remove(last);
     } else {
         put(table, last, number.into());
+    }
+}
+
+/// The percent of a [`Kind::Level`], if it is set.
+pub fn level(doc: &DocumentMut, key: &str) -> Option<u32> {
+    get_number(doc, key).map(|level| level.clamp(0, 100) as u32)
+}
+
+/// Set it, 0 too; `None` goes back to the usual.
+pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<u32>) {
+    let (path, last) = split(key);
+    let table = table_mut(doc, &path);
+    match level {
+        Some(level) => put(table, last, i64::from(level).into()),
+        None => {
+            table.remove(last);
+        }
     }
 }
 
@@ -981,6 +1012,18 @@ sig = "Best,\nSam"
         let keys = entries(&doc, "hotkeys");
         assert!(keys.contains(&("cmd:lock".into(), taken.1)));
         assert!(!keys.iter().any(|(id, _)| id == taken.0));
+    }
+
+    #[test]
+    fn a_level_can_be_zero() {
+        let field = FIELDS.iter().find(|f| f.key == "open_at").unwrap();
+        let mut doc: DocumentMut = "open_at = 250 # high\n".parse().unwrap();
+        assert_eq!(current_label(&doc, field), "100%");
+        set_level(&mut doc, field.key, Some(0));
+        assert_eq!(doc.to_string(), "open_at = 0 # high\n");
+        assert_eq!(current_label(&doc, field), "0%");
+        set_level(&mut doc, field.key, None);
+        assert_eq!(current_label(&doc, field), "Usual");
     }
 
     #[test]
