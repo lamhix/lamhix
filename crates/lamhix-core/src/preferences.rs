@@ -232,10 +232,8 @@ pub const FIELDS: &[Field] = &[
         key: "clipboard_history",
         label: "Clipboard history",
         help: "Keep your last 200 copies on this computer. What password managers \
-               mark as secret is skipped on Windows and macOS.",
-        kind: Kind::Toggle {
-            default: cfg!(windows),
-        },
+               mark as secret is skipped.",
+        kind: Kind::Toggle { default: true },
     },
     Field {
         section: Section::Computers,

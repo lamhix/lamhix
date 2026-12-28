@@ -492,9 +492,10 @@ impl WelcomeView {
                 ];
                 page(
                     "Never lose what you copied",
-                    "Lamhix can keep the text, images and files you copy: find one again and \
+                    "Lamhix keeps the text, images and files you copy: find one again and \
                          press Enter to paste it. It also reads text out of a picture, a video or \
-                         an error message on your screen. All of it stays on your computer.",
+                         an error message on your screen. All of it stays on your computer, and \
+                         the settings turn it off.",
                 )
                 .child(self.chips(step, &chips, cx))
             }

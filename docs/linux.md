@@ -40,7 +40,7 @@ if need be.
 |---|---|---|---|---|
 | The hotkey | Yes | Yes | Yes | Yes, but Alt+Space is GNOME's own: pick another |
 | Pasting into other apps | With `xdotool` | Yes | Yes | It asks you once |
-| Clipboard history (once it is on) | Yes | Yes | Yes | Yes |
+| Clipboard history | Yes | Yes | Yes | Yes |
 | Switching to windows, workspaces | Yes; dwm goes to windows on the same tag | Yes | Yes | With an extension that Lamhix adds |
 | Moving windows | Yes; on dwm those that float | Yes, they float then | Yes | With the same extension |
 | Snippets as you type (`;sig`) | With `xdotool` | No | No | No |

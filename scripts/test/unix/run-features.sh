@@ -168,7 +168,7 @@ rm -rf "${laptop_settings%/*}" "$root/target/backups"; mkdir -p "${laptop_settin
 desk_log="$out/lamhix-desk.log"; laptop_log="$out/lamhix-laptop.log"
 base="$root/scripts/test/settings.toml"
 { echo "share_copies = true"; cat "$base"; } >"$desk_settings"
-{ echo "share_copies = false"; sed 's/F11/F8/; s/^clipboard_history = true/clipboard_history = false/' "$base"; } >"$laptop_settings"
+{ printf 'share_copies = false\nclipboard_history = false\n'; sed 's/F11/F8/' "$base"; } >"$laptop_settings"
 for one in test test2; do
     rm -rf "$data/lamhix-$one/devices.json" "$data/lamhix-$one/sync.json" "$data/lamhix-$one/received" "$data/lamhix-$one/"clipboard*.json
 done

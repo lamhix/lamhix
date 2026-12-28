@@ -33,7 +33,7 @@ foreach ($one in $desk, $laptop) {
 }
 $base = [IO.File]::ReadAllText("$Root\scripts\test\settings.toml")
 [IO.File]::WriteAllText($desk.Settings, $base)
-[IO.File]::WriteAllText($laptop.Settings, (($base -replace "F11", "F10" -replace "clipboard_history = true", "clipboard_history = false`nshare_copies = false")))
+[IO.File]::WriteAllText($laptop.Settings, ("clipboard_history = false`nshare_copies = false`n" + ($base -replace "F11", "F10")))
 $env:LAMHIX_BIND = "127.0.0.1"
 $work = "$Root\target\devices-test"
 Remove-Item $work -Recurse -ErrorAction SilentlyContinue

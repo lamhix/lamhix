@@ -36,7 +36,7 @@ pub struct Settings {
     pub theme: String,
     /// The accent colour: olive, blue, purple, rose, teal, amber.
     pub accent: String,
-    /// Keep clipboard history. Unset: on where private copies can be detected (Windows).
+    /// Keep clipboard history. Unset: on.
     pub clipboard_history: Option<bool>,
     /// Send what is copied to the paired computers. Unset: on where private copies can be
     /// detected (Windows and macOS).
@@ -109,8 +109,8 @@ theme = "system"
 accent = "olive"
 
 # Keep a history of the text, images and files you copy (type "clip " to search it).
-# Unset means on for Windows, which skips copies password managers mark private.
-# clipboard_history = true
+# Copies that password managers mark as secret are skipped.
+# clipboard_history = false
 
 # With another computer paired (Settings > My Computers): send it what you copy, except
 # from these apps. Unset means on for Windows and macOS.
