@@ -93,7 +93,7 @@ else
     cat >"$mouse_script" <<'JS'
 ObjC.import("CoreGraphics");
 function run(argv) {
-    const [x, y, dx, dy] = argv.map(Number);
+    let [x, y, ...to] = argv.map(Number);
     const keys = [[59, 0x40000], [58, 0x80000]];
     let flags = 0;
     const move = (x, y) => {
@@ -106,37 +106,45 @@ function run(argv) {
     };
     move(x, y);
     for (const [code, flag] of keys) { flags |= flag; key(code, true); }
-    for (let i = 1; i <= 8; i++) move(x + dx * i / 8, y + dy * i / 8);
+    for (; to.length > 1; [x, y, ...to] = to)
+        for (let i = 1; i <= 8; i++) move(x + (to[0] - x) * i / 8, y + (to[1] - y) * i / 8);
     delay(0.6);
     for (const [code, flag] of keys.reverse()) { flags &= ~flag; key(code, false); }
 }
 JS
-    with_mouse() { # $1 $2 = how far, $3 = a picture before letting go
-        local x y w h before; before=$(lines)
+    # Holds the keys over the window's middle and goes to each place in turn.
+    with_mouse() { # $1 = a picture before letting go, or "", then places in percent of the screen
+        local x y w h before picture=$1 to=(); before=$(lines); shift
         read -r x y w h <<<"$(numbers)"
         x=$((x + w / 2)); y=$((y + h / 2))
+        while [ $# -gt 1 ]; do to+=($((left + wide * $1 / 100)) $((top + high * $2 / 100))); shift 2; done
         if $mac; then
-            [ -z "${3:-}" ] || { (sleep 0.9; screencapture -x "$3") & }
-            osascript -l JavaScript "$mouse_script" "$x" "$y" "$1" "$2"
+            [ -z "$picture" ] || { (sleep 0.9; screencapture -x "$picture") & }
+            osascript -l JavaScript "$mouse_script" "$x" "$y" "${to[@]}"
         else
-            local i
+            local i at
             xdotool mousemove $x $y; sleep 0.1; xdotool keydown ctrl keydown alt; sleep 0.1
-            for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $((x + $1 * i / 8)) $((y + $2 * i / 8)); sleep 0.03; done
+            for ((at = 0; at < ${#to[@]}; at += 2)); do
+                for i in 1 2 3 4 5 6 7 8; do xdotool mousemove $((x + (to[at] - x) * i / 8)) $((y + (to[at + 1] - y) * i / 8)); sleep 0.03; done
+                x=${to[at]}; y=${to[at + 1]}
+            done
             sleep 0.4
-            [ -z "${3:-}" ] || maim "$3"
+            [ -z "$picture" ] || maim "$picture"
             xdotool keyup alt keyup ctrl
         fi
         line=$(told "$before")
     }
     by_name "center third"
-    with_mouse -200 0 "$out/places-shadow.png"; check "mouse to the left" "0 0 50 100"
-    with_mouse 200 180 "$out/places-shadow-corner.png"; check "to a corner" "50 50 50 50"
+    with_mouse "$out/places-shadow.png" 10 50; check "mouse to the left" "0 0 50 100"
+    with_mouse "" 90 50 50 50 12 50 50 50 90 50; check "there and back" "50 0 50 100"
+    with_mouse "" 32 50; check "nearer the middle" "0 0 67 100"
+    with_mouse "$out/places-shadow-corner.png" 90 90; check "to a corner" "50 50 50 50"
     before=$(grep -c "with the mouse" "$log")
-    with_mouse 0 0; [ "$(grep -c "with the mouse" "$log")" = "$before" ] && result OK "without moving" "it stays" \
+    with_mouse ""; [ "$(grep -c "with the mouse" "$log")" = "$before" ] && result OK "without moving" "it stays" \
         || result FAIL "without moving" "$line"
     line=$(grep "window moved" "$log" | tail -1)
-    with_mouse 0 220; [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "down puts it back" "$line" \
-        || result FAIL "down puts it back" "${line:-nothing in the log}"
+    with_mouse "" 50 92; [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "the bottom puts it back" "$line" \
+        || result FAIL "the bottom puts it back" "${line:-nothing in the log}"
 fi
 
 by_name "toggle full screen"; first=$line

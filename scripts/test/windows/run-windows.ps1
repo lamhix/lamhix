@@ -70,18 +70,18 @@ function Save-Screen([string]$Path) {
     [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($all.X, $all.Y, 0, 0, $bmp.Size)
     $bmp.Save($Path)
 }
-# Hold the two keys over the window, go through $Moves (from where it starts, in pixels of a
-# usual screen), and let go. $Shot is a picture before that; $Stop presses Esc first.
-$scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
+# Hold the two keys over the window's middle, go through $Moves (in percent of the screen), and
+# let go. $Shot is a picture before that; $Stop presses Esc first.
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
     $r = [LamhixPlace]::Frame($handle)
     $x, $y = (($r.L + $r.Rt) / 2), (($r.T + $r.B) / 2)
     Pointer $x $y
     Key $ctrl; Key $alt; Start-Sleep -Milliseconds 80
-    $at = @(0, 0)
     foreach ($move in $Moves) {
-        foreach ($i in 1..8) { Pointer ($x + ($at[0] + ($move[0] - $at[0]) * $i / 8) * $scale) ($y + ($at[1] + ($move[1] - $at[1]) * $i / 8) * $scale) }
-        $at = $move
+        $toX, $toY = ($screen.X + $screen.Width * $move[0] / 100), ($screen.Y + $screen.Height * $move[1] / 100)
+        foreach ($i in 1..8) { Pointer ($x + ($toX - $x) * $i / 8) ($y + ($toY - $y) * $i / 8) }
+        $x, $y = $toX, $toY
         Start-Sleep -Milliseconds 60
     }
     if ($Shot) { Start-Sleep -Milliseconds 350; Save-Screen $Shot }
@@ -114,15 +114,16 @@ By-Name "restore window"; Test-Place "back after four" $first
 
 # With the mouse. The window isn't the one in front, and stays behind for the keyboard.
 Focus-Form
-With-Mouse @(, @(-120, 0)) "$Out\windows-shadow.png"; Test-Place "mouse to the left" 0, 0, 50, 100
-With-Mouse @(, @(300, 0)); Test-Place "further to the right" 33, 0, 67, 100
-With-Mouse @(, @(120, 110)) "$Out\windows-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
-With-Mouse @(, @(0, 130)); Test-Place "down puts it back" $first
-With-Mouse @(, @(0, -120)); Start-Sleep -Milliseconds 300
-Result "up maximizes" ([LamhixPlace]::IsZoomed($handle)) ""
-With-Mouse @(, @(0, 130)); Test-Place "down again" $first
-With-Mouse @(, @(-120, 0)) -Stop; Test-Place "Esc leaves it" $first
-With-Mouse @(@(-120, 0), @(0, 0)); Test-Place "back to the start" $first
+With-Mouse @(, @(10, 50)) "$Out\windows-shadow.png"; Test-Place "mouse to the left" 0, 0, 50, 100
+With-Mouse @(@(90, 50), @(50, 50), @(12, 50), @(50, 50), @(90, 50)); Test-Place "there and back" 50, 0, 50, 100
+With-Mouse @(, @(68, 50)); Test-Place "nearer the middle" 33, 0, 67, 100
+With-Mouse @(, @(90, 90)) "$Out\windows-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
+With-Mouse @(, @(50, 92)); Test-Place "the bottom puts it back" $first
+With-Mouse @(, @(50, 8)); Start-Sleep -Milliseconds 300
+Result "the top maximizes" ([LamhixPlace]::IsZoomed($handle)) ""
+With-Mouse @(, @(50, 92)); Test-Place "the bottom again" $first
+With-Mouse @(, @(10, 50)) -Stop; Test-Place "Esc leaves it" $first
+With-Mouse @(); Test-Place "without moving" $first
 
 # On the squares: from the left half to the right one, a step less wide.
 By-Name "place window on grid"

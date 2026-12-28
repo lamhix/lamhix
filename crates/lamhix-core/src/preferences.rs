@@ -279,9 +279,8 @@ pub const FIELDS: &[Field] = &[
         section: Section::Windows,
         key: "mouse_keys",
         label: "Place windows with the mouse",
-        help: "Hold these two keys and move the mouse: the window under it goes to that half, \
-               corner or, upwards, the whole screen when you let go. Further for two thirds and \
-               a third, down to put it back.",
+        help: "Hold these two keys over a window and move the mouse to a side of the screen, a \
+               corner or the top: the window goes there when you let go. The bottom puts it back.",
         kind: Kind::Choice {
             options: mouse_keys,
             default: "",

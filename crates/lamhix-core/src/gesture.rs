@@ -1,6 +1,7 @@
-//! Placing the window under the mouse by moving the mouse while two keys are held: left for
-//! the left half, on for two thirds and a third, up to maximize, into a corner for a quarter,
-//! down to put it back. Pure geometry; the app watches the keys and the pointer.
+//! Placing a window with the mouse while two keys are held: at the left of the screen for the
+//! left half, nearer the middle for two thirds, in a corner for a quarter, at the top for the
+//! whole screen, at the bottom to put it back. Pure geometry; the app watches the keys and the
+//! pointer.
 
 use crate::placement::{Placement, Rect, display_of, find};
 
@@ -59,75 +60,82 @@ impl Held {
     }
 }
 
-/// How far the mouse has to go for a place, how far for two thirds of the screen, and how far
-/// for a third, in pixels of a usual screen.
+/// How far the mouse has to go before this is about a window, in pixels of a usual screen.
 const NEAR: f32 = 36.;
-const FURTHER: f32 = 230.;
-const FURTHEST: f32 = 400.;
-/// On a display it has just come to, the movement that brought it there goes on a little.
-const ARRIVED: f32 = 90.;
+/// Where the display is divided, in parts of it: a side, two thirds, the middle, and the same
+/// again on the right; above, between and below.
+const ACROSS: [f32; 4] = [0.25, 0.4, 0.6, 0.75];
+const DOWN: [f32; 2] = [0.25, 0.75];
+/// How far past a line the mouse has to be, so that a place doesn't flicker on it.
+const PAST: f32 = 0.015;
 
-/// A movement of the mouse with the keys held.
+/// A movement of the mouse with the keys held. Where the mouse is on the display says where
+/// the window goes; where it came from doesn't matter.
 #[derive(Debug, Clone)]
 pub struct Gesture {
     from: (i32, i32),
-    display: usize,
-    /// It came here from another display.
-    arrived: bool,
     /// How many of the pixels it counts in are one of a usual screen.
     scale: f32,
+    /// The display and the part of it that the mouse was on, once it has moved.
+    was: Option<(usize, usize, usize)>,
 }
 
 impl Gesture {
-    pub fn new(at: (i32, i32), displays: &[Rect], scale: f32) -> Self {
+    pub fn new(from: (i32, i32), scale: f32) -> Self {
         Self {
-            from: at,
-            display: on(at, displays).unwrap_or(0),
-            arrived: false,
+            from,
             scale,
+            was: None,
         }
     }
 
-    /// What letting go here does; `None` too near to where it began.
+    /// What letting go here does; `None` while it hasn't really moved.
     pub fn at(&mut self, at: (i32, i32), displays: &[Rect]) -> Option<Placement> {
-        if let Some(display) = on(at, displays)
-            && display != self.display
-        {
-            (self.from, self.display, self.arrived) = (at, display, true);
-        }
         let far = |from: i32, to: i32| (to - from) as f32 / self.scale;
-        let (x, y) = (far(self.from.0, at.0), far(self.from.1, at.1));
-        let far = x.hypot(y);
-        if far < if self.arrived { ARRIVED } else { NEAR } {
-            return self.arrived.then_some(Placement::Center);
+        let moved = far(self.from.0, at.0).hypot(far(self.from.1, at.1));
+        if self.was.is_none() && moved < NEAR {
+            return None;
         }
-        // Eight directions, clockwise from the right.
-        let eighth = (y.atan2(x) / std::f32::consts::FRAC_PI_4).round() as i32;
-        let id = match eighth.rem_euclid(8) {
-            0 if far >= FURTHEST => "right3",
-            0 if far >= FURTHER => "right23",
-            0 => "right",
-            1 => "bottomright",
-            2 => return Some(Placement::Restore),
-            3 => "bottomleft",
-            4 if far >= FURTHEST => "left3",
-            4 if far >= FURTHER => "left23",
-            4 => "left",
-            5 => "topleft",
-            6 => "max",
-            _ => "topright",
+        let on = display_of(Rect::new(at.0, at.1, 1, 1), displays)?;
+        let display = displays[on];
+        let part = |at: i32, from: i32, size: i32| (at - from) as f32 / size.max(1) as f32;
+        let was = self.was.filter(|was| was.0 == on);
+        let column = between(
+            part(at.0, display.x, display.width),
+            &ACROSS,
+            was.map(|was| was.1),
+        );
+        let row = between(
+            part(at.1, display.y, display.height),
+            &DOWN,
+            was.map(|was| was.2),
+        );
+        self.was = Some((on, column, row));
+        let id = match (column, row) {
+            (0, 0) => "topleft",
+            (4, 0) => "topright",
+            (_, 0) => "max",
+            (0, 1) => "left",
+            (1, 1) => "left23",
+            (2, 1) => return Some(Placement::Center),
+            (3, 1) => "right23",
+            (_, 1) => "right",
+            (0, _) => "bottomleft",
+            (4, _) => "bottomright",
+            _ => return Some(Placement::Restore),
         };
         find(id).map(|position| position.placement)
     }
-
-    /// The display it is on now, once it left the one it began on.
-    pub fn other_display(&self) -> bool {
-        self.arrived
-    }
 }
 
-fn on((x, y): (i32, i32), displays: &[Rect]) -> Option<usize> {
-    display_of(Rect::new(x, y, 1, 1), displays)
+/// Between which of `lines` it is, staying where it `was` until it is well past the line.
+fn between(at: f32, lines: &[f32], was: Option<usize>) -> usize {
+    let is = |at: f32| lines.iter().filter(|line| at >= **line).count();
+    match was {
+        Some(was) if is(at) > was => is(at - PAST).max(was),
+        Some(was) if is(at) < was => is(at + PAST).min(was),
+        _ => is(at),
+    }
 }
 
 #[cfg(test)]
@@ -149,51 +157,81 @@ mod tests {
         },
     ];
 
-    fn at(by: (i32, i32), scale: f32) -> Option<Placement> {
-        let from = (900, 500);
-        let mut gesture = Gesture::new(from, &DISPLAYS, scale);
-        gesture.at((from.0 + by.0, from.1 + by.1), &DISPLAYS)
-    }
-
     fn named(id: &str) -> Option<Placement> {
         find(id).map(|position| position.placement)
     }
 
     #[test]
-    fn each_direction_has_its_place() {
-        for (by, id) in [
-            ((-60, 5), "left"),
-            ((-250, 20), "left23"),
-            ((-450, -30), "left3"),
-            ((60, 0), "right"),
-            ((300, 0), "right23"),
-            ((500, 0), "right3"),
-            ((0, -60), "max"),
-            ((-50, -50), "topleft"),
-            ((50, -50), "topright"),
-            ((-50, 50), "bottomleft"),
-            ((50, 50), "bottomright"),
-            ((0, 80), "restore"),
-        ] {
-            assert_eq!(at(by, 1.), named(id), "{id}");
+    fn each_part_of_the_display_has_its_place() {
+        // From wherever it starts.
+        for from in [(1850, 540), (60, 100), (900, 500)] {
+            for (at, id) in [
+                ((200, 540), "left"),
+                ((600, 540), "left23"),
+                ((960, 540), "center"),
+                ((1300, 540), "right23"),
+                ((1700, 540), "right"),
+                ((960, 100), "max"),
+                ((600, 100), "max"),
+                ((100, 100), "topleft"),
+                ((1800, 100), "topright"),
+                ((100, 1000), "bottomleft"),
+                ((1800, 1000), "bottomright"),
+                ((960, 1000), "restore"),
+            ] {
+                let mut gesture = Gesture::new(from, 1.);
+                assert_eq!(gesture.at(at, &DISPLAYS), named(id), "{id} from {from:?}");
+            }
         }
-        assert_eq!(at((10, 10), 1.), None);
-        // As far for the hand on a screen with twice the pixels.
-        assert_eq!(at((-60, 0), 2.), None);
-        assert_eq!(at((-250, 0), 2.), named("left"));
     }
 
     #[test]
-    fn it_starts_over_on_another_display() {
-        let mut gesture = Gesture::new((1800, 500), &DISPLAYS, 1.);
-        assert_eq!(gesture.at((1900, 500), &DISPLAYS), named("right"));
-        assert!(!gesture.other_display());
-        // Just there: the window comes along, in the middle.
-        assert_eq!(gesture.at((1930, 500), &DISPLAYS), named("center"));
-        assert!(gesture.other_display());
-        assert_eq!(gesture.at((1990, 500), &DISPLAYS), named("center"));
-        assert_eq!(gesture.at((2040, 500), &DISPLAYS), named("right"));
-        assert_eq!(gesture.at((1960, 380), &DISPLAYS), named("max"));
+    fn the_way_back_gives_the_same_places() {
+        let mut gesture = Gesture::new((1880, 540), 1.);
+        for (x, id) in [
+            (1700, "right"),
+            (960, "center"),
+            (100, "left"),
+            (960, "center"),
+            (1700, "right"),
+            (1880, "right"),
+        ] {
+            assert_eq!(gesture.at((x, 540), &DISPLAYS), named(id), "{x}");
+        }
+    }
+
+    #[test]
+    fn it_has_to_move_first() {
+        let mut gesture = Gesture::new((900, 500), 1.);
+        assert_eq!(gesture.at((910, 510), &DISPLAYS), None);
+        // As far for the hand on a screen with twice the pixels.
+        let mut gesture = Gesture::new((900, 500), 2.);
+        assert_eq!(gesture.at((840, 500), &DISPLAYS), None);
+        assert_eq!(gesture.at((820, 500), &DISPLAYS), named("center"));
+    }
+
+    #[test]
+    fn a_place_does_not_flicker_on_its_line() {
+        // The line is at 480.
+        let mut gesture = Gesture::new((100, 540), 1.);
+        for (x, id) in [
+            (470, "left"),
+            (490, "left"),
+            (520, "left23"),
+            (470, "left23"),
+            (440, "left"),
+        ] {
+            assert_eq!(gesture.at((x, 540), &DISPLAYS), named(id), "{x}");
+        }
+    }
+
+    #[test]
+    fn another_display_has_the_same_places() {
+        let mut gesture = Gesture::new((1800, 540), 1.);
+        assert_eq!(gesture.at((1900, 540), &DISPLAYS), named("right"));
+        assert_eq!(gesture.at((1930, 540), &DISPLAYS), named("left"));
+        assert_eq!(gesture.at((2880, 540), &DISPLAYS), named("center"));
+        assert_eq!(gesture.at((3800, 100), &DISPLAYS), named("topright"));
     }
 
     #[test]

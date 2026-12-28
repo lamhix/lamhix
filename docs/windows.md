@@ -45,18 +45,20 @@ hotkey again, next size** turns that off.
 ## With the mouse
 
 Choose two keys under **Place windows with the mouse**. Hold them with the pointer over a
-window, which needn't be the one in front, and move the mouse. A shadow shows where the window
-would go, with the name of the place, and it goes there when you let go of the keys.
+window, which needn't be the one in front, and move the mouse to where the window should be. A
+shadow shows its place with the name of it, and the window goes there when you let go of the keys.
 
-| Move | The window goes |
+| The mouse is | The window goes |
 |---|---|
-| To the left or right | To that half; further, to two thirds, and then to a third |
-| To a corner | To that quarter |
-| Up | Over the whole screen |
-| Down | Back to where it was |
-| To another display | To the same places there |
+| At the left or right of the screen | To that half |
+| Between a side and the middle | To two thirds on that side |
+| In a corner | To that quarter |
+| At the top | Over the whole screen |
+| In the middle | To the center, as large as it is |
+| At the bottom | Back to where it was |
 
-Esc, a click, or going back to where you started leaves the window alone.
+Only where the mouse is counts, not where it came from, and each display has the same places.
+Esc or a click leaves the window alone.
 
 ## Gaps
 

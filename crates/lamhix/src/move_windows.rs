@@ -236,11 +236,8 @@ pub fn apply(cx: &mut App) {
 fn on_move(next: Move, going: &mut Option<Going>, cx: &mut App) {
     match next {
         Move::Start(at) => {
-            let displays = system::displays();
-            let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
-            let scale = native::display_scale(at);
             *going = Some(Going {
-                gesture: Gesture::new(at, &whole, scale),
+                gesture: Gesture::new(at, native::display_scale(at)),
                 start: at,
                 window: None,
                 order: None,
@@ -274,7 +271,7 @@ fn on_move(next: Move, going: &mut Option<Going>, cx: &mut App) {
             };
             let order = Order {
                 window: Some(now.window),
-                on: going.gesture.other_display().then_some(at),
+                on: Some(at),
                 ..order(placement, false, cx)
             };
             let (whole, work) = parts(displays);
