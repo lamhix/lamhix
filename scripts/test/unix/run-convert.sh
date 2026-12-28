@@ -138,7 +138,9 @@ press Escape Escape
 # Selected in the file manager, with the clipboard as it was.
 cp "$files/short.mov" "$files/pick/"
 selected=
-if [ "$(uname)" = Darwin ]; then open -R "$files/pick/short.mov"; sleep 2; selected=yes
+if [ "$(uname)" = Darwin ]; then
+    front=$(osascript -e 'id of application (path to frontmost application as text)')
+    open -R "$files/pick/short.mov"; sleep 2; selected=yes
 elif command -v thunar >/dev/null; then
     thunar "$files/pick" >/dev/null 2>&1 & sleep 4
     if [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl a -m ctrl; else xdotool key ctrl+a; fi
@@ -151,7 +153,10 @@ if [ -n "$selected" ]; then
     [ "$(clipboard)" = kept ] && result OK "the clipboard stays" "" || result FAIL "the clipboard stays" "it has: $(clipboard)"
     sleep 0.7; capture "$out/convert-video.png" "$log"
     press Escape Escape
-    if [ "$(uname)" = Darwin ]; then osascript -e 'tell application "Finder" to close front window' >/dev/null
+    if [ "$(uname)" = Darwin ]; then
+        osascript -e 'tell application "Finder" to close front window' >/dev/null
+        # Another window of Finder would be next, and what is selected there would be taken.
+        open -b "$front"; sleep 2
     else pkill -xi thunar; fi
 else
     result SKIP "selected files" "Thunar isn't installed"

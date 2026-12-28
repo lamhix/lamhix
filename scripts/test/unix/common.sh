@@ -179,7 +179,7 @@ lamhix_in_front() {
         [ "$(shown)" = true ] && return 0
         sleep 0.2
     done
-    echo "STOP: the test copy's window is not on screen; no keys were pressed" >&2
+    echo "STOP: the test copy's window is not on screen; no keys were pressed (line ${BASH_LINENO[1]})" >&2
     pkill -f -- "$exe --hidden" 2>/dev/null
     exit 1
 }
