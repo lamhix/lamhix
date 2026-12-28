@@ -120,7 +120,8 @@ impl Gesture {
             (_, 0) => "max",
             (0, 1) => "left",
             (1, 1) => "left23",
-            (2, 1) => return Some(Placement::Center),
+            // Of one size there, whatever the window had: letting go does what the shadow shows.
+            (2, 1) => "reasonable",
             (3, 1) => "right23",
             (_, 1) => "right",
             (0, _) => "bottomleft",
@@ -171,7 +172,7 @@ mod tests {
             for (at, id) in [
                 ((200, 540), "left"),
                 ((600, 540), "left23"),
-                ((960, 540), "center"),
+                ((960, 540), "reasonable"),
                 ((1300, 540), "right23"),
                 ((1700, 540), "right"),
                 ((960, 100), "max"),
@@ -193,9 +194,9 @@ mod tests {
         let mut gesture = Gesture::new((1880, 540), 1.);
         for (x, id) in [
             (1700, "right"),
-            (960, "center"),
+            (960, "reasonable"),
             (100, "left"),
-            (960, "center"),
+            (960, "reasonable"),
             (1700, "right"),
             (1880, "right"),
         ] {
@@ -210,7 +211,7 @@ mod tests {
         // As far for the hand on a screen with twice the pixels.
         let mut gesture = Gesture::new((900, 500), 2.);
         assert_eq!(gesture.at((840, 500), &DISPLAYS), None);
-        assert_eq!(gesture.at((820, 500), &DISPLAYS), named("center"));
+        assert_eq!(gesture.at((820, 500), &DISPLAYS), named("reasonable"));
     }
 
     #[test]
@@ -233,7 +234,7 @@ mod tests {
         let mut gesture = Gesture::new((1800, 540), 1.);
         assert_eq!(gesture.at((1900, 540), &DISPLAYS), named("right"));
         assert_eq!(gesture.at((1930, 540), &DISPLAYS), named("left"));
-        assert_eq!(gesture.at((2880, 540), &DISPLAYS), named("center"));
+        assert_eq!(gesture.at((2880, 540), &DISPLAYS), named("reasonable"));
         assert_eq!(gesture.at((3800, 100), &DISPLAYS), named("topright"));
     }
 

@@ -149,6 +149,10 @@ JS
     with_mouse "" 90 50 50 50 12 50 50 50 90 50; check "there and back" "50 0 50 100"
     with_mouse "" 32 50; check "nearer the middle" "0 0 67 100"
     with_mouse "$out/places-shadow-corner.png" 90 90; check "to a corner" "50 50 50 50"
+    # From a quarter and from a half: the middle has one size.
+    with_mouse "" 50 50; middle=$(numbers); with_mouse "" 10 50; with_mouse "" 50 50
+    [ -n "$middle" ] && [ "$(numbers)" = "$middle" ] && awk -v x="$left" -v w="$wide" '{ off = $1 + $3 / 2 - x - w / 2; exit !(off * off <= 100 && $3 < w * 9 / 10) }' <<<"$middle" \
+        && result OK "the middle" "$middle both times" || result FAIL "the middle" "$middle, then $(numbers)"
     before=$(grep -c "with the mouse" "$log")
     with_mouse ""; [ "$(grep -c "with the mouse" "$log")" = "$before" ] && result OK "without moving" "it stays" \
         || result FAIL "without moving" "$line"

@@ -124,6 +124,10 @@ With-Mouse @(, @(10, 50)) "$Out\windows-shadow.png"; Test-Place "mouse to the le
 With-Mouse @(@(90, 50), @(50, 50), @(12, 50), @(50, 50), @(90, 50)); Test-Place "there and back" 50, 0, 50, 100
 With-Mouse @(, @(68, 50)); Test-Place "nearer the middle" 33, 0, 67, 100
 With-Mouse @(, @(90, 90)) "$Out\windows-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
+# From a quarter and from a half: the middle has one size.
+With-Mouse @(, @(50, 50)); Start-Sleep -Milliseconds 400; $middle = Get-Place
+With-Mouse @(, @(10, 50)); With-Mouse @(, @(50, 50)); Test-Place "the middle" $middle
+Result "in the middle" ([math]::Abs($middle[0] * 2 + $middle[2] - 100) -le 2 -and $middle[2] -lt 90) "$middle"
 With-Mouse @(, @(50, 92)); Test-Place "the bottom puts it back" $first
 With-Mouse @(, @(50, 8)); Start-Sleep -Milliseconds 300
 Result "the top maximizes" ([LamhixPlace]::IsZoomed($handle)) ""

@@ -55,7 +55,7 @@ place with the name of it, and the window goes there when you let go of the keys
 | Between a side and the middle | To two thirds on that side |
 | In a corner | To that quarter |
 | At the top | Over the whole screen |
-| In the middle | To the center, as large as it is |
+| In the middle | To the center, in a size that is good to read in |
 | At the bottom | Back to where it was |
 
 Only where the mouse is counts, not where it came from, and each display has the same places.
