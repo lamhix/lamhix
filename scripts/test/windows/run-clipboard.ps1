@@ -79,6 +79,10 @@ Send-Lamhix $Exe "clip " ""
 Result "no doubles" (([regex]::Matches((Last-Results), "Image 1600")).Count -eq 1) (Last-Results)
 Send-Lamhix $Exe "clip image" "^k{UP}{ENTER}"; Start-Sleep 1
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
+Result "kept to undo it" ($stored.Count -eq 3) "$($stored.Count) image files"
+# The last action of a change clears the list, and the files go with it.
+Send-Lamhix $Exe "undo " "^k{UP}{ENTER}"; Start-Sleep 1
+$stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
 Result "delete" ($stored.Count -eq 0) "$($stored.Count) image files left"
 
 # Clearing (it asks for a second Enter) works with the history turned off too, and leaves

@@ -94,6 +94,9 @@ Send-LamhixKeys "^k"; Send-LamhixKeys "{UP}{ENTER}"; Start-Sleep -Milliseconds 3
 Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 700
 $kept = Get-Content $chats -Raw -Encoding UTF8
 Result "delete a chat" (-not $kept.Contains("and in winter") -and $kept.Contains("name three planets")) "one is gone, the other stays"
+Send-LamhixKeys "^z"; Start-Sleep -Milliseconds 700
+Result "undo it" ((Get-Content $chats -Raw -Encoding UTF8).Contains("and in winter")) "it is back"
+Send-LamhixKeys "^k"; Send-LamhixKeys "{UP}{ENTER}{ENTER}"; Start-Sleep -Milliseconds 700
 
 # A command on the text selected in another window, and the answer in its place.
 [System.Windows.Forms.Clipboard]::SetText("copied before")
@@ -117,6 +120,13 @@ if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) {
     Result "replace it" ($text -eq "the sky is blue") "the window says: $text"
     $got = [System.Windows.Forms.Clipboard]::GetText()
     Result "clipboard kept" ($got -eq "copied before") "the clipboard has: $got"
+
+    # While the new text is selected, the old one can take its place.
+    [LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait("^{HOME}^+{END}"); Start-Sleep -Milliseconds 300
+    Send-Lamhix $Exe "undo last" "{ENTER}"; Start-Sleep 1.5
+    $text = (Get-Content $state -Encoding UTF8 | Select-Object -Skip 1) -join " "
+    Result "undo the text" ($text -eq "teh sky is blue") "the window says: $text"
 
     # With nothing to begin with it writes, and that goes where the cursor is.
     $before = Count-Answers

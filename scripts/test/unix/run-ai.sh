@@ -98,6 +98,9 @@ fi
 press ctrl+k Up Return; sleep 0.4; capture "$out/ai-delete.png" "$log"; press Return; sleep 0.8
 grep -q "conversation deleted" "$log" && ! grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "delete a chat" "one is gone, the other stays" \
     || result FAIL "delete a chat" "$(grep -c "conversation deleted" "$log") deleted; $(head -c 200 "$kept" 2>&1)"
+press ctrl+z; sleep 0.8
+grep -q "undone: Deleted the chat" "$log" && grep -q "and in winter" "$kept" && result OK "undo it" "it is back" || result FAIL "undo it" "$(tail -1 "$log")"
+press ctrl+k Up Return Return; sleep 0.8
 "$exe" hide
 
 # A command on the text selected in an editor, and the answer in its place.
@@ -136,7 +139,12 @@ else
         press Tab; type_text " "; press Tab Tab Return; sleep 2.5
     fi
     in_editor s; sleep 0.5
-    if grep -q "the sky is blue" "$text"; then result OK "replace it" "the file has the answer"
+    if grep -q "the sky is blue" "$text"; then
+        result OK "replace it" "the file has the answer"
+        # While the new text is selected, the old one can take its place.
+        in_editor a; "$exe" search "undo last"; sleep 1; press Return; sleep 2; in_editor s; sleep 0.5
+        grep -q "teh sky is blue" "$text" && result OK "undo it" "the file is as it was" \
+            || result FAIL "undo it" "the file says: $(head -c 80 "$text"); $(tail -1 "$log")"
     elif grep -q "this desktop would ask each time" "$log"; then result SKIP "replace it" "this GNOME can't remember the answer to its question"
     else result FAIL "replace it" "the file says: $(head -c 80 "$text"); $(grep "could not paste\|replaced" "$log" | tail -1)"; fi
 fi

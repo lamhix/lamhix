@@ -117,6 +117,8 @@ foreach ($size in 50, 67, 33, 50) {
     Test-Place "its hotkey, $size percent" 0, 0, $size, 100
 }
 By-Name "restore window"; Test-Place "back after four" $first
+By-Name "left half"; By-Name "right third"; By-Name "undo last"; Test-Place "undo the last move" @(0, 0, 50, 100)
+By-Name "undo last"; Test-Place "undo one more" $first
 
 # With the mouse. The window isn't the one in front, and stays behind for the keyboard.
 Focus-Form

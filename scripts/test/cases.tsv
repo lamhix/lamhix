@@ -80,3 +80,5 @@ extension-entry	hel	The Hello extension among the results (Enter types hi and a 
 workspace	ws play	Save these windows as “play”, with the apps that are open under it	Save these windows as
 workspace-ar	جلسة شغل	The same in Arabic: save as “شغل”	Save these windows as
 workspaces	save workspace	Workspaces first (Enter types ws and a space)	Workspaces
+undo	undo last	Undo Last Change, with "Nothing to undo" under it	Undo Last Change
+undo-list	undo 	Undo chip; nothing was changed yet, so it says what can be taken back	Nothing to undo

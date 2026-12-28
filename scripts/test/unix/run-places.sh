@@ -75,6 +75,12 @@ then result OK "larger than its place" "$(numbers), at the edges"; else result F
 by_name "bottom right"; check "a corner" "50 50 50 50"
 by_name "restore window"
 [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "restore" "$line" || result FAIL "restore" "${line:-nothing in the log}"
+if [[ "$line" == *"moved: true"* ]]; then
+    was=$(numbers); by_name "left half"; by_name "undo last"
+    awk -v a="$was" -v b="$(numbers)" 'BEGIN { if (split(a, p, " ") != 4 || split(b, q, " ") != 4) exit 1
+        for (i = 1; i <= 4; i++) { d = p[i] - q[i]; if (d > 4 || d < -4) exit 1 } }' \
+        && grep -q "undone: Moved a window: left half" "$log" && result OK "undo" "$(numbers)" || result FAIL "undo" "it was at $was: $line"
+fi
 
 if grep -q "no hotkeys on this desktop" "$log"; then
     result SKIP "its hotkey" "apps can't have them on this desktop"
