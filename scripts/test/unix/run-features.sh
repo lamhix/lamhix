@@ -184,6 +184,21 @@ wait $server 2>/dev/null
     grep -q "welcome tour done" "$log" && { [ "$(uname)" != Darwin ] || [ "$hidden" = yes ]; }
 ) && result OK "welcome tour" "Enter goes through all of it" || result FAIL "welcome tour" "no 'welcome tour done' in lamhix-welcome.log, or on macOS a click beside it didn't hide it"
 
+# What's new, the first time it opens after an update, with the lines of CHANGELOG.md from a
+# stand-in for GitHub. Once it is read, the next start doesn't show it.
+(
+    export LAMHIX_INSTANCE=test-news LAMHIX_WELCOME=1 LAMHIX_UPDATE_API=http://127.0.0.1:18767
+    python3 "$root/scripts/test/release.py" 18767 & release=$!
+    rm -rf "$data/lamhix-test-news"; mkdir -p "$data/lamhix-test-news"
+    echo '{"tour": true, "version": "0.1.0"}' >"$data/lamhix-test-news/welcome.json"
+    log="$out/lamhix-news.log"; start_lamhix "$log"
+    "$exe" show; sleep 1; capture "$out/features-news.png" "$log"
+    press Return; sleep 0.6; "$exe" hide
+    again="$out/lamhix-news-again.log"; start_lamhix "$again"
+    pkill -f -- "$exe --hidden"; kill $release; sleep 0.5; rm -rf "$data/lamhix-test-news"
+    grep -q "what's new in .*: [1-9][0-9]* notes" "$log" && grep -q "what's new in .* read" "$log" && grep -q "welcome: Nothing" "$again"
+) && result OK "what's new" "after an update, once" || result FAIL "what's new" "see features-news.png, lamhix-news.log and lamhix-news-again.log"
+
 # Two computers: "Desk" is the test copy, "Laptop" a second one that neither records nor
 # sends, as both see the same clipboard.
 second="$root/target/second/lamhix"; mkdir -p "${second%/*}"; cp "$exe" "$second"

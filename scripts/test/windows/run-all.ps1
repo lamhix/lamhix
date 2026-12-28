@@ -55,6 +55,7 @@ if (-not $SkipInteractive) {
     Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }
     Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
     if ((python --version 2>$null) -match "^Python 3") {
+        Step "what's new" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-news.ps1" -Out $out }
         Step "ask the AI" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-ai.ps1" -Out $out }
     }
     Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
