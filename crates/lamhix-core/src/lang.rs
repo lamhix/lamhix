@@ -88,7 +88,8 @@ pub struct Words {
     /// "password 24".
     pub password: Vec<String>,
     /// Times of scheduled tasks: "every day at 9:00", "tomorrow at 9:00", "in 10 minutes",
-    /// "remind me". `daily` is "every day" in one piece.
+    /// "remind me". `daily` is "every day" in one piece, and `monthly` "every month";
+    /// `day_of_month` is what comes before the number of a day: "on the 5th".
     pub every: Vec<String>,
     pub daily: Vec<String>,
     pub at: Vec<String>,
@@ -97,6 +98,9 @@ pub struct Words {
     pub tomorrow: Vec<String>,
     pub day: Vec<String>,
     pub weekday: Vec<String>,
+    pub month: Vec<String>,
+    pub monthly: Vec<String>,
+    pub day_of_month: Vec<String>,
     pub and: Vec<String>,
     pub remind: Vec<String>,
     pub monday: Vec<String>,
@@ -109,7 +113,7 @@ pub struct Words {
 }
 
 impl Words {
-    fn fields(&mut self) -> [&mut Vec<String>; 32] {
+    fn fields(&mut self) -> [&mut Vec<String>; 35] {
         [
             &mut self.to,
             &mut self.to_prefix,
@@ -134,6 +138,9 @@ impl Words {
             &mut self.tomorrow,
             &mut self.day,
             &mut self.weekday,
+            &mut self.month,
+            &mut self.monthly,
+            &mut self.day_of_month,
             &mut self.and,
             &mut self.remind,
             &mut self.monday,

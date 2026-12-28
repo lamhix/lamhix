@@ -161,6 +161,9 @@ after = ["σε"]
 today = ["σήμερα"]
 tomorrow = ["αύριο"]
 day = ["μέρα", "ημέρα"]
+month = ["μήνα"]
+monthly = ["μηνιαία"]
+day_of_month = ["στις"]
 
 [keyboard]
 "ς" = "w"

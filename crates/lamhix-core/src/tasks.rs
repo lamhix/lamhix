@@ -34,6 +34,8 @@ pub enum When {
     Once(i64),
     /// On these days of the week (Monday is the first), at this time.
     Days { days: [bool; 7], at: Time },
+    /// Every month on this day, or on its last one where it is shorter.
+    Month { day: i8, at: Time },
     /// Every so many seconds, counted from `from`.
     Every { seconds: i64, from: i64 },
 }
@@ -108,9 +110,16 @@ impl When {
                     if !days[date.weekday().to_monday_zero_offset() as usize] {
                         return None;
                     }
-                    // An hour that is skipped in spring comes an hour later.
-                    let time = date.to_datetime(*at).to_zoned(zone.clone()).ok()?;
-                    Some(time.timestamp().as_second()).filter(|time| *time > after)
+                    at_on(date, *at, zone).filter(|time| *time > after)
+                })
+            }
+            Self::Month { day, at } => {
+                let this = local(after, zone)?.date().first_of_month();
+                (0..=2).find_map(|ahead| {
+                    let month = this.checked_add(ahead.months()).ok()?;
+                    let day = (*day).clamp(1, month.days_in_month());
+                    let date = Date::new(month.year(), month.month(), day).ok()?;
+                    at_on(date, *at, zone).filter(|time| *time > after)
                 })
             }
         }
@@ -131,6 +140,9 @@ impl When {
                 }
             }
             Self::Days { days, at } => format!("every {} at {}", days_text(days), clock(*at)),
+            Self::Month { day, at } => {
+                format!("every month on the {} at {}", nth(*day), clock(*at))
+            }
         }
     }
 }
@@ -138,6 +150,27 @@ impl When {
 fn local(seconds: i64, zone: &TimeZone) -> Option<Zoned> {
     let time = Timestamp::from_second(seconds).ok()?;
     Some(time.to_zoned(zone.clone()))
+}
+
+/// Seconds since the Unix epoch. An hour that is skipped in spring comes an hour later.
+fn at_on(date: Date, at: Time, zone: &TimeZone) -> Option<i64> {
+    let time = date.to_datetime(at).to_zoned(zone.clone()).ok()?;
+    Some(time.timestamp().as_second())
+}
+
+/// The last day of any month, see [`When::Month`].
+const LAST_DAY: i8 = 31;
+
+/// "1st", "22nd", "last day".
+fn nth(day: i8) -> String {
+    let ending = match day {
+        LAST_DAY => return "last day".into(),
+        1 | 21 => "st",
+        2 | 22 => "nd",
+        3 | 23 => "rd",
+        _ => "th",
+    };
+    format!("{day}{ending}")
 }
 
 fn clock(at: Time) -> String {
@@ -372,6 +405,42 @@ impl<'a> Words<'a> {
         Some(date)
     }
 
+    /// "on the 15th", "on day 15", "on the last day".
+    fn day_of_month(&mut self) -> Option<i8> {
+        const NTH: [&str; 11] = [
+            "st", "nd", "rd", "th", ".", "er", "º", "-го", "日", "号", "일",
+        ];
+        let before = self.at;
+        let others = &crate::lang::get().words.day_of_month;
+        let sure = self.take(&["on", "on the", "on day"], others);
+        if !sure {
+            self.take(&["the"], &[]);
+        }
+        if self.take(&["last day"], &[]) {
+            return Some(LAST_DAY);
+        }
+        let word = self.peek();
+        let digits = word.bytes().take_while(u8::is_ascii_digit).count();
+        let (number, rest) = word.split_at(digits);
+        let day = number.parse().ok().filter(|day| (1..=31).contains(day));
+        let day = day.filter(|_| NTH.contains(&rest) || sure && rest.is_empty());
+        match day {
+            Some(_) => self.at += 1,
+            None => self.at = before,
+        }
+        day
+    }
+
+    /// "the 15th of every month", where `month` is what comes after the day.
+    fn day_of(&mut self, month: &[&str]) -> Option<i8> {
+        let before = self.at;
+        let day = self.day_of_month().filter(|_| self.take(month, &[]));
+        if day.is_none() {
+            self.at = before;
+        }
+        day
+    }
+
     fn at_time(&mut self) -> Option<Time> {
         let before = self.at;
         let sure = self.take(&["at", "@"], &crate::lang::get().words.at);
@@ -438,6 +507,12 @@ fn start(text: &str, now: i64, zone: &TimeZone, usual: Option<Time>) -> Option<(
             words.rest(),
         ));
     }
+    if words.take(&["monthly"], &others.monthly) {
+        return Some(every_month(words, None));
+    }
+    if let Some(day) = words.day_of(&["of every month", "of each month"]) {
+        return Some(every_month(words, Some(day)));
+    }
     if words.take(&["in", "after"], &others.after) {
         let (seconds, what) = duration(&words)?;
         return Some((When::Once(now + seconds), what));
@@ -494,6 +569,12 @@ fn start(text: &str, now: i64, zone: &TimeZone, usual: Option<Time>) -> Option<(
 
 fn every(mut words: Words, now: i64, zone: &TimeZone) -> Option<(When, String)> {
     let others = &crate::lang::get().words;
+    if words.take(&["month"], &others.month) {
+        return Some(every_month(words, None));
+    }
+    if let Some(day) = words.day_of(&["of the month"]) {
+        return Some(every_month(words, Some(day)));
+    }
     let mut days = [false; 7];
     let mut usual = MORNING;
     if words.take(&["day", "single day"], &others.day) {
@@ -529,6 +610,14 @@ fn every(mut words: Words, now: i64, zone: &TimeZone) -> Option<(When, String)> 
     let from = local(now, zone)?.timestamp().as_second() / 60 * 60;
     let seconds = seconds.max(60) / 60 * 60;
     Some((When::Every { seconds, from }, what))
+}
+
+/// The day and the time in either order; the first where no day is said.
+fn every_month(mut words: Words, day: Option<i8>) -> (When, String) {
+    let time = words.at_time();
+    let day = day.or_else(|| words.day_of_month()).unwrap_or(1);
+    let at = time.or_else(|| words.at_time()).unwrap_or(MORNING);
+    (When::Month { day, at }, words.rest())
 }
 
 /// "30 minutes", and what comes after it. A number alone could be anything.
@@ -920,6 +1009,46 @@ mod tests {
             ("every 90 minutes mail", "today at 13:30", "mail"),
             ("every evening mail", "today at 18:00", "mail"),
             (
+                "every month on the 15th at 8 mail",
+                "15 January at 08:00",
+                "mail",
+            ),
+            (
+                "every month at 8 on the 4th mail",
+                "4 February at 08:00",
+                "mail",
+            ),
+            ("every month on 5 mail", "tomorrow at 09:00", "mail"),
+            ("every month mail", "1 February at 09:00", "mail"),
+            ("every month 3 reports", "1 February at 09:00", "3 reports"),
+            (
+                "every month the report",
+                "1 February at 09:00",
+                "the report",
+            ),
+            ("monthly on the 1st mail", "1 February at 09:00", "mail"),
+            (
+                "on the 20th of every month mail",
+                "20 January at 09:00",
+                "mail",
+            ),
+            (
+                "every 20th of the month at 10 mail",
+                "20 January at 10:00",
+                "mail",
+            ),
+            (
+                "every last day of the month mail",
+                "31 January at 09:00",
+                "mail",
+            ),
+            ("كل شهر يوم ٥ الساعة ١٠ بريد", "tomorrow at 10:00", "بريد"),
+            ("كل شهر بريد", "1 February at 09:00", "بريد"),
+            ("cada mes el día 5 correo", "tomorrow at 09:00", "correo"),
+            ("jeden monat am 5. mail", "tomorrow at 09:00", "mail"),
+            ("chaque mois le 5 courrier", "tomorrow at 09:00", "courrier"),
+            ("每月 5号 9:00 锁屏", "tomorrow at 09:00", "锁屏"),
+            (
                 "every day 3 cups of tea",
                 "tomorrow at 09:00",
                 "3 cups of tea",
@@ -960,6 +1089,8 @@ mod tests {
             "tomorrow",
             "today",
             "every 5 guys",
+            "every 2nd day mail",
+            "every 1st monday of the month mail",
             "at 25:00 lock",
             "atom",
             "5pm in tokyo",
@@ -988,6 +1119,14 @@ mod tests {
         for (text, when) in [
             ("remind me tomorrow to call Sam", "tomorrow at 09:00"),
             ("remind me to call Sam on friday", "Friday at 09:00"),
+            (
+                "remind me every month on the 1st to call Sam",
+                "every month on the 1st at 09:00",
+            ),
+            (
+                "remind me to call Sam on the 1st of every month",
+                "every month on the 1st at 09:00",
+            ),
             ("remind me to call Sam on 15 january", "15 January at 09:00"),
             (
                 "remind me 15 january at 8 to call Sam",
@@ -1017,6 +1156,15 @@ mod tests {
             hourly.next(now + 7200 * 9 + 1, &zone),
             Some(now + 7200 * 10)
         );
+        // A month without a 31st has its last day.
+        let last = parse("every month on the 31st at 9 lock", now, &zone);
+        let last = last.unwrap().when;
+        let january = last.next(now, &zone).unwrap();
+        assert_eq!(day_and_time(january, now, &zone), "31 January at 09:00");
+        let february = last.next(january, &zone).unwrap();
+        assert_eq!(day_and_time(february, now, &zone), "28 February at 09:00");
+        let march = last.next(february, &zone).unwrap();
+        assert_eq!(day_and_time(march, now, &zone), "31 March at 09:00");
         // At 2:30 on the night the clocks go forward there is no 2:30.
         let zone = TimeZone::get("Europe/Berlin").unwrap();
         let before = jiff::civil::date(2027, 3, 27).at(12, 0, 0, 0);
@@ -1088,6 +1236,8 @@ mod tests {
             "every weekday at 09:00 Mail",
             "every Monday and Friday at 09:00 Mail",
             "every 2 hours Mail",
+            "every month on the 22nd at 09:00 Mail",
+            "every month on the last day at 09:00 Mail",
             "every day at 09:00 ask three facts about space",
             "25 December at 09:00 Mail",
             "25 December 2028 at 09:00 Mail",
