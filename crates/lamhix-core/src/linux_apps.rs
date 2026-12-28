@@ -103,6 +103,35 @@ pub fn paste_keys(classes: &[&str], program: Option<&str>) -> PasteKeys {
     }
 }
 
+/// Programs whose windows show files.
+const FILE_MANAGERS: &[&str] = &[
+    "caja",
+    "cosmic-files",
+    "dolphin",
+    "doublecmd",
+    "index",
+    "io.elementary.files",
+    "krusader",
+    "nautilus",
+    "nemo",
+    "pcmanfm",
+    "pcmanfm-qt",
+    "spacefm",
+    "thunar",
+];
+
+/// Whether a window with these classes (or app id), run by `program`, shows files: "Thunar",
+/// "org.gnome.Nautilus".
+pub fn is_file_manager(classes: &[&str], program: Option<&str>) -> bool {
+    let known = |name: &str| {
+        let name = name.to_lowercase();
+        let last = name.rsplit('.').next().unwrap_or_default().to_owned();
+        FILE_MANAGERS.contains(&&*name) || FILE_MANAGERS.contains(&&*last)
+    };
+    classes.iter().any(|class| known(class))
+        || program.is_some_and(|program| known(file_name(program)))
+}
+
 fn is_runner(program: &str) -> bool {
     RUNNERS.contains(&program) || program.starts_with("python3.") || program.starts_with("electron")
 }

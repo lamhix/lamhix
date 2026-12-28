@@ -68,6 +68,10 @@ pub enum Action {
     Chat(ChatDo),
     /// Ask the AI about these files.
     AskFiles(Vec<std::path::PathBuf>),
+    /// Turn these files into another kind: this one, or one that is chosen next.
+    Convert(Vec<std::path::PathBuf>, Option<crate::convert::Wish>),
+    /// The same with those selected or copied in the file manager.
+    ConvertSelected(Option<crate::convert::Wish>),
     /// Choose who answers the AI command with this name.
     ChooseAi(String),
     /// This one answers it from now on; `None`: the usual one.
@@ -117,6 +121,7 @@ impl Action {
             Self::Chat(ChatDo::Delete) => "delete",
             Self::Chat(_) | Self::ChooseAi(_) | Self::SetAi(..) => "choose",
             Self::AskFiles(_) => "ask about",
+            Self::Convert(..) | Self::ConvertSelected(_) => "convert",
             Self::Replace(_) => "replace",
             Self::Focus(_) => "switch",
             Self::Paste(_) | Self::PasteClip(_) => "paste",

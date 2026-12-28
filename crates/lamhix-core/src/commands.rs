@@ -49,6 +49,8 @@ pub enum Command {
     AskScreen,
     /// Have the AI write something where the cursor is.
     AiWrite,
+    /// Turn files into another kind.
+    ConvertFiles,
     /// Look for a newer release and install it.
     CheckForUpdates,
     /// Have the desktop let Lamhix see windows.
@@ -294,6 +296,26 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "⇄",
         target: Target::Run(Command::FixLayout),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:convert",
+        title: "Convert Files",
+        subtitle: "Those selected in your file manager. Or type “to mp3”",
+        keywords: &[
+            "convert",
+            "compress",
+            "file converter",
+            "video",
+            "audio",
+            "image",
+            "photo",
+            "pdf",
+            "حول ملف",
+            "ضغط",
+        ],
+        glyph: "⇥",
+        target: Target::Run(Command::ConvertFiles),
         confirm: false,
     },
     Spec {
@@ -636,6 +658,9 @@ pub fn item(spec: &Spec) -> Item {
     };
     if let Some(name) = icon {
         item.glyph = crate::ai::commands::icon(name);
+    }
+    if matches!(spec.target, Target::Run(Command::ConvertFiles)) {
+        item.glyph = crate::convert::icon();
     }
     if let Target::Run(Command::Place(placement)) = spec.target {
         item.glyph = placement::icon(placement);

@@ -210,6 +210,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         return items;
     }
 
+    let convert = crate::convert::asked(query);
     let (extensions, more_extensions) = crate::plugins::entries(query, sources.plugins);
     // An explicit site prefix ("yt rust") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
@@ -326,6 +327,8 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         items.retain(|item| item.id != crate::ai::commands::CHATS);
         items.insert(0, crate::ai::commands::chats());
     }
+    // Nothing else is written like this: "to mp3".
+    items.splice(0..0, convert);
     if let Some(ask) = crate::ai::offer(typed, sources.ai) {
         // A question is asked; anything else is more likely looked for.
         let at = if crate::ai::is_question(query) {

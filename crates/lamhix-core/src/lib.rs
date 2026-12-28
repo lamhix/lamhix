@@ -9,6 +9,7 @@ pub mod calc;
 pub mod clipboard;
 pub mod commands;
 pub mod completion;
+pub mod convert;
 pub mod currency;
 pub mod emoji;
 pub mod files;
