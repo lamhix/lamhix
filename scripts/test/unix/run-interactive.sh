@@ -115,7 +115,7 @@ grep -q '^tst = "Hello from settings"' "$test_settings" \
 # window is: there the picture shows it.
 top() { grep -o "window at [^ ]* [^ ]*" "$log" | tail -1 | awk '{print int($4)}'; }
 open_place() { "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Down Down Down Down Down Down; sleep 0.3; }
-if grep -q "layer shell isn't supported\|no layers" "$log"; then
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
     result SKIP "place" "this desktop places every window itself"
 else
     open_place; usual=$(top)
