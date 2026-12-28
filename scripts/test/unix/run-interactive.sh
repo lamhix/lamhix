@@ -101,9 +101,9 @@ app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || first_app )}"
 pins=$(grep -oE "\] (pinned|unpinned) " "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
-# Settings screen: Ctrl+, (Cmd+,), Snippets is three sections right, Down past "Expand in
+# Settings screen: Ctrl+, (Cmd+,), Snippets is four sections right, Down past "Expand in
 # any app" to "Add a snippet", Enter, name, Tab, text.
-"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Right Down Return; sleep 0.5
+"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Right Right Down Return; sleep 0.5
 type_text "tst"; press Tab; type_text "Hello from settings"; press Return; sleep 0.5
 capture "$out/interactive-settings.png" "$log"
 press Escape; "$exe" hide
