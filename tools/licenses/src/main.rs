@@ -22,7 +22,7 @@ const TARGETS: [&str; 4] = [
 ];
 
 /// Licenses that a GPL-3.0 program may contain. Look a new one up before adding it here.
-const ALLOWED: [&str; 14] = [
+const ALLOWED: [&str; 15] = [
     "0BSD",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -31,6 +31,7 @@ const ALLOWED: [&str; 14] = [
     "BSL-1.0",
     "CC0-1.0",
     "CDLA-Permissive-2.0",
+    "IJG",
     "ISC",
     "MIT",
     "MIT-0",
@@ -216,6 +217,13 @@ fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
          LICENSE). It contains the libraries below, each under its own license. Not all of them\n\
          are in the copy for every system.\n\n",
     );
+    if libraries
+        .iter()
+        .any(|library| library.license.contains("IJG"))
+    {
+        // Its license asks for this sentence.
+        out += "This software is based in part on the work of the Independent JPEG Group.\n\n";
+    }
     for library in libraries {
         let Library {
             name,
