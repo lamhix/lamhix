@@ -165,8 +165,28 @@ fn inline(
             });
         if let Some((inside, style, after)) = marked {
             let start = out.len();
-            out.push_str(inside);
-            styles.push((start..out.len(), style));
+            if style == Style::Code {
+                out.push_str(inside);
+                styles.push((start..out.len(), style));
+            } else {
+                // Marks inside marks, such as code in bold: what is inside decides how it looks.
+                let (text, inner, pages) = inline(inside);
+                out.push_str(&text);
+                let moved = |range: Range<usize>| start + range.start..start + range.end;
+                let mut at = start;
+                for (range, inner) in inner {
+                    let range = moved(range);
+                    if at < range.start {
+                        styles.push((at..range.start, style));
+                    }
+                    at = range.end;
+                    styles.push((range, inner));
+                }
+                if at < out.len() {
+                    styles.push((at..out.len(), style));
+                }
+                links.extend(pages.into_iter().map(|(range, url)| (moved(range), url)));
+            }
             rest = after;
             continue;
         }
@@ -257,6 +277,28 @@ mod tests {
                 ("x", Style::Link)
             ]
         );
+    }
+
+    #[test]
+    fn marks_go_inside_marks() {
+        let (out, styles, links) = inline("**`#FFF`** **a [b](https://b.c) c** *`x` y*");
+        assert_eq!(out, "#FFF a b c x y");
+        let styled: Vec<_> = styles
+            .iter()
+            .map(|(range, style)| (&out[range.clone()], *style))
+            .collect();
+        assert_eq!(
+            styled,
+            [
+                ("#FFF", Style::Code),
+                ("a ", Style::Bold),
+                ("b", Style::Link),
+                (" c", Style::Bold),
+                ("x", Style::Code),
+                (" y", Style::Italic),
+            ]
+        );
+        assert_eq!(&out[links[0].0.clone()], "b");
     }
 
     /// An answer is drawn at every length it has while it comes.
