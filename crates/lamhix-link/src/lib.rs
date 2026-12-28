@@ -244,6 +244,8 @@ struct State {
     opening: usize,
     /// Goes up with everything that gets a number: connections and texts.
     serial: u64,
+    /// Devices just paired, until the connection that was made over is among the others.
+    pairing: HashSet<String>,
     /// Goes up when missing devices should be looked for at once.
     wakes: u64,
 }
@@ -334,6 +336,7 @@ impl Link {
                 listening: None,
                 opening: 0,
                 serial: 0,
+                pairing: HashSet::new(),
                 wakes: 0,
             }),
             woken: Condvar::new(),
@@ -505,7 +508,10 @@ impl Link {
         let mut channel = channel::connect(stream, &private, Purpose::Pair, None)?;
         let about = pair::typed(&mut channel, digits, &self.about(port))?;
         let device = self.take_in(&channel, about, at.ip())?;
-        channel.sender.send(&Message::Paired)?;
+        if let Err(err) = channel.sender.send(&Message::Paired) {
+            self.look_for(&device.id);
+            return Err(err);
+        }
         self.talk_in_background(channel, device.id.clone(), at.ip());
         self.tell(Event::Paired(device.clone()));
         Ok(device)
@@ -538,10 +544,17 @@ impl Link {
             state.store.devices = before;
             return Err(err.context("could not save the device"));
         }
-        // From now on it is one to look for.
-        state.wakes += 1;
-        self.0.woken.notify_all();
+        // Not one to call yet: it may not know this computer before it has heard from it,
+        // and would have it forget.
+        state.pairing.insert(device.id.clone());
         Ok(device)
+    }
+
+    /// From now on a device just paired is called when it is missing.
+    fn look_for(&self, id: &str) {
+        if self.state().pairing.remove(id) {
+            self.wake();
+        }
     }
 
     /// Stop being paired with a device, here and there.
@@ -563,6 +576,7 @@ impl Link {
             let device = state.store.devices.remove(ix);
             state.connections.retain(|c| c.device != id);
             state.waiting.remove(id);
+            state.pairing.remove(id);
             if let Err(err) = state.store.save() {
                 log::error!("could not save the paired devices: {err:#}");
             }
@@ -895,6 +909,7 @@ impl Link {
             });
             state.serial
         };
+        self.look_for(&device);
         let short = &device[..8.min(device.len())];
         log::info!("connected to {short}");
         let began = Instant::now();
@@ -1116,7 +1131,10 @@ impl Link {
                     seen = state.wakes;
                     tries = 0;
                 }
-                let is_here = |d: &Device| state.connections.iter().any(|c| c.device == d.id);
+                let is_here = |d: &Device| {
+                    state.pairing.contains(&d.id)
+                        || state.connections.iter().any(|c| c.device == d.id)
+                };
                 let devices = state.store.devices.iter();
                 devices.filter(|d| !is_here(d)).cloned().collect()
             };
@@ -1228,6 +1246,22 @@ mod tests {
         a.connected();
         b.connected();
         (a, b)
+    }
+
+    /// The connection they paired over is the only one: nobody calls the other meanwhile,
+    /// who may not know the caller yet and would have it forget.
+    #[test]
+    fn pairing_makes_one_connection() {
+        let pairs: Vec<_> = (0..24).map(|_| std::thread::spawn(paired)).collect();
+        for pair in pairs {
+            let (a, b) = pair.join().unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+            for side in [&a, &b] {
+                assert_eq!(side.link.devices().len(), 1);
+                // The number of a connection is that of the last thing sent or opened.
+                assert_eq!(side.link.state().serial, 1);
+            }
+        }
     }
 
     #[test]

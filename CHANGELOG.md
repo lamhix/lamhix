@@ -5,6 +5,8 @@ release takes them as its notes.
 
 ## Next
 
+- **Pairing is steadier.** Two computers keep each other from the moment the code is typed.
+
 ## 0.2.1
 
 - **Click outside, and it's gone.** Anywhere on the screen, however you opened it: with the hotkey, from the menu of your apps, from Finder or from the Dock.
