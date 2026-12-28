@@ -5,7 +5,7 @@
 
 use crate::apps::AppEntry;
 use crate::calc;
-use crate::commands::{self, COMMANDS};
+use crate::commands;
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
@@ -28,6 +28,8 @@ pub struct Sources<'a> {
     pub windows: &'a [crate::open_windows::OpenWindow],
     /// Folders recently opened in code editors.
     pub projects: &'a [crate::projects::Project],
+    /// The user's own places for windows, by name.
+    pub places: &'a std::collections::BTreeMap<String, String>,
     /// Saved workspaces, by name.
     pub workspaces: &'a std::collections::BTreeMap<String, Vec<crate::workspaces::Spot>>,
     /// The windows open now, as a workspace; looked at only when
@@ -78,6 +80,7 @@ impl<'a> Sources<'a> {
             windows: &[],
             processes: None,
             projects: &[],
+            places: &NO_ALIASES,
             workspaces: &NO_WORKSPACES,
             arrangement: &[],
             aliases: &NO_ALIASES,
@@ -236,8 +239,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         .collect();
     // Commands and the rest only show once something is typed, unless pinned.
     let browsing = query.trim().is_empty();
-    let specs: Vec<_> = COMMANDS
-        .iter()
+    let specs: Vec<_> = commands::all()
         .filter(|spec| sources.paired || !commands::needs_device(spec))
         .filter(|spec| sources.ai.is_some() || !commands::needs_ai(spec))
         .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
@@ -270,6 +272,13 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
             searcher,
             query,
             sources.bookmarks,
+            sources.frecency,
+            sources.now,
+        ));
+        ranked.extend(crate::placement::matching(
+            searcher,
+            query,
+            sources.places,
             sources.frecency,
             sources.now,
         ));
@@ -471,9 +480,9 @@ pub(crate) mod tests {
     /// Every word for a command, in every language, finds it among the first.
     #[test]
     fn every_command_is_found_by_its_words() {
-        use crate::commands::{COMMANDS, needs_device};
+        use crate::commands::needs_device;
         let mut wrong = Vec::new();
-        for spec in COMMANDS.iter().filter(|s| !needs_device(s)) {
+        for spec in crate::commands::all().filter(|s| !needs_device(s)) {
             for word in crate::lang::get().command(spec.id) {
                 let found = titles(word, &[]);
                 if !found.iter().take(4).any(|title| title == spec.title) {

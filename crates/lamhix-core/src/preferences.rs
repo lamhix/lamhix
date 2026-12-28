@@ -15,6 +15,7 @@ pub type Document = DocumentMut;
 pub enum Section {
     General,
     Hotkeys,
+    Windows,
     Clipboard,
     Snippets,
     Aliases,
@@ -24,9 +25,10 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [
+    pub const ALL: [Section; 9] = [
         Section::General,
         Section::Hotkeys,
+        Section::Windows,
         Section::Clipboard,
         Section::Snippets,
         Section::Aliases,
@@ -39,6 +41,7 @@ impl Section {
         match self {
             Section::General => "General",
             Section::Hotkeys => "Hotkeys",
+            Section::Windows => "Windows",
             Section::Clipboard => "Clipboard",
             Section::Snippets => "Snippets",
             Section::Aliases => "Aliases",
@@ -55,6 +58,10 @@ impl Section {
             Section::Hotkeys => {
                 "Keys that open or run one thing from any app, and short names that put it \
                  first when typed. Add one to anything: find it in Lamhix, then Actions."
+            }
+            Section::Windows => {
+                "Put the window you are in where you want it: type the name of a place in \
+                 Lamhix, or give it a hotkey here."
             }
             Section::Clipboard => {
                 "The text, images and files you copy. Type clip and a space to search them; pin what \
@@ -88,6 +95,7 @@ impl Section {
             Section::Snippets => Some("snippets"),
             Section::Aliases => Some("aliases"),
             Section::Ai => Some("ai_commands"),
+            Section::Windows => Some("places"),
             _ => None,
         }
     }
@@ -105,6 +113,10 @@ pub enum Kind {
     Choice {
         options: Options,
         default: &'static str,
+    },
+    /// One of a few numbers, 0 while the key is unset.
+    Number {
+        options: Options,
     },
     /// Any of these, each turned on by itself; none while the key is unset.
     Several {
@@ -124,6 +136,21 @@ pub struct Field {
     pub label: &'static str,
     pub help: &'static str,
     pub kind: Kind,
+}
+
+fn mouse_keys() -> Vec<(String, String)> {
+    let keys = crate::gesture::KEYS.iter();
+    keys.map(|(v, l)| (v.to_string(), l.to_string())).collect()
+}
+
+fn gaps() -> Vec<(String, String)> {
+    let label = |pixels: u32| match pixels {
+        0 => "None".to_string(),
+        _ => format!("{pixels} pixels"),
+    };
+    [0, 4, 8, 12, 16, 24, 32, 48]
+        .map(|pixels| (pixels.to_string(), label(pixels)))
+        .to_vec()
 }
 
 fn alike() -> Vec<(String, String)> {
@@ -249,6 +276,39 @@ pub const FIELDS: &[Field] = &[
         kind: Kind::Toggle { default: true },
     },
     Field {
+        section: Section::Windows,
+        key: "mouse_keys",
+        label: "Place windows with the mouse",
+        help: "Hold these two keys and move the mouse: the window under it goes to that half, \
+               corner or, upwards, the whole screen when you let go. Further for two thirds and \
+               a third, down to put it back.",
+        kind: Kind::Choice {
+            options: mouse_keys,
+            default: "",
+        },
+    },
+    Field {
+        section: Section::Windows,
+        key: "window_gap",
+        label: "Gap between windows",
+        help: "Room to leave between two windows side by side.",
+        kind: Kind::Number { options: gaps },
+    },
+    Field {
+        section: Section::Windows,
+        key: "screen_gap",
+        label: "Gap at the edges",
+        help: "Room to leave between windows and the edges of the screen.",
+        kind: Kind::Number { options: gaps },
+    },
+    Field {
+        section: Section::Windows,
+        key: "cycle_sizes",
+        label: "Same hotkey again, next size",
+        help: "A half becomes two thirds, then a third, then a half again.",
+        kind: Kind::Toggle { default: true },
+    },
+    Field {
         section: Section::Ai,
         key: "ai",
         label: "Who answers",
@@ -336,6 +396,7 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
     match field.kind {
         Kind::Toggle { default } => get_bool(doc, field.key).unwrap_or(default).to_string(),
         Kind::Choice { default, .. } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
+        Kind::Number { .. } => get_number(doc, field.key).unwrap_or(0).to_string(),
         Kind::Several { .. } => get_list(doc, field.key).join(", "),
         Kind::Hotkey { default } => get_str(doc, field.key).unwrap_or_else(|| default.into()),
     }
@@ -345,7 +406,7 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
 pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
     let value = current(doc, field);
     match field.kind {
-        Kind::Choice { options, .. } => options()
+        Kind::Choice { options, .. } | Kind::Number { options } => options()
             .into_iter()
             .find(|(v, _)| v.eq_ignore_ascii_case(&value))
             .map_or(value, |(_, label)| label),
@@ -410,6 +471,64 @@ pub fn get_bool(doc: &DocumentMut, key: &str) -> Option<bool> {
 pub fn get_str(doc: &DocumentMut, key: &str) -> Option<String> {
     let (path, last) = split(key);
     table(doc, &path)?.get(last)?.as_str().map(str::to_string)
+}
+
+pub fn get_number(doc: &DocumentMut, key: &str) -> Option<i64> {
+    let (path, last) = split(key);
+    table(doc, &path)?.get(last)?.as_integer()
+}
+
+/// Set a number; 0 removes the key.
+pub fn set_number(doc: &mut DocumentMut, key: &str, number: i64) {
+    let (path, last) = split(key);
+    let table = table_mut(doc, &path);
+    if number == 0 {
+        table.remove(last);
+    } else {
+        put(table, last, number.into());
+    }
+}
+
+/// Give the positions of windows that have no hotkey the ready ones, except keys that open
+/// something else already. How many got one.
+pub fn add_ready_hotkeys(doc: &mut DocumentMut) -> usize {
+    let taken = entries(doc, "hotkeys");
+    let main = get_str(doc, "hotkey").unwrap_or_default();
+    let mut added = 0;
+    for (id, keys) in crate::placement::ready_hotkeys() {
+        // A key can't both do something and be the first of two.
+        let first = |keys: &str| {
+            let first = keys.split(crate::shortcuts::THEN).next();
+            first.unwrap_or_default().to_lowercase()
+        };
+        let clash = |other: &str| {
+            let two = |keys: &str| keys.contains(crate::shortcuts::THEN);
+            first(other) == first(&keys)
+                && (!two(other) || !two(&keys) || other.eq_ignore_ascii_case(&keys))
+        };
+        if taken.iter().any(|(theirs, _)| theirs == id)
+            || taken.iter().any(|(_, theirs)| clash(theirs))
+            || clash(&main)
+        {
+            continue;
+        }
+        set_entry(doc, "hotkeys", None, id, &keys);
+        added += 1;
+    }
+    added
+}
+
+/// Take the ready hotkeys away again, those that are still as they were.
+pub fn remove_ready_hotkeys(doc: &mut DocumentMut) {
+    let set = entries(doc, "hotkeys");
+    for (id, keys) in crate::placement::ready_hotkeys() {
+        if set
+            .iter()
+            .any(|(theirs, spec)| theirs == id && *spec == keys)
+        {
+            remove_entry(doc, "hotkeys", id);
+        }
+    }
 }
 
 pub fn get_list(doc: &DocumentMut, key: &str) -> Vec<String> {
@@ -582,10 +701,10 @@ mod tests {
             current_label(&doc, field)
         };
         assert_eq!(toggle("hotkeys"), "Hotkeys");
-        assert_eq!(toggle("snippets"), "2 of 9");
+        assert_eq!(toggle("snippets"), "2 of 10");
         assert_eq!(toggle("hotkeys"), "Snippets");
         assert_eq!(toggle(""), "Everything");
-        assert_eq!(toggle("scripts"), "8 of 9");
+        assert_eq!(toggle("scripts"), "9 of 10");
         assert_eq!(toggle(""), "Everything");
         assert_eq!(toggle(""), "Nothing");
         assert_eq!(doc.to_string(), "theme = \"dark\"\n[snippets]\n");
@@ -703,5 +822,46 @@ sig = "Best,\nSam"
         assert_eq!(current_label(&doc, engine), "Google");
         let theme = FIELDS.iter().find(|f| f.key == "theme").unwrap();
         assert_eq!(current_label(&doc, theme), "System");
+    }
+
+    #[test]
+    fn ready_hotkeys_leave_yours_alone() {
+        let mut doc: DocumentMut = "hotkey = \"Alt+Space\"\n[hotkeys]\n\"layout:left\" = \"F7\"\n"
+            .parse()
+            .unwrap();
+        let all = crate::placement::ready_hotkeys().len();
+        assert_eq!(add_ready_hotkeys(&mut doc), all - 1);
+        assert_eq!(add_ready_hotkeys(&mut doc), 0);
+        let keys = entries(&doc, "hotkeys");
+        assert!(keys.contains(&("layout:left".into(), "F7".into())));
+        let mut different: Vec<&String> = keys.iter().map(|(_, keys)| keys).collect();
+        different.sort();
+        different.dedup();
+        assert_eq!(different.len(), all);
+        remove_ready_hotkeys(&mut doc);
+        assert_eq!(
+            entries(&doc, "hotkeys"),
+            [("layout:left".into(), "F7".into())]
+        );
+        // One that opens something else stays with it.
+        let taken = crate::placement::ready_hotkeys().remove(0);
+        let text = format!("[hotkeys]\n\"cmd:lock\" = {:?}\n", taken.1);
+        let mut doc: DocumentMut = text.parse().unwrap();
+        add_ready_hotkeys(&mut doc);
+        let keys = entries(&doc, "hotkeys");
+        assert!(keys.contains(&("cmd:lock".into(), taken.1)));
+        assert!(!keys.iter().any(|(id, _)| id == taken.0));
+    }
+
+    #[test]
+    fn gaps_are_numbers_in_the_file() {
+        let field = FIELDS.iter().find(|f| f.key == "window_gap").unwrap();
+        let mut doc: DocumentMut = "window_gap = 10 # mine\n".parse().unwrap();
+        assert_eq!(current_label(&doc, field), "10");
+        set_number(&mut doc, field.key, 8);
+        assert_eq!(doc.to_string(), "window_gap = 8 # mine\n");
+        assert_eq!(current_label(&doc, field), "8 pixels");
+        set_number(&mut doc, field.key, 0);
+        assert_eq!(current_label(&doc, field), "None");
     }
 }

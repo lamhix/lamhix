@@ -58,7 +58,7 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
     if let Some(app) = sources.apps.iter().find(|app| app.id == id) {
         return Some(Item::app(app));
     }
-    if let Some(spec) = crate::commands::COMMANDS.iter().find(|spec| spec.id == id) {
+    if let Some(spec) = crate::commands::all().find(|spec| spec.id == id) {
         return Some(crate::commands::item(spec));
     }
     let (kind, rest) = id.split_once(':')?;
@@ -76,6 +76,7 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
             .and_then(|_| crate::ai::commands::find(rest, sources.ai_commands))
             .map(|command| crate::ai::commands::item(&command)),
         "settings" => crate::system_settings::find(rest),
+        "place" => crate::placement::own(rest, sources.places.get(rest)?),
         "workspace" => crate::workspaces::find(rest, sources.workspaces),
         "script" => sources
             .scripts
@@ -133,7 +134,9 @@ mod tests {
         let frecency = Frecency::default();
         let snippets = map(&[("sig", "Best,\nSam")]);
         let aliases = map(&[("gh", "https://github.com"), ("jira", "https://j/{query}")]);
+        let places = map(&[("Reading", "20 0 60 100")]);
         let sources = Sources {
+            places: &places,
             snippets: &snippets,
             aliases: &aliases,
             ..Sources::new(&apps, &frecency, 0)
@@ -141,6 +144,9 @@ mod tests {
         let title = |id: &str| find(id, &sources).map(|item| item.title);
         assert_eq!(title("steam").as_deref(), Some("Steam"));
         assert_eq!(title("cmd:lock").as_deref(), Some("Lock Screen"));
+        assert_eq!(title("layout:left").as_deref(), Some("Left Half"));
+        assert_eq!(title("place:Reading").as_deref(), Some("Reading"));
+        assert_eq!(title("place:Gone"), None);
         assert_eq!(title("settings:Wi-Fi").as_deref(), Some("Wi-Fi"));
         assert!(matches!(
             find("snippet:sig", &sources).unwrap().action,
@@ -162,7 +168,7 @@ mod tests {
         for id in SUGGESTED {
             assert!(allowed(&find(id, &sources).unwrap()), "{id}");
         }
-        for spec in crate::commands::COMMANDS {
+        for spec in crate::commands::all() {
             let item = find(spec.id, &sources).unwrap();
             assert_eq!(item.id, spec.id);
             assert!(allowed(&item), "{}", spec.id);

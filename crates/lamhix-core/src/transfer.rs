@@ -232,6 +232,13 @@ impl Bundle {
         add(snippets.len(), "snippet", "snippets", &snippets);
         let aliases = names("aliases");
         add(aliases.len(), "quicklink", "quicklinks", &aliases);
+        let places = names("places");
+        add(
+            places.len(),
+            "place for windows",
+            "places for windows",
+            &places,
+        );
         let workspaces: Vec<String> = doc
             .get("workspaces")
             .and_then(Item::as_table)

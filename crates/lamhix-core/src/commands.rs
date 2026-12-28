@@ -1,7 +1,10 @@
 //! Built-in commands: system actions (lock, sleep, restart…) and Lamhix's own.
 //! Found by name or keyword, in English or Arabic.
 
+use std::sync::LazyLock;
+
 use crate::items::{Action, Glyph, Item};
+use crate::placement::{self, Position};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -54,6 +57,10 @@ pub enum Command {
     WelcomeTour,
     /// Move the window that was in front before Lamhix opened.
     Place(crate::placement::Placement),
+    /// Keep the place of the window that was in front, under a name.
+    SavePlace,
+    /// Choose a part of the screen for that window on a grid.
+    PlaceOnGrid,
 }
 
 impl Command {
@@ -117,22 +124,26 @@ const SIGN_OUT: &str = if cfg!(target_os = "macos") {
     "Sign Out"
 };
 
-const fn layout(
-    id: &'static str,
-    title: &'static str,
-    keywords: &'static [&'static str],
-    glyph: &'static str,
-    placement: crate::placement::Placement,
-) -> Spec {
-    Spec {
-        id,
-        title,
-        subtitle: "Move the window you were in",
-        keywords,
-        glyph,
-        target: Target::Run(Command::Place(placement)),
-        confirm: false,
-    }
+/// Those that place windows.
+static PLACES: LazyLock<Vec<Spec>> = LazyLock::new(|| {
+    let possible = |position: &&Position| placement::is_possible(position.placement);
+    let positions = placement::all().filter(possible);
+    positions
+        .map(|position| Spec {
+            id: position.command,
+            title: position.title,
+            subtitle: "Move the window you were in",
+            keywords: position.keywords,
+            glyph: "",
+            target: Target::Run(Command::Place(position.placement)),
+            confirm: false,
+        })
+        .collect()
+});
+
+/// Every command: those that place windows, then [`COMMANDS`].
+pub fn all() -> impl Iterator<Item = &'static Spec> {
+    PLACES.iter().chain(COMMANDS)
 }
 
 /// Whether it is only of use with another computer paired.
@@ -143,94 +154,25 @@ pub fn needs_device(spec: &Spec) -> bool {
     )
 }
 
-use crate::placement::Placement as P;
-
 pub const COMMANDS: &[Spec] = &[
-    layout(
-        "layout:left",
-        "Left Half",
-        &["left", "snap left"],
-        "◧",
-        P::LeftHalf,
-    ),
-    layout(
-        "layout:right",
-        "Right Half",
-        &["right", "snap right"],
-        "◨",
-        P::RightHalf,
-    ),
-    layout("layout:top", "Top Half", &["top"], "⬒", P::TopHalf),
-    layout(
-        "layout:bottom",
-        "Bottom Half",
-        &["bottom"],
-        "⬓",
-        P::BottomHalf,
-    ),
-    layout(
-        "layout:left3",
-        "Left Third",
-        &["first third"],
-        "▏",
-        P::LeftThird,
-    ),
-    layout(
-        "layout:center3",
-        "Center Third",
-        &["middle third"],
-        "▕",
-        P::CenterThird,
-    ),
-    layout(
-        "layout:right3",
-        "Right Third",
-        &["last third"],
-        "▕",
-        P::RightThird,
-    ),
-    layout(
-        "layout:left23",
-        "Left Two Thirds",
-        &["first two thirds"],
-        "◧",
-        P::LeftTwoThirds,
-    ),
-    layout(
-        "layout:right23",
-        "Right Two Thirds",
-        &["last two thirds"],
-        "◨",
-        P::RightTwoThirds,
-    ),
-    layout(
-        "layout:max",
-        "Maximize Window",
-        &["maximize", "full", "fill"],
-        "⬜",
-        P::Maximize,
-    ),
-    layout(
-        "layout:almost",
-        "Almost Maximize",
-        &["almost maximize"],
-        "▢",
-        P::AlmostMaximize,
-    ),
-    layout(
-        "layout:center",
-        "Center Window",
-        &["center", "centre"],
-        "⊡",
-        P::Center,
-    ),
-    layout(
-        "layout:next",
-        "Next Display",
-        &["next display", "other monitor", "move to screen"],
-        "⇥",
-        P::NextDisplay,
-    ),
+    Spec {
+        id: "cmd:gridplace",
+        title: "Place Window on Grid",
+        subtitle: "Any part of the screen for the window you were in",
+        keywords: &["window grid", "grid overlay"],
+        glyph: "▦",
+        target: Target::Run(Command::PlaceOnGrid),
+        confirm: false,
+    },
+    Spec {
+        id: "cmd:saveplace",
+        title: "Save This Window's Place",
+        subtitle: "Under a name, to put other windows there",
+        keywords: &["save window position", "custom layout", "new position"],
+        glyph: "＋",
+        target: Target::Run(Command::SavePlace),
+        confirm: false,
+    },
     Spec {
         id: "cmd:lock",
         title: "Lock Screen",
@@ -695,6 +637,9 @@ pub fn item(spec: &Spec) -> Item {
     if let Some(name) = icon {
         item.glyph = crate::ai::commands::icon(name);
     }
+    if let Target::Run(Command::Place(placement)) = spec.target {
+        item.glyph = placement::icon(placement);
+    }
     item
 }
 
@@ -977,7 +922,7 @@ mod tests {
 
     #[test]
     fn dangerous_commands_ask_twice() {
-        for spec in super::COMMANDS {
+        for spec in super::all() {
             let dangerous = matches!(
                 spec.target,
                 super::Target::Run(

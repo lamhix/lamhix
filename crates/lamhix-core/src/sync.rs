@@ -26,18 +26,19 @@ use crate::transfer::{Computer, File, LEFT_OUT, PATHS, is_inside, write};
 /// what is done with copies, updates.
 const SINGLE: [&str; 4] = ["search_engine", "translate_to", "theme", "accent"];
 /// Tables of settings.toml, taken entry by entry. Not workspaces: screens differ.
-const TABLES: [&str; 4] = ["snippets", "aliases", "hotkeys", "short_names"];
+const TABLES: [&str; 5] = ["snippets", "aliases", "hotkeys", "short_names", "places"];
 /// In these an entry's name is the id of a result, and its value is for that one only.
 const BY_ID: [&str; 2] = ["hotkeys", "short_names"];
 /// Beside settings.toml. Each script and each extension is one thing.
 const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 const PINNED: &str = "pinned";
 /// What can be kept alike, each by itself: its name in settings.toml, and how it is shown.
-pub const PARTS: [(&str, &str); 9] = [
+pub const PARTS: [(&str, &str); 10] = [
     ("snippets", "Snippets"),
     ("aliases", "Aliases and quicklinks"),
     ("hotkeys", "Hotkeys"),
     ("short_names", "Short names"),
+    ("places", "Your own places for windows"),
     ("pinned", "Pins"),
     ("scripts", "Scripts"),
     ("extensions", "Extensions"),
@@ -45,8 +46,10 @@ pub const PARTS: [(&str, &str); 9] = [
     ("search", "Search engine and translation"),
 ];
 /// Ids that mean the same on another computer. An app's is replaced by its name.
-const SAME: [&str; 12] = [
+const SAME: [&str; 14] = [
     "cmd:",
+    "layout:",
+    "place:",
     "mode:",
     "alias:",
     "snippet:",

@@ -682,7 +682,7 @@ mod tests {
         let languages = get();
         for id in languages.commands.keys() {
             assert!(
-                crate::commands::COMMANDS.iter().any(|c| c.id == id),
+                crate::commands::all().any(|c| c.id == id),
                 "[commands] {id}"
             );
         }

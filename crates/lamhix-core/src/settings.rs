@@ -55,6 +55,16 @@ pub struct Settings {
     pub snippets: BTreeMap<String, String>,
     /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
     pub snippet_expansion: Option<bool>,
+    /// Room between two windows that Lamhix places, in pixels.
+    pub window_gap: u32,
+    /// Room between them and the edges of the screen.
+    pub screen_gap: u32,
+    /// The hotkey of a half, pressed again, goes on to two thirds and a third. Unset: on.
+    pub cycle_sizes: Option<bool>,
+    /// The two keys that, held, let the mouse place windows (see `gesture::KEYS`). Unset: off.
+    pub mouse_keys: String,
+    /// Your own places for windows: name to "x y width height" in percent of the screen.
+    pub places: BTreeMap<String, String>,
     /// Windows kept together under a name (see `workspaces`).
     pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
     /// Whose AI answers (see `ai::Provider::id`). Unset: none, and nothing is asked.
@@ -93,6 +103,11 @@ impl Default for Settings {
             short_names: BTreeMap::new(),
             snippets: BTreeMap::new(),
             snippet_expansion: None,
+            window_gap: 0,
+            screen_gap: 0,
+            cycle_sizes: None,
+            mouse_keys: String::new(),
+            places: BTreeMap::new(),
             workspaces: BTreeMap::new(),
             ai: None,
             ai_models: BTreeMap::new(),
@@ -139,7 +154,7 @@ accent = "olive"
 # share_copies = true
 # share_not_from = "KeePassXC, Signal"
 # What is kept the same on the paired computers that have it here too. Any of: "snippets",
-# "aliases", "hotkeys", "short_names", "pinned", "scripts", "extensions", "colours", "search".
+# "aliases", "hotkeys", "short_names", "places", "pinned", "scripts", "extensions", "colours", "search".
 # keep_alike = ["snippets", "scripts"]
 
 # Look for new versions of Lamhix and of extensions from the store, and install them while
@@ -199,6 +214,20 @@ accent = "olive"
 # fix = "claude-code haiku low"
 # "Suggest a reply" = "ollama qwen3:8b"
 
+# Windows that Lamhix places ("Left Half" and the others): the room between two of them and
+# at the edges of the screen, in pixels.
+# window_gap = 8
+# screen_gap = 8
+# The hotkey of a half, pressed again, goes on to two thirds and a third (on unless false).
+# cycle_sizes = true
+# Two keys to hold while the mouse moves: the window under it goes left, right, up or into a
+# corner. "Ctrl+Alt", "Ctrl+Super", "Alt+Super" or "Ctrl+Shift". Unset means off.
+# mouse_keys = "Ctrl+Super"
+
+# Your own places for windows: x, y, width and height in percent of the screen.
+# [places]
+# Reading = "20 0 60 100"
+
 # Windows that open together, each in its place. Type "ws " and a name in Lamhix to save the
 # windows open now; "at" is x, y, width and height in percent of the display.
 # [workspaces]
@@ -209,6 +238,16 @@ accent = "olive"
 "#;
 
 impl Settings {
+    /// The room to leave around windows.
+    pub fn gaps(&self) -> crate::placement::Gaps {
+        // More than this is a mistake, and leaves no room for the windows.
+        let gap = |gap: u32| gap.min(200) as i32;
+        crate::placement::Gaps {
+            windows: gap(self.window_gap),
+            screen: gap(self.screen_gap),
+        }
+    }
+
     /// Whose AI answers, once the user chose one.
     pub fn ai_provider(&self) -> Option<crate::ai::Provider> {
         crate::ai::Provider::by_id(self.ai.as_deref()?)
