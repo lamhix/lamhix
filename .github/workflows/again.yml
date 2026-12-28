@@ -1,0 +1,49 @@
+name: Again
+
+# GitHub sometimes has no Mac free and gives up after a quarter of an hour, before anything
+# ran. Those jobs are started again, five times at most. What really failed is left alone.
+on:
+  workflow_run:
+    workflows: [CI, Packages, Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  again:
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Start the jobs that got no computer again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            -q '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.runner_id // 0)"')
+          waited=false
+          while read -r job runner; do
+            [ -n "$job" ] || continue
+            if [ "$runner" != 0 ]; then
+              echo "Job $job ran and failed."
+              exit 0
+            fi
+            if gh api "repos/$GH_REPO/check-runs/$job/annotations" -q '.[].message' \
+              | grep -q "not acquired by Runner"; then
+              waited=true
+            fi
+          done <<< "$jobs"
+          if ! $waited; then
+            echo "Every job had a computer, or somebody stopped it."
+            exit 0
+          fi
+          # A Mac may be free by then.
+          sleep 300
+          gh run rerun "$RUN" --failed
