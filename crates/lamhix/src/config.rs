@@ -92,6 +92,9 @@ pub fn reload(cx: &mut App) {
     if old.snippets != settings.snippets || old.snippet_expansion != settings.snippet_expansion {
         crate::expander::apply(cx);
     }
+    if old.mouse_keys != settings.mouse_keys {
+        crate::move_windows::apply(cx);
+    }
     if old.keep_chats != settings.keep_chats {
         crate::chat::save(cx);
     }

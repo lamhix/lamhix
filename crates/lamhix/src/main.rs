@@ -29,11 +29,13 @@ mod desktop_ipc;
 #[cfg(target_os = "linux")]
 mod desktop_keys;
 mod devices;
+mod drawing;
 #[cfg(target_os = "linux")]
 mod emoji_font;
 mod expander;
 mod file_index;
 mod fix_layout;
+mod grid_view;
 mod hotkey;
 mod ipc;
 mod launcher;
@@ -47,13 +49,17 @@ mod linux_windows;
 #[cfg(target_os = "macos")]
 mod mac_apps;
 #[cfg(target_os = "macos")]
+mod mac_mouse;
+#[cfg(target_os = "macos")]
 mod mac_windows;
+mod move_windows;
 mod native;
 mod net;
 #[cfg(target_os = "macos")]
 mod objc;
 mod ocr;
 mod permissions;
+mod place_shadow;
 mod plugin_host;
 mod projects;
 mod rates;
@@ -77,6 +83,8 @@ mod welcome_view;
 #[cfg(target_os = "windows")]
 mod win_apps;
 #[cfg(target_os = "windows")]
+mod win_place;
+#[cfg(target_os = "windows")]
 mod win_workspace;
 mod workspace;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -85,6 +93,8 @@ mod x11_clipboard;
 mod x11_expander;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_keyboard;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11_mouse;
 
 use std::time::Instant;
 
@@ -208,6 +218,7 @@ fn main() {
         text_input::bind_keys(cx);
         launcher::bind_keys(cx);
         settings_view::bind_keys(cx);
+        grid_view::bind_keys(cx);
         welcome_view::bind_keys(cx);
         config::init(cx);
         #[cfg(target_os = "linux")]
@@ -225,6 +236,7 @@ fn main() {
             devices::init(cx);
             hotkey::init(cx);
             expander::init(cx);
+            move_windows::init(cx);
         }
         chat::init(cx);
         rates::init(cx);
