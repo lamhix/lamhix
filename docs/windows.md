@@ -59,7 +59,8 @@ place with the name of it, and the window goes there when you let go of the keys
 | At the bottom | Back to where it was |
 
 Only where the mouse is counts, not where it came from, and each display has the same places.
-A click or any other key leaves the window alone, so with Ctrl chosen, Ctrl+C still only copies.
+Esc, any other key or a click leaves the window where it is, so with Ctrl chosen, Ctrl+C still
+only copies.
 
 ## A gap
 

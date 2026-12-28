@@ -1,5 +1,5 @@
 //! The shadow of a window that the mouse is placing: where it will be when the keys are let
-//! go of, with the name of the place. One see-through window over the display, which takes
+//! go of, with the name of the place and how to leave the window alone. One see-through window over the display, which takes
 //! neither the keyboard nor the mouse.
 
 use std::time::{Duration, Instant};
@@ -70,7 +70,7 @@ struct Shadow {
 
 /// How large the name is where the window is cut to it.
 #[cfg(all(unix, not(target_os = "macos")))]
-const NAME: (f32, f32) = (260., 46.);
+const NAME: (f32, f32) = (260., 68.);
 const LINE: f32 = 3.;
 /// A little inside, so that two places side by side are two.
 const EDGE: f32 = 5.;
@@ -252,6 +252,7 @@ impl Render for Shadow {
         );
         let name = div()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
             .map(|name| match self.cut {
@@ -265,7 +266,14 @@ impl Render for Shadow {
             .text_color(rgb(t.text))
             .text_lg()
             .font_weight(FontWeight::MEDIUM)
-            .child(self.name.clone());
+            .child(self.name.clone())
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(rgb(t.muted))
+                    .child("Esc leaves it where it is"),
+            );
         let edge = px(EDGE);
         div().size_full().relative().child(
             div()
