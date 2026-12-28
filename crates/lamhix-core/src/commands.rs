@@ -282,7 +282,7 @@ pub const COMMANDS: &[Spec] = &[
         id: "mode:clipboard",
         title: "Clipboard History",
         subtitle: "What you copied recently. Or type clip and a space",
-        keywords: &["clipboard", "paste", "copied"],
+        keywords: &["clipboard", "history", "paste", "copied"],
         glyph: "📋",
         target: Target::Mode(crate::clipboard::PREFIX),
         confirm: false,
@@ -454,7 +454,7 @@ pub const COMMANDS: &[Spec] = &[
         id: "mode:undo",
         title: "Recent Changes",
         subtitle: "What you can still undo. Or type undo and a space",
-        keywords: &["undo", "changes", "history", "deleted", "restore deleted"],
+        keywords: &["undo", "changes", "deleted", "restore deleted"],
         glyph: "↶",
         target: Target::Mode(crate::undo::PREFIX),
         confirm: false,
@@ -959,6 +959,12 @@ mod tests {
         assert_eq!(titles("اعاده تشغيل", &apps)[0], "Restart");
         assert_eq!(titles("إعادة تشغيل", &apps)[0], "Restart");
         assert_eq!(titles("volume up", &apps)[0], "Volume Up");
+        assert_eq!(
+            titles("undo", &apps)[..2],
+            ["Undo Last Change", "Recent Changes"]
+        );
+        assert_eq!(titles("history", &apps)[0], "Clipboard History");
+        assert_eq!(titles("deleted", &apps)[0], "Recent Changes");
     }
 
     #[test]

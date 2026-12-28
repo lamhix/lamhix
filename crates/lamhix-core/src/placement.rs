@@ -409,7 +409,7 @@ pub const GROUPS: &[Group] = &[
             position(
                 id!("restore"),
                 "Put Window Back",
-                &["restore window", "undo", "previous size"],
+                &["restore window", "previous size"],
                 Placement::Restore,
             ),
             position(
