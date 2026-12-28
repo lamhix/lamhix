@@ -199,6 +199,9 @@ fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
     for library in libraries {
         let mut found = Vec::new();
         texts_in(Path::new(&library.folder), 3, &mut found)?;
+        if let (true, Some(sibling)) = (found.is_empty(), sibling(library, libraries)) {
+            texts_in(Path::new(&sibling.folder), 3, &mut found)?;
+        }
         if found.is_empty() {
             found.push(standard(library)?);
         }
@@ -289,6 +292,17 @@ fn texts_in(folder: &Path, deep: usize, found: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// Another library of the same project under the same license: often only one has the text.
+fn sibling<'a>(library: &Library, all: &'a BTreeSet<Library>) -> Option<&'a Library> {
+    all.iter().find(|other| {
+        other.name != library.name
+            && !library.website.is_empty()
+            && other.website == library.website
+            && other.license == library.license
+            && other.authors == library.authors
+    })
+}
+
 /// For a library that comes without the text of its license.
 fn standard(library: &Library) -> Result<String> {
     let whose = match library.authors.as_str() {
@@ -334,6 +348,21 @@ mod tests {
         ] {
             assert!(!allowed(not), "{not}");
         }
+    }
+
+    #[test]
+    fn a_text_of_the_same_project() {
+        let library = |name: &str, website: &str| Library {
+            name: name.into(),
+            website: website.into(),
+            ..Library::default()
+        };
+        let [one, two] = [library("one", "x.example"), library("two", "x.example")];
+        let alone = library("alone", "");
+        let all = BTreeSet::from([one, two, library("other", ""), library("far", "y.example")]);
+        let found = sibling(&library("one", "x.example"), &all);
+        assert_eq!(found.map(|library| library.name.as_str()), Some("two"));
+        assert_eq!(sibling(&alone, &all), None);
     }
 
     #[test]
