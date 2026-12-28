@@ -201,6 +201,7 @@ Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/
 | Alt+1 … Alt+9 | Open one of the first nine results |
 | Ctrl+K (Cmd+K), or right-click | More actions: run as administrator, quit, restart, uninstall, show in folder, pin to top, set a hotkey… |
 | Your own | Any app, command, folder, snippet or script can have a hotkey that works in every app |
+| Ctrl+Z (Cmd+Z) | Undo what you last deleted or changed in Lamhix |
 | Ctrl+, (Cmd+,) | Settings |
 | Esc | Close |
 | The arrow at the top left | Back to the search, from the clipboard history, a chat and other pages |
@@ -259,6 +260,21 @@ Settings > Hotkeys lists them all.
   example to start from. See [Writing an extension](docs/extensions.md).
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
+
+## Undo
+
+Ctrl+Z (Cmd+Z) in Lamhix takes back what you just did there: a deleted clip, a cleared history,
+a chat, a setting, a snippet, a hotkey, a workspace, an extension you removed, a timer you
+cancelled. The word **Undo** at the bottom shows when there is something.
+
+**Undo Last Change** does it from anywhere, for windows Lamhix moved and text it replaced too,
+and can have a hotkey. For a text, select the new one first and the old one takes its place;
+otherwise the old one is copied for you to paste. Type `undo` and a space for all changes of the
+last day: Enter takes back the one you choose, without the others.
+
+The list is only in memory. It is empty when Lamhix starts again, or once you choose **Clear this
+list** in its actions (Ctrl+K). The file of a picture you deleted stays until then, or for a day,
+so that it can come back.
 
 ## Moving and switching windows
 
