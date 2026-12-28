@@ -210,6 +210,8 @@ impl Launcher {
             || !self.input.read(cx).text().trim().is_empty()
         {
             "Ask"
+        } else if self.selected_in_chat().is_some() {
+            "Copy selection"
         } else if chat.replacement().is_some() {
             "Replace"
         } else if chat.answer().is_some() {
@@ -258,6 +260,10 @@ impl Launcher {
             });
             chat.update(cx, |chat, cx| chat.say(text, cx));
             return;
+        }
+        if let Some(text) = self.selected_in_chat() {
+            let action = Action::Copy(text);
+            return self.perform(answer_item(&action), action, window, cx);
         }
         match chat_actions(chat.read(cx)).into_iter().next() {
             Some((_, action @ (Action::Replace(_) | Action::Copy(_)))) => {

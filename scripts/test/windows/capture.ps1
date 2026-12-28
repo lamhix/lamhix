@@ -92,6 +92,28 @@ function Click-Lamhix([int]$X, [int]$Y, [switch]$Right) {
     [LamhixTestWin]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
     [System.Windows.Forms.Cursor]::Position = $before
 }
+# Press the left button at a point of the test copy's window and let go at another, or press
+# it $Times at the same one. Points are those of a display at 100%.
+function Use-LamhixMouse([int]$X, [int]$Y, [int]$ToX = $X, [int]$ToY = $Y, [int]$Times = 1) {
+    if (-not (Test-LamhixInFront)) { Write-Warning "Lamhix is not in front; not clicking"; return }
+    $r = New-Object LamhixTestWin+R
+    [LamhixTestWin]::GetWindowRect([LamhixTestWin]::GetForegroundWindow(), [ref]$r) | Out-Null
+    $scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
+    $before = [System.Windows.Forms.Cursor]::Position
+    function Go([double]$Part) {
+        [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point `
+            ([int]($r.L + $scale * ($X + ($ToX - $X) * $Part))), ([int]($r.T + $scale * ($Y + ($ToY - $Y) * $Part)))
+        Start-Sleep -Milliseconds 60
+    }
+    Go 0; Start-Sleep -Milliseconds 100
+    foreach ($click in 1..$Times) {
+        [LamhixTestWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+        if ($X -ne $ToX -or $Y -ne $ToY) { Go 0.3; Go 0.6; Go 1 }
+        [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
+    }
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.Cursor]::Position = $before
+}
 # Show Lamhix with $Query typed, then press $Keys (SendKeys syntax) if given.
 # Windows lets an app come to the front only on a real hotkey, so the test copy is opened
 # with its own (Ctrl+Alt+Shift+F11, from the test settings) before the text is set.

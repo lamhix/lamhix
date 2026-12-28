@@ -5,6 +5,7 @@
 
 mod chat;
 mod chat_picks;
+mod chat_select;
 mod chat_view;
 mod clips;
 mod moving;
@@ -14,6 +15,7 @@ mod plugin;
 mod rows;
 mod view;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -119,6 +121,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("q"), Quit, None),
         // After Ctrl+N for the next row, which it takes the place of.
         KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
+        KeyBinding::new(primary!("c"), crate::text_input::Copy, Some(CHAT_CONTEXT)),
         KeyBinding::new(primary!("f"), FindChat, Some(CHAT_CONTEXT)),
     ]);
     cx.bind_keys(quick_bindings!(
@@ -617,6 +620,8 @@ pub struct Launcher {
     on_text: Option<String>,
     /// The answer of the open conversation that was copied last.
     copied_answer: Option<usize>,
+    /// What is selected in the open conversation; drawing it says where its texts are.
+    selection: RefCell<chat_select::Selection>,
     /// The list of conversations beside it.
     chats: ScrollHandle,
     /// What the list is searched for, while it is.
@@ -747,6 +752,7 @@ impl Launcher {
             chat: None,
             on_text: None,
             copied_answer: None,
+            selection: RefCell::default(),
             chats: ScrollHandle::new(),
             chat_filter: None,
             attach_problem: None,

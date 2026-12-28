@@ -51,6 +51,17 @@ Set-Answers "ollama"
 Send-Lamhix $Exe "ai why is the sky blue" "{ENTER}"
 Wait-Answer 1; Save-LamhixWindow "$Out\ai-answer.png"
 Result "a question" ((Count-Answers) -eq 1) "asked and answered"
+# A part of the answer, and of what is typed: its first line is 142 below the top.
+function Read-Copied { Send-LamhixKeys "^c"; Start-Sleep -Milliseconds 300; [System.Windows.Forms.Clipboard]::GetText() -replace "`r", "" }
+Use-LamhixMouse 254 142 -Times 2; Save-LamhixWindow "$Out\ai-word.png"
+$got = Read-Copied; Result "copy a word" ($got -eq "sky") "the clipboard has: $got"
+Use-LamhixMouse 208 142 700 175; Save-LamhixWindow "$Out\ai-part.png"
+$got = Read-Copied
+Result "copy a part" ($got -eq "The sky is blue because air scatters blue light the most.`n`n$([char]0x2022) Red goes straight on") "the clipboard has: $got"
+Send-LamhixKeys "paint it blue"; Use-LamhixMouse 60 32 -Times 2; Save-LamhixWindow "$Out\ai-typed-word.png"
+$got = Read-Copied; Start-Sleep -Milliseconds 600
+Use-LamhixMouse 60 32 -Times 3; $all = Read-Copied; Send-LamhixKeys "{DELETE}"
+Result "select what is typed" ($got -eq "paint" -and $all -eq "paint it blue") "the clipboard had: $got, $all"
 Send-LamhixKeys "and at night"; Send-LamhixKeys "{ENTER}"
 Wait-Answer 2; Save-LamhixWindow "$Out\ai-more.png"
 Result "one more" ((Read-Log).Contains("the AI answered: That was question 2")) "with what was said before"

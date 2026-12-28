@@ -44,6 +44,18 @@ answers_with ollama
 wait_for_answer 1; sleep 0.5; capture "$out/ai-answer.png" "$log"
 [ "$(answered)" = 1 ] && last_asked | grep -q '"why is the sky blue"' && result OK "a question" "asked and answered" \
     || result FAIL "a question" "$(grep "the AI" "$log" | tail -1)"
+# A part of the answer, and of what is typed: its first line is 142 below the top.
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    mouse_in_lamhix "$log" 245 142 2; capture "$out/ai-word.png" "$log"; press ctrl+c; sleep 0.5; word=$(clipboard)
+    mouse_in_lamhix "$log" 208 142 700 175; capture "$out/ai-part.png" "$log"; press ctrl+c; sleep 0.5; part=$(clipboard)
+    [ "$word" = sky ] && result OK "copy a word" "a double click takes it" || result FAIL "copy a word" "the clipboard has: $word"
+    [ "$part" = $'The sky is blue because air scatters blue light the most.\n\n• Red goes straight on' ] && result OK "copy a part" "what the mouse went over" \
+        || result FAIL "copy a part" "the clipboard has: $part"
+    type_text "paint it blue"; mouse_in_lamhix "$log" 60 32 2; capture "$out/ai-typed-word.png" "$log"; press ctrl+c; sleep 0.5; word=$(clipboard)
+    mouse_in_lamhix "$log" 60 32 3; press ctrl+c; sleep 0.5; part=$(clipboard); press Delete
+    [ "$word/$part" = "paint/paint it blue" ] && result OK "select what is typed" "two clicks for a word, three for all" \
+        || result FAIL "select what is typed" "the clipboard had: $word/$part"
+fi
 type_text "and at night"; press Return; wait_for_answer 2; sleep 0.5; capture "$out/ai-more.png" "$log"
 grep -q "the AI answered: That was question 2" "$log" && result OK "one more" "with what was said before" \
     || result FAIL "one more" "$(last_asked)"

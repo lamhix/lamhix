@@ -122,8 +122,8 @@ chord() {
     fi
 }
 
-# Click a point of the screen, with the right button if $3 is "right". Not on Wayland, where
-# no program may.
+# Click a point of the screen, with the right button if $3 is "right". Points are those of the
+# "window at" line in $log. Not on Wayland, where no program may.
 click() {
     local mac=Left button=0 x11=1; [ "${3:-}" != right ] || { mac=Right; button=1; x11=3; }
     if [ "$(uname)" = Darwin ]; then
@@ -132,7 +132,40 @@ click() {
                 \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateMouseEvent(null, kind, {x: $1, y: $2}, $button));
                 delay(0.08);
             }" >/dev/null
-    else xdotool mousemove "$1" "$2" sleep 0.1 click $x11; fi
+    else
+        local s; s=$(grep -o 'window at .*' "$log" | tail -1 | sed 's/.* scale //')
+        xdotool mousemove "$(awk "BEGIN{print int($1 * ${s:-1})}")" "$(awk "BEGIN{print int($2 * ${s:-1})}")" sleep 0.1 click $x11
+    fi
+}
+
+# Press the left button at a point of the test copy's window ($2 and $3; $1 is the log) and let
+# go at another ($4 and $5), or $4 times at the same one: a double click for 2. Not on Wayland.
+mouse_in_lamhix() {
+    local x y w h s times=1
+    read -r _ _ x y w h _ s <<<"$(grep -o 'window at .*' "$1" | tail -1)"
+    [ "$(uname)" != Darwin ] || s=1
+    at() { awk "BEGIN{print int(($1 + $2) * $s)}"; }
+    local x1 y1 x2 y2; x1=$(at "$x" "$2"); y1=$(at "$y" "$3")
+    if [ $# = 5 ]; then x2=$(at "$x" "$4"); y2=$(at "$y" "$5"); else x2=$x1; y2=$y1; times=$4; fi
+    if [ "$(uname)" = Darwin ]; then
+        osascript -l JavaScript -e "ObjC.import('CoreGraphics');
+            const send = (kind, x, y, clicks) => {
+                const event = \$.CGEventCreateMouseEvent(null, kind, {x: x, y: y}, 0);
+                \$.CGEventSetIntegerValueField(event, 1, clicks);
+                \$.CGEventPost(\$.kCGHIDEventTap, event); delay(0.05);
+            };
+            send(\$.kCGEventMouseMoved, $x1, $y1, 0);
+            for (let click = 1; click <= $times; click++) {
+                send(\$.kCGEventLeftMouseDown, $x1, $y1, click);
+                if ($x1 != $x2 || $y1 != $y2) for (const part of [0.3, 0.6, 1])
+                    send(\$.kCGEventLeftMouseDragged, $x1 + ($x2 - $x1) * part, $y1 + ($y2 - $y1) * part, click);
+                send(\$.kCGEventLeftMouseUp, $x2, $y2, click);
+            }" >/dev/null
+    elif [ $# = 5 ]; then
+        xdotool mousemove "$x1" "$y1" sleep 0.1 mousedown 1 sleep 0.1 mousemove "$(((x1 + x2) / 2))" "$(((y1 + y2) / 2))" \
+            sleep 0.1 mousemove "$x2" "$y2" sleep 0.1 mouseup 1
+    else xdotool mousemove "$x1" "$y1" sleep 0.1 click --repeat "$times" --delay 60 1; fi
+    sleep 0.3
 }
 
 # On macOS keys go to the window that has the keyboard. Lamhix's is a panel that takes it
@@ -172,6 +205,7 @@ press() {
                 ctrl+n) script+=$'\n keystroke "n" using command down' ;;
                 ctrl+f) script+=$'\n keystroke "f" using command down' ;;
                 ctrl+v) script+=$'\n keystroke "v" using command down' ;;
+                ctrl+c) script+=$'\n keystroke "c" using command down' ;;
                 ctrl+comma) script+=$'\n keystroke "," using command down' ;;
             esac
             script+=$'\n delay 0.3'
@@ -184,6 +218,7 @@ press() {
                 ctrl+n) wtype -M ctrl n -m ctrl ;;
                 ctrl+f) wtype -M ctrl f -m ctrl ;;
                 ctrl+v) wtype -M ctrl v -m ctrl ;;
+                ctrl+c) wtype -M ctrl c -m ctrl ;;
                 ctrl+comma) wtype -M ctrl , -m ctrl ;;
                 *) wtype -k "$key" ;;
             esac

@@ -150,6 +150,18 @@ impl TextInput {
             && self.selected_range == (self.content.len()..self.content.len())
     }
 
+    pub fn has_selection(&self) -> bool {
+        !self.selected_range.is_empty()
+    }
+
+    /// Leave only the cursor of what is selected.
+    pub fn unselect(&mut self, cx: &mut Context<Self>) {
+        let at = self.cursor_offset();
+        self.selected_range = at..at;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
     /// Empty the field (used when the launcher is shown again).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if self.content.is_empty() {

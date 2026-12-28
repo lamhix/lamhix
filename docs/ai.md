@@ -28,6 +28,7 @@ one; begin with `ai ` to ask anything else.
 |---|---|
 | Type, then Enter | Ask more |
 | Enter | Copy the answer; stop it while it is being written |
+| Drag over a text, or double-click a word, then Ctrl+C (Cmd+C) or Enter | Copy only that |
 | Ctrl+V (Cmd+V) | Add a copied picture or file to the question |
 | Ctrl+N (Cmd+N) | A new chat |
 | Ctrl+F (Cmd+F) | Find a chat by a word in it |

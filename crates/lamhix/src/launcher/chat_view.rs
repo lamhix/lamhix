@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, ClipboardItem, Context, FontStyle, FontWeight,
     HighlightStyle, InteractiveText, MouseButton, MouseDownEvent, SharedString, StrikethroughStyle,
-    StyledText, UnderlineStyle, Window, div, img, prelude::*, px, rgb, rgba,
+    UnderlineStyle, Window, div, img, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::Action;
 use lamhix_core::ai::changes::{Change, Changes};
@@ -16,6 +16,7 @@ use lamhix_core::ai::{self, Turn, files};
 use lamhix_core::items::ChatDo;
 
 use super::chat::{WISHES, answer_item};
+use super::chat_select::{Key, Selection};
 use super::view::{keycap, mark};
 use super::{FindChat, Launcher, NewChat};
 use crate::chat::{Chat, State};
@@ -55,72 +56,86 @@ impl Launcher {
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chat = self.chat.as_ref()?.0.clone();
         let list = self.render_chat_list(cx).into_any_element();
+        let id = chat.entity_id();
         let chat = chat.read(cx);
         let t = theme::get();
+        let mut selection = self.selection.borrow_mut();
+        selection.begin(id);
         let (count, busy) = (chat.turns.len(), chat.is_busy());
         let turns = chat.turns.iter().zip(&chat.drawn).enumerate();
-        let turns = turns.map(|(ix, (turn, blocks))| {
-            if !turn.mine {
-                return div()
+        let turns: Vec<_> = turns
+            .map(|(ix, (turn, blocks))| {
+                if !turn.mine {
+                    return div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .children(match chat.changes.as_ref().filter(|_| ix + 1 == count) {
+                            Some(changes) if chat.show_changes => {
+                                vec![render_changes([ix, usize::MAX, 0], changes, &mut selection)]
+                            }
+                            _ => blocks
+                                .iter()
+                                .enumerate()
+                                .map(|(at, block)| render_block([ix, at, 0], block, &mut selection))
+                                .collect(),
+                        })
+                        .when(!turn.sources.is_empty(), |answer| {
+                            answer.child(render_sources(ix, turn))
+                        })
+                        .when(ix + 1 < count || !busy, |answer| {
+                            answer.child(self.render_answer_buttons(ix, count, cx))
+                        })
+                        .into_any_element();
+                }
+                // The selected text goes with what is done to it.
+                let (above, text) = match &chat.command {
+                    Some((command, text)) if ix == 0 && !text.is_empty() => {
+                        (Some(command.title.clone()), text.trim())
+                    }
+                    _ => (None, turn.text.as_str()),
+                };
+                div()
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .children(match chat.changes.as_ref().filter(|_| ix + 1 == count) {
-                        Some(changes) if chat.show_changes => vec![render_changes(changes)],
-                        _ => blocks
-                            .iter()
-                            .enumerate()
-                            .map(|(at, block)| render_block((ix << 16) + at, block))
-                            .collect(),
-                    })
-                    .when(!turn.sources.is_empty(), |answer| {
-                        answer.child(render_sources(ix, turn))
-                    })
-                    .when(ix + 1 < count || !busy, |answer| {
-                        answer.child(self.render_answer_buttons(ix, count, cx))
-                    })
-                    .into_any_element();
-            }
-            // The selected text goes with what is done to it.
-            let (above, text) = match &chat.command {
-                Some((command, text)) if ix == 0 && !text.is_empty() => {
-                    (Some(command.title.clone()), text.trim())
-                }
-                _ => (None, turn.text.as_str()),
-            };
-            div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap_1p5()
-                .children(turn.files.iter().map(|file| self.render_file(file)))
-                .child(
-                    div()
-                        .max_w(px(400.))
-                        .px_3()
-                        .py_2()
-                        .rounded(px(12.))
-                        .bg(rgba(t.selected))
-                        .children(above.map(|title| {
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.accent))
-                                .child(title)
-                        }))
-                        .child(
-                            div()
-                                .line_clamp(if ix == 0 && chat.command.is_some() {
-                                    3
-                                } else {
-                                    8
-                                })
-                                .when(markdown::right_to_left(text), |text| text.text_right())
-                                .child(text.to_string()),
-                        ),
-                )
-                .into_any_element()
-        });
+                    .items_end()
+                    .gap_1p5()
+                    .children(turn.files.iter().map(|file| self.render_file(file)))
+                    .child(
+                        div()
+                            .max_w(px(400.))
+                            .px_3()
+                            .py_2()
+                            .rounded(px(12.))
+                            .bg(rgba(t.selected))
+                            .children(above.map(|title| {
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.accent))
+                                    .child(title)
+                            }))
+                            .child(
+                                div()
+                                    .line_clamp(if ix == 0 && chat.command.is_some() {
+                                        3
+                                    } else {
+                                        8
+                                    })
+                                    .when(markdown::right_to_left(text), |text| text.text_right())
+                                    .cursor_text()
+                                    .child(selection.draw(
+                                        [ix, 0, 0],
+                                        &Kind::Paragraph,
+                                        text.to_string(),
+                                        [],
+                                    )),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        drop(selection);
         let below = match &chat.state {
             State::Waiting | State::Searching => Some(
                 div()
@@ -204,6 +219,21 @@ impl Launcher {
                                 .flex_col()
                                 .gap_4()
                                 .line_height(px(21.))
+                                .on_mouse_down(MouseButton::Left, cx.listener(Self::press_in_chat))
+                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                    this.unselect_chat(cx);
+                                }))
+                                .on_mouse_move(cx.listener(|this, event, _, cx| {
+                                    this.drag_in_chat(event, cx);
+                                }))
+                                .on_mouse_up(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, _| this.release_in_chat()),
+                                )
+                                .on_mouse_up_out(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, _| this.release_in_chat()),
+                                )
                                 .children(empty)
                                 .children(turns)
                                 .children(below),
@@ -600,7 +630,7 @@ impl Launcher {
 }
 
 /// The text with what was taken out in red and what came in in green.
-fn render_changes(changes: &Changes) -> AnyElement {
+fn render_changes(key: Key, changes: &Changes, selection: &mut Selection) -> AnyElement {
     let t = theme::get();
     let rtl = markdown::right_to_left(&changes.text);
     let marks = changes.marks.iter().map(|(range, change)| {
@@ -624,7 +654,8 @@ fn render_changes(changes: &Changes) -> AnyElement {
     });
     div()
         .when(rtl, |text| text.text_right())
-        .child(StyledText::new(changes.text.clone()).with_highlights(marks))
+        .cursor_text()
+        .child(selection.draw(key, &Kind::Paragraph, changes.text.clone(), marks))
         .into_any_element()
 }
 
@@ -661,8 +692,9 @@ fn render_sources(ix: usize, turn: &Turn) -> impl IntoElement + use<> {
         })
 }
 
-fn render_block(id: usize, block: &Block) -> AnyElement {
+fn render_block(key: Key, block: &Block, selection: &mut Selection) -> AnyElement {
     let t = theme::get();
+    let id = (key[0] << 16) + key[1];
     let rtl = markdown::right_to_left(&block.text);
     let styles = block.styles.iter().map(|(range, style)| {
         let style = match style {
@@ -690,7 +722,10 @@ fn render_block(id: usize, block: &Block) -> AnyElement {
         };
         (range.clone(), style)
     });
-    let text = StyledText::new(block.text.clone()).with_highlights(styles);
+    if block.kind == Kind::Code {
+        return render_code(key, id, block, selection);
+    }
+    let text = selection.draw(key, &block.kind, block.text.clone(), styles);
     let text = if block.links.is_empty() {
         text.into_any_element()
     } else {
@@ -702,10 +737,11 @@ fn render_block(id: usize, block: &Block) -> AnyElement {
     let line = div()
         .flex_1()
         .min_w_0()
+        .cursor_text()
         .when(rtl, |line| line.text_right())
         .child(text);
     match &block.kind {
-        Kind::Paragraph => line.into_any_element(),
+        Kind::Paragraph | Kind::Code => line.into_any_element(),
         Kind::Heading => line
             .text_size(px(15.))
             .font_weight(FontWeight::SEMIBOLD)
@@ -730,47 +766,55 @@ fn render_block(id: usize, block: &Block) -> AnyElement {
                 row.pl(indent).child(mark).child(line).into_any_element()
             }
         }
-        Kind::Code => {
-            let code = block.text.clone();
-            div()
-                .relative()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(rgba(t.border))
-                .bg(rgba(t.keycap))
-                .child(
-                    div()
-                        .id(("code", id))
-                        .px_3()
-                        .py_2()
-                        .overflow_x_scroll()
-                        .font_family(code_font())
-                        .text_size(px(13.))
-                        .children(block.text.lines().map(|line| {
-                            // An empty line has no height of its own.
-                            let line = if line.is_empty() { " " } else { line };
-                            div().whitespace_nowrap().child(line.replace('\t', "    "))
-                        })),
-                )
-                .child(
-                    div()
-                        .id(("copy-code", id))
-                        .absolute()
-                        .top_1()
-                        .right_1()
-                        .px_2()
-                        .rounded(px(6.))
-                        .bg(rgb(t.panel_solid))
-                        .text_xs()
-                        .text_color(rgb(t.muted))
-                        .cursor_pointer()
-                        .hover(|button| button.text_color(rgb(theme::get().text)))
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
-                        })
-                        .child("Copy"),
-                )
-                .into_any_element()
-        }
     }
+}
+
+/// Lines of code, with a button that copies them all.
+fn render_code(key: Key, id: usize, block: &Block, selection: &mut Selection) -> AnyElement {
+    let t = theme::get();
+    let code = block.text.clone();
+    div()
+        .relative()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(rgba(t.border))
+        .bg(rgba(t.keycap))
+        .child(
+            div()
+                .id(("code", id))
+                .px_3()
+                .py_2()
+                .overflow_x_scroll()
+                .font_family(code_font())
+                .text_size(px(13.))
+                .cursor_text()
+                .children(block.text.lines().enumerate().map(|(at, line)| {
+                    // An empty line has no height of its own.
+                    let line = if line.is_empty() { " " } else { line };
+                    let line = line.replace('\t', "    ");
+                    let key = [key[0], key[1], at];
+                    div()
+                        .whitespace_nowrap()
+                        .child(selection.draw(key, &block.kind, line, []))
+                })),
+        )
+        .child(
+            div()
+                .id(("copy-code", id))
+                .absolute()
+                .top_1()
+                .right_1()
+                .px_2()
+                .rounded(px(6.))
+                .bg(rgb(t.panel_solid))
+                .text_xs()
+                .text_color(rgb(t.muted))
+                .cursor_pointer()
+                .hover(|button| button.text_color(rgb(theme::get().text)))
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                })
+                .child("Copy"),
+        )
+        .into_any_element()
 }
