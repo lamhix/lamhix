@@ -28,12 +28,14 @@ use gpui::{
     Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
     WindowKind, WindowOptions, actions, point, px, size,
 };
+use lamhix_core::placement::{Area, Placement};
 use lamhix_core::transfer::Bundle;
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
 
 use crate::catalog::{self, Catalog};
 use crate::chat::Chat;
+use crate::grid_view::{Event as GridEvent, GridView};
 use crate::native;
 use crate::settings_view::{Close as SettingsClose, SettingsView};
 use crate::text_input::{InputEdited, TextInput, primary};
@@ -294,6 +296,7 @@ fn sources<'a>(
         files: crate::file_index::get(cx),
         bookmarks: crate::bookmarks::get(cx),
         projects: crate::projects::get(cx),
+        places: &settings.places,
         workspaces: &settings.workspaces,
         scripts: crate::script_runner::list(cx),
         plugins: crate::plugin_host::list(cx),
@@ -663,8 +666,6 @@ pub struct Launcher {
     attach_problem: Option<String>,
     /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
-    /// Icons of extensions, drawn at this many pixels; `None` for one that is no SVG.
-    drawn: HashMap<(std::sync::Arc<str>, i32), Option<ImageSource>>,
     /// The previews in it, oldest first: only a few stay.
     previews: std::collections::VecDeque<PathBuf>,
     /// The extension whose keyword starts the search, while it does, and the task that
@@ -672,6 +673,8 @@ pub struct Launcher {
     plugin: Option<(crate::plugin_host::Session, Task<()>)>,
     /// The settings screen, when it is showing in place of the search.
     settings: Option<(Entity<SettingsView>, Subscription)>,
+    /// The squares to choose a place for a window on, in place of the search too.
+    grid: Option<(Entity<GridView>, Subscription)>,
     /// The welcome tour or "What's new", when showing in place of the search.
     intro: Option<(Entity<WelcomeView>, Subscription)>,
     /// The tour step the user left to try something; the footer offers to go back to it.
@@ -777,6 +780,7 @@ impl Launcher {
             #[cfg(unix)]
             outside: None,
             settings: None,
+            grid: None,
             intro: None,
             tour_paused: None,
             output: None,
@@ -790,7 +794,6 @@ impl Launcher {
             chat_filter: None,
             attach_problem: None,
             pictures: gpui::RetainAllImageCache::new(cx),
-            drawn: HashMap::new(),
             previews: Default::default(),
             plugin: None,
             _subscriptions: subscriptions,
@@ -853,8 +856,11 @@ impl Launcher {
 
     fn show(&mut self, requested_at: Instant, window: &mut Window, cx: &mut Context<Self>) {
         self.trim = None;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        crate::linux_windows::set_scale(window.scale_factor());
         look_again(cx);
         self.settings = None;
+        self.grid = None;
         self.device = None;
         self.output = None;
         self.close_chat(cx);
@@ -1204,6 +1210,31 @@ impl Launcher {
     }
 
     /// The tour or "What's new", if one waits to be shown.
+    /// Show the squares to choose a place on for the window that was in front.
+    fn open_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel = None;
+        self.armed = None;
+        let half = Area::parse("0 0 50 100").unwrap_or(Area::ALL);
+        let view = cx.new(|cx| GridView::new(half, true, cx));
+        window.focus(&view.focus_handle(cx), cx);
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            GridEvent::Changed(_) => {}
+            GridEvent::Back => {
+                this.grid = None;
+                window.focus(&this.input.focus_handle(cx), cx);
+                cx.notify();
+            }
+            GridEvent::Chosen(area) => {
+                this.grid = None;
+                this.hide(window, cx);
+                let placement = Placement::Area(*area);
+                crate::move_windows::run(crate::move_windows::order(placement, false, cx));
+            }
+        });
+        self.grid = Some((view, events));
+        cx.notify();
+    }
+
     fn open_waiting_intro(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(page) = welcome_view::take(cx) {
             self.open_intro(page, window, cx);
@@ -1213,6 +1244,7 @@ impl Launcher {
     /// Bring the search back from under the settings, the tour or "What's new", for a
     /// hotkey that shows something in it. The tour can be gone back to.
     fn uncover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.grid = None;
         if let Some((settings, _)) = self.settings.take() {
             settings.update(cx, |settings, cx| settings.stop_recording(cx));
         }

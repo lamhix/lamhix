@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, Context, FontWeight, HighlightStyle, ImageSource, MouseButton, MouseDownEvent,
-    SharedString, StyledText, div, img, prelude::*, px, rgb, rgba, size, transparent_black,
+    AnyElement, Context, FontWeight, HighlightStyle, MouseButton, MouseDownEvent, SharedString,
+    StyledText, div, img, prelude::*, px, rgb, rgba, transparent_black,
 };
 use lamhix_core::{Glyph, results};
 
@@ -14,29 +14,6 @@ use crate::settings_view::hotkey_caps;
 use crate::theme;
 
 impl Launcher {
-    /// An SVG icon with as many pixels as it takes on this screen, so that it is sharp.
-    fn draw_icon(
-        &mut self,
-        svg: &std::sync::Arc<str>,
-        scale: f32,
-        cx: &App,
-    ) -> Option<ImageSource> {
-        let width = (ICON_SIZE * scale).round() as i32;
-        self.drawn
-            .entry((svg.clone(), width))
-            .or_insert_with(|| {
-                let renderer = cx.svg_renderer();
-                let pixels = size(gpui::DevicePixels(width), gpui::DevicePixels(width));
-                renderer
-                    .parse_svg(svg.as_bytes())
-                    .and_then(|svg| renderer.render_parsed(&svg, gpui::SvgSize::Size(pixels)))
-                    .inspect_err(|err| log::warn!("the icon of an extension: {err}"))
-                    .ok()
-                    .map(ImageSource::Render)
-            })
-            .clone()
-    }
-
     pub(super) fn render_row(
         &mut self,
         ix: usize,
@@ -45,7 +22,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let drawn = match self.items.get(ix).map(|item| &item.glyph) {
-            Some(Glyph::Svg(svg)) => self.draw_icon(&svg.clone(), scale, cx),
+            Some(Glyph::Svg(svg)) => crate::drawing::draw(svg, ICON_SIZE, scale, cx),
             _ => None,
         };
         let Some(item) = self.items.get(ix) else {

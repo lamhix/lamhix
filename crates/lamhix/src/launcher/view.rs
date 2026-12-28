@@ -309,10 +309,15 @@ impl Render for Launcher {
             crate::emoji_font::apply(root.text_style());
             root
         };
-        let root = match (&self.intro, &self.settings) {
-            (Some((intro, _)), _) => root.child(intro.clone()),
-            (None, Some((settings, _))) => root.child(settings.clone()),
-            (None, None) => root
+        let instead = match (&self.intro, &self.settings, &self.grid) {
+            (Some((intro, _)), ..) => Some(intro.clone().into_any_element()),
+            (_, Some((settings, _)), _) => Some(settings.clone().into_any_element()),
+            (.., Some((grid, _))) => Some(grid.clone().into_any_element()),
+            _ => None,
+        };
+        let root = match instead {
+            Some(instead) => root.child(instead),
+            None => root
                 .child(header)
                 .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
                 .children(self.render_lists(cx))

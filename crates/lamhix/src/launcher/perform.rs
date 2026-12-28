@@ -478,9 +478,11 @@ impl Launcher {
                 }
                 self.hide(window, cx);
             }
+            Command::PlaceOnGrid => self.open_grid(window, cx),
+            Command::SavePlace => self.open_settings(Some("place"), window, cx),
             Command::Place(placement) => {
                 self.hide(window, cx);
-                native::place_previous_window(placement);
+                crate::move_windows::run(crate::move_windows::order(placement, false, cx));
             }
             Command::FixLayout => {
                 self.hide(window, cx);
@@ -578,7 +580,7 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
                 native::remember_front_window();
             }
             hide(cx);
-            native::place_previous_window(*placement);
+            crate::move_windows::run(crate::move_windows::order(*placement, true, cx));
             Ok(())
         }
         Action::Run(command) if command.is_system() => {
