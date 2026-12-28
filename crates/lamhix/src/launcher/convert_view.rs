@@ -29,13 +29,27 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-/// Other kinds of file, and what else can be done with one, each the likeliest first.
-fn sorted(targets: &[Target]) -> (Vec<Target>, Vec<Target>) {
-    let other = |target: &Target| {
+/// What the files can become, each the likeliest first.
+struct Kinds {
+    /// Other kinds of file.
+    kinds: Vec<Target>,
+    /// What else can be done with them.
+    more: Vec<Target>,
+    /// Kinds that are seldom wanted: only to be typed.
+    rare: Vec<Target>,
+}
+
+fn sorted(conversion: &Conversion) -> Kinds {
+    let first = conversion.files.first();
+    let kind = first.and_then(|file| convert::kind(&file.path));
+    let targets = conversion.targets.iter().copied();
+    let (kinds, more): (Vec<_>, _) = targets.partition(|target| {
         use Target::*;
         !matches!(target, Smaller | NoDetails | Merged | Pages)
-    };
-    targets.iter().copied().partition(other)
+    });
+    let is_rare = |target: &Target| target.is_rare(kind) && *target != conversion.wish.target;
+    let (rare, kinds) = kinds.into_iter().partition(is_rare);
+    Kinds { kinds, more, rare }
 }
 
 /// Sizes that are often asked for, for files like these.
@@ -152,7 +166,7 @@ impl Launcher {
         };
         conversion.update(cx, |conversion, cx| {
             // As they are on the screen.
-            let (kinds, more) = sorted(&conversion.targets);
+            let Kinds { kinds, more, .. } = sorted(conversion);
             let all = [kinds, more].concat();
             if all.is_empty() {
                 return;
@@ -488,7 +502,7 @@ impl Launcher {
                 })
         };
         // What the chips after it are.
-        let row = |label: &'static str, chips: Vec<gpui::Stateful<gpui::Div>>| {
+        let row = |label: &'static str, chips: Vec<gpui::Stateful<gpui::Div>>, typed: Vec<&str>| {
             (!chips.is_empty()).then(|| {
                 div()
                     .flex()
@@ -509,16 +523,27 @@ impl Launcher {
                             .flex()
                             .flex_wrap()
                             .gap_1p5()
-                            .children(chips),
+                            .children(chips)
+                            .when(!typed.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .pt(px(5.))
+                                        .pl_1()
+                                        .text_size(px(12.5))
+                                        .text_color(rgb(t.faint))
+                                        .child(format!("or type {}", typed.join(", "))),
+                                )
+                            }),
                     )
             })
         };
-        let (kinds, more) = sorted(&conversion.targets);
+        let Kinds { kinds, more, rare } = sorted(conversion);
         let kinds = kinds.into_iter().enumerate().map(|(ix, target)| {
             chip(("kind", ix), target == wish.target)
                 .child(target.title())
                 .on_click(choose(Wish::new(target)))
         });
+        let rare = rare.into_iter().map(Target::title).collect();
         let more = more.into_iter().enumerate().map(|(ix, target)| {
             chip(("more", ix), target == wish.target)
                 .child(Wish::new(target).title())
@@ -554,9 +579,9 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap_2()
-            .children(row("Convert to", kinds.collect()))
-            .children(row("Or", more.collect()))
-            .children(row("Size", limited))
+            .children(row("Convert to", kinds.collect(), rare))
+            .children(row("Or", more.collect(), Vec::new()))
+            .children(row("Size", limited, Vec::new()))
     }
 }
 

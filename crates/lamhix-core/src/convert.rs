@@ -166,6 +166,17 @@ impl Target {
             .map_or("", |named| named.title)
     }
 
+    /// A kind that is seldom wanted for files of `kind`: it has no button, but can be typed.
+    pub fn is_rare(self, kind: Option<Kind>) -> bool {
+        use Target::*;
+        match kind {
+            Some(Kind::Picture) => matches!(self, Avif | Ico | Tiff | Bmp | Webm),
+            Some(Kind::Video) => matches!(self, Webm | Mkv | M4a | Wav),
+            Some(Kind::Sound) => matches!(self, Ogg | Opus),
+            _ => false,
+        }
+    }
+
     /// The ending of a copy of `source`.
     pub fn ending(self, source: &Path) -> String {
         let own = ending(source);
@@ -783,6 +794,14 @@ mod tests {
         assert!(of(&["a.exe"]).is_empty() && of(&[]).is_empty());
         for named in TARGETS {
             assert_eq!(named.target.title(), named.title);
+        }
+        // What has a button is never all or nothing.
+        for name in [
+            "a.png", "a.heic", "a.gif", "a.svg", "a.mp4", "a.webm", "a.mp3",
+        ] {
+            let kind = kind(Path::new(name));
+            let shown = of(&[name]).into_iter().filter(|it| !it.is_rare(kind));
+            assert!((3..=6).contains(&shown.count()), "{name}");
         }
     }
 

@@ -8,6 +8,7 @@ it.
 `to jpg` works with files that you copied too, and **Convert…** is among the actions (Ctrl+K,
 or Cmd+K on a Mac) of every file that Lamhix finds and in the clipboard history. **Convert Files**
 opens the window to choose what they become: with the arrow keys, by a click, or by typing it.
+Kinds that are seldom wanted, such as ICO or MKV, have no button: type them.
 **Choose files…** (Ctrl+O, or Cmd+O on a Mac) takes others instead.
 
 ## What becomes what
