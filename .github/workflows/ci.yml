@@ -27,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request takes the place of the older one, and so does the second
+# start that GitHub makes when the branch below it moved too. Each change of main has its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
