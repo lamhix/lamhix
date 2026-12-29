@@ -7,7 +7,7 @@ use gpui::{
 };
 use lamhix_core::placement::{Area, WHOLE};
 
-use crate::launcher::keycap;
+use crate::launcher::{back_arrow, keycap};
 use crate::theme;
 
 actions!(
@@ -237,7 +237,16 @@ impl Render for GridView {
                     return view.child(screen);
                 }
                 view.size_full()
+                    .relative()
                     .gap_4()
+                    // Where it is on every other page.
+                    .child(
+                        back_arrow("grid-back")
+                            .absolute()
+                            .top(px(14.))
+                            .left(px(10.))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Back))),
+                    )
                     .child(
                         div()
                             .text_size(px(17.))
