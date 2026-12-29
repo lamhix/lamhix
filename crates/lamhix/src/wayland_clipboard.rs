@@ -30,7 +30,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
 const PATIENCE: Duration = Duration::from_secs(2);
 /// More than this is left alone.
 pub const LARGEST: u64 = 64 * 1024 * 1024;
-const TEXT: [&str; 4] = [
+pub const TEXT: [&str; 4] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
     "text/plain",
@@ -221,7 +221,7 @@ fn take(
     Ok(None)
 }
 
-pub fn best_text(kinds: &[String]) -> Option<&'static str> {
+fn best_text(kinds: &[String]) -> Option<&'static str> {
     TEXT.into_iter()
         .find(|text| kinds.iter().any(|kind| kind.eq_ignore_ascii_case(text)))
 }

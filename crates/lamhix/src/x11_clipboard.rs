@@ -14,7 +14,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-use crate::wayland_clipboard::{Copied, LARGEST, PICTURE, SECRET, best_text};
+use crate::wayland_clipboard::{Copied, LARGEST, PICTURE, SECRET, TEXT};
 
 x11rb::atom_manager! {
     Atoms:
@@ -76,7 +76,8 @@ pub fn watch() -> anyhow::Result<Arc<Mutex<Copied>>> {
 enum Asked {
     Nothing,
     Kinds,
-    For(&'static str),
+    /// The first of these, and then the others: some apps name kinds they then refuse.
+    For(Vec<(&'static str, Atom)>),
     /// Large things come in pieces.
     Pieces(&'static str, Vec<u8>),
 }
@@ -92,12 +93,19 @@ impl Watcher {
                 }
                 // The app does not have it in the kind it was asked for.
                 Event::SelectionNotify(event) if event.property == x11rb::NONE => {
-                    asked = Asked::Nothing;
+                    asked = match asked {
+                        Asked::For(mut kinds) => {
+                            kinds.remove(0);
+                            self.ask_for(kinds)?
+                        }
+                        _ => Asked::Nothing,
+                    };
                 }
                 Event::SelectionNotify(_) => {
                     asked = match asked {
                         Asked::Kinds => self.kinds(copied)?,
-                        Asked::For(kind) => {
+                        Asked::For(kinds) => {
+                            let kind = kinds[0].0;
                             let (incoming, bytes) = self.take()?;
                             if incoming == self.atoms.INCR {
                                 Asked::Pieces(kind, Vec::new())
@@ -149,6 +157,14 @@ impl Watcher {
         Ok(())
     }
 
+    fn ask_for(&self, kinds: Vec<(&'static str, Atom)>) -> anyhow::Result<Asked> {
+        let Some((_, first)) = kinds.first() else {
+            return Ok(Asked::Nothing);
+        };
+        self.ask(*first)?;
+        Ok(Asked::For(kinds))
+    }
+
     /// The answer and what kind it is, off the window. That also asks for the next piece.
     fn take(&self) -> anyhow::Result<(Atom, Vec<u8>)> {
         let answer = self
@@ -189,17 +205,18 @@ impl Watcher {
             copied.lock().unwrap().put_secret();
             return Ok(Asked::Nothing);
         }
-        let kind =
-            best_text(&names).or(names.iter().any(|name| name == PICTURE).then_some(PICTURE));
-        let Some(kind) = kind else {
+        // Text before a picture of it, and the best kind of text first.
+        let kinds = TEXT.iter().chain([&PICTURE]).filter_map(|kind| {
+            let at = names
+                .iter()
+                .position(|name| name.eq_ignore_ascii_case(kind))?;
+            Some((*kind, atoms[at]))
+        });
+        let kinds: Vec<_> = kinds.collect();
+        if kinds.is_empty() {
             copied.lock().unwrap().put(None);
-            return Ok(Asked::Nothing);
-        };
-        let at = names
-            .iter()
-            .position(|name| name.eq_ignore_ascii_case(kind));
-        self.ask(atoms[at.expect("it is one of them")])?;
-        Ok(Asked::For(kind))
+        }
+        self.ask_for(kinds)
     }
 }
 
