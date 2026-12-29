@@ -83,8 +83,9 @@ You see the answer before anything is replaced, with what was taken out in red a
 in in green when only some words changed. You can ask for changes first: “shorter”, “without
 the last line”.
 
-In Settings › AI each command can have a hotkey, and a model of its own: a quick one for
-spelling, say, and a better one for translations.
+Settings › AI starts with your chats, **AI Screen**, **AI on Selected Text** and **Write With
+AI**: Enter on one gives it a hotkey for any app. Each command below them can have one too, and a
+model of its own: a quick one for spelling, say, and a better one for translations.
 
 With nothing selected, the same hotkey writes something new: say what you need, such as “an
 apology for being late”, and Enter puts it where your cursor is. **Write With AI** does the

@@ -12,7 +12,7 @@ use gpui::{
     actions, div, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
-use lamhix_core::commands::SELECTED_TEXT;
+use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
@@ -311,9 +311,15 @@ impl SettingsView {
                     .collect()
             }
             Section::Ai => {
+                let mut rows = Vec::new();
+                if self.provider().is_some() {
+                    // What is used most, each with its hotkey.
+                    let most = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
+                    rows.extend(most.map(|id| Row::Shortcut(self.shortcut(id, cx))));
+                }
                 // Who answers with all that is about it, then the rest.
                 let mut fields = prefs::fields(Section::Ai).map(Row::Field);
-                let mut rows: Vec<Row> = fields.next().into_iter().collect();
+                rows.extend(fields.next());
                 if let Some(provider) = self.provider() {
                     let ready = self.ai.as_ref().filter(|(of, _)| *of == provider);
                     let ready = ready.map(|(_, ready)| ready.clone());
@@ -329,15 +335,12 @@ impl SettingsView {
                 }
                 rows.extend(fields);
                 if self.provider().is_some() {
-                    // What the AI does from any app: a hotkey for each, and a model of its own.
-                    let general = [SELECTED_TEXT, "cmd:aiwrite", "cmd:aiscreen"];
-                    let general = general.iter().map(|id| id.to_string());
+                    // The commands on a text: a hotkey for each, and a model of its own.
                     let theirs = &crate::config::get(cx).ai_commands;
                     let ours = commands::all(&Default::default()).into_iter();
                     let ours = ours.filter(|one| !theirs.contains_key(&one.name));
                     let ours = ours.map(|one| format!("{}{}", commands::ID, one.name));
-                    let all = general.chain(ours).map(|id| self.shortcut(&id, cx));
-                    rows.extend(all.map(Row::Shortcut));
+                    rows.extend(ours.map(|id| Row::Shortcut(self.shortcut(&id, cx))));
                 }
                 if self.provider().is_some() {
                     rows.push(Row::Add);
