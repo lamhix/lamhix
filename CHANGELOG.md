@@ -24,6 +24,7 @@ release takes them as its notes.
 - **A shorter welcome tour.** Six pages from the hotkey to asking an AI, each with things to click and try.
 - **Ready when your Mac is.** The welcome tour has a switch that starts Lamhix when you log in, so its hotkey works right away. It is also in **Settings › General**.
 - **Hotkeys that are ready.** A new install has them for the clipboard history, text from the screen, asking the AI about the screen, the wrong keyboard and moving windows with the mouse. The welcome tour shows them, each with a button to change it; type `welcome tour` to get them too.
+- **From your other computer to this clipboard.** What you pick from its list is now also what you copied last here: Ctrl+V pastes it again, and it is in this computer's list.
 
 ## 0.2.1
 

@@ -45,7 +45,7 @@ use crate::theme;
 use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
 
 use panel::{ActionPanel, PanelMode, input_colours};
-pub(crate) use perform::{keys_released, run_hotkey};
+pub(crate) use perform::{keys_released, paste_soon, run_hotkey};
 pub(crate) use view::{back_arrow, keycap, link_text, mark};
 
 actions!(

@@ -348,9 +348,10 @@ network that keeps computers from finding each other, type the address of the on
 code after it (`482 913 192.168.1.20`; typing `ip` in Lamhix there shows it).
 
 **Then just copy.** The other computer's copies have a list of their own: type `clip ` and
-press Tab. Ctrl+V always pastes what you copied on the computer you are at; nothing from the
-other one lands on your clipboard until you pick it. **Paste from Other Computer** pastes
-what you copied there last, and is worth a hotkey (Ctrl+K, **Set hotkey…**).
+press Tab. Nothing from there lands on your clipboard until you pick it. Then it is as if you
+had copied it here: it is in this computer's list, and Ctrl+V pastes it again. **Paste from
+Other Computer** pastes what you copied there last, and is worth a hotkey (Ctrl+K,
+**Set hotkey…**).
 
 What is sent, and what isn't:
 

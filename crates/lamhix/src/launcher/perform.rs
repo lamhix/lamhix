@@ -282,11 +282,8 @@ impl Launcher {
             Action::Launch(app) => lamhix_core::launch(app),
             Action::Open(target) => lamhix_core::open_target(target),
             Action::Copy(text) => {
-                use crate::clipboard_watch::{Own, is_own};
-                if clipboard::is_from_device(&item.id) {
-                    is_own(&Clip::text(text.clone(), 0), Own::FromDevice, cx);
-                } else if item.id == "tool:password" {
-                    is_own(&Clip::text(text.clone(), 0), Own::Secret, cx);
+                if clipboard::is_from_device(&item.id) || item.id == "tool:password" {
+                    crate::clipboard_watch::stays_here(&Clip::text(text.clone(), 0), cx);
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 Ok(())
@@ -942,7 +939,7 @@ pub(crate) async fn keys_released(cx: &gpui::AsyncApp) {
 }
 
 /// Paste into the app in front, once it has the focus back and no hotkey is held down.
-fn paste_soon(cx: &mut App) {
+pub(crate) fn paste_soon(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor()
             .timer(Duration::from_millis(120))

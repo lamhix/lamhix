@@ -148,7 +148,7 @@ try {
     $leftOut = (Read-Log $desk) -match "an app that is left out stays here"
     Result "stays here" ((Read-Log $laptop).Substring($from) -notmatch "characters from Desk" -and $leftOut) "secret, made password ($($made.Length) characters), app left out"
 
-    # Paste what Desk copied last into another app, by the command; this clipboard stays.
+    # Paste what Desk copied last into another app, by the command. It is then the last copy here too.
     $form = New-Object System.Windows.Forms.Form -Property @{ Text = "Paste here"; TopMost = $true; Size = "400,160"; StartPosition = "CenterScreen" }
     $box = New-Object System.Windows.Forms.TextBox -Property @{ Dock = "Fill"; Multiline = $true }
     $form.Controls.Add($box); $form.Show(); $form.Activate(); [void]$box.Focus()
@@ -156,7 +156,7 @@ try {
     Open-Copy $laptop "paste from other" "{ENTER}"
     for ($i = 0; $i -lt 20; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
     Result "paste command" ($box.Text -eq "second from the desk") "$($box.Text); $(In-Front)"
-    Result "clipboard stays" ($Clip::GetText() -eq "copied on this one") $Clip::GetText()
+    Result "on this clipboard" ($Clip::GetText() -eq "second from the desk") $Clip::GetText()
     # And by Enter on a row of the other's list.
     $box.Clear(); $form.Activate(); [void]$box.Focus(); [System.Windows.Forms.Application]::DoEvents()
     Open-Copy $laptop "clip " "{TAB}{ENTER}"
@@ -193,7 +193,7 @@ try {
     Send-LamhixKeys "{DOWN}"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\devices-image.png"
     Send-LamhixKeys "{ENTER}"; Wait-Paste
     $same = $script:pasted -is [System.Drawing.Bitmap] -and $script:pasted.Width -eq 1600 -and $script:pasted.GetPixel(5, 5).ToArgb() -eq $picture.GetPixel(5, 5).ToArgb() -and $script:pasted.GetPixel(800, 450).ToArgb() -eq $picture.GetPixel(800, 450).ToArgb()
-    Result "image pasted" ($same -and $Clip::GetText() -eq "copied on this one") "$($script:pasted.Width) x $($script:pasted.Height); clipboard: $($Clip::GetText()); $((Why) -join '; ')"
+    Result "image pasted" ($same -and $Clip::ContainsImage()) "$($script:pasted.Width) x $($script:pasted.Height); on the clipboard: $($Clip::ContainsImage()); $((Why) -join '; ')"
 
     $bytes = New-Object byte[] 30000000; (New-Object Random 1).NextBytes($bytes)
     [IO.File]::WriteAllBytes("$work\project\inner\big.bin", $bytes)
@@ -212,7 +212,7 @@ try {
     $whole = $got.Count -eq 2 -and (Get-FileHash "$($got[0])\inner\big.bin").Hash -eq (Get-FileHash "$work\project\inner\big.bin").Hash -and
         (Test-Path "$($got[0])\inner\empty") -and [IO.File]::ReadAllText("$($got[0])\50.txt") -eq "file 50" -and
         [IO.Path]::GetFileName($got[1]) -eq [IO.Path]::GetFileName($note) -and [IO.File]::ReadAllText($got[1]) -eq "a note"
-    Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::GetText() -eq "copied on this one") "$($got.Count) copied; clipboard: $($Clip::GetText()); $((Why) -join '; ')"
+    Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::ContainsFileDropList()) "$($got.Count) copied; on the clipboard: $($Clip::ContainsFileDropList()); $((Why) -join '; ')"
 
     # Again: they are here, so nothing is sent.
     # Desk saw them on the clipboard they share here while Laptop pasted, and sent their names as

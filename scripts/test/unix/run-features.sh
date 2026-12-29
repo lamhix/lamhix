@@ -207,15 +207,15 @@ elif grep -q '^"mode:clipboard" = ' "$out/welcome-settings.toml"; then
     result OK "ready hotkeys" "$(grep -E '^("mode:clipboard"|"cmd:|mouse_keys)' "$out/welcome-settings.toml" | paste -sd ' ' -)"
 else result FAIL "ready hotkeys" "$(grep -E "no ready hotkey" "$out/lamhix-welcome.log" | paste -sd ' ' -)"; fi
 
-# Two computers: "Desk" is the test copy, "Laptop" a second one that neither records nor
-# sends, as both see the same clipboard.
+# Two computers: "Desk" is the test copy, "Laptop" a second one that doesn't send, as both see
+# the same clipboard.
 second="$root/target/second/lamhix"; mkdir -p "${second%/*}"; cp "$exe" "$second"
 desk_settings="$test_settings"; laptop_settings="$root/target/laptop/settings.toml"
 rm -rf "${laptop_settings%/*}" "$root/target/backups"; mkdir -p "${laptop_settings%/*}"
 desk_log="$out/lamhix-desk.log"; laptop_log="$out/lamhix-laptop.log"
 base="$root/scripts/test/settings.toml"
 { echo "share_copies = true"; cat "$base"; } >"$desk_settings"
-{ printf 'share_copies = false\nclipboard_history = false\n'; sed 's/F11/F8/' "$base"; } >"$laptop_settings"
+{ echo "share_copies = false"; sed 's/F11/F8/' "$base"; } >"$laptop_settings"
 for one in test test2; do
     rm -rf "$data/lamhix-$one/devices.json" "$data/lamhix-$one/sync.json" "$data/lamhix-$one/received" "$data/lamhix-$one/"clipboard*.json
 done
@@ -241,12 +241,19 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
     laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; capture "$out/features-other.png" "$laptop_log"
     got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
     [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || copied FAIL "the other's list" "$got"
+    # What is taken from there is the last copy here too: on the clipboard, and first in the
+    # list. The second action copies without pasting.
+    laptop hide; copy "a text from here"; sleep 2
+    laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; press Down ctrl+k Down Return; sleep 1.5
+    laptop search "clip "; sleep 0.8; capture "$out/features-taken.png" "$laptop_log"; laptop hide
+    got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
+    [ "$(clipboard)" = "a text from the desk" ] && [[ "$got" == *': a text from the desk | a text from here'* ]] \
+        && result OK "take it from there" "it is the last copy here too" || copied FAIL "take it from there" "the clipboard has: $(clipboard); $got"
     # Files come over when they are asked for, and once. Linux sends none.
     if [ "$(uname)" = Darwin ]; then
         note="$out/a note.txt"; echo "from the desk" >"$note"
         for time in 1 2; do
             laptop hide; osascript -e "set the clipboard to (POSIX file \"$note\")"; sleep 2
-            # The second action copies without pasting.
             laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; press ctrl+k Down Return; sleep 2.5
         done
         got=$(osascript -e "POSIX path of (the clipboard as «class furl»)" 2>&1)

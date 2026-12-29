@@ -12,14 +12,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui::{App, AppContext as _, AsyncApp, Global, Task};
+use gpui::{App, AppContext as _, Global, Task};
 use lamhix_core::clipboard::{Clip, ClipImage, History, RemoteFiles, human_size, images_dir};
 use lamhix_core::now_secs;
 pub use lamhix_link::{Code, JoinError};
 use lamhix_link::{Config, Device, Event, Link, PORT};
 
 use crate::clip_images::{self, Ready};
-use crate::clipboard_watch::{self, Own};
+use crate::clipboard_watch;
 use crate::{config, native};
 
 /// On by default only where private copies can be recognised.
@@ -570,28 +570,17 @@ enum Content {
 
 impl Content {
     fn put(self, cx: &mut App) {
-        // Not a copy made here: it isn't recorded, and doesn't go back.
         let clip = match &self {
             Self::Text(text) => Clip::text(text.clone(), 0),
             Self::Image(image, _) => Clip::image(image.clone(), 0),
             Self::Files(files) => Clip::files(files.clone(), 0),
         };
-        clipboard_watch::is_own(&clip, Own::FromDevice, cx);
+        clipboard_watch::stays_here(&clip, cx);
         match self {
             Self::Text(text) => native::copy_text(text, cx),
             Self::Image(_, ready) => clip_images::copy(ready, cx),
             Self::Files(files) => native::write_files(&files, cx),
         }
-    }
-
-    /// Until an app has read it, after the key press.
-    fn time_to_read(&self) -> Duration {
-        Duration::from_millis(match self {
-            Self::Text(_) => 400,
-            // The larger ones, and file managers, take longer.
-            Self::Image(..) => 1000,
-            Self::Files(_) => 1500,
-        })
     }
 }
 
@@ -606,7 +595,7 @@ pub fn take(clip: &Clip, paste: bool, cx: &mut App) {
             Ok::<_, anyhow::Error>((clip_images::load(&path)?, image))
         });
         cx.spawn(async move |cx| match ready.await {
-            Ok((ready, image)) => give(Content::Image(image, ready), paste, cx).await,
+            Ok((ready, image)) => cx.update(|cx| give(Content::Image(image, ready), paste, cx)),
             Err(err) => {
                 log::error!("could not read the image: {err:#}");
                 native::notify("Could not paste the image".into(), format!("{err:#}"));
@@ -616,39 +605,16 @@ pub fn take(clip: &Clip, paste: bool, cx: &mut App) {
     } else if let Some(remote) = &clip.remote {
         fetch(clip, remote.token, paste, cx);
     } else {
-        let content = Content::Text(clip.text.clone());
-        cx.spawn(async move |cx| give(content, paste, cx).await)
-            .detach();
+        give(Content::Text(clip.text.clone()), paste, cx);
     }
 }
 
-async fn give(content: Content, paste: bool, cx: &mut AsyncApp) {
-    if !paste {
-        cx.update(|cx| content.put(cx));
-        return;
+/// It is then what was copied last here too, so that Ctrl+V pastes it again.
+fn give(content: Content, paste: bool, cx: &mut App) {
+    content.put(cx);
+    if paste {
+        crate::launcher::paste_soon(cx);
     }
-    // Pasted, what was on the clipboard is put back: that stays what was copied here.
-    cx.update(clipboard_watch::pause);
-    // Until the app has the focus back.
-    cx.background_executor()
-        .timer(Duration::from_millis(120))
-        .await;
-    crate::launcher::keys_released(cx).await;
-    let time = content.time_to_read();
-    let before = cx.update(native::save_clipboard);
-    cx.update(|cx| content.put(cx));
-    let ours = native::clipboard_token();
-    native::paste_keystroke();
-    cx.background_executor().timer(time).await;
-    cx.update(|cx| {
-        if native::clipboard_token() == ours {
-            native::restore_clipboard(before, cx);
-            clipboard_watch::resume(cx);
-        } else {
-            // Something was copied meanwhile, which counts.
-            clipboard_watch::resume_after(ours, cx);
-        }
-    });
 }
 
 // ---- files -----------------------------------------------------------------------------
@@ -755,7 +721,7 @@ fn fetch(clip: &Clip, token: u64, paste: bool, cx: &mut App) {
         match fetched {
             Ok(files) => {
                 log::info!("got {title} from {}", device.name);
-                give(Content::Files(files), paste && !told, cx).await;
+                cx.update(|cx| give(Content::Files(files), paste && !told, cx));
                 if told {
                     let keys = if cfg!(target_os = "macos") {
                         "Cmd+V"

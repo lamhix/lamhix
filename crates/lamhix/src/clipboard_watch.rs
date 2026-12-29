@@ -28,26 +28,18 @@ struct ClipboardHistory {
     paused: bool,
     /// Whether copies were looked at last time, for the history or to share them.
     watching: bool,
-    /// The id of what Lamhix put on the clipboard itself, which isn't a copy like others.
-    own: Option<(String, Own)>,
+    /// The id of what isn't for other computers.
+    own: Option<String>,
     /// The id of what was shared last: reading it again is no new copy.
     shared: Option<String>,
 }
 impl Global for ClipboardHistory {}
 
-/// What to do with something that Lamhix puts on the clipboard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Own {
-    /// From another computer's list: it stays there and doesn't go back.
-    FromDevice,
-    /// A password it made: not for other computers.
-    Secret,
-}
-
-/// What is about to be put on the clipboard is not a copy like others.
-pub fn is_own(clip: &Clip, own: Own, cx: &mut App) {
+/// What Lamhix is about to put on the clipboard isn't for other computers: a password it
+/// made, or something from another computer's list, which would go back there.
+pub fn stays_here(clip: &Clip, cx: &mut App) {
     if cx.has_global::<ClipboardHistory>() {
-        cx.global_mut::<ClipboardHistory>().own = Some((clip.id().to_string(), own));
+        cx.global_mut::<ClipboardHistory>().own = Some(clip.id().to_string());
     }
 }
 
@@ -145,15 +137,6 @@ pub fn resume(cx: &mut App) {
     state.paused = false;
 }
 
-/// Record again, as something else was copied since the clipboard was at `token`.
-pub fn resume_after(token: Option<u32>, cx: &mut App) {
-    if cx.has_global::<ClipboardHistory>() {
-        let state = cx.global_mut::<ClipboardHistory>();
-        state.last_token = token;
-        state.paused = false;
-    }
-}
-
 fn poll(cx: &mut App) {
     let sharing = crate::devices::sharing(cx);
     let state = cx.global_mut::<ClipboardHistory>();
@@ -216,12 +199,10 @@ fn poll(cx: &mut App) {
             ClipboardEntry::ExternalPaths(paths) => {
                 let files = paths.paths().iter().map(|p| p.display().to_string());
                 let clip = Clip::files(files.collect(), now_secs());
-                if let Some(send) = is_recorded(&clip, share, cx) {
-                    if send {
-                        crate::devices::share_files(paths.paths().to_vec(), cx);
-                    }
-                    add(clip, cx);
+                if is_sent(&clip, share, cx) {
+                    crate::devices::share_files(paths.paths().to_vec(), cx);
                 }
+                add(clip, cx);
                 return;
             }
             ClipboardEntry::String(string) if !string.text.trim().is_empty() => {
@@ -241,20 +222,18 @@ fn poll(cx: &mut App) {
     }
 }
 
-/// Whether a copy is one for the history, and if so whether to send it to the other
-/// computers too, where it may be shared.
-fn is_recorded(clip: &Clip, share: bool, cx: &mut App) -> Option<bool> {
+/// Whether to send a copy to the other computers too, where it may be shared.
+fn is_sent(clip: &Clip, share: bool, cx: &mut App) -> bool {
     let state = cx.global_mut::<ClipboardHistory>();
-    match &state.own {
-        Some((own, Own::FromDevice)) if own == clip.id() => return None,
-        Some((own, Own::Secret)) if own == clip.id() => return Some(false),
-        _ => state.own = None,
+    if state.own.as_deref() == Some(clip.id()) {
+        return false;
     }
+    state.own = None;
     let send = share && state.shared.as_deref() != Some(clip.id());
     if send {
         state.shared = Some(clip.id().to_string());
     }
-    Some(send)
+    send
 }
 
 fn add_text(text: String, share: bool, cx: &mut App) {
@@ -262,12 +241,10 @@ fn add_text(text: String, share: bool, cx: &mut App) {
         return;
     }
     let clip = Clip::text(text, now_secs());
-    if let Some(send) = is_recorded(&clip, share, cx) {
-        if send {
-            crate::devices::share(&clip.text, cx);
-        }
-        add(clip, cx);
+    if is_sent(&clip, share, cx) {
+        crate::devices::share(&clip.text, cx);
     }
+    add(clip, cx);
 }
 
 fn add(clip: Clip, cx: &mut App) {
@@ -297,10 +274,7 @@ fn add_image(image: gpui::Image, share: bool, cx: &mut App) {
             let image = &prepared.image;
             log::info!("copied image: {} x {}", image.width, image.height);
             let clip = Clip::image(image.clone(), copied_at);
-            let Some(send) = is_recorded(&clip, share, cx) else {
-                return;
-            };
-            if send {
+            if is_sent(&clip, share, cx) {
                 crate::devices::share_image(prepared.into_png(), cx);
             }
             // Turned off in the meantime: the file goes when it is turned on again.
