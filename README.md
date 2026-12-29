@@ -190,6 +190,7 @@ Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/
 | Your own | Any app, command, folder, snippet or script can have a hotkey that works in every app |
 | Ctrl+, (Cmd+,) | Settings |
 | Esc | Close |
+| The arrow at the top left | Back to the search, from the clipboard history, a chat and other pages |
 
 ## What you can do with an app
 

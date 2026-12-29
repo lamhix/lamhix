@@ -65,6 +65,13 @@ press Return; sleep 0.8
 press Down Return; sleep 0.8
 [ "$(grep -c "conversation opened" "$log")" = 2 ] && result OK "go on with it" "the last conversation comes back" \
     || result FAIL "go on with it" "see ai-again.png"
+# The arrow at the top goes back to the search, which stays open.
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    mouse_in_lamhix "$log" 26 31 1; type_text "6*7"; sleep 0.4; capture "$out/ai-back.png" "$log"
+    grep -A9 "back with the arrow" "$log" | grep -q 'results for "6\*7": 42'  && result OK "the arrow back" "from a chat to the search" \
+        || result FAIL "the arrow back" "see ai-back.png"
+    "$exe" search "ai "; sleep 1; press Down Return; sleep 0.8
+fi
 
 # Another conversation, and between the two in the list on the left.
 opened() { grep -c "conversation opened" "$log"; }

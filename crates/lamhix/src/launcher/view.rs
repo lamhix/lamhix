@@ -160,14 +160,21 @@ impl Render for Launcher {
             .flex()
             .items_center()
             .gap_3()
-            .child(
+            .child(if self.is_on_a_page(cx) {
+                // Its middle is where that of the magnifier is, so what is typed stays put.
+                back_arrow("back")
+                    .mx(px(-6.))
+                    .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
+                    .into_any_element()
+            } else {
                 // Vector, drawn at the screen's resolution (an img would be a bitmap).
                 svg()
                     .path(crate::assets::SEARCH_ICON)
                     .size(px(20.))
                     .flex_none()
-                    .text_color(rgb(theme::get().muted)),
-            )
+                    .text_color(rgb(theme::get().muted))
+                    .into_any_element()
+            })
             .child(
                 div()
                     .flex_1()
@@ -352,6 +359,26 @@ pub(crate) fn mark(side: f32) -> impl IntoElement {
         .child(circle(42., 18., mark[2]))
 }
 
+/// The arrow at the top left of a page, back to where it was opened.
+pub(crate) fn back_arrow(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .size(px(32.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|button| button.bg(rgba(theme::get().hover)))
+        .child(
+            svg()
+                .path(crate::assets::BACK_ICON)
+                .size(px(20.))
+                .text_color(rgb(theme::get().muted)),
+        )
+}
+
 pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_none()
@@ -371,7 +398,7 @@ pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
 }
 
 /// The mode a prefix switched on, shown as a chip in the search field.
-fn mode_label(query: &str) -> Option<&'static str> {
+pub(super) fn mode_label(query: &str) -> Option<&'static str> {
     use lamhix_core::{
         bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets,
     };

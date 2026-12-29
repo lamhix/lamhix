@@ -42,7 +42,7 @@ use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
 
 use panel::{ActionPanel, PanelMode, input_colours};
 pub(crate) use perform::{keys_released, run_hotkey};
-pub(crate) use view::{keycap, mark};
+pub(crate) use view::{back_arrow, keycap, mark};
 
 actions!(
     launcher,
@@ -1252,6 +1252,45 @@ impl Launcher {
             return;
         }
         self.hide(window, cx);
+    }
+
+    /// Whether another page is open in place of the search, such as a conversation or the
+    /// clipboard history.
+    fn is_on_a_page(&self, cx: &App) -> bool {
+        self.chat.is_some()
+            || self.on_text.is_some()
+            || self.output.is_some()
+            || self.import.is_some()
+            || self.plugin.is_some()
+            || view::mode_label(self.input.read(cx).text()).is_some()
+    }
+
+    /// The arrow at the top: from a page back to where it was opened. Unlike Esc it never
+    /// hides Lamhix.
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.input.focus_handle(cx), cx);
+        if self.close_panel(window, cx) || self.stop_finding(window, cx) {
+            return;
+        }
+        // An answer about a selected text goes back to the commands for that text.
+        let text = self.chat.as_ref().and_then(|(chat, _)| {
+            let chat = chat.read(cx);
+            let (_, text) = chat.command.as_ref().filter(|_| chat.in_place)?;
+            (!text.trim().is_empty()).then(|| text.clone())
+        });
+        // The test scripts read this line.
+        log::info!("back with the arrow");
+        self.close_chat(cx);
+        if let Some(text) = text {
+            return self.open_text(text, cx);
+        }
+        self.leave_text(cx);
+        self.device = None;
+        self.output = None;
+        self.script = None;
+        self.import = None;
+        self.input.update(cx, |input, cx| input.clear(cx));
+        self.refresh(cx);
     }
 
     fn rescan(&mut self, _: &Rescan, _: &mut Window, cx: &mut Context<Self>) {

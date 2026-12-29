@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, KeyBinding, MouseButton, ScrollHandle, SharedString, Subscription, Task, Window,
-    actions, div, prelude::*, px, rgb, rgba, svg,
+    actions, div, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::SELECTED_TEXT;
@@ -18,7 +18,7 @@ use lamhix_core::shortcuts;
 
 use crate::ai::Ready;
 use crate::hotkey::Recorded;
-use crate::launcher::keycap;
+use crate::launcher::{back_arrow, keycap};
 use crate::text_input::TextInput;
 use crate::theme;
 
@@ -2324,22 +2324,8 @@ impl Render for SettingsView {
             .items_center()
             .gap_2()
             .child(
-                div()
-                    .id("settings-back")
-                    .size(px(32.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .hover(|b| b.bg(rgba(theme::get().hover)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close(None))))
-                    .child(
-                        svg()
-                            .path(crate::assets::BACK_ICON)
-                            .size(px(20.))
-                            .text_color(rgb(theme::get().muted)),
-                    ),
+                back_arrow("settings-back")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close(None)))),
             )
             .child(
                 div()

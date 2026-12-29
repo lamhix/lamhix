@@ -13,6 +13,7 @@ release takes them as its notes.
 - **Your chats stay.** In a list beside the answer, also after a restart: find one by a word in it, name it, pin it.
 - **Write from nothing.** With no text selected, say what you need and it goes where your cursor is.
 - **Double-click what you typed.** Two clicks select a word in the search field, three select all of it.
+- **An arrow back.** At the top left of every page, such as a chat, the clipboard history or what a script printed: one click and you are at the search again.
 
 ## 0.2.1
 

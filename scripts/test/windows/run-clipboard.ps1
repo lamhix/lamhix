@@ -37,6 +37,8 @@ $files = New-Object System.Collections.Specialized.StringCollection
 $Clip::SetFileDropList($files); Start-Sleep -Milliseconds 900
 $Clip::SetImage($picture); Start-Sleep 2
 
+Send-Lamhix $Exe "clip " ""; Use-LamhixMouse 26 31; Send-LamhixKeys "6*8"
+Result "the arrow back" ((Last-Results) -match '"6\*8": 48') (Last-Results)
 Send-Lamhix $Exe "clip " ""
 Result "all three kept" ((Last-Results) -match "Image 1600 . 900 \| 2 files: README.md, docs \| fn main") (Last-Results)
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)

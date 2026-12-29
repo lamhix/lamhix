@@ -69,6 +69,11 @@ Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 600
 $got = [System.Windows.Forms.Clipboard]::GetText()
 Result "copy the answer" ($got -eq "That was question 2.") "the clipboard has: $got"
 
+# The arrow at the top goes back to the search, which stays open.
+Send-Lamhix $Exe "ai " "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 600
+Use-LamhixMouse 26 31; Send-LamhixKeys "6*7"; Save-LamhixWindow "$Out\ai-back.png"
+Result "the arrow back" ((Read-Log) -match '(?s)back with the arrow.*results for "6\*7": 42') "from a chat to the search"
+
 # Another conversation, and between the two in the list on the left.
 Send-Lamhix $Exe "ai " "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 600
 Send-LamhixKeys "^n"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-new.png"

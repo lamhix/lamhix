@@ -36,7 +36,7 @@ one; begin with `ai ` to ask anything else.
 | Right-click on a chat in the list | Rename, pin or delete it |
 | Ctrl+K (Cmd+K) | Paste the answer where you were typing, another model, a file, rename, pin or delete the chat |
 | ↑ ↓ | Scroll |
-| Esc | Back to the search |
+| Esc, or the arrow at the top | Back to the search |
 
 The buttons under an answer ask for a shorter, friendlier or simply another one, or have
 **another model** answer the same question. That model goes on with this chat; the others keep

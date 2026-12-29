@@ -81,6 +81,11 @@ copied() { # like result, for what needs to see copies
 }
 
 copy "first copied text"; sleep 1.5; copy "second copied text"; sleep 1.5
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    open_with "clip "; mouse_in_lamhix "$log" 26 31 1; type_text "6*8"; sleep 0.4; capture "$out/features-back.png" "$log"
+    grep -q "back with the arrow" "$log" && [ "$(last_results "6*8" | cut -c1-2)" = 48 ] && result OK "the arrow back" "from the clipboard history" \
+        || result FAIL "the arrow back" "see features-back.png"
+fi
 open_with "clip "; capture "$out/features-clipboard.png" "$log"
 got=$(last_results "clip ")
 [[ "$got" == "second copied text | first copied text"* ]] && result OK "clipboard history" "$got" || copied FAIL "clipboard history" "it lists: $got"
