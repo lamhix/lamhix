@@ -10,7 +10,7 @@ release takes them as its notes.
 - **Rewrite the text you selected.** Fix its spelling, make it shorter, friendlier or more formal, translate, summarize or explain it, in any app: one hotkey shows the commands for it, or say what you want in your own words. You see what changed, in red and green, before it takes the place of the text. Each command can have a hotkey and a model of its own, and you can add yours.
 - **Ask about a picture, a file or a part of the screen.** Paste a picture, add a PDF or a text file, or type `ai screen` and drag over anything you see, or press Ctrl+S (Cmd+S on a Mac) in a chat.
 - **Answers from the web.** With the pages they are from.
-- **Your chats stay.** In a list beside the answer, also after a restart: type `ai` to open them, find one by a word in it, name it, pin it.
+- **Your chats stay.** In a list beside the answer, also after a restart: click the bubble beside the settings or type `ai` to open them. Find one by a word in it with Ctrl+F, name it, pin it.
 - **Write from nothing.** With no text selected, say what you need and it goes where your cursor is.
 - **Double-click what you typed.** Two clicks select a word in the search field, three select all of it.
 - **An arrow back.** At the top left of every page, such as a chat, the clipboard history or what a script printed: one click and you are at the search again.

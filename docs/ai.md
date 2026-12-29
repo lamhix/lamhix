@@ -45,7 +45,7 @@ yours.
 
 Your conversations are in a list on the left. Several can be answered at once: a dot marks
 the ones that are still being written, also while Lamhix is hidden. To come back to them,
-type `ai` and press Enter.
+click the bubble beside the settings, or type `ai` and press Enter.
 
 The last 50 are kept, pinned ones before others, on this computer, in `chats.json` beside the clipboard history, with the
 text you selected for a command. Turn off **Keep conversations** in Settings › AI to delete

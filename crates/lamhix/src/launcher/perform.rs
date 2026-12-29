@@ -38,6 +38,14 @@ impl Launcher {
         missing
     }
 
+    /// The conversations, at the latest one.
+    pub(super) fn open_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.needs_ai(window, cx) {
+            let chat = crate::chat::latest(cx);
+            self.open_chat(chat, cx);
+        }
+    }
+
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.is_some() || self.chat.is_some() {
             return;

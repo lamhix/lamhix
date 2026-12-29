@@ -87,6 +87,9 @@ Wait-Answer 4; Start-Sleep -Milliseconds 500
 Result "the other chat" ((Get-Content $asked -Tail 1).Contains("and at night")) "Tab goes to it, and it goes on"
 $kept = Get-Content $chats -Raw -Encoding UTF8
 Result "kept" ($kept.Contains("and in winter") -and $kept.Contains("name three planets")) "both are on the disk"
+$opened = ((Read-Log) -split "conversation opened").Count
+Send-Lamhix $Exe "" ""; Save-LamhixWindow "$Out\ai-button.png"; Click-Lamhix 655 30; Start-Sleep -Milliseconds 500
+Result "the AI button" (((Read-Log) -split "conversation opened").Count -eq $opened + 1) "beside the settings, it opens the chats"
 Send-LamhixKeys "^k"; Send-LamhixKeys "{UP}{ENTER}"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-delete.png"
 Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 700
 $kept = Get-Content $chats -Raw -Encoding UTF8

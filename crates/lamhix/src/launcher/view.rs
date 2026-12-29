@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use gpui::{
-    Animation, AnimationExt as _, App, Context, ElementId, SharedString, Window, div,
-    ease_out_quint, prelude::*, px, rgb, rgba, svg, uniform_list,
+    Animation, AnimationExt as _, App, Context, Div, ElementId, SharedString, Stateful, Window,
+    div, ease_out_quint, prelude::*, px, rgb, rgba, svg, uniform_list,
 };
 use lamhix_core::clipboard;
 
@@ -183,26 +183,17 @@ impl Render for Launcher {
                     .child(self.input.clone()),
             )
             .children(mode)
+            .when(!self.is_on_a_page(cx), |header| {
+                header.child(
+                    header_button("open-ai", crate::assets::AI_ICON)
+                        .mr(px(-8.))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_ai(window, cx))),
+                )
+            })
             .child(
-                div()
-                    .id("open-settings")
-                    .size(px(30.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .hover(|button| button.bg(rgba(theme::get().hover)))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_settings(None, window, cx)),
-                    )
-                    .child(
-                        svg()
-                            .path(crate::assets::SETTINGS_ICON)
-                            .size(px(18.))
-                            .text_color(rgb(theme::get().faint)),
-                    ),
+                header_button("open-settings", crate::assets::SETTINGS_ICON).on_click(
+                    cx.listener(|this, _, window, cx| this.open_settings(None, window, cx)),
+                ),
             );
 
         let footer = div()
@@ -446,6 +437,26 @@ pub(super) fn mode_label(query: &str) -> Option<&'static str> {
     .into_iter()
     .find(|(prefix, _)| query.starts_with(prefix))
     .map(|(_, label)| label)
+}
+
+/// A picture to click at the right of the search field.
+fn header_button(id: &'static str, icon: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(30.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .cursor_pointer()
+        .hover(|button| button.bg(rgba(theme::get().hover)))
+        .child(
+            svg()
+                .path(icon)
+                .size(px(18.))
+                .text_color(rgb(theme::get().faint)),
+        )
 }
 
 /// "open" → "Open".

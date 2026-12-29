@@ -91,6 +91,10 @@ printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"; an
 "$exe" search "ai"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
 grep -q "conversation opened" "$log" && grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "kept" "both are there after a restart" \
     || result FAIL "kept" "$(head -c 200 "$kept" 2>&1)"
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    before=$(grep -c "conversation opened" "$log"); "$exe" search ""; sleep 0.8; capture "$out/ai-button.png" "$log"; mouse_in_lamhix "$log" 655 30 1; sleep 0.8
+    [ "$(grep -c "conversation opened" "$log")" = $((before + 1)) ] && result OK "the AI button" "beside the settings, it opens the chats" || result FAIL "the AI button" "$(tail -1 "$log")"
+fi
 press ctrl+k Up Return; sleep 0.4; capture "$out/ai-delete.png" "$log"; press Return; sleep 0.8
 grep -q "conversation deleted" "$log" && ! grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "delete a chat" "one is gone, the other stays" \
     || result FAIL "delete a chat" "$(grep -c "conversation deleted" "$log") deleted; $(head -c 200 "$kept" 2>&1)"
