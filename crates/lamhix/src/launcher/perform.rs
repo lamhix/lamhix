@@ -498,7 +498,7 @@ impl Launcher {
                     return;
                 }
                 self.hide(window, cx);
-                pick_screen(For::Ai, true, cx);
+                pick_screen(For::Ai(None), true, cx);
             }
             Command::AiWrite => {
                 if self.needs_ai(window, cx) {
@@ -595,8 +595,10 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         Action::Run(Command::AskScreen) => {
             let shown = is_visible(cx);
             if has_ai(cx) {
+                // Into the conversation in sight, if there is one.
+                let open = super::left_chat(cx).filter(|_| shown);
                 hide(cx);
-                pick_screen(For::Ai, shown, cx);
+                pick_screen(For::Ai(open), shown, cx);
             }
             Ok(())
         }
@@ -692,7 +694,7 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
 }
 
 /// Pick a part of the screen, once the launcher (if it was `shown`) is no longer on it.
-fn pick_screen(purpose: For, shown: bool, cx: &mut App) {
+pub(super) fn pick_screen(purpose: For, shown: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         if shown {
             cx.background_executor()

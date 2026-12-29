@@ -30,6 +30,7 @@ one; begin with `ai ` to ask anything else.
 | Enter | Copy the answer; stop it while it is being written |
 | Drag over a text, or double-click a word, then Ctrl+C (Cmd+C) or Enter | Copy only that |
 | Ctrl+V (Cmd+V) | Add a copied picture or file to the question |
+| Ctrl+S (Cmd+S), or **Screen** below the chat | Drag over a part of the screen, and it goes with the question |
 | Ctrl+N (Cmd+N) | A new chat |
 | Ctrl+F (Cmd+F) | Find a chat by a word in it |
 | Tab, Shift+Tab | The next or previous chat in the list |

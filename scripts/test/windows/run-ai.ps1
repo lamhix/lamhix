@@ -162,6 +162,13 @@ if (Test-LamhixInFront) {
     [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1.5
     Send-LamhixKeys "what is this"; Save-LamhixWindow "$Out\ai-screen.png"; Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 1)
     Result "the screen" ((Last-Asked).Contains('"what is this", "files": 1')) "the part goes with the question"
+    # From the chat: what is typed stays, and so does the chat, also when nothing is picked.
+    Send-LamhixKeys "and this"; Send-LamhixKeys "^s"; Start-Sleep 1; Send-LamhixKeys "{ESC}"; Start-Sleep 1
+    Pointer 200 200; Send-LamhixKeys "^s"; Start-Sleep 1
+    [LamhixTestWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Pointer 350 300; Pointer 500 400
+    [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1.5
+    Save-LamhixWindow "$Out\ai-screen-more.png"; Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 2)
+    Result "the screen, in a chat" ((Last-Asked) -match '"what is this", "files": 1.*"and this", "files": 1') "it goes into the chat that is open"
 } else { Result "the screen" $false "the screen was not covered" }
 [System.Windows.Forms.Cursor]::Position = $pointer
 

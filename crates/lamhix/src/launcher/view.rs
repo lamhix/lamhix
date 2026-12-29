@@ -10,8 +10,8 @@ use lamhix_core::clipboard;
 
 use super::clips::CLIP_LIST_WIDTH;
 use super::{
-    ACTIONS_KEY, CONTEXT, Launcher, OPEN_ANIMATION, OpenSettings, Quick1, Quick2, Quick3, Quick4,
-    Quick5, Quick6, Quick7, Quick8, Quick9,
+    ACTIONS_KEY, CONTEXT, ChatScreen, Launcher, OPEN_ANIMATION, OpenSettings, Quick1, Quick2,
+    Quick3, Quick4, Quick5, Quick6, Quick7, Quick8, Quick9, SCREEN_KEY,
 };
 use crate::theme;
 use crate::welcome_view::{self, Page};
@@ -231,6 +231,25 @@ impl Render for Launcher {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .when(self.left_chat(cx).is_some(), |footer| {
+                        footer.child(
+                            div()
+                                .id("chat-screen")
+                                .px_1p5()
+                                .py_1()
+                                .rounded(px(6.))
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .cursor_pointer()
+                                .hover(|button| button.bg(rgba(theme::get().hover)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.chat_screen(&ChatScreen, window, cx)
+                                }))
+                                .child("Screen")
+                                .child(keycap(SCREEN_KEY)),
+                        )
+                    })
                     .children(primary.map(|label| {
                         div()
                             .flex()
@@ -266,6 +285,7 @@ impl Render for Launcher {
             .on_action(cx.listener(Self::toggle_actions))
             .on_action(cx.listener(Self::new_chat))
             .on_action(cx.listener(Self::find_chat))
+            .on_action(cx.listener(Self::chat_screen))
             .capture_action(cx.listener(Self::paste_files))
             .capture_action(cx.listener(Self::copy_selected))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {

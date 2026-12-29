@@ -13,9 +13,10 @@ use lamhix_core::items::ChatDo;
 use lamhix_core::{Action, Item};
 
 use super::panel::{ActionPanel, PanelMode, input_colours};
-use super::{FindChat, Launcher, NewChat, PLACEHOLDER};
+use super::{ChatScreen, FindChat, Launcher, LeftChat, NewChat, PLACEHOLDER};
 use crate::ai::attach;
 use crate::chat::Chat;
+use crate::screen_text::For;
 use crate::text_input::{InputEdited, Paste, TextInput};
 use crate::theme;
 
@@ -308,11 +309,35 @@ impl Launcher {
         cx.notify();
     }
 
+    /// The open conversation, to come back to with something. Not one that is a command on
+    /// the selected text: it works on that alone.
+    pub(super) fn left_chat(&self, cx: &App) -> Option<LeftChat> {
+        let (chat, _) = self.chat.as_ref()?;
+        chat.read(cx).command.is_none().then(|| LeftChat {
+            chat: chat.clone(),
+            typed: self.input.read(cx).text().to_owned(),
+        })
+    }
+
+    /// Ctrl+S / Cmd+S: pick a part of the screen to go with the next question.
+    pub(super) fn chat_screen(
+        &mut self,
+        _: &ChatScreen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(left) = self.left_chat(cx) {
+            self.hide(window, cx);
+            super::perform::pick_screen(For::Ai(Some(left)), true, cx);
+        }
+    }
+
     /// Ask for files to go with the next question. The dialog takes the focus, so Lamhix
     /// closes under it and comes back with them.
     pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
-        let Some((chat, _)) = &self.chat else { return };
-        let chat = chat.clone();
+        let Some(left) = self.left_chat(cx) else {
+            return;
+        };
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -324,10 +349,8 @@ impl Launcher {
         app.spawn(async move |cx| {
             let picked = picked.await;
             cx.update(|cx| {
-                super::show_chat(chat, cx);
-                if let Ok(Ok(Some(files))) = picked {
-                    super::with_launcher(cx, |launcher, _, cx| launcher.attach(files, cx));
-                }
+                let files = picked.ok().and_then(|picked| picked.ok()?);
+                left.back(files.unwrap_or_default(), cx);
             });
         })
         .detach();

@@ -9,27 +9,41 @@
 
 use gpui::App;
 
+use crate::launcher::LeftChat;
 use crate::native;
 
 /// What a part of the screen is picked for.
-#[derive(Clone, Copy, PartialEq)]
 pub enum For {
     Text,
-    Ai,
+    /// A question, in this conversation or else a new one.
+    Ai(Option<LeftChat>),
 }
 
 /// The picked part goes with a question, which is typed next.
-fn ask(kept: anyhow::Result<std::path::PathBuf>, cx: &mut App) {
+fn ask(kept: anyhow::Result<std::path::PathBuf>, open: Option<LeftChat>, cx: &mut App) {
     match kept {
         Ok(picture) => {
             log::info!("a part of the screen to ask about");
-            let chat = crate::chat::with_files(vec![picture], cx);
-            crate::launcher::show_chat(chat, cx);
+            match open {
+                Some(open) => open.back(vec![picture], cx),
+                None => {
+                    let chat = crate::chat::with_files(vec![picture], cx);
+                    crate::launcher::show_chat(chat, cx);
+                }
+            }
         }
         Err(err) => {
             log::error!("could not take a picture of the screen: {err:#}");
             native::notify("Could not see the screen".into(), format!("{err:#}"));
+            changed_mind(For::Ai(open), cx);
         }
+    }
+}
+
+/// Nothing was picked: back to the conversation it was for.
+fn changed_mind(purpose: For, cx: &mut App) {
+    if let For::Ai(Some(open)) = purpose {
+        open.back(Vec::new(), cx);
     }
 }
 
@@ -94,6 +108,7 @@ pub fn run(purpose: For, cx: &mut App) {
         );
         return;
     }
+    let to_read = matches!(purpose, For::Text);
     let read = cx.background_spawn(async move {
         let path = std::env::temp_dir().join(format!("lamhix-text-{}.png", std::process::id()));
         std::process::Command::new("/usr/sbin/screencapture")
@@ -104,9 +119,9 @@ pub fn run(purpose: For, cx: &mut App) {
         if !path.exists() {
             return Ok(None);
         }
-        let picked = match purpose {
-            For::Text => crate::ocr::read_file(&path).map(Picked::Text),
-            For::Ai => std::fs::read(&path)
+        let picked = match to_read {
+            true => crate::ocr::read_file(&path).map(Picked::Text),
+            false => std::fs::read(&path)
                 .map_err(Into::into)
                 .and_then(|png| crate::ai::attach::keep(&png, "Screen"))
                 .map(Picked::Picture),
@@ -128,12 +143,13 @@ enum Picked {
 fn done(picked: gpui::Task<anyhow::Result<Option<Picked>>>, purpose: For, cx: &mut App) {
     cx.spawn(async move |cx| {
         let picked = picked.await;
-        cx.update(|cx| match picked {
-            Ok(None) => {}
-            Ok(Some(Picked::Text(text))) => finish(Ok(text), cx),
-            Ok(Some(Picked::Picture(path))) => ask(Ok(path), cx),
-            Err(err) if purpose == For::Ai => ask(Err(err), cx),
-            Err(err) => finish(Err(err), cx),
+        cx.update(|cx| match (picked, purpose) {
+            (Ok(None), purpose) => changed_mind(purpose, cx),
+            (Ok(Some(Picked::Text(text))), _) => finish(Ok(text), cx),
+            (Ok(Some(Picked::Picture(path))), For::Ai(open)) => ask(Ok(path), open, cx),
+            (Ok(Some(Picked::Picture(_))), For::Text) => {}
+            (Err(err), For::Ai(open)) => ask(Err(err), open, cx),
+            (Err(err), For::Text) => finish(Err(err), cx),
         });
     })
     .detach();
@@ -142,10 +158,11 @@ fn done(picked: gpui::Task<anyhow::Result<Option<Picked>>>, purpose: For, cx: &m
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn run(purpose: For, cx: &mut App) {
     use gpui::AppContext as _;
+    let to_read = matches!(purpose, For::Text);
     let read = cx.background_spawn(async move {
-        Ok(match purpose {
-            For::Text => crate::linux_screen::read()?.map(Picked::Text),
-            For::Ai => match crate::linux_screen::pick()? {
+        Ok(match to_read {
+            true => crate::linux_screen::read()?.map(Picked::Text),
+            false => match crate::linux_screen::pick()? {
                 Some(picture) => Some(Picked::Picture(keep(picture)?)),
                 None => None,
             },
@@ -175,14 +192,20 @@ mod overlay {
 
     /// The covers now on the displays.
     #[derive(Default)]
-    struct Covers(Vec<AnyWindowHandle>);
+    struct Covers {
+        windows: Vec<AnyWindowHandle>,
+        /// What a part is picked for, until one is.
+        purpose: Option<For>,
+    }
     impl Global for Covers {}
 
     pub fn run(purpose: For, cx: &mut App) {
-        if !cx.default_global::<Covers>().0.is_empty() {
+        if !cx.default_global::<Covers>().windows.is_empty() {
             close(cx);
             return;
         }
+        let to_read = matches!(purpose, For::Text);
+        cx.default_global::<Covers>().purpose = Some(purpose);
         let under_pointer = native::display_under_pointer();
         for display in cx.displays() {
             let id = display.id();
@@ -207,10 +230,12 @@ mod overlay {
             };
             let main = under_pointer == Some(id);
             let opening = cx.open_window(options, move |window, cx| {
-                cx.new(|cx| Cover::new(picture, purpose, main, window, cx))
+                cx.new(|cx| Cover::new(picture, to_read, main, window, cx))
             });
             cx.spawn(async move |cx| match opening.await {
-                Ok(handle) => cx.update(|cx| cx.default_global::<Covers>().0.push(handle.into())),
+                Ok(handle) => {
+                    cx.update(|cx| cx.default_global::<Covers>().windows.push(handle.into()))
+                }
                 Err(err) => log::error!("could not cover a display: {err:#}"),
             })
             .detach();
@@ -218,7 +243,7 @@ mod overlay {
     }
 
     fn close(cx: &mut App) {
-        for cover in std::mem::take(&mut cx.default_global::<Covers>().0) {
+        for cover in std::mem::take(&mut cx.default_global::<Covers>().windows) {
             cover.update(cx, |_, window, _| window.remove_window()).ok();
         }
         // A picture of each display and the recognition itself take tens of megabytes.
@@ -233,10 +258,19 @@ mod overlay {
         .detach();
     }
 
+    /// Esc or a right-click: nothing is picked.
+    fn cancel(cx: &mut App) {
+        close(cx);
+        if let Some(purpose) = cx.default_global::<Covers>().purpose.take() {
+            super::changed_mind(purpose, cx);
+        }
+    }
+
     /// A display's picture, darker except for the part being picked.
     struct Cover {
         picture: native::Picture,
-        purpose: For,
+        /// For the text in the part, not to ask about it.
+        to_read: bool,
         shown: Arc<RenderImage>,
         /// Where the drag started and is now.
         drag: Option<(Point<Pixels>, Point<Pixels>)>,
@@ -249,7 +283,7 @@ mod overlay {
     impl Cover {
         fn new(
             picture: native::Picture,
-            purpose: For,
+            to_read: bool,
             main: bool,
             window: &mut Window,
             cx: &mut Context<Self>,
@@ -273,7 +307,7 @@ mod overlay {
                         .await;
                     cx.update(|cx| {
                         let active = cx.active_window();
-                        let covers = &cx.default_global::<Covers>().0;
+                        let covers = &cx.default_global::<Covers>().windows;
                         if !covers.iter().any(|cover| Some(*cover) == active) {
                             close(cx);
                         }
@@ -284,7 +318,7 @@ mod overlay {
             Self {
                 shown: Arc::new(RenderImage::from_frames(frame.ok())),
                 picture,
-                purpose,
+                to_read,
                 drag: None,
                 main,
                 focus,
@@ -315,12 +349,17 @@ mod overlay {
                 at(picked.size.width),
                 at(picked.size.height),
             );
-            if self.purpose == For::Ai {
+            if !self.to_read {
+                let purpose = cx.default_global::<Covers>().purpose.take();
+                let open = match purpose {
+                    Some(For::Ai(open)) => open,
+                    _ => None,
+                };
                 let kept = cx.background_spawn(async move { super::keep(part.into_image()?) });
                 cx.spawn(async move |_, cx| {
                     cx.update(close);
                     let kept = kept.await;
-                    cx.update(|cx| super::ask(kept, cx));
+                    cx.update(|cx| super::ask(kept, open, cx));
                 })
                 .detach();
                 return;
@@ -374,7 +413,7 @@ mod overlay {
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
                     if event.keystroke.key == "escape" {
-                        cx.defer(close);
+                        cx.defer(cancel);
                     }
                 }))
                 .on_mouse_down(
@@ -384,7 +423,7 @@ mod overlay {
                         cx.notify();
                     }),
                 )
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.defer(close))
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.defer(cancel))
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                     if let Some((_, to)) = &mut this.drag {
                         *to = event.position;
@@ -419,9 +458,9 @@ mod overlay {
                                     .bg(rgb(t.panel_solid))
                                     .text_color(rgb(t.text))
                                     .text_sm()
-                                    .child(match self.purpose {
-                                        For::Text => "Drag over the text to copy it. Esc cancels.",
-                                        For::Ai => {
+                                    .child(match self.to_read {
+                                        true => "Drag over the text to copy it. Esc cancels.",
+                                        false => {
                                             "Drag over what you want to ask about. Esc cancels."
                                         }
                                     }),

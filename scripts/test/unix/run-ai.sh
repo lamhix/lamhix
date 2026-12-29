@@ -180,6 +180,12 @@ if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     capture "$out/ai-screen.png" "$log"; type_text "what is this"; press Return; wait_for_answer $((before + 1)); sleep 0.5
     grep -q "a part of the screen to ask about" "$log" && last_asked | grep -q '"what is this", "files": 1' && result OK "the screen" "the part goes with the question" \
         || result FAIL "the screen" "$(grep "screen" "$log" | tail -1) $(last_asked)"
+    # From the chat: what is typed stays, and so does the chat, also when nothing is picked.
+    type_text "and this"; capture "$out/ai-screen-button.png" "$log"; press ctrl+s; sleep 1.5; press Escape; sleep 1.5; press ctrl+s; sleep 1.5
+    xdotool mousemove 200 200 mousedown 1; sleep 0.2; xdotool mousemove 350 300; sleep 0.2; xdotool mousemove 500 400 mouseup 1; sleep 2
+    capture "$out/ai-screen-more.png" "$log"; press Return; wait_for_answer $((before + 2)); sleep 0.5
+    last_asked | grep -q '"what is this", "files": 1.*"and this", "files": 1' && result OK "the screen, in a chat" "it goes into the chat that is open" \
+        || result FAIL "the screen, in a chat" "$(grep "screen\|answered" "$log" | tail -2) $(last_asked)"
     "$exe" hide
 else
     result SKIP "the screen" "a part of it is picked by hand here"

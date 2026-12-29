@@ -58,6 +58,7 @@ actions!(
         ToggleActions,
         NewChat,
         FindChat,
+        ChatScreen,
         OpenSettings,
         Quick1,
         Quick2,
@@ -91,8 +92,12 @@ const QUICK_PREFIX: &str = "⌥";
 const QUICK_PREFIX: &str = "Alt ";
 #[cfg(target_os = "macos")]
 const ACTIONS_KEY: &str = "⌘K";
+#[cfg(target_os = "macos")]
+const SCREEN_KEY: &str = "⌘S";
 #[cfg(not(target_os = "macos"))]
 const ACTIONS_KEY: &str = "Ctrl K";
+#[cfg(not(target_os = "macos"))]
+const SCREEN_KEY: &str = "Ctrl S";
 
 const PLACEHOLDER: &str = "Search apps, files, commands…";
 
@@ -123,6 +128,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
         KeyBinding::new(primary!("c"), crate::text_input::Copy, Some(CHAT_CONTEXT)),
         KeyBinding::new(primary!("f"), FindChat, Some(CHAT_CONTEXT)),
+        KeyBinding::new(primary!("s"), ChatScreen, Some(CHAT_CONTEXT)),
     ]);
     cx.bind_keys(quick_bindings!(
         Quick1 => "1", Quick2 => "2", Quick3 => "3", Quick4 => "4", Quick5 => "5",
@@ -228,6 +234,27 @@ pub fn show_chat(chat: Entity<Chat>, cx: &mut App) {
     }
 }
 
+/// A conversation left for a moment, to pick something for it elsewhere.
+pub struct LeftChat {
+    chat: Entity<Chat>,
+    /// What was typed, and is not asked yet.
+    typed: String,
+}
+
+impl LeftChat {
+    /// Show it again as it was, with these files beside what is asked next.
+    pub fn back(self, files: Vec<std::path::PathBuf>, cx: &mut App) {
+        show_chat(self.chat, cx);
+        with_launcher(cx, move |launcher, _, cx| {
+            let input = &launcher.input;
+            input.update(cx, |input, cx| input.set_text(&self.typed, cx));
+            if !files.is_empty() {
+                launcher.attach(files, cx);
+            }
+        });
+    }
+}
+
 /// Show the launcher with the AI commands for `text`, which is selected in the app in front.
 pub fn show_for_text(text: String, cx: &mut App) {
     show(Instant::now(), cx);
@@ -292,6 +319,12 @@ fn typed(cx: &mut App) -> Option<String> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
     let launcher = handle.read(cx).ok()?;
     Some(launcher.input.read(cx).text().to_owned())
+}
+
+/// The conversation that is open in the launcher.
+fn left_chat(cx: &mut App) -> Option<LeftChat> {
+    let handle = cx.default_global::<LauncherWindow>().handle?;
+    handle.read(cx).ok()?.left_chat(cx)
 }
 
 /// Do something in the launcher once what is under way (its search changing) is done.
