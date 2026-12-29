@@ -133,6 +133,12 @@ sleep 0.7; capture "$out/convert-done.png" "$log"
 type_text "webp under 90 kb"; capture "$out/convert-choose.png" "$log"; press Return
 wait_file "$files/photo.webp" && [ "$(bytes "$files/photo.webp")" -le 90000 ] \
     && result OK "typed in the window" "webp under 90 kb" || result FAIL "typed in the window" "$(tail -1 "$log")"
+# The arrow at the top goes back to the search, which stays open.
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    mouse_in_lamhix "$log" 26 31 1; type_text "6*7"; sleep 0.4; capture "$out/convert-arrow.png" "$log"
+    grep -A9 "back with the arrow" "$log" | grep -q 'results for "6\*7": 42' && result OK "the arrow back" "to the search" \
+        || result FAIL "the arrow back" "see convert-arrow.png"
+fi
 press Escape Escape
 
 # Selected in the file manager, with the clipboard as it was.

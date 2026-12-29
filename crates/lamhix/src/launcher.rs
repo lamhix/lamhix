@@ -1344,6 +1344,7 @@ impl Launcher {
     /// clipboard history.
     fn is_on_a_page(&self, cx: &App) -> bool {
         self.chat.is_some()
+            || self.conversion.is_some()
             || self.on_text.is_some()
             || self.output.is_some()
             || self.import.is_some()
@@ -1366,6 +1367,9 @@ impl Launcher {
         });
         // The test scripts read this line.
         log::info!("back with the arrow");
+        if self.close_conversion(window, cx) {
+            return;
+        }
         self.close_chat(cx);
         if let Some(text) = text {
             return self.open_text(text, cx);

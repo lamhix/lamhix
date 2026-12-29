@@ -136,6 +136,9 @@ Send-LamhixKeys "webp under 200 kb"
 Save-LamhixWindow "$Out\convert-choose.png"
 Send-LamhixKeys "{ENTER}"
 Result "typed in the window" ((Wait-File "$files\photo.webp") -and (Get-Item "$files\photo.webp").Length -le 200000) "webp under 200 kb"
+# The arrow at the top goes back to the search, which stays open.
+Use-LamhixMouse 26 31; Send-LamhixKeys "6*7"; Save-LamhixWindow "$Out\convert-arrow.png"
+Result "the arrow back" (((Get-Content $log -Encoding UTF8) -join "`n") -match '(?s)back with the arrow.*results for "6\*7": 42') "to the search"
 Send-LamhixKeys "{ESC}{ESC}"
 
 # Those selected in Explorer, and the clipboard as it was.
