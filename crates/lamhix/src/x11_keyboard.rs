@@ -16,8 +16,10 @@ use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xinput::{self, ConnectionExt as _, XIEventMask};
 use x11rb::protocol::xproto::{
-    ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, InputFocus, MapState,
+    AtomEnum, ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, InputFocus, MapState,
+    PropMode,
 };
+use x11rb::wrapper::ConnectionExt as _;
 
 /// The window that had the keyboard before.
 static BEFORE: Mutex<Option<u32>> = Mutex::new(None);
@@ -63,6 +65,21 @@ pub fn give_back(window: &Window) {
         // The app may have closed meanwhile.
         log::info!("could not give the keyboard back: {err:#}");
     }
+    if let Err(err) = tell_the_time() {
+        log::info!("could not tell the window manager the time: {err:#}");
+    }
+}
+
+/// Change something on the root window, for i3 to see. It gives the keyboard to an app that
+/// opens next with the time of the last event it saw, and X takes nothing older than when
+/// Lamhix took the keyboard or gave it back: the app would open without it.
+fn tell_the_time() -> anyhow::Result<()> {
+    let (x, screen) = x11rb::connect(None)?;
+    let root = x.setup().roots[screen].root;
+    let closed = x.intern_atom(false, b"_LAMHIX_CLOSED")?.reply()?.atom;
+    x.change_property32(PropMode::REPLACE, root, closed, AtomEnum::CARDINAL, &[1])?
+        .check()?;
+    Ok(())
 }
 
 /// Whether `window` still has the keyboard. It is told that it lost it when a hotkey is

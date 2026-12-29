@@ -52,6 +52,17 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     done
     [ -z "$stays" ] && result OK "a click beside it" "hides it, three times" || result FAIL "a click beside it" "after it:$stays"
     "$exe" hide; [ -z "$other" ] || kill "$other" 2>/dev/null
+    # An app that opens right after it has the keyboard, also where nothing else was open.
+    if [ -n "$other" ]; then
+        without=0; sleep 0.5
+        for _ in 1 2 3 4 5; do
+            "$exe" show; sleep 0.8; "$exe" hide; sleep 0.3
+            mousepad --disable-server >/dev/null 2>&1 & other=$!; sleep 2
+            xdotool getwindowfocus getwindowname 2>/dev/null | grep -qi mousepad || without=$((without + 1))
+            kill "$other"; wait "$other" 2>/dev/null; sleep 0.3
+        done
+        [ $without = 0 ] && result OK "an app after it" "has the keyboard, five times" || result FAIL "an app after it" "$without of 5 times without the keyboard"
+    fi
 fi
 
 # On macOS as an app too, opened once more while it runs: that is how Finder and the Dock

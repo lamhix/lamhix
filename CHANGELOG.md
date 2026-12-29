@@ -14,6 +14,7 @@ release takes them as its notes.
 - **Write from nothing.** With no text selected, say what you need and it goes where your cursor is.
 - **Double-click what you typed.** Two clicks select a word in the search field, three select all of it.
 - **An arrow back.** At the top left of every page, such as a chat, the clipboard history or what a script printed: one click and you are at the search again.
+- **An app that opens after Lamhix has the keyboard, on i3 too.** Also when no other window was open.
 
 ## 0.2.1
 
