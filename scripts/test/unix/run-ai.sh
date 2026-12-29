@@ -62,7 +62,7 @@ grep -q "the AI answered: That was question 2" "$log" && result OK "one more" "w
 press Return; sleep 0.8
 [ "$(clipboard)" = "That was question 2." ] && result OK "copy the answer" "with Enter" || result FAIL "copy the answer" "the clipboard has: $(clipboard)"
 "$exe" search "ai "; sleep 1; capture "$out/ai-again.png" "$log"
-press Down Return; sleep 0.8
+press Return; sleep 0.8
 [ "$(grep -c "conversation opened" "$log")" = 2 ] && result OK "go on with it" "the last conversation comes back" \
     || result FAIL "go on with it" "see ai-again.png"
 # The arrow at the top goes back to the search, which stays open.
@@ -70,7 +70,7 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     mouse_in_lamhix "$log" 26 31 1; type_text "6*7"; sleep 0.4; capture "$out/ai-back.png" "$log"
     grep -A9 "back with the arrow" "$log" | grep -q 'results for "6\*7": 42'  && result OK "the arrow back" "from a chat to the search" \
         || result FAIL "the arrow back" "see ai-back.png"
-    "$exe" search "ai "; sleep 1; press Down Return; sleep 0.8
+    "$exe" search "ai"; sleep 1; press Return; sleep 0.8
 fi
 
 # Another conversation, and between the two in the list on the left.
@@ -88,7 +88,7 @@ type_text "and in winter"; press Return; wait_for_answer 4; sleep 0.5
 # They are there after a restart, and gone once deleted.
 start_lamhix "$log"
 printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"; answers_with ollama
-"$exe" search "ai chats"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
+"$exe" search "ai"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
 grep -q "conversation opened" "$log" && grep -q "and in winter" "$kept" && grep -q "name three planets" "$kept" && result OK "kept" "both are there after a restart" \
     || result FAIL "kept" "$(head -c 200 "$kept" 2>&1)"
 press ctrl+k Up Return; sleep 0.4; capture "$out/ai-delete.png" "$log"; press Return; sleep 0.8
@@ -149,7 +149,7 @@ else result FAIL "write" "the file says: $(head -c 80 "$text"); $(last_asked)"; 
 # A picture goes with a question, and another model can answer it.
 copied_picture="$root/assets/lamhix-256.png"
 copy_picture "$copied_picture"; before=$(answered)
-"$exe" search "ai chats"; sleep 1; press Return; sleep 0.6; press ctrl+n; sleep 0.4; press ctrl+v; sleep 1.5
+"$exe" search "ai"; sleep 1; press Return; sleep 0.6; press ctrl+n; sleep 0.4; press ctrl+v; sleep 1.5
 capture "$out/ai-picture.png" "$log"; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-picture-answer.png" "$log"
 grep -q "files attached: 1" "$log" && last_asked | grep -q '"files": 1' && result OK "a picture" "pasted, and sent with the question" \
     || result FAIL "a picture" "$(grep "attached\|paste" "$log" | tail -1) $(last_asked)"
@@ -175,7 +175,7 @@ grep -q "conversations found" "$log" && [ "$(grep "conversations found" "$log" |
 # A part of the screen with a question. Elsewhere it is picked in the desktop's own dialog.
 if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     before=$(answered)
-    "$exe" search "ask ai about the screen"; sleep 1; press Return; sleep 1
+    "$exe" search "ai screen"; sleep 1; press Return; sleep 1
     xdotool mousemove 200 200 mousedown 1; sleep 0.2; xdotool mousemove 350 300; sleep 0.2; xdotool mousemove 500 400 mouseup 1; sleep 2
     capture "$out/ai-screen.png" "$log"; type_text "what is this"; press Return; wait_for_answer $((before + 1)); sleep 0.5
     grep -q "a part of the screen to ask about" "$log" && last_asked | grep -q '"what is this", "files": 1' && result OK "the screen" "the part goes with the question" \
@@ -230,7 +230,7 @@ last_asked | grep -q "WebSearch" && grep -q "sources: 2" "$log" && result OK "th
 
 # Both again in the dark, to look at.
 "$exe" hide; { echo 'theme = "dark"'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
-"$exe" search "ai chats"; sleep 1; press Return; sleep 0.8; capture "$out/ai-dark-chats.png" "$log"; "$exe" hide; sleep 0.5
+"$exe" search "ai"; sleep 1; press Return; sleep 0.8; capture "$out/ai-dark-chats.png" "$log"; "$exe" hide; sleep 0.5
 commands_for_text; capture "$out/ai-dark-text.png" "$log"; "$exe" hide
 result LOOK "in the dark" "ai-dark-chats.png and ai-dark-text.png"
 

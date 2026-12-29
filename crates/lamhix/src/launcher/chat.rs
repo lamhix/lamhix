@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, App, AppContext as _, ClipboardEntry, Context, Entity, Focusable as _,
     PathPromptOptions, Pixels, Point, SharedString, Window, div, point, prelude::*, px, rgb, rgba,
 };
-use lamhix_core::ai::{Provider, commands, files, markdown};
+use lamhix_core::ai::{Provider, files, markdown};
 use lamhix_core::commands::Command;
 use lamhix_core::items::ChatDo;
 use lamhix_core::{Action, Item};
@@ -172,22 +172,6 @@ impl Launcher {
         self.input.update(cx, |input, cx| input.clear(cx));
         self.refresh(cx);
         true
-    }
-
-    /// A row that goes on with the last conversation, where a new one is typed.
-    pub(super) fn offer_last_chat(&mut self, query: &str, cx: &Context<Self>) {
-        if query.trim() != lamhix_core::ai::PREFIX.trim() || !query.ends_with(' ') {
-            return;
-        }
-        let Some(chat) = crate::chat::all(cx).first() else {
-            return;
-        };
-        if crate::config::get(cx).ai_provider().is_some() {
-            let title = format!("Go on: {}", chat.read(cx).title());
-            let item = Item::new("ai-last", title, Action::Ask(String::new()));
-            self.items
-                .push(item.kind("AI").glyph(commands::icon("chats")));
-        }
     }
 
     pub(super) fn scroll_chat(&mut self, by: f32, cx: &mut Context<Self>) {

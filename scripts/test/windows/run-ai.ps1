@@ -70,12 +70,12 @@ $got = [System.Windows.Forms.Clipboard]::GetText()
 Result "copy the answer" ($got -eq "That was question 2.") "the clipboard has: $got"
 
 # The arrow at the top goes back to the search, which stays open.
-Send-Lamhix $Exe "ai " "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 600
+Send-Lamhix $Exe "ai" "{ENTER}"; Start-Sleep -Milliseconds 600
 Use-LamhixMouse 26 31; Send-LamhixKeys "6*7"; Save-LamhixWindow "$Out\ai-back.png"
 Result "the arrow back" ((Read-Log) -match '(?s)back with the arrow.*results for "6\*7": 42') "from a chat to the search"
 
 # Another conversation, and between the two in the list on the left.
-Send-Lamhix $Exe "ai " "{DOWN}{ENTER}"; Start-Sleep -Milliseconds 600
+Send-Lamhix $Exe "ai" "{ENTER}"; Start-Sleep -Milliseconds 600
 Send-LamhixKeys "^n"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-new.png"
 Send-LamhixKeys "name three planets"; Send-LamhixKeys "{ENTER}"
 Wait-Answer 3; Save-LamhixWindow "$Out\ai-chats.png"
@@ -130,7 +130,7 @@ Stop-Process -Id $form.Id -ErrorAction SilentlyContinue
 function Last-Asked { Get-Content $asked -Tail 1 }
 $before = Count-Answers
 [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile("$Root\assets\lamhix-256.png"))
-Send-Lamhix $Exe "ai chats" "{ENTER}"; Start-Sleep -Milliseconds 500
+Send-Lamhix $Exe "ai" "{ENTER}"; Start-Sleep -Milliseconds 500
 Send-LamhixKeys "^n"; Send-LamhixKeys "^v"; Start-Sleep 1; Save-LamhixWindow "$Out\ai-picture.png"
 Send-LamhixKeys "{ENTER}"; Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-picture-answer.png"
 Result "a picture" ((Read-Log).Contains("files attached: 1") -and (Last-Asked).Contains('"files": 1')) "pasted, and sent with the question"
@@ -156,7 +156,7 @@ $before = Count-Answers
 $pointer = [System.Windows.Forms.Cursor]::Position
 function Pointer([int]$X, [int]$Y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point $X, $Y; Start-Sleep -Milliseconds 80 }
 Pointer 200 200
-Send-Lamhix $Exe "ask ai about the screen" "{ENTER}"; Start-Sleep 1
+Send-Lamhix $Exe "ai screen" "{ENTER}"; Start-Sleep 1
 if (Test-LamhixInFront) {
     [LamhixTestWin]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Pointer 350 300; Pointer 500 400
     [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1.5

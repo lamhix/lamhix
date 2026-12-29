@@ -275,10 +275,7 @@ impl Launcher {
             }
             Action::Ask(question) => {
                 let chat = match question.as_str() {
-                    "" => match crate::chat::all(cx).first() {
-                        Some(chat) => chat.clone(),
-                        None => crate::chat::new(cx),
-                    },
+                    "" => crate::chat::latest(cx),
                     _ => crate::chat::ask(question.clone(), cx),
                 };
                 self.open_chat(chat, cx);
@@ -649,10 +646,7 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             Ok(())
         }
         Action::Ask(_) => {
-            let chat = match crate::chat::all(cx).first() {
-                Some(chat) => chat.clone(),
-                None => crate::chat::new(cx),
-            };
+            let chat = crate::chat::latest(cx);
             super::show_chat(chat, cx);
             Ok(())
         }

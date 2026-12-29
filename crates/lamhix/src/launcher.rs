@@ -999,7 +999,6 @@ impl Launcher {
             ),
             None => results::build(&mut self.searcher, &query, &sources),
         };
-        self.offer_last_chat(&query, cx);
         if self.device.is_some() {
             for item in &mut self.items {
                 if let Some(progress) = crate::devices::progress(&item.id, cx) {

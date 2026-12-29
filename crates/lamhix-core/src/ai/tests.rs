@@ -479,7 +479,12 @@ fn a_question_comes_first_and_the_rest_last() {
     );
     assert_eq!(ids("fix spelling", &sources)[0], "ai:fix");
     assert_eq!(ids("ai files", &sources), ["ai-ask"]);
-    assert_eq!(ids("ai ", &sources), ["ai-hint"]);
+    assert_eq!(ids("AI files", &sources), ["ai-ask"]);
+    assert_eq!(after_prefix("Ai  قهوة"), Some("قهوة"));
+    assert_eq!(after_prefix("قهوة"), None);
+    assert_eq!(ids("ai ", &sources), [commands::CHATS]);
+    assert_eq!(ids("AI", &sources)[0], commands::CHATS);
+    assert_eq!(ids("ai screen", &sources)[0], crate::commands::ASK_SCREEN);
     assert!(!ids("f", &sources).contains(&"ai-ask".into()));
     let fix = crate::shortcuts::find("ai:fix", &sources).unwrap();
     assert!(crate::shortcuts::allowed(&fix));

@@ -70,6 +70,12 @@ pub fn all(cx: &App) -> &[Entity<Chat>] {
     cx.try_global::<Chats>().map_or(&[], |chats| &chats.all)
 }
 
+/// The one something was said in last, or a new one.
+pub fn latest(cx: &mut App) -> Entity<Chat> {
+    let latest = all(cx).first().cloned();
+    latest.unwrap_or_else(|| new(cx))
+}
+
 fn path() -> Option<std::path::PathBuf> {
     lamhix_core::data_dir().map(|dir| dir.join("chats.json"))
 }

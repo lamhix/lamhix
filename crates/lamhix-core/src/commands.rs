@@ -365,9 +365,16 @@ pub const COMMANDS: &[Spec] = &[
     },
     Spec {
         id: ASK_SCREEN,
-        title: "Ask AI About the Screen",
+        title: "AI Screen",
         subtitle: "Drag over an error, a chart or a picture, and ask",
-        keywords: &["screenshot", "explain screen", "picture", "شاشه", "ذكاء"],
+        keywords: &[
+            "ask ai about the screen",
+            "screenshot",
+            "explain screen",
+            "picture",
+            "شاشه",
+            "ذكاء",
+        ],
         glyph: "✦",
         target: Target::Run(Command::AskScreen),
         confirm: false,

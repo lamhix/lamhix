@@ -226,16 +226,25 @@ pub fn item(command: &AiCommand) -> Item {
 /// Id of the row that opens the conversations.
 pub const CHATS: &str = "ai:chats";
 
+fn of_ours(id: &str) -> Item {
+    let mut specs = crate::commands::COMMANDS.iter();
+    let spec = specs.find(|spec| spec.id == id);
+    crate::commands::item(spec.expect("a command of ours"))
+}
+
 /// Shows the commands for the text that is selected.
 pub fn on_selected() -> Item {
-    let mut specs = crate::commands::COMMANDS.iter();
-    let spec = specs.find(|spec| spec.id == crate::commands::SELECTED_TEXT);
-    crate::commands::item(spec.expect("a command of ours"))
+    of_ours(crate::commands::SELECTED_TEXT)
+}
+
+/// Asks about a part of the screen.
+pub fn on_screen() -> Item {
+    of_ours(crate::commands::ASK_SCREEN)
 }
 
 /// Opens the conversations at the latest one.
 pub fn chats() -> Item {
-    Item::new(CHATS, "AI Chats", Action::Ask(String::new()))
+    Item::new(CHATS, "AI", Action::Ask(String::new()))
         .subtitle("Your conversations, and a new one")
         .kind("AI")
         .glyph(icon("chats"))
@@ -251,7 +260,13 @@ pub fn matching(
     now: u64,
 ) -> Vec<(Item, f32)> {
     let chats = chats();
-    let texts = [chats.title.as_str(), "conversations", "محادثات"];
+    let texts = [
+        chats.title.as_str(),
+        "ai chats",
+        "conversations",
+        "محادثات",
+        "ذكاء",
+    ];
     let score = searcher.score(query, texts, CHATS, frecency, now);
     let chats = score.map(|score| (chats, score));
     let commands = all(theirs);
@@ -373,12 +388,10 @@ mod tests {
             let rows = crate::ai::asked(typed, Some(crate::ai::Provider::Ollama)).unwrap();
             rows[0].action.clone()
         };
-        assert_eq!(first("ai chats"), Action::Ask(String::new()));
+        assert_eq!(first("ai "), Action::Ask(String::new()));
         assert_eq!(first("ai on"), on_selected().action);
-        assert_eq!(
-            first("ai chats of cats"),
-            Action::Ask("chats of cats".into())
-        );
+        assert_eq!(first("ai scr"), on_screen().action);
+        assert_eq!(first("ai cats"), Action::Ask("cats".into()));
         let mut searcher = Searcher::default();
         let found = matching(
             &mut searcher,

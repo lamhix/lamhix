@@ -104,7 +104,7 @@ impl Provider {
     }
 }
 
-/// Starts a question: "ai why is the sky blue".
+/// Starts a question, "ai why is the sky blue".
 pub const PREFIX: &str = "ai ";
 
 fn ask_item(provider: Provider, question: &str) -> Item {
@@ -119,26 +119,19 @@ fn ask_item(provider: Provider, question: &str) -> Item {
 
 /// The only row for a question that starts with [`PREFIX`].
 pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
-    let question = typed.trim_start().strip_prefix(PREFIX)?.trim();
+    let question = after_prefix(typed)?;
     let provider = provider?;
-    let item = if question.is_empty() {
-        Item::new(
-            "ai-hint",
-            format!("Type a question for {}", provider.title()),
-            Action::SetQuery(PREFIX.into()),
-        )
-        .kind("AI")
-        .glyph(commands::icon(""))
-    } else {
-        ask_item(provider, question)
-    };
+    if question.is_empty() {
+        let hint = format!("Your chats. Or type a question for {}", provider.title());
+        return Some(vec![commands::chats().subtitle(hint)]);
+    }
     // Rows whose own names begin with "ai ", once enough of one is typed.
     let typed = typed.trim().to_lowercase();
-    let named = [commands::chats(), commands::on_selected()];
+    let named = [commands::on_screen(), commands::on_selected()];
     let named = named.into_iter().filter(|row| {
         question.chars().nth(1).is_some() && row.title.to_lowercase().starts_with(&typed)
     });
-    Some(named.chain([item]).collect())
+    Some(named.chain([ask_item(provider, question)]).collect())
 }
 
 /// The row that asks what is typed, among the results.
@@ -147,6 +140,15 @@ pub fn offer(typed: &str, provider: Option<Provider>) -> Option<Item> {
     // One letter is the start of something else.
     question.chars().nth(1)?;
     Some(ask_item(provider?, question))
+}
+
+/// What follows [`PREFIX`], however that is written: "AI " too.
+fn after_prefix(typed: &str) -> Option<&str> {
+    let typed = typed.trim_start();
+    let start = typed.get(..PREFIX.len())?;
+    start
+        .eq_ignore_ascii_case(PREFIX)
+        .then(|| typed[PREFIX.len()..].trim())
 }
 
 /// Whether it ends the way questions do.

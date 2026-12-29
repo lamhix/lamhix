@@ -44,7 +44,7 @@ yours.
 
 Your conversations are in a list on the left. Several can be answered at once: a dot marks
 the ones that are still being written, also while Lamhix is hidden. To come back to them,
-open **AI Chats**, or type `ai` and a space.
+type `ai` and press Enter.
 
 The last 50 are kept, pinned ones before others, on this computer, in `chats.json` beside the clipboard history, with the
 text you selected for a command. Turn off **Keep conversations** in Settings › AI to delete
@@ -56,8 +56,8 @@ A question can have pictures, PDFs and text files with it, up to 20 MB: press **
 the conversation, paste them, or choose **Ask AI about it** in the actions (Ctrl+K, Cmd+K) of a
 file or of a copied picture. Ollama needs a model that sees for pictures, and takes no PDFs.
 
-**Ask AI About the Screen** lets you drag over a part of the screen and ask about that: an
-error, a chart, a text in a language you don't read. Give it a hotkey in Settings › AI. On
+**AI Screen** lets you drag over a part of the screen and ask about that: an error, a chart, a
+text in a language you don't read. Type `ai screen`, or give it a hotkey for any app in Settings › AI. On
 sway and Hyprland it needs `slurp` and `grim`.
 
 ## The web

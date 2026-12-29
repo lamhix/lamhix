@@ -312,6 +312,11 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }
+    // Its whole name: it comes before what only begins with it.
+    if sources.ai.is_some() && query.trim().eq_ignore_ascii_case("ai") {
+        items.retain(|item| item.id != crate::ai::commands::CHATS);
+        items.insert(0, crate::ai::commands::chats());
+    }
     if let Some(ask) = crate::ai::offer(typed, sources.ai) {
         // A question is asked; anything else is more likely looked for.
         let at = if crate::ai::is_question(query) {

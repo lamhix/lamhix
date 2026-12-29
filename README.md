@@ -138,6 +138,8 @@ Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/
 
 | Type | Get |
 |---|---|
+| `ai` | Your chats with it |
+| `ai screen`, or its hotkey | Drag over any part of the screen, and ask about it |
 | `why is the sky blue?`, `ai three names for a cat` | The answer in the same box; type on to ask more, Enter copies it |
 | `fix spelling`, `make shorter`, `make friendlier`, `translate selected` | The text you selected in any app, rewritten; Enter puts it in the place of the old one |
 | `summarize`, `explain this` | What the selected text says, in short or in simple words |
