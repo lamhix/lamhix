@@ -43,6 +43,10 @@ pub enum Action {
     Undo(Option<u64>),
     /// Have the AI make a scheduled task of this (see `tasks`).
     Plan(String),
+    /// Have the AI work out which settings to change (see `adjust`).
+    Adjust(String),
+    /// Change these settings.
+    Change(Vec<crate::adjust::Change>),
     /// Do this at its time.
     Schedule(Box<crate::tasks::Task>),
     /// Something about the task with this id.
@@ -143,7 +147,8 @@ impl Action {
             Self::Forget(_) => "reset",
             Self::Undo(_) => "undo",
             Self::ForgetChanges => "clear",
-            Self::Plan(_) => "work it out",
+            Self::Plan(_) | Self::Adjust(_) => "work it out",
+            Self::Change(_) => "change it",
             Self::Schedule(_) => "schedule",
             Self::Task(..) => "do it now",
             Self::CloseWindow(_) => "close",

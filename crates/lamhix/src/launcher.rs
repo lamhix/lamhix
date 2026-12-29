@@ -327,6 +327,13 @@ pub fn find_item(id: &str, cx: &App) -> Option<Item> {
     shortcuts::find(id, &sources(catalog.read(cx), &[], None, cx))
 }
 
+/// The results for a name.
+pub fn find_items(name: &str, cx: &App) -> Vec<Item> {
+    let catalog = catalog::get(cx);
+    let sources = sources(catalog.read(cx), &[], None, cx);
+    results::build(&mut Searcher::default(), name, &sources)
+}
+
 /// What the result with this id is called, or the id once it is gone.
 pub fn item_title(id: &str, cx: &App) -> String {
     find_item(id, cx).map_or_else(|| id.to_string(), |item| item.title)
@@ -372,6 +379,15 @@ pub fn show_settings(cx: &mut App) {
             })
             .ok();
     }
+}
+
+/// Open a part of the settings in the launcher, if it is still on the screen.
+pub fn settings_at(part: &'static str, cx: &mut App) {
+    with_launcher(cx, move |launcher, window, cx| {
+        if launcher.visible {
+            launcher.open_settings(Some(part), window, cx);
+        }
+    });
 }
 
 /// Whether the launcher window is on screen.
@@ -704,6 +720,9 @@ pub struct Launcher {
     plan: Option<(String, lamhix_core::tasks::Plan)>,
     /// The AI at work on it; dropping it stops that.
     planning: Option<Task<()>>,
+    /// The same for settings to change.
+    adjusting: Option<(String, lamhix_core::adjust::Plan)>,
+    adjustment: Option<Task<()>>,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
     /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
@@ -860,6 +879,8 @@ impl Launcher {
             changing: None,
             plan: None,
             planning: None,
+            adjusting: None,
+            adjustment: None,
             last_open: None,
             measured: None,
             trim: None,
@@ -1117,6 +1138,9 @@ impl Launcher {
         if self.plan.as_ref().is_some_and(|(of, _)| *of != query) {
             (self.plan, self.planning) = (None, None);
         }
+        if self.adjusting.as_ref().is_some_and(|(of, _)| *of != query) {
+            (self.adjusting, self.adjustment) = (None, None);
+        }
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {
@@ -1146,6 +1170,7 @@ impl Launcher {
         let mut sources = results::Sources {
             arrangement: &self.arrangement,
             plan: self.plan.as_ref(),
+            adjusting: self.adjusting.as_ref(),
             ..sources(catalog, &self.windows, self.processes.as_ref(), cx)
         };
         if let Some(device) = &self.device

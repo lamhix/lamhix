@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Global, Task as Work};
 use jiff::tz::TimeZone;
-use lamhix_core::ai::{Choice, Event, Turn};
 use lamhix_core::commands::{self, Command};
 use lamhix_core::items::Action;
 use lamhix_core::now_secs;
@@ -105,24 +104,9 @@ fn changed(cx: &mut App) {
 pub fn work_out(typed: &str, cx: &App) -> Work<Result<Asked, String>> {
     let zone = TimeZone::system();
     let question = tasks::question(typed, now(), &zone);
-    // It is a small thing: no need to think as hard as about a question.
-    let choice = crate::ai::usual(cx).map(|usual| Choice {
-        effort: None,
-        ..usual
-    });
-    let turns = vec![Turn::mine(question)];
-    let answer = crate::ai::ask(tasks::instructions(), turns, choice, false, cx);
+    let answer = crate::ai::answer(tasks::instructions(), question, cx);
     cx.spawn(async move |_| {
-        let answer = answer.await?;
-        let mut text = String::new();
-        loop {
-            match answer.events.recv().await {
-                Ok(Event::Text(more)) => text.push_str(&more),
-                Ok(Event::Problem(problem)) => return Err(problem),
-                Ok(Event::Done | Event::Cut) | Err(_) => break,
-                Ok(_) => {}
-            }
-        }
+        let text = answer.await?;
         let asked = tasks::read(&text, now(), &zone);
         // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
         log::debug!("the AI made this of it: {asked:?}");

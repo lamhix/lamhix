@@ -2,6 +2,7 @@
 //! Kept free of GPUI so it builds and tests in seconds.
 
 pub mod actions;
+pub mod adjust;
 pub mod ai;
 pub mod apps;
 pub mod bookmarks;

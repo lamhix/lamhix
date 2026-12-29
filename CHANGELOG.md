@@ -27,6 +27,7 @@ release takes them as its notes.
 - **From your other computer to this clipboard.** What you pick from its list is now also what you copied last here: Ctrl+V pastes it again, and it is in this computer's list.
 - **A short name and a space.** Give the clipboard history, your windows or a quicklink a short name such as `h`, and `h invoice` goes straight there, as its own word does.
 - **Scheduled tasks.** With an AI chosen, type `schedule` and a space, then when and what in your own words: `open mail every weekday at 9`, `pay the rent on the first of the month`. It can be an app, a script, a command such as Lock Screen, a question for the AI or a reminder, and you see what was understood before you keep it. They are listed on the same page, to pause, change, delete or do one now. What was missed while the computer was off is done once it is on again, except for commands like shutting down.
+- **Change settings in your own words.** With an AI chosen, type `settings` and a space, then what you want: `dark theme and a blue accent`, `open the clipboard history with alt v`, `use ChatGPT`, in any language. You see every change before it is made, and Ctrl+Z (Cmd+Z on a Mac) takes it back.
 
 ## 0.2.1
 

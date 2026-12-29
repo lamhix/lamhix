@@ -105,7 +105,13 @@ pub const AI_WRITE: &str = "cmd:aiwrite";
 
 /// Whether it is only of use with an AI chosen.
 pub fn needs_ai(spec: &Spec) -> bool {
-    [ASK_SCREEN, AI_WRITE, crate::tasks::LIST].contains(&spec.id)
+    [
+        ASK_SCREEN,
+        AI_WRITE,
+        crate::tasks::LIST,
+        crate::adjust::COMMAND,
+    ]
+    .contains(&spec.id)
 }
 
 pub struct Spec {
@@ -549,6 +555,15 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "⚙",
         target: Target::Run(Command::OpenSettings(None)),
+        confirm: false,
+    },
+    Spec {
+        id: crate::adjust::COMMAND,
+        title: "Change a Setting",
+        subtitle: "Say what to change, in your own words, and see it before it is done",
+        keywords: &["settings", "set up", "configure", "turn on", "turn off"],
+        glyph: "⚙",
+        target: Target::Mode(crate::adjust::PREFIX),
         confirm: false,
     },
     // After Lamhix's own settings: that word alone finds these as well.

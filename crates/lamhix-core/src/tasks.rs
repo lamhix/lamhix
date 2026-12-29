@@ -525,7 +525,7 @@ pub fn planned(
 
 /// Whether every word that was typed begins one of the title, or the name of a command in
 /// another language: "call Sam" isn't Calculator.
-fn is_meant(item: &Item, what: &str) -> bool {
+pub(crate) fn is_meant(item: &Item, what: &str) -> bool {
     if matches!(item.action, Action::Run(_)) && !what.is_ascii() {
         return true;
     }

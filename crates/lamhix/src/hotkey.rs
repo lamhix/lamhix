@@ -524,6 +524,45 @@ fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
     }
 }
 
+/// Whether `spec` can be the hotkey of `id` (`None`: the launcher) in the settings `doc`:
+/// which other result has it there, or why it can't be used.
+pub fn check(
+    spec: &str,
+    id: Option<&str>,
+    doc: &prefs::Document,
+    cx: &App,
+) -> Result<Option<String>, String> {
+    let launcher = prefs::get_str(doc, "hotkey").unwrap_or_else(|| DEFAULT.into());
+    let hotkeys = prefs::entries(doc, "hotkeys").into_iter().collect();
+    match conflict(spec, id, &launcher, &hotkeys) {
+        Some(Conflict::Invalid) => Err(format!("{spec} can't be used as a hotkey.")),
+        Some(Conflict::Everyday) => Err(format!("{spec} is needed in every app.")),
+        Some(Conflict::Launcher) => Err(format!("{spec} already opens Lamhix.")),
+        Some(Conflict::Item(other)) => Ok(Some(other)),
+        None if is_ours(spec, cx) => Ok(None),
+        // Another app may hold it: the only way to know is to try.
+        None => {
+            let first = spec.split(THEN).next().unwrap_or(spec);
+            let free = cx.try_global::<Registration>().is_none_or(|registration| {
+                Keys::parse(spec).is_ok_and(|keys| registration.manager.free(keys.first))
+            });
+            match free {
+                true => Ok(None),
+                false => Err(format!("Another app already uses {first}.")),
+            }
+        }
+    }
+}
+
+/// Whether Lamhix holds these keys now, for something that lets go of them.
+fn is_ours(spec: &str, cx: &App) -> bool {
+    let settings = crate::config::get(cx);
+    let mut set = settings.hotkeys.values().chain([&settings.hotkey]);
+    Keys::parse(spec).is_ok_and(|keys| {
+        set.any(|theirs| Keys::parse(theirs).is_ok_and(|one| one.first.id() == keys.first.id()))
+    })
+}
+
 #[derive(Debug, PartialEq)]
 enum Conflict {
     Invalid,

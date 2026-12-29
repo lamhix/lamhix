@@ -6,7 +6,8 @@
 
 LOG gets a line of JSON for each question: who was asked, what was said, and how many
 files went with it. A text with "teh" in it comes back with "the", and a scheduled task as its
-JSON: it knows "every day at 9:00", "in 3s" and "remind me", also with "evry".
+JSON: it knows "every day at 9:00", "in 3s" and "remind me", also with "evry". Changes of the settings
+are what it finds of CHANGES in the text.
 """
 
 import http.server
@@ -43,10 +44,28 @@ def task(typed):
     return json.dumps({"do": does, "what": what, **when})
 
 
-def answer(turns, web=False):
+CHANGES = {
+    "dark theme": {"setting": "theme", "to": "dark"},
+    "light theme": {"setting": "theme", "to": "light"},
+    "no clipboard": {"setting": "clipboard_history", "to": False},
+    "blue": {"setting": "accent", "to": "blue"},
+    "pink": {"setting": "accent", "to": "pink"},
+    "clipboard with ctrl shift y": {"hotkey": "Clipboard History", "to": "Ctrl+Shift+Y"},
+    "lock with ctrl shift y": {"hotkey": "Lock Screen", "to": "ctrl + shift + y"},
+}
+
+
+def settings(typed):
+    """What changes in the settings, as Lamhix wants it."""
+    changes = [change for words, change in CHANGES.items() if words in typed]
+    return json.dumps({"changes": changes} if changes else {"unclear": "What should change?"})
+
+
+def answer(turns, web=False, instructions=""):
     last = turns[-1]["content"]
     if "They typed:\n" in last:
-        return task(last.split("They typed:\n")[1])
+        typed = last.split("They typed:\n")[1]
+        return settings(typed) if "changes of the settings" in instructions else task(typed)
     if web:
         pages = "[Weather](https://example.com/weather)\n- [News](https://news.example.org/today)"
         return f"It is sunny.\n\nSources:\n- {pages}"
@@ -106,7 +125,7 @@ class Ollama(http.server.BaseHTTPRequestHandler):
         note(self.log, turns, instructions, asked["model"])
         self.start()
         time.sleep(0.3)
-        for piece in pieces(answer(turns)):
+        for piece in pieces(answer(turns, False, instructions)):
             self.say({"message": {"role": "assistant", "content": piece}, "done": False})
             time.sleep(0.02)
         self.say({"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop"})
@@ -137,7 +156,7 @@ def claude(log):
         turns = [{"role": "user", "content": question}]
     model = told[told.index("--model") + 1] if "--model" in told else None
     note(log, turns, " ".join(told), model)
-    text = answer(turns, "WebSearch" in told)
+    text = answer(turns, "WebSearch" in told, " ".join(told))
 
     def say(line):
         print(json.dumps(line), flush=True)

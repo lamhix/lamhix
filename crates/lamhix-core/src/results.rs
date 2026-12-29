@@ -51,6 +51,8 @@ pub struct Sources<'a> {
     pub tasks: &'a [crate::tasks::Task],
     /// What was typed for the AI to make a task of, and how far it is.
     pub plan: Option<&'a (String, crate::tasks::Plan)>,
+    /// What was typed for the AI to change in the settings, and how far it is.
+    pub adjusting: Option<&'a (String, crate::adjust::Plan)>,
     /// What can be taken back, newest first.
     pub changes: &'a [crate::undo::Change],
     /// The file index, once built.
@@ -97,6 +99,7 @@ impl<'a> Sources<'a> {
             timers: &[],
             tasks: &[],
             plan: None,
+            adjusting: None,
             changes: &[],
             files: &[],
             bookmarks: &[],
@@ -133,6 +136,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::PORT_PREFIX,
         crate::undo::PREFIX,
         crate::tasks::PREFIX,
+        crate::adjust::PREFIX,
         crate::store::PREFIX,
         crate::ai::PREFIX,
     ]
@@ -225,6 +229,19 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     }
     let has_ai = sources.ai.is_some();
     if let Some(items) = crate::tasks::search(searcher, query, sources.tasks, has_ai, sources.now) {
+        return items;
+    }
+    if let Some((_, plan)) = sources.adjusting.filter(|(of, _)| of == typed) {
+        return crate::adjust::planned(plan, crate::adjust::asked(typed).unwrap_or(typed));
+    }
+    if let Some(mut items) = crate::adjust::page(query, has_ai) {
+        // "settings wifi" is a page of the system's settings, too.
+        if let Some(rest) = crate::adjust::asked(query).filter(|rest| !rest.is_empty()) {
+            let mut pages =
+                crate::system_settings::matching(searcher, rest, sources.frecency, sources.now);
+            pages.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+            items.extend(pages.into_iter().map(|(item, _)| item).take(4));
+        }
         return items;
     }
     if let Some(items) = crate::store::search(query, sources.plugins) {

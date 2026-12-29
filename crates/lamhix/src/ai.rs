@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, AsyncApp, Global, Task};
 use lamhix_core::ai::sign_in::Account;
-use lamhix_core::ai::{Access, Ask, Choice, Model, Provider, Turn, model_name};
+use lamhix_core::ai::{Access, Ask, Choice, Event, Model, Provider, Turn, model_name};
 
 use crate::secrets;
 
@@ -369,6 +369,28 @@ pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
         match &choice.effort {
             Some(effort) => prefs::set_entry(doc, "ai_efforts", None, id, effort),
             None => prefs::remove_entry(doc, "ai_efforts", id),
+        }
+    })
+}
+
+/// The whole answer to one small question of Lamhix itself.
+pub fn answer(instructions: String, question: String, cx: &App) -> Task<Result<String, String>> {
+    // No need to think as hard as about a question of the user's.
+    let choice = usual(cx).map(|usual| Choice {
+        effort: None,
+        ..usual
+    });
+    let answer = ask(instructions, vec![Turn::mine(question)], choice, false, cx);
+    cx.spawn(async move |_| {
+        let answer = answer.await?;
+        let mut text = String::new();
+        loop {
+            match answer.events.recv().await {
+                Ok(Event::Text(more)) => text.push_str(&more),
+                Ok(Event::Problem(problem)) => return Err(problem),
+                Ok(Event::Done | Event::Cut) | Err(_) => return Ok(text),
+                Ok(_) => {}
+            }
         }
     })
 }

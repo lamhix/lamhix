@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, ClipboardItem, Context, ScrollStrategy, SharedString, Window};
+use lamhix_core::adjust::Plan as Adjusting;
 use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
@@ -46,6 +47,27 @@ impl Launcher {
             };
             this.update(cx, |this, cx| {
                 if let Some((_, now)) = &mut this.plan {
+                    *now = plan;
+                    this.refresh(cx);
+                }
+            })
+            .ok();
+        }));
+        self.refresh(cx);
+    }
+
+    /// Have the AI work out which settings `text` changes, and show it in place of the results.
+    fn adjust(&mut self, text: String, cx: &mut Context<Self>) {
+        if matches!(self.adjusting, Some((_, Adjusting::Waiting))) {
+            return;
+        }
+        let typed = self.input.read(cx).text().to_owned();
+        self.adjusting = Some((typed, Adjusting::Waiting));
+        let asked = crate::adjust::work_out(&text, cx);
+        self.adjustment = Some(cx.spawn(async move |this, cx| {
+            let plan = asked.await;
+            this.update(cx, |this, cx| {
+                if let Some((_, now)) = &mut this.adjusting {
                     *now = plan;
                     this.refresh(cx);
                 }
@@ -123,6 +145,8 @@ impl Launcher {
         if crate::undo::run_here(self.shown_at, cx).is_none() {
             return;
         }
+        // What it says was changed isn't any more.
+        self.adjusting = None;
         let all = crate::chat::all(cx);
         match place
             .and_then(|place| all.get(place).or(all.last()))
@@ -416,6 +440,18 @@ impl Launcher {
             }
             Action::Plan(text) => {
                 self.plan(text.clone(), cx);
+                return;
+            }
+            Action::Adjust(text) => {
+                self.adjust(text.clone(), cx);
+                return;
+            }
+            Action::Change(changes) => {
+                let made = crate::adjust::make(changes.clone(), cx);
+                if let Some((_, plan)) = self.adjusting.as_mut().filter(|_| !made.is_empty()) {
+                    *plan = Adjusting::Done(made);
+                }
+                self.refresh(cx);
                 return;
             }
             Action::Schedule(task) => {

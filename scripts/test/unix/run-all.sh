@@ -63,7 +63,7 @@ if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
     exit 1
 fi
 # From an earlier run.
-rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log" "$out/step-undo.log" "$out/step-tasks.log" "$out/step-converting-files.log"
+rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log" "$out/step-undo.log" "$out/step-tasks.log" "$out/step-settings.log" "$out/step-converting-files.log"
 rm -rf "$out/store"
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
 step "version" test "$("$exe" --version)" = "lamhix $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
@@ -79,6 +79,7 @@ if $all || [[ " $* " == *" --interactive "* ]]; then
     step "placing windows" bash "$here/run-places.sh"
     step "undo" bash "$here/run-undo.sh"
     step "tasks" bash "$here/run-tasks.sh"
+    step "settings" bash "$here/run-settings.sh"
     step "converting files" bash "$here/run-convert.sh"
 fi
 
@@ -119,7 +120,7 @@ fi
             echo "| [$id](test-shots/$id.png) | $mark $status | $want | ${got//|//} |"
         done
     fi
-    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features" "ask-the-AI:Asking the AI" "placing-windows:Placing windows" "undo:Undo" "tasks:Scheduled tasks" "converting-files:Converting files"; do
+    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features" "ask-the-AI:Asking the AI" "placing-windows:Placing windows" "undo:Undo" "tasks:Scheduled tasks" "settings:Settings in your own words" "converting-files:Converting files"; do
         [ -f "$out/step-${part%%:*}.log" ] || continue
         echo; echo "## ${part#*:}"; echo; echo '```'
         grep -E "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-${part%%:*}.log"

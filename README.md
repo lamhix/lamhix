@@ -237,6 +237,23 @@ All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Supp
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
 comments.
 
+### In your own words
+
+With an AI chosen in **Settings › AI**, type `settings` and a space, then what to change, in any
+language. You see each change before it is made, Enter makes it, and Ctrl+Z (Cmd+Z) takes it back.
+
+| For example | It shows |
+|---|---|
+| `settings dark theme and a blue accent` | Theme: System → Dark, Accent colour: Olive → Blue |
+| `settings turn off the clipboard history` | Clipboard history: On → Off |
+| `settings open the clipboard history with alt v` | Its hotkey, and what had these keys until now |
+| `settings use ChatGPT` | Who answers from now on |
+
+It knows everything in the settings: hotkeys and short names, snippets, quicklinks, places for
+windows, the AI and its model, and the extensions of the store. The AI is told what the options
+are set to, not your snippets or what your hotkeys open. Keys for an AI and connecting another
+computer stay with you, in the settings.
+
 ## Hotkeys and short names
 
 To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):
