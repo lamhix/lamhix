@@ -26,7 +26,7 @@ release takes them as its notes.
 - **Hotkeys that are ready.** A new install has them for the clipboard history, text from the screen, asking the AI about the screen, the wrong keyboard and moving windows with the mouse. The welcome tour shows them, each with a button to change it; type `welcome tour` to get them too.
 - **From your other computer to this clipboard.** What you pick from its list is now also what you copied last here: Ctrl+V pastes it again, and it is in this computer's list.
 - **A short name and a space.** Give the clipboard history, your windows or a quicklink a short name such as `h`, and `h invoice` goes straight there, as its own word does.
-- **Scheduled tasks.** Type a time and what to do then: `every weekday at 9:00` or `every month on the 1st`, and an app, a script, a command such as Lock Screen, or a question for the AI, or `remind me tomorrow at 17:00 to call Sam`. `tasks` and a space lists them, to pause, change, delete or do one now. What was missed while the computer was off is done once it is on again, except for commands like shutting down.
+- **Scheduled tasks.** With an AI chosen, type `schedule` and a space, then when and what in your own words: `open mail every weekday at 9`, `pay the rent on the first of the month`. It can be an app, a script, a command such as Lock Screen, a question for the AI or a reminder, and you see what was understood before you keep it. They are listed on the same page, to pause, change, delete or do one now. What was missed while the computer was off is done once it is on again, except for commands like shutting down.
 
 ## 0.2.1
 

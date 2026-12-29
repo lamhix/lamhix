@@ -157,25 +157,6 @@ password = ["пароль"]
 
 # What each key of the Russian keyboard types, as the US QWERTY key in the same place,
 # so a search typed with the Russian layout still on finds what the keys spelled.
-every = ["каждый", "каждую", "каждое", "каждые"]
-daily = ["ежедневно"]
-at = ["в"]
-after = ["через"]
-today = ["сегодня"]
-tomorrow = ["завтра"]
-day = ["день"]
-weekday = ["будний день"]
-month = ["месяц"]
-monthly = ["ежемесячно"]
-and = ["и"]
-remind = ["напомни", "напомни мне"]
-monday = ["понедельник"]
-tuesday = ["вторник"]
-wednesday = ["среда", "среду"]
-thursday = ["четверг"]
-friday = ["пятница", "пятницу"]
-saturday = ["суббота", "субботу"]
-sunday = ["воскресенье"]
 
 [keyboard]
 "й" = "q"

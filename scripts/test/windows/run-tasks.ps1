@@ -1,7 +1,7 @@
 # Scheduled tasks: a reminder, a script and a question that come in a few seconds, pausing,
-# changing, deleting and undoing, and what was missed while Lamhix was closed. Who answers the
-# question is made up (scripts\test\ai.py), so it needs Python. Two or three notifications
-# show up. About two minutes.
+# changing, deleting and undoing, and what was missed while Lamhix was closed. The AI that works
+# them out and answers the question is made up (scripts\test\ai.py), so it needs Python. Two or
+# three notifications show up. About two minutes.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-tasks.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
@@ -32,29 +32,48 @@ function Result-Said([string]$Name, [string]$What, [int]$Seconds) {
     }
     Result $Name ([bool]$line) ("$line" -replace '^\[[^\]]*\] ', '')
 }
-function Start-Ours {
-    Start-Lamhix $Exe $log
+function Use-Ollama {
     $rest = Get-Content $script:TestSettings -Encoding UTF8
     [IO.File]::WriteAllLines($script:TestSettings, @('ai = "ollama"') + $rest)
+}
+# Type it, have the AI work it out, and take what it made of it.
+function Add-Task([string]$Query) {
+    Send-Lamhix $Exe $Query "{ENTER}"; Start-Sleep -Milliseconds 1500
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
 }
 $env:OLLAMA_HOST = "127.0.0.1:18767"
 $server = Start-Process python -ArgumentList "`"$Root\scripts\test\ai.py`" serve 18767 `"$Out\tasks-asked.jsonl`"" -WindowStyle Hidden -PassThru
 try {
-    Start-Ours
+    Start-Lamhix $Exe $log
     $started = Get-Date
-    Send-Lamhix $Exe "tasks " ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-none.png"
-    Result "examples" ((Get-Rows "tasks ").StartsWith("Every weekday at 9:00")) ""
+    $query = "schedule greet Sam"
+    Send-Lamhix $Exe $query ""; Start-Sleep -Milliseconds 400
+    Result "without an AI" (-not (Get-Rows $query).Contains("Schedule: ")) (Get-Rows $query)
+    & $Exe hide
+    Use-Ollama; Start-Sleep 1
+    Send-Lamhix $Exe "schedule " ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-none.png"
+    Result "examples" ((Get-Rows "schedule ").StartsWith("Every weekday at 9 open")) ""
+    & $Exe hide
+    Send-Lamhix $Exe $query ""; Start-Sleep -Milliseconds 400
+    Result "with an AI" ((Get-Rows $query).StartsWith("Schedule: greet Sam")) (Get-Rows $query)
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1500; Save-LamhixWindow "$Out\tasks-unclear.png"
+    Result "without a time" ((Get-Rows $query).StartsWith("When should that be?")) (Get-Rows $query)
     & $Exe hide
     $query = "every day at 9:00 greet Sam"
-    Send-Lamhix $Exe $query ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-new.png"
+    Send-Lamhix $Exe $query ""; Start-Sleep -Milliseconds 400
+    Result "only after schedule" (-not (Get-Rows $query).Contains("Schedule")) (Get-Rows $query)
+    & $Exe hide
+    $query = "schedule evry day at 9:00 greet Sam"
+    Send-Lamhix $Exe $query ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-typed.png"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1500; Save-LamhixWindow "$Out\tasks-new.png"
     Result "what to do" ((Get-Rows $query).StartsWith("Test Greeting")) (Get-Rows $query)
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\tasks-list.png"
-    Result "schedule it" ((Read-Kept).Contains('"argument": "Sam"') -and (Get-Rows "tasks ").StartsWith("Test Greeting")) (Get-Rows "tasks ")
+    Result "schedule it" ((Read-Kept).Contains('"argument": "Sam"') -and (Get-Rows "schedule ").StartsWith("Test Greeting")) (Get-Rows "schedule ")
     & $Exe hide
 
     # The first come only 20 seconds after the start.
-    foreach ($query in "in 2s greet Lina", "remind me in 3s to drink water", "in 4s ask why is the sky blue") {
-        Send-Lamhix $Exe $query "{ENTER}"; Start-Sleep -Milliseconds 400; & $Exe hide
+    foreach ($query in "schedule in 2s greet Lina", "schedule remind me in 3s to drink water", "schedule in 4s ask why is the sky blue") {
+        Add-Task $query; & $Exe hide
     }
     Result-Said "a script" "scheduled task: Test Greeting" 30
     $passed = [int]((Get-Date) - $started).TotalSeconds
@@ -63,11 +82,12 @@ try {
     Result-Said "a question" "the AI answered: " 10
     Start-Sleep 1
     Result "all went well" (@(Read-Log | Where-Object { $_.Contains("finished: Well") }).Count -eq 3) ""
-    Send-Lamhix $Exe "tasks sky" "^k{DOWN}{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\tasks-answers.png"
+    Send-Lamhix $Exe "schedule sky" "{DOWN}^k{DOWN}{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\tasks-answers.png"
     Result-Said "its answers" "conversation opened" 2
     & $Exe hide
 
-    Send-Lamhix $Exe "tasks sam" "^k{DOWN}{ENTER}"; Start-Sleep -Milliseconds 500
+    # Under the row for a new one.
+    Send-Lamhix $Exe "schedule sam" "{DOWN}^k{DOWN}{ENTER}"; Start-Sleep -Milliseconds 500
     Result "pause" ((Read-Kept).Contains('"paused": true')) ""
     Send-LamhixKeys "^k{DOWN}{ENTER}"; Start-Sleep -Milliseconds 500
     Result "go on" (-not (Read-Kept).Contains('"paused": true')) ""
@@ -77,22 +97,25 @@ try {
     Send-LamhixKeys "^z"; Start-Sleep -Milliseconds 500
     Result "undo it" ((Read-Kept).Contains('"argument": "Sam"')) ""
     $before = [regex]::Matches((Read-Kept), '"title"').Count
-    Send-LamhixKeys "^k{UP}{UP}{ENTER}"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\tasks-change.png"
+    & $Exe hide
+    Send-Lamhix $Exe "schedule sam" "{DOWN}^k{UP}{UP}{ENTER}"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\tasks-change.png"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1500
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
     Result "change" ([regex]::Matches((Read-Kept), '"title"').Count -eq $before) "it takes the place of the old one"
     & $Exe hide
 
     # What came while Lamhix was closed: a script is made up for, the volume is not.
-    Send-Lamhix $Exe "at 23:59 volume up" "{ENTER}"; Start-Sleep -Milliseconds 700; & $Exe hide
+    Add-Task "schedule every day at 23:59 open volume up"; & $Exe hide
     Get-TestLamhix | Stop-Process -Force
     Start-Sleep 1
     $hour = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 3600
     [IO.File]::WriteAllText($kept, ((Read-Kept) -replace '"next": \d+', "`"next`": $hour"))
-    Start-Ours
+    Start-Lamhix $Exe $log
+    Use-Ollama
     Result-Said "afterwards" "scheduled task: Test Greeting" 30
     Result-Said "not everything" "missed: Volume Up" 5
     Start-Sleep 1.5
-    Send-Lamhix $Exe "tasks " ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-missed.png"
+    Send-Lamhix $Exe "schedule " ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\tasks-missed.png"
     $times = @(Read-Log | Where-Object { $_.Contains("scheduled task: ") }).Count
     Result "once" ($times -eq 1) "$times"
     & $Exe hide

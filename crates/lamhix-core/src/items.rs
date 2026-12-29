@@ -41,7 +41,9 @@ pub enum Action {
     DeleteClip(String),
     /// Take back the change with this id (see `undo`), or the last one.
     Undo(Option<u64>),
-    /// Do this at its time (see `tasks`).
+    /// Have the AI make a scheduled task of this (see `tasks`).
+    Plan(String),
+    /// Do this at its time.
     Schedule(Box<crate::tasks::Task>),
     /// Something about the task with this id.
     Task(u64, crate::tasks::TaskDo),
@@ -141,6 +143,7 @@ impl Action {
             Self::Forget(_) => "reset",
             Self::Undo(_) => "undo",
             Self::ForgetChanges => "clear",
+            Self::Plan(_) => "work it out",
             Self::Schedule(_) => "schedule",
             Self::Task(..) => "do it now",
             Self::CloseWindow(_) => "close",

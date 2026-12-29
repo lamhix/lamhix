@@ -82,8 +82,3 @@ workspace-ar	جلسة شغل	The same in Arabic: save as “شغل”	Save these
 workspaces	save workspace	Workspaces first (Enter types ws and a space)	Workspaces
 undo	undo last	Undo Last Change, with "Nothing to undo" under it	Undo Last Change
 undo-list	undo 	Undo chip; nothing was changed yet, so it says what can be taken back	Nothing to undo
-schedule	every weekday at 9:00 lock	Lock Screen first, with "Every weekday at 09:00" and when it is first under it	Lock Screen
-schedule-ar	كل يوم الساعة ٩ قفل	The same every day, in Arabic	Lock Screen
-schedule-month	every month on the 1st at 9:00 lock	Lock Screen first, with "Every month on the 1st at 09:00" and when it is first under it	Lock Screen
-remind	remind me tomorrow at 17:00 to call Sam	"Remind me: call Sam", tomorrow at 17:00	Remind me: call Sam
-tasks	tasks 	Tasks chip; none yet, so three examples to begin with	Every weekday at 9:00

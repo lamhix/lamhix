@@ -7,11 +7,12 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Global, Task as Work};
 use jiff::tz::TimeZone;
+use lamhix_core::ai::{Choice, Event, Turn};
 use lamhix_core::commands::{self, Command};
 use lamhix_core::items::Action;
 use lamhix_core::now_secs;
 use lamhix_core::script_commands::Output;
-use lamhix_core::tasks::{self, LATE, Last, NOTICE, Task, Went, What};
+use lamhix_core::tasks::{self, Asked, LATE, Last, NOTICE, Task, Went, What};
 use lamhix_core::undo::{self, Kind};
 
 use crate::{chat, native};
@@ -99,6 +100,35 @@ fn changed(cx: &mut App) {
 }
 
 // ---- the user's ----------------------------------------------------------------------------
+
+/// Have the AI work out when and what somebody typed. The error is for the user.
+pub fn work_out(typed: &str, cx: &App) -> Work<Result<Asked, String>> {
+    let zone = TimeZone::system();
+    let question = tasks::question(typed, now(), &zone);
+    // It is a small thing: no need to think as hard as about a question.
+    let choice = crate::ai::usual(cx).map(|usual| Choice {
+        effort: None,
+        ..usual
+    });
+    let turns = vec![Turn::mine(question)];
+    let answer = crate::ai::ask(tasks::instructions(), turns, choice, false, cx);
+    cx.spawn(async move |_| {
+        let answer = answer.await?;
+        let mut text = String::new();
+        loop {
+            match answer.events.recv().await {
+                Ok(Event::Text(more)) => text.push_str(&more),
+                Ok(Event::Problem(problem)) => return Err(problem),
+                Ok(Event::Done | Event::Cut) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        let asked = tasks::read(&text, now(), &zone);
+        // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
+        log::debug!("the AI made this of it: {asked:?}");
+        asked
+    })
+}
 
 /// Add a task, in the place of the one with the id `instead`.
 pub fn add(mut task: Task, instead: Option<u64>, cx: &mut App) {

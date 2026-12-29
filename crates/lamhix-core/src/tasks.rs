@@ -1,6 +1,7 @@
-//! Scheduled tasks: something Lamhix does by itself at a time. `every weekday at 9:00` and
-//! then an app, a script, a command, a question to the AI or something to be reminded of.
-//! `tasks ` lists them. The app does them while it runs (see its `tasks.rs`).
+//! Scheduled tasks: something Lamhix does by itself at a time. They are written in one's own
+//! words: the AI works out when, and whether it is an app, a script, a command, a question or
+//! something to be reminded of, and it is shown before it is kept. Without an AI chosen there
+//! is none of it. `tasks ` lists them. The app does them while it runs (see its `tasks.rs`).
 
 use std::path::Path;
 
@@ -9,13 +10,12 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _, Zoned};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::Command;
+use crate::commands::{self, Command, Target};
 use crate::items::{Action, Glyph, Item};
 use crate::lang::fold;
 use crate::search::Searcher;
-use crate::{commands, timers};
 
-pub const PREFIX: &str = "tasks ";
+pub const PREFIX: &str = "schedule ";
 /// Id of the command that lists them.
 pub const LIST: &str = "mode:tasks";
 /// Seconds after its time from which a task is late: the computer was asleep or off.
@@ -129,6 +129,17 @@ impl When {
     pub fn words(&self, now: i64, zone: &TimeZone) -> String {
         match self {
             Self::Once(at) => day_and_time(*at, now, zone),
+            Self::Every { .. } => self.how_often(),
+            Self::Days { at, .. } | Self::Month { at, .. } => {
+                format!("{} at {}", self.how_often(), clock(*at))
+            }
+        }
+    }
+
+    /// "every weekday", without the time of day.
+    fn how_often(&self) -> String {
+        match self {
+            Self::Once(_) => "once".into(),
             Self::Every { seconds, .. } => {
                 let (count, unit) = match seconds {
                     s if s % 3600 == 0 => (s / 3600, "hour"),
@@ -139,10 +150,8 @@ impl When {
                     _ => format!("every {count} {unit}s"),
                 }
             }
-            Self::Days { days, at } => format!("every {} at {}", days_text(days), clock(*at)),
-            Self::Month { day, at } => {
-                format!("every month on the {} at {}", nth(*day), clock(*at))
-            }
+            Self::Days { days, .. } => format!("every {}", days_text(days)),
+            Self::Month { day, .. } => format!("every month on the {}", nth(*day)),
         }
     }
 }
@@ -224,413 +233,165 @@ fn capital(text: &str) -> String {
     first.unwrap_or_default() + chars.as_str()
 }
 
-// ---- what is typed -------------------------------------------------------------------------
+// ---- what the AI makes of it ---------------------------------------------------------------
 
-/// A time and what comes after it, as typed.
+/// What is typed, as the AI understood it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked {
     pub when: When,
+    pub to: To,
     pub what: String,
-    /// "remind me" was said.
-    pub remind: bool,
 }
 
-/// The words of a query, folded and as they were typed.
-struct Words<'a> {
-    typed: Vec<&'a str>,
-    folded: Vec<String>,
-    at: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum To {
+    /// An app, a script, a command, an address…
+    Open,
+    Ask,
+    Remind,
 }
 
-impl<'a> Words<'a> {
-    fn new(text: &'a str) -> Self {
-        let typed: Vec<&str> = text.split_whitespace().collect();
-        let folded = typed
-            .iter()
-            .map(|word| fold(&crate::calc::normalize(word)))
-            .map(|word| word.trim_end_matches(',').to_string())
-            .collect();
-        Self {
-            typed,
-            folded,
-            at: 0,
-        }
-    }
+/// How far the AI is with what is typed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Plan {
+    Waiting,
+    Understood(Asked),
+    /// Why there is nothing to schedule, for the user.
+    Problem(String),
+}
 
-    fn peek(&self) -> &str {
-        self.folded.get(self.at).map_or("", |word| word)
-    }
+/// What the AI is told before what was typed.
+pub fn instructions() -> String {
+    let commands = commands::all().filter_map(|spec| match spec.target {
+        Target::Run(command) if is_unattended(command) => Some(spec.title),
+        _ => None,
+    });
+    let commands: Vec<&str> = commands.collect();
+    format!(
+        r#"You turn what somebody typed into one scheduled task of a launcher app. They write in any language, in any order and with typing mistakes: work out what they mean. Answer with one JSON object and nothing else.
 
-    fn rest(&self) -> String {
-        self.typed[self.at..].join(" ")
-    }
+"do" is one of:
+- "open": an app, a website, a file or folder, a script, or a command of the computer
+- "ask": a question or a piece of work for an AI, which answers it at that time
+- "remind": something the person does themselves, and whatever is neither of the others
 
-    /// Go past one of these words, or of those of other languages, which may be several.
-    fn take(&mut self, english: &[&str], others: &[String]) -> bool {
-        let left = &self.folded[self.at..];
-        let matches = |phrase: &str| {
-            let count = phrase.split(' ').count();
-            let same = count <= left.len() && phrase.split(' ').eq(left[..count].iter());
-            same.then_some(count)
-        };
-        let english = english.iter().filter_map(|phrase| matches(phrase));
-        let others = others.iter().filter_map(|phrase| matches(phrase));
-        let Some(count) = english.chain(others).max() else {
-            return false;
-        };
-        self.at += count;
-        true
-    }
+"what":
+- to open: only its name, as they wrote it, with what a script is given after it. A command of the computer has one of these names: {}
+- to ask: the whole question, without the time
+- to remind: what to be reminded of, short, without the time, in their language
 
-    /// A day of the week.
-    fn day(&mut self) -> Option<usize> {
-        const ENGLISH: [&[&str]; 7] = [
-            &["monday", "mondays", "mon"],
-            &["tuesday", "tuesdays", "tue"],
-            &["wednesday", "wednesdays", "wed"],
-            &["thursday", "thursdays", "thu"],
-            &["friday", "fridays", "fri"],
-            &["saturday", "saturdays", "sat"],
-            &["sunday", "sundays", "sun"],
-        ];
-        let others = &crate::lang::get().words;
-        let others = [
-            &others.monday,
-            &others.tuesday,
-            &others.wednesday,
-            &others.thursday,
-            &others.friday,
-            &others.saturday,
-            &others.sunday,
-        ];
-        (0..7).find(|day| self.take(ENGLISH[*day], others[*day]))
-    }
+"repeat" is one of:
+- "once", with "date" (YYYY-MM-DD) and "time" (HH:MM), or with only "minutes" for so long from now
+- "days", with "days", a list of "mon", "tue", "wed", "thu", "fri", "sat" and "sun", and "time"
+- "month", with "day" (1 to 31, where 31 is the last day of any month) and "time"
+- "minutes", for "every so many minutes or hours", all day long: with "minutes" from one time to the next
 
-    /// "9:00", "9:30 pm", "9am", "noon"; a number alone only where `sure` that it is a time.
-    fn time(&mut self, sure: bool) -> Option<Time> {
-        let word = self.peek().to_string();
-        match word.as_str() {
-            "noon" => {
-                self.at += 1;
-                return Time::new(12, 0, 0, 0).ok();
+Times have 24 hours. Without a time it is 09:00, in the evening 18:00 and at night 21:00. Weekdays are Monday to Friday unless they say which. A time that is over for today is meant for the next day.
+
+Never make up a time or a thing to do. Where one is missing, or it can't be said like this, answer {{"unclear": "..."}} with one short sentence, in their language, that says what is missing.
+
+Examples:
+evry weekday at 9 open mail
+{{"do": "open", "what": "mail", "repeat": "days", "days": ["mon", "tue", "wed", "thu", "fri"], "time": "09:00"}}
+remind me on the first of the month to pay the rent
+{{"do": "remind", "what": "Pay the rent", "repeat": "month", "day": 1, "time": "09:00"}}
+in half an hour shut down
+{{"do": "open", "what": "Shut Down", "repeat": "once", "minutes": 30}}
+remind me to stretch every 2 hours
+{{"do": "remind", "what": "Stretch", "repeat": "minutes", "minutes": 120}}"#,
+        commands.join(", ")
+    )
+}
+
+/// What the AI is asked.
+pub fn question(typed: &str, now: i64, zone: &TimeZone) -> String {
+    let now = local(now, zone).map(|now| now.strftime("%A %Y-%m-%d %H:%M").to_string());
+    format!(
+        "It is {} now. They typed:\n{typed}",
+        now.unwrap_or_default()
+    )
+}
+
+/// The answer as it is written.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Answer {
+    unclear: Option<String>,
+    r#do: Option<To>,
+    what: String,
+    repeat: String,
+    date: Option<Date>,
+    time: Option<Time>,
+    days: Vec<String>,
+    day: Option<i8>,
+    minutes: Option<f64>,
+}
+
+/// Read what the AI answered. It is only taken where it makes sense; if not, the error says
+/// why, for the user.
+pub fn read(answer: &str, now: i64, zone: &TimeZone) -> Result<Asked, String> {
+    let not_understood = || "The AI didn't make a time of it. Say it another way.".to_string();
+    // Some put it in a code block or say something before it.
+    let json = answer.find('{').zip(answer.rfind('}'));
+    let json = json.and_then(|(from, to)| answer.get(from..=to));
+    let answer: Answer = json
+        .and_then(|json| serde_json::from_str(json).ok())
+        .ok_or_else(not_understood)?;
+    if let Some(unclear) = answer.unclear.filter(|text| !text.trim().is_empty()) {
+        return Err(unclear.trim().into());
+    }
+    let what = answer.what.trim().to_string();
+    let to = answer.r#do.filter(|_| !what.is_empty());
+    let to = to.ok_or_else(not_understood)?;
+    let at = answer.time.unwrap_or(MORNING);
+    // A year at the most.
+    let minutes = answer.minutes.filter(|m| *m > 0. && *m <= 366. * 24. * 60.);
+    let when = match answer.repeat.as_str() {
+        "once" => {
+            let time = match (answer.date, minutes) {
+                (Some(date), _) => at_on(date, at, zone),
+                (None, Some(minutes)) => Some(now + (minutes * 60.).round() as i64),
+                (None, None) => None,
+            };
+            let time = time.ok_or_else(not_understood)?;
+            if time <= now && answer.date.is_some() {
+                let time = capital(&day_and_time(time, now, zone));
+                return Err(format!("{time} is over already."));
             }
-            "midnight" => {
-                self.at += 1;
-                return Some(Time::midnight());
+            When::Once(time)
+        }
+        "days" => {
+            let mut days = [false; 7];
+            for name in &answer.days {
+                let day = DAYS.iter().position(|day| {
+                    let start = day.get(..3).unwrap_or(day);
+                    let named = name.trim().get(..3);
+                    named.is_some_and(|name| name.eq_ignore_ascii_case(start))
+                });
+                days[day.ok_or_else(not_understood)?] = true;
             }
-            _ => {}
+            if days == [false; 7] {
+                return Err(not_understood());
+            }
+            When::Days { days, at }
         }
-        let digits = word
-            .find(|c: char| !(c.is_ascii_digit() || c == ':'))
-            .unwrap_or(word.len());
-        let (number, mut half) = (&word[..digits], word[digits..].to_string());
-        let mut count = 1;
-        if half.is_empty() {
-            let next = self.folded.get(self.at + 1).map_or("", |word| word);
-            if matches!(next, "am" | "pm" | "a.m." | "p.m." | "ص" | "م") {
-                half = next.to_string();
-                count = 2;
+        "month" => {
+            let day = answer.day.filter(|day| (1..=LAST_DAY).contains(day));
+            let day = day.ok_or_else(not_understood)?;
+            When::Month { day, at }
+        }
+        "minutes" => {
+            let minutes = minutes.ok_or_else(not_understood)?;
+            // The first at a whole minute.
+            When::Every {
+                seconds: (minutes.max(1.) as i64) * 60,
+                from: now / 60 * 60,
             }
         }
-        let (hour, minute) = match number.split_once(':') {
-            Some((hour, minute)) if minute.len() == 2 => (hour, minute.parse().ok()?),
-            Some(_) => return None,
-            None => {
-                let last = self.at + 1 == self.folded.len();
-                if half.is_empty() && !sure && !last {
-                    return None;
-                }
-                (number, 0)
-            }
-        };
-        let hour: i8 = hour.parse().ok()?;
-        let hour = match half.as_str() {
-            "" => hour,
-            "am" | "a.m." | "ص" if (1..=12).contains(&hour) => hour % 12,
-            "pm" | "p.m." | "م" if (1..=12).contains(&hour) => hour % 12 + 12,
-            // "9h", as French writes it.
-            "h" => hour,
-            _ => return None,
-        };
-        let time = Time::new(hour, minute, 0, 0).ok()?;
-        self.at += count;
-        Some(time)
-    }
-
-    /// "3 January", "January 3 2028" or "2027-01-03": the next one, where no year is said.
-    fn date(&mut self, today: Date) -> Option<Date> {
-        const MONTHS: [&str; 12] = [
-            "january",
-            "february",
-            "march",
-            "april",
-            "may",
-            "june",
-            "july",
-            "august",
-            "september",
-            "october",
-            "november",
-            "december",
-        ];
-        if let Ok(date) = self.peek().parse::<Date>() {
-            self.at += 1;
-            return Some(date);
-        }
-        let word = |ahead: usize| self.folded.get(self.at + ahead).map_or("", |word| word);
-        let month = |word: &str| {
-            let is = |name: &&str| *name == word || word.len() == 3 && name.starts_with(word);
-            MONTHS.iter().position(is).map(|at| at as i8 + 1)
-        };
-        let day = |word: &str| -> Option<i8> {
-            let number = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-            let rest = &word[number.len()..];
-            let fits = matches!(rest, "" | "st" | "nd" | "rd" | "th");
-            fits.then(|| number.parse().ok())?
-        };
-        let (month, day) = match (month(word(0)), day(word(0))) {
-            (Some(month), _) => (month, day(word(1))?),
-            (None, Some(day)) => (month(word(1))?, day),
-            (None, None) => return None,
-        };
-        if let Some(year) = word(2).parse().ok().filter(|_| word(2).len() == 4) {
-            self.at += 3;
-            return Date::new(year, month, day).ok();
-        }
-        // The 29th of February is there in some years only.
-        let mut years =
-            (0..=4).filter_map(|ahead| Date::new(today.year() + ahead, month, day).ok());
-        let date = years.find(|date| *date >= today)?;
-        self.at += 2;
-        Some(date)
-    }
-
-    /// "on the 15th", "on day 15", "on the last day".
-    fn day_of_month(&mut self) -> Option<i8> {
-        const NTH: [&str; 11] = [
-            "st", "nd", "rd", "th", ".", "er", "º", "-го", "日", "号", "일",
-        ];
-        let before = self.at;
-        let others = &crate::lang::get().words.day_of_month;
-        let sure = self.take(&["on", "on the", "on day"], others);
-        if !sure {
-            self.take(&["the"], &[]);
-        }
-        if self.take(&["last day"], &[]) {
-            return Some(LAST_DAY);
-        }
-        let word = self.peek();
-        let digits = word.bytes().take_while(u8::is_ascii_digit).count();
-        let (number, rest) = word.split_at(digits);
-        let day = number.parse().ok().filter(|day| (1..=31).contains(day));
-        let day = day.filter(|_| NTH.contains(&rest) || sure && rest.is_empty());
-        match day {
-            Some(_) => self.at += 1,
-            None => self.at = before,
-        }
-        day
-    }
-
-    /// "the 15th of every month", where `month` is what comes after the day.
-    fn day_of(&mut self, month: &[&str]) -> Option<i8> {
-        let before = self.at;
-        let day = self.day_of_month().filter(|_| self.take(month, &[]));
-        if day.is_none() {
-            self.at = before;
-        }
-        day
-    }
-
-    fn at_time(&mut self) -> Option<Time> {
-        let before = self.at;
-        let sure = self.take(&["at", "@"], &crate::lang::get().words.at);
-        let time = self.time(sure);
-        if time.is_none() {
-            self.at = before;
-        }
-        time
-    }
-}
-
-/// The time at the start of `text`, and what comes after it.
-pub fn parse(text: &str, now: i64, zone: &TimeZone) -> Option<Asked> {
-    let mut words = Words::new(text);
-    let others = &crate::lang::get().words;
-    if words.take(&["remind me", "remind me to"], &others.remind) {
-        let rest = words.rest();
-        let (when, what) = match start(&rest, now, zone, Some(MORNING)) {
-            Some(found) => found,
-            None => end(&rest, now, zone)?,
-        };
-        let what = what.strip_prefix("to ").unwrap_or(&what).to_string();
-        return Some(Asked {
-            when,
-            what,
-            remind: true,
-        });
-    }
-    let (when, what) = start(text, now, zone, None)?;
-    Some(Asked {
-        when,
-        what,
-        remind: false,
-    })
-}
-
-/// "call Sam at 17:00".
-fn end(text: &str, now: i64, zone: &TimeZone) -> Option<(When, String)> {
-    let starts: Vec<usize> = text
-        .char_indices()
-        .filter(|(at, _)| *at > 0 && text[..*at].ends_with(' '))
-        .map(|(at, _)| at)
-        .collect();
-    starts.into_iter().find_map(|at| {
-        let (when, rest) = start(&text[at..], now, zone, Some(MORNING))?;
-        rest.is_empty().then(|| (when, text[..at].trim().into()))
-    })
-}
-
-/// `usual`: the time of a day that was said without one.
-fn start(text: &str, now: i64, zone: &TimeZone, usual: Option<Time>) -> Option<(When, String)> {
-    let mut words = Words::new(text);
-    let others = &crate::lang::get().words;
-    if words.take(&["every", "each"], &others.every) {
-        return every(words, now, zone);
-    }
-    if words.take(&["daily"], &others.daily) {
-        let at = words.at_time().unwrap_or(MORNING);
-        return Some((
-            When::Days {
-                days: [true; 7],
-                at,
-            },
-            words.rest(),
-        ));
-    }
-    if words.take(&["monthly"], &others.monthly) {
-        return Some(every_month(words, None));
-    }
-    if let Some(day) = words.day_of(&["of every month", "of each month"]) {
-        return Some(every_month(words, Some(day)));
-    }
-    if words.take(&["in", "after"], &others.after) {
-        let (seconds, what) = duration(&words)?;
-        return Some((When::Once(now + seconds), what));
-    }
-    // "9:00" alone is looked for, or worked out.
-    let today = local(now, zone)?.date();
-    if words.peek().starts_with(|c: char| c.is_ascii_digit()) && words.date(today).is_none() {
-        return None;
-    }
-    words.at = 0;
-    let once = |date: Date, at: Time| {
-        let time = date.to_datetime(at).to_zoned(zone.clone()).ok()?;
-        Some(time.timestamp().as_second())
+        _ => return Err(not_understood()),
     };
-    // The day before the time or after it.
-    let mut time = words.at_time();
-    words.take(&["on"], &[]);
-    let is_today = words.take(&["today"], &others.today);
-    let days = if is_today {
-        Some(0)
-    } else if words.take(&["tomorrow"], &others.tomorrow) {
-        Some(1)
-    } else {
-        let current = i64::from(today.weekday().to_monday_zero_offset());
-        words.day().map(|day| (day as i64 - current).rem_euclid(7))
-    };
-    let date = days.is_none().then(|| words.date(today)).flatten();
-    let has_day = days.is_some() || date.is_some();
-    time = time.or_else(|| words.at_time());
-    let time = time.or(usual.filter(|_| has_day))?;
-    if let Some(date) = date {
-        let at = once(date, time).filter(|at| *at > now)?;
-        return Some((When::Once(at), words.rest()));
-    }
-    let at = match days {
-        Some(days) => {
-            let at = once(today.checked_add(days.days()).ok()?, time)?;
-            if at <= now && is_today {
-                return None;
-            }
-            // This day of the week is over for today: the next one.
-            if at <= now && days == 0 {
-                once(today.checked_add(7.days()).ok()?, time)?
-            } else {
-                at
-            }
-        }
-        None => Some(once(today, time)?)
-            .filter(|at| *at > now)
-            .or_else(|| once(today.tomorrow().ok()?, time))?,
-    };
-    Some((When::Once(at), words.rest()))
-}
-
-fn every(mut words: Words, now: i64, zone: &TimeZone) -> Option<(When, String)> {
-    let others = &crate::lang::get().words;
-    if words.take(&["month"], &others.month) {
-        return Some(every_month(words, None));
-    }
-    if let Some(day) = words.day_of(&["of the month"]) {
-        return Some(every_month(words, Some(day)));
-    }
-    let mut days = [false; 7];
-    let mut usual = MORNING;
-    if words.take(&["day", "single day"], &others.day) {
-        days = [true; 7];
-    } else if words.take(&["weekday", "workday"], &others.weekday) {
-        days = WEEKDAYS;
-    } else if words.take(&["morning"], &[]) {
-        days = [true; 7];
-    } else if words.take(&["evening"], &[]) {
-        days = [true; 7];
-        usual = Time::constant(18, 0, 0, 0);
-    } else if words.take(&["night"], &[]) {
-        days = [true; 7];
-        usual = Time::constant(21, 0, 0, 0);
-    } else {
-        while let Some(day) = words.day() {
-            days[day] = true;
-            words.take(&["and", "&"], &others.and);
-        }
-    }
-    if days != [false; 7] {
-        let at = words.at_time().unwrap_or(usual);
-        return Some((When::Days { days, at }, words.rest()));
-    }
-    let (seconds, what) = match timers::unit_seconds(words.peek()) {
-        Some(unit) => {
-            words.at += 1;
-            (unit as i64, words.rest())
-        }
-        None => duration(&words)?,
-    };
-    // The first at a whole minute.
-    let from = local(now, zone)?.timestamp().as_second() / 60 * 60;
-    let seconds = seconds.max(60) / 60 * 60;
-    Some((When::Every { seconds, from }, what))
-}
-
-/// The day and the time in either order; the first where no day is said.
-fn every_month(mut words: Words, day: Option<i8>) -> (When, String) {
-    let time = words.at_time();
-    let day = day.or_else(|| words.day_of_month()).unwrap_or(1);
-    let at = time.or_else(|| words.at_time()).unwrap_or(MORNING);
-    (When::Month { day, at }, words.rest())
-}
-
-/// "30 minutes", and what comes after it. A number alone could be anything.
-fn duration(words: &Words) -> Option<(i64, String)> {
-    let number = words.peek();
-    let has_unit = number.ends_with(|c: char| !c.is_ascii_digit());
-    let next = words.folded.get(words.at + 1);
-    let next_is_unit = next.is_some_and(|next| timers::unit_seconds(next).is_some());
-    if !number.starts_with(|c: char| c.is_ascii_digit()) || !(has_unit || next_is_unit) {
-        return None;
-    }
-    let (seconds, what) = timers::parse_duration(&words.rest())?;
-    Some((i64::try_from(seconds).ok()?, what))
+    Ok(Asked { when, to, what })
 }
 
 // ---- rows ----------------------------------------------------------------------------------
@@ -665,17 +426,45 @@ pub fn allowed(item: &Item) -> bool {
     later(item).is_some()
 }
 
-/// Rows for a time and what to do then. `find` gives the results for what was typed.
-pub fn asked(
+/// What is typed after "schedule ", with nothing around it.
+pub fn asked(query: &str) -> Option<&str> {
+    Some(query.trim_start().strip_prefix(PREFIX)?.trim())
+}
+
+/// The row that has the AI make a task of what is typed.
+fn plan_item(typed: &str) -> Item {
+    Item::new(
+        "task:plan",
+        format!("Schedule: {typed}"),
+        Action::Plan(typed.into()),
+    )
+    .kind("Schedule")
+    .glyph(Glyph::Text("◷".into()))
+    .subtitle("The AI works out when and what. You see it before it is kept")
+}
+
+/// Rows for how far the AI is with `typed`. `find` gives the results for the name of what to
+/// open.
+pub fn planned(
+    plan: &Plan,
     typed: &str,
     now: u64,
-    has_ai: bool,
     find: impl FnOnce(&str) -> Vec<Item>,
 ) -> Vec<Item> {
     let zone = TimeZone::system();
     let now = now as i64;
-    let Some(asked) = parse(typed, now, &zone) else {
-        return Vec::new();
+    let asked = match plan {
+        Plan::Understood(asked) => asked,
+        Plan::Waiting => {
+            let mut row = plan_item(typed);
+            row.title = "Working out when and what…".into();
+            return vec![row.subtitle(typed)];
+        }
+        Plan::Problem(problem) => {
+            let mut row = plan_item(typed);
+            row.title = problem.clone();
+            return vec![row.subtitle("Go on typing, or press Enter to try again")];
+        }
     };
     let when = asked.when.words(now, &zone);
     let time = |item: Item| {
@@ -699,55 +488,39 @@ pub fn asked(
         };
         Item::new("task:new", title, Action::Schedule(Box::new(task)))
     };
-    let what = asked.what.trim();
-    if what.is_empty() {
-        let hint = Item::new(
-            "task:hint",
-            format!("{}: what should happen?", capital(&when)),
-            Action::SetQuery(format!("{} ", typed.trim())),
-        );
-        let hint = hint.kind("Schedule").glyph(Glyph::Text("◷".into()));
-        return vec![hint.subtitle(
-            "Go on typing: an app, a script, a command, a question, or something to remember",
-        )];
-    }
-    let remind = new(what, What::Remind(what.into()));
-    let mut remind = time(remind.glyph(Glyph::Text("◔".into())));
-    remind.title = format!("Remind me: {what}");
-    if asked.remind {
-        return vec![remind];
-    }
-    let question = what.strip_prefix("ask ").unwrap_or(what);
-    let ask = has_ai.then(|| {
-        let ask = new(question, What::Ask(question.into()));
-        let mut ask = time(ask.glyph(Glyph::Text("✦".into())));
-        ask.title = format!("Ask the AI: {question}");
-        ask
-    });
-    let mut found: Vec<(bool, Item)> = find(what)
-        .into_iter()
-        .filter_map(|item| {
-            let plan = later(&item)?;
-            let row = time(new(&item.title, plan).glyph(item.glyph.clone()));
-            Some((is_meant(&item, what), row))
-        })
-        .take(6)
-        .collect();
-    found.sort_by_key(|(meant, _)| !meant);
-    let sure = found.iter().take_while(|(meant, _)| *meant).count();
-    let mut rows: Vec<Item> = found.into_iter().map(|(_, item)| item).collect();
-    let asks = question != what || crate::ai::is_question(what);
-    let mut at = if asks { 0 } else { sure };
-    if let Some(ask) = ask {
-        if asks {
-            rows.insert(0, ask);
-            at = 1;
-        } else {
-            rows.insert(at, ask);
+    let what = asked.what.as_str();
+    let remind = || {
+        let remind = new(what, What::Remind(what.into()));
+        let mut remind = time(remind.glyph(Glyph::Text("◔".into())));
+        remind.title = format!("Remind me: {what}");
+        remind
+    };
+    match asked.to {
+        To::Remind => vec![remind()],
+        To::Ask => {
+            let ask = new(what, What::Ask(what.into()));
+            let mut ask = time(ask.glyph(Glyph::Text("✦".into())));
+            ask.title = format!("Ask the AI: {what}");
+            vec![ask]
+        }
+        To::Open => {
+            let mut found: Vec<(bool, Item)> = find(what)
+                .into_iter()
+                .filter_map(|item| {
+                    let plan = later(&item)?;
+                    let row = time(new(&item.title, plan).glyph(item.glyph.clone()));
+                    Some((is_meant(&item, what), row))
+                })
+                .take(6)
+                .collect();
+            found.sort_by_key(|(meant, _)| !meant);
+            // Nothing here has that name: at least be reminded of it.
+            let at = found.iter().take_while(|(meant, _)| *meant).count();
+            let mut rows: Vec<Item> = found.into_iter().map(|(_, item)| item).collect();
+            rows.insert(at, remind());
+            rows
         }
     }
-    rows.insert(at, remind);
-    rows
 }
 
 /// Whether every word that was typed begins one of the title, or the name of a command in
@@ -765,25 +538,34 @@ fn is_meant(item: &Item, what: &str) -> bool {
         .all(|typed| title.split_whitespace().any(|word| word.starts_with(typed)))
 }
 
-/// The tasks, for "tasks" and what is typed after it.
-pub fn search(searcher: &mut Searcher, query: &str, tasks: &[Task], now: u64) -> Option<Vec<Item>> {
-    let rest = query.trim_start().to_lowercase();
-    let rest = rest.strip_prefix(PREFIX)?.trim().to_string();
+/// A new task of what is typed after "schedule", and the tasks there are. Without an AI there
+/// are none to make, but those that are there can still be seen and deleted.
+pub fn search(
+    searcher: &mut Searcher,
+    query: &str,
+    tasks: &[Task],
+    has_ai: bool,
+    now: u64,
+) -> Option<Vec<Item>> {
+    let rest = asked(query)?;
+    if tasks.is_empty() && !has_ai {
+        return None;
+    }
     let zone = TimeZone::system();
-    if tasks.is_empty() {
+    if tasks.is_empty() && rest.is_empty() {
         let examples = [
             (
-                "every weekday at 9:00 ",
-                "Then an app, a script or a command",
+                "every weekday at 9 open ",
+                "Then an app, a script or a command. In your own words, in any language",
             ),
-            ("every day at 8:00 ask ", "Then a question for the AI"),
-            ("remind me tomorrow at 17:00 to ", "Then what to remember"),
+            ("every morning ask the AI ", "Then a question"),
+            ("tomorrow at 5 pm remind me to ", "Then what to remember"),
         ];
         let example = |(typed, then): (&str, &str)| {
             Item::new(
                 format!("task:{typed}"),
                 capital(typed.trim()),
-                Action::SetQuery(typed.into()),
+                Action::SetQuery(format!("{PREFIX}{typed}")),
             )
             .kind("Example")
             .glyph(Glyph::Text("◷".into()))
@@ -799,8 +581,11 @@ pub fn search(searcher: &mut Searcher, query: &str, tasks: &[Task], now: u64) ->
         let none = crate::frecency::Frecency::default();
         rows.retain(|item| {
             let title = [item.title.as_str()];
-            searcher.score(&rest, title, &item.id, &none, now).is_some()
+            searcher.score(rest, title, &item.id, &none, now).is_some()
         });
+        if has_ai {
+            rows.insert(0, plan_item(rest));
+        }
     }
     Some(rows)
 }
@@ -842,9 +627,9 @@ impl Task {
             when = format!("tomorrow{}", &when[when.find(" at ").unwrap_or(0)..]);
         }
         match &self.what {
-            What::Ask(question) => format!("{when} ask {question}"),
-            What::Remind(what) => format!("remind me {when} to {what}"),
-            _ => format!("{when} {}", self.title),
+            What::Ask(question) => format!("{PREFIX}{when} ask {question}"),
+            What::Remind(what) => format!("{PREFIX}{when} remind me to {what}"),
+            _ => format!("{PREFIX}{when} open {}", self.title),
         }
     }
 
@@ -852,9 +637,10 @@ impl Task {
         let mut parts = Vec::new();
         match (&self.when, self.next) {
             (When::Once(at), _) => parts.push(capital(&day_and_time(*at, now, zone))),
+            // The next time first, as they are sorted by it.
             (when, Some(next)) if !self.paused => {
-                parts.push(capital(&when.words(now, zone)));
-                parts.push(format!("next {}", day_and_time(next, now, zone)));
+                parts.push(capital(&day_and_time(next, now, zone)));
+                parts.push(when.how_often());
             }
             (when, _) => parts.push(capital(&when.words(now, zone))),
         }
@@ -879,7 +665,11 @@ impl Task {
             self.title.clone(),
             Action::Task(self.id, TaskDo::Run),
         )
-        .kind(if self.paused { "Paused" } else { "Task" })
+        .kind(match self.when {
+            _ if self.paused => "Paused",
+            When::Once(_) => "Once",
+            _ => "Repeats",
+        })
         .glyph(glyph)
         .subtitle(parts.join(" · "));
         if self.needs_notice() {
@@ -972,193 +762,131 @@ mod tests {
         (time.timestamp().as_second(), zone)
     }
 
-    /// When it is first, and what is left.
-    fn first(text: &str) -> Option<(String, String)> {
-        let (now, zone) = noon();
-        let asked = parse(text, now, &zone)?;
-        let next = asked.when.next(now, &zone)?;
-        Some((day_and_time(next, now, &zone), asked.what))
-    }
-
     #[test]
-    fn times_are_read() {
-        for (text, when, what) in [
-            ("at 18:30 lock", "today at 18:30", "lock"),
-            ("at 9 lock", "tomorrow at 09:00", "lock"),
-            ("at 9pm lock", "today at 21:00", "lock"),
-            ("at 12 am lock", "tomorrow at 00:00", "lock"),
-            ("tomorrow at 7:15 mail", "tomorrow at 07:15", "mail"),
-            ("tomorrow 7:15 mail", "tomorrow at 07:15", "mail"),
-            ("at 7:15 tomorrow mail", "tomorrow at 07:15", "mail"),
-            ("friday at noon mail", "Friday at 12:00", "mail"),
-            ("on monday at 9 mail", "11 January at 09:00", "mail"),
-            ("on 15 January at 9 mail", "15 January at 09:00", "mail"),
-            ("jan 15th at 9 mail", "15 January at 09:00", "mail"),
-            ("at 9 on 2027-02-03 mail", "3 February at 09:00", "mail"),
-            ("3 january at 9 mail", "3 January at 09:00", "mail"),
-            ("3 january 2028 at 9 mail", "3 January at 09:00", "mail"),
-            ("5 march 2028 at 9 mail", "5 March 2028 at 09:00", "mail"),
-            ("in 30m lock", "today at 12:30", "lock"),
-            ("in 2 hours lock", "today at 14:00", "lock"),
-            ("every day at 9 lock", "tomorrow at 09:00", "lock"),
-            ("every day 13:00 lock", "today at 13:00", "lock"),
-            ("daily at 9:00 lock", "tomorrow at 09:00", "lock"),
-            ("every weekday 9am mail", "tomorrow at 09:00", "mail"),
-            ("every sat and sun at 10 mail", "Saturday at 10:00", "mail"),
-            ("every hour mail", "today at 13:00", "mail"),
-            ("every 90 minutes mail", "today at 13:30", "mail"),
-            ("every evening mail", "today at 18:00", "mail"),
+    fn the_answer_is_read() {
+        let (now, zone) = noon();
+        let week = r#""days": ["mon", "Tuesday", "wed", "thu", "fri"]"#;
+        for (rest, words, first) in [
             (
-                "every month on the 15th at 8 mail",
-                "15 January at 08:00",
-                "mail",
+                r#""repeat": "once", "date": "2027-01-05", "time": "17:00""#,
+                "tomorrow at 17:00",
+                "tomorrow at 17:00",
             ),
             (
-                "every month at 8 on the 4th mail",
-                "4 February at 08:00",
-                "mail",
-            ),
-            ("every month on 5 mail", "tomorrow at 09:00", "mail"),
-            ("every month mail", "1 February at 09:00", "mail"),
-            ("every month 3 reports", "1 February at 09:00", "3 reports"),
-            (
-                "every month the report",
-                "1 February at 09:00",
-                "the report",
-            ),
-            ("monthly on the 1st mail", "1 February at 09:00", "mail"),
-            (
-                "on the 20th of every month mail",
-                "20 January at 09:00",
-                "mail",
+                r#""repeat": "once", "minutes": 90"#,
+                "today at 13:30",
+                "today at 13:30",
             ),
             (
-                "every 20th of the month at 10 mail",
-                "20 January at 10:00",
-                "mail",
-            ),
-            (
-                "every last day of the month mail",
-                "31 January at 09:00",
-                "mail",
-            ),
-            ("كل شهر يوم ٥ الساعة ١٠ بريد", "tomorrow at 10:00", "بريد"),
-            ("كل شهر بريد", "1 February at 09:00", "بريد"),
-            ("cada mes el día 5 correo", "tomorrow at 09:00", "correo"),
-            ("jeden monat am 5. mail", "tomorrow at 09:00", "mail"),
-            ("chaque mois le 5 courrier", "tomorrow at 09:00", "courrier"),
-            ("每月 5号 9:00 锁屏", "tomorrow at 09:00", "锁屏"),
-            (
-                "every day 3 cups of tea",
+                &format!(r#""repeat": "days", {week}, "time": "09:00""#),
+                "every weekday at 09:00",
                 "tomorrow at 09:00",
-                "3 cups of tea",
-            ),
-            ("كل يوم الساعة ٩ قفل", "tomorrow at 09:00", "قفل"),
-            ("بكرا الساعة 7:30 قفل", "tomorrow at 07:30", "قفل"),
-            ("بعد 10 دقائق قفل", "today at 12:10", "قفل"),
-            ("cada día a las 18:00 apagar", "today at 18:00", "apagar"),
-            (
-                "jeden montag um 9 sperren",
-                "11 January at 09:00",
-                "sperren",
             ),
             (
-                "chaque jour à 9h verrouiller",
+                r#""repeat": "days", "days": ["sat", "sun"], "time": "10:00""#,
+                "every Saturday and Sunday at 10:00",
+                "Saturday at 10:00",
+            ),
+            (
+                r#""repeat": "month", "day": 5"#,
+                "every month on the 5th at 09:00",
                 "tomorrow at 09:00",
-                "verrouiller",
             ),
             (
-                "каждый день в 9 блокировать",
-                "tomorrow at 09:00",
-                "блокировать",
+                r#""repeat": "month", "day": 31, "time": "18:30""#,
+                "every month on the last day at 18:30",
+                "31 January at 18:30",
             ),
-            ("每天 9:00 锁屏", "tomorrow at 09:00", "锁屏"),
+            (
+                r#""repeat": "minutes", "minutes": 120, "date": null"#,
+                "every 2 hours",
+                "today at 14:00",
+            ),
         ] {
-            let found = first(text);
-            assert_eq!(found, Some((when.into(), what.into())), "{text}");
-        }
-        for text in [
-            "every",
-            "everything",
-            "at",
-            "at home",
-            "9:00",
-            "in amman",
-            "in 5 km",
-            "monday",
-            "tomorrow",
-            "today",
-            "every 5 guys",
-            "every 2nd day mail",
-            "every 1st monday of the month mail",
-            "at 25:00 lock",
-            "atom",
-            "5pm in tokyo",
-            "today at 9:00 lock",
-            "5 january",
-            "may 5 cinemas",
-            "30 february at 9 mail",
-        ] {
-            assert_eq!(first(text), None, "{text}");
+            let answer =
+                format!("```json\n{{\"do\": \"open\", \"what\": \" mail \", {rest}}}\n```");
+            let asked = read(&answer, now, &zone).unwrap_or_else(|why| panic!("{rest}: {why}"));
+            assert_eq!((asked.to, asked.what.as_str()), (To::Open, "mail"));
+            assert_eq!(asked.when.words(now, &zone), words, "{rest}");
+            let next = asked.when.next(now, &zone).unwrap();
+            assert_eq!(day_and_time(next, now, &zone), first, "{rest}");
         }
     }
 
     #[test]
-    fn reminders_take_the_time_on_either_side() {
+    fn what_makes_no_sense_is_not_scheduled() {
         let (now, zone) = noon();
-        for text in [
-            "remind me at 17:00 to call Sam",
-            "remind me to call Sam at 17:00",
-            "remind me today at 17:00 to call Sam",
+        for answer in [
+            "",
+            "Sure, I will remind you.",
+            "{}",
+            "}{",
+            r#"{"do": "open", "what": "mail"}"#,
+            r#"{"do": "open", "what": "", "repeat": "once", "minutes": 5}"#,
+            r#"{"do": "dance", "what": "mail", "repeat": "once", "minutes": 5}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "once"}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "once", "minutes": -5}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "once", "date": "2027-02-30"}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "days", "days": []}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "days", "days": ["كل"]}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "month", "day": 32}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "minutes", "minutes": 0}"#,
+            r#"{"do": "open", "what": "mail", "repeat": "yearly", "time": "25:00"}"#,
         ] {
-            let asked = parse(text, now, &zone).unwrap();
-            assert!(asked.remind);
-            assert_eq!(asked.what, "call Sam", "{text}");
-            assert_eq!(asked.when.words(now, &zone), "today at 17:00");
+            assert!(read(answer, now, &zone).is_err(), "{answer}");
         }
-        for (text, when) in [
-            ("remind me tomorrow to call Sam", "tomorrow at 09:00"),
-            ("remind me to call Sam on friday", "Friday at 09:00"),
-            (
-                "remind me every month on the 1st to call Sam",
-                "every month on the 1st at 09:00",
-            ),
-            (
-                "remind me to call Sam on the 1st of every month",
-                "every month on the 1st at 09:00",
-            ),
-            ("remind me to call Sam on 15 january", "15 January at 09:00"),
-            (
-                "remind me 15 january at 8 to call Sam",
-                "15 January at 08:00",
-            ),
-            ("ذكرني بكرا call Sam", "tomorrow at 09:00"),
-        ] {
-            let asked = parse(text, now, &zone).unwrap_or_else(|| panic!("{text}"));
-            assert_eq!(asked.what, "call Sam", "{text}");
-            assert_eq!(asked.when.words(now, &zone), when, "{text}");
+        let over = r#"{"do": "remind", "what": "tea", "repeat": "once", "date": "2027-01-04", "time": "09:00"}"#;
+        let over = read(over, now, &zone);
+        assert_eq!(over, Err("Today at 09:00 is over already.".into()));
+        let unclear = read(r#"{"unclear": "When?"}"#, now, &zone);
+        assert_eq!(unclear, Err("When?".into()));
+    }
+
+    #[test]
+    fn the_ai_is_told_the_time_and_the_commands() {
+        let (now, zone) = noon();
+        let question = question("evry day mail", now, &zone);
+        assert!(question.contains("Monday 2027-01-04 12:00"), "{question}");
+        assert!(question.ends_with("\nevry day mail"));
+        assert!(instructions().contains("Lock Screen, "));
+        assert!(!instructions().contains("Undo Last Change"));
+        // What it is shown as an example can be read.
+        let instructions = instructions();
+        let examples = instructions.split("Examples:").nth(1).unwrap().lines();
+        let examples: Vec<&str> = examples.filter(|line| line.starts_with('{')).collect();
+        assert_eq!(examples.len(), 4);
+        for example in examples {
+            assert!(read(example, now, &zone).is_ok(), "{example}");
         }
-        assert_eq!(parse("remind me to call Sam", now, &zone), None);
     }
 
     #[test]
     fn they_come_again() {
         let (now, zone) = noon();
         let day = 24 * 60 * 60;
-        let daily = parse("every day at 9:00 lock", now, &zone).unwrap().when;
+        let every_day = |hour, minute| When::Days {
+            days: [true; 7],
+            at: Time::constant(hour, minute, 0, 0),
+        };
+        let daily = every_day(9, 0);
         let next = daily.next(now, &zone).unwrap();
         assert_eq!(daily.next(next, &zone), Some(next + day));
         // Asleep for days: once, not once for each.
         assert_eq!(daily.next(next + 5 * day + 60, &zone), Some(next + 6 * day));
-        let hourly = parse("every 2 hours lock", now, &zone).unwrap().when;
+        let hourly = When::Every {
+            seconds: 7200,
+            from: now,
+        };
         assert_eq!(hourly.next(now, &zone), Some(now + 7200));
         assert_eq!(
             hourly.next(now + 7200 * 9 + 1, &zone),
             Some(now + 7200 * 10)
         );
         // A month without a 31st has its last day.
-        let last = parse("every month on the 31st at 9 lock", now, &zone);
-        let last = last.unwrap().when;
+        let last = When::Month {
+            day: 31,
+            at: MORNING,
+        };
         let january = last.next(now, &zone).unwrap();
         assert_eq!(day_and_time(january, now, &zone), "31 January at 09:00");
         let february = last.next(january, &zone).unwrap();
@@ -1169,52 +897,83 @@ mod tests {
         let zone = TimeZone::get("Europe/Berlin").unwrap();
         let before = jiff::civil::date(2027, 3, 27).at(12, 0, 0, 0);
         let before = before.to_zoned(zone.clone()).unwrap();
-        let night = When::Days {
-            days: [true; 7],
-            at: Time::constant(2, 30, 0, 0),
-        };
-        let next = night.next(before.timestamp().as_second(), &zone).unwrap();
-        assert_eq!(clock(local(next, &zone).unwrap().time()), "03:30");
+        let next = every_day(2, 30).next(before.timestamp().as_second(), &zone);
+        assert_eq!(clock(local(next.unwrap(), &zone).unwrap().time()), "03:30");
     }
 
-    fn rows(query: &str, ai: bool) -> Vec<Item> {
+    const NOW: u64 = 1_800_000_000;
+
+    fn rows(query: &str, plan: Option<Plan>, ai: bool) -> Vec<Item> {
         let frecency = crate::frecency::Frecency::default();
         let apps = [app("Calculator"), app("Mail")];
-        let mut sources = Sources::new(&apps, &frecency, 1_800_000_000);
+        let mut sources = Sources::new(&apps, &frecency, NOW);
         sources.ai = ai.then_some(crate::ai::Provider::Ollama);
+        let plan = plan.map(|plan| (query.to_string(), plan));
+        sources.plan = plan.as_ref();
         build(&mut Searcher::default(), query, &sources)
+    }
+
+    /// The rows once the AI answered this.
+    fn after(answer: &str) -> Vec<Item> {
+        let asked = read(answer, NOW as i64, &TimeZone::system()).unwrap();
+        rows("schedule something", Some(Plan::Understood(asked)), true)
+    }
+
+    fn soon(to: &str, what: &str) -> Vec<Item> {
+        after(&format!(
+            r#"{{"do": "{to}", "what": "{what}", "repeat": "once", "minutes": 5}}"#
+        ))
+    }
+
+    #[test]
+    fn only_with_an_ai() {
+        let is_ours = |item: &Item| item.id.starts_with("task:") || item.id == LIST;
+        for typed in ["schedule open mail at 3", "schedule افتح البريد كل يوم"] {
+            let found = rows(typed, None, true);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].action, Action::Plan(typed[PREFIX.len()..].into()));
+        }
+        for typed in ["schedule open mail at 3", "schedule ", "schedule"] {
+            assert!(!rows(typed, None, false).iter().any(is_ours), "{typed}");
+        }
+        assert_eq!(rows("schedule", None, true)[0].id, LIST);
+        // Never guessed from what is typed elsewhere.
+        for typed in ["every weekday at 9:00 mail", "remind me at 5 to call Sam"] {
+            assert!(!rows(typed, None, true).iter().any(is_ours), "{typed}");
+        }
     }
 
     #[test]
     fn what_to_do_is_found() {
-        let first = |query: &str| rows(query, true)[0].title.clone();
-        assert_eq!(first("every day at 9:00 mail"), "Mail");
-        assert_eq!(first("at 23:00 shut down"), "Shut Down");
-        assert_eq!(first("كل يوم 23:00 قفل"), "Lock Screen");
-        assert_eq!(first("at 17:00 call Sam"), "Remind me: call Sam");
+        let first = |to: &str, what: &str| soon(to, what)[0].title.clone();
+        assert_eq!(first("open", "mail"), "Mail");
+        assert_eq!(first("open", "Shut Down"), "Shut Down");
+        assert_eq!(first("open", "قفل"), "Lock Screen");
         assert_eq!(
-            first("remind me at 17:00 to call Sam"),
-            "Remind me: call Sam"
+            first("open", "the green folder"),
+            "Remind me: the green folder"
         );
-        assert_eq!(
-            first("every day at 9:00 ask three facts about space"),
-            "Ask the AI: three facts about space"
-        );
-        assert_eq!(
-            first("every day at 9:00 what happened today?"),
-            "Ask the AI: what happened today?"
-        );
-        assert!(first("every day at 9:00").ends_with("what should happen?"));
-        let without = rows("every day at 9:00 what happened today?", false);
-        assert_eq!(without[0].title, "Remind me: what happened today?");
+        assert_eq!(first("remind", "call Sam"), "Remind me: call Sam");
+        assert_eq!(first("ask", "a fact"), "Ask the AI: a fact");
+        assert_eq!(soon("remind", "mail").len(), 1);
         // Commands that need someone there aren't offered.
-        let titles = rows("at 17:00 undo last change", false);
-        assert!(titles.iter().all(|item| item.title != "Undo Last Change"));
-        assert!(!first("everest").contains("Remind"));
+        let undo = soon("open", "undo last change");
+        assert!(undo.iter().all(|item| item.title != "Undo Last Change"));
     }
 
-    fn task(query: &str) -> Task {
-        match rows(query, true).remove(0).action {
+    #[test]
+    fn it_says_how_far_it_is() {
+        let waiting = rows("schedule every day mail", Some(Plan::Waiting), true);
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].title, "Working out when and what…");
+        let problem = Plan::Problem("When?".into());
+        let problem = rows("schedule every day mail", Some(problem), true);
+        assert_eq!(problem[0].title, "When?");
+        assert_eq!(problem[0].action, Action::Plan("every day mail".into()));
+    }
+
+    fn task(answer: &str) -> Task {
+        match after(answer).remove(0).action {
             Action::Schedule(task) => *task,
             other => panic!("{other:?}"),
         }
@@ -1222,52 +981,59 @@ mod tests {
 
     #[test]
     fn some_are_not_done_late() {
-        let off = task("at 23:00 shut down");
+        let task = |to: &str, what: &str| match soon(to, what).remove(0).action {
+            Action::Schedule(task) => *task,
+            other => panic!("{other:?}"),
+        };
+        let off = task("open", "Shut Down");
         assert!(off.needs_notice() && !off.is_done_late());
-        let lock = task("at 23:00 lock screen");
+        let lock = task("open", "Lock Screen");
         assert!(!lock.needs_notice() && !lock.is_done_late());
-        assert!(task("at 23:00 mail").is_done_late());
-        assert!(task("at 23:00 call Sam").is_done_late());
+        assert!(task("open", "mail").is_done_late());
+        assert!(task("remind", "call Sam").is_done_late());
     }
 
     #[test]
     fn can_be_typed_again() {
-        for query in [
-            "every weekday at 09:00 Mail",
-            "every Monday and Friday at 09:00 Mail",
-            "every 2 hours Mail",
-            "every month on the 22nd at 09:00 Mail",
-            "every month on the last day at 09:00 Mail",
-            "every day at 09:00 ask three facts about space",
-            "25 December at 09:00 Mail",
-            "25 December 2028 at 09:00 Mail",
+        let weekdays = r#""repeat": "days", "days": ["mon", "tue", "wed", "thu", "fri"]"#;
+        for (rest, query) in [
+            (
+                format!(r#""do": "open", "what": "mail", {weekdays}"#),
+                "schedule every weekday at 09:00 open Mail",
+            ),
+            (
+                format!(r#""do": "ask", "what": "a fact", {weekdays}"#),
+                "schedule every weekday at 09:00 ask a fact",
+            ),
+            (
+                format!(r#""do": "remind", "what": "call Sam", {weekdays}"#),
+                "schedule every weekday at 09:00 remind me to call Sam",
+            ),
         ] {
-            let task = task(query);
-            assert_eq!(task.query(1_800_000_000), query);
+            let task = task(&format!("{{{rest}}}"));
+            assert_eq!(task.query(NOW as i64), query);
         }
-        let reminder = task("remind me tomorrow at 17:00 to call Sam");
-        assert_eq!(
-            reminder.query(1_800_000_000),
-            "remind me tomorrow at 17:00 to call Sam"
-        );
     }
 
     #[test]
     fn listed_and_kept() {
         let mut searcher = Searcher::default();
-        let examples = search(&mut searcher, "tasks ", &[], 0).unwrap();
+        assert_eq!(search(&mut searcher, PREFIX, &[], false, 0), None);
+        let examples = search(&mut searcher, PREFIX, &[], true, 0).unwrap();
         assert_eq!(examples.len(), 3);
         for example in &examples {
             let Action::SetQuery(query) = &example.action else {
                 panic!()
             };
-            let (now, zone) = noon();
-            assert!(parse(query, now, &zone).is_some(), "{query}");
+            assert!(asked(query).is_some(), "{query}");
         }
-        let mut mail = task("every day at 9:00 mail");
+        let mut mail = task(
+            r#"{"do": "open", "what": "mail", "repeat": "days", "days": ["mon"], "time": "09:00"}"#,
+        );
         mail.id = 3;
         mail.next = Some(1_800_005_000);
-        let mut lock = task("every hour lock screen");
+        let mut lock =
+            task(r#"{"do": "open", "what": "Lock Screen", "repeat": "minutes", "minutes": 60}"#);
         lock.id = 4;
         lock.next = Some(1_800_003_600);
         lock.last = Some(Last {
@@ -1275,13 +1041,15 @@ mod tests {
             went: Went::Wrong("no screen".into()),
         });
         let tasks = [mail, lock];
-        let listed = search(&mut searcher, "tasks ", &tasks, 1_800_000_000).unwrap();
+        let listed = search(&mut searcher, PREFIX, &tasks, true, 1_800_000_000).unwrap();
         assert_eq!(listed[0].title, "Lock Screen");
         let subtitle = listed[0].subtitle.as_deref().unwrap();
-        assert!(subtitle.starts_with("Every hour · next "), "{subtitle}");
+        assert!(subtitle.contains(" · every hour · "), "{subtitle}");
+        assert_eq!(listed[0].kind, "Repeats");
         assert!(subtitle.ends_with(": no screen"), "{subtitle}");
-        let found = search(&mut searcher, "tasks mai", &tasks, 1_800_000_000).unwrap();
-        assert_eq!(found.len(), 1);
+        let found = search(&mut searcher, "schedule mai", &tasks, true, NOW).unwrap();
+        assert_eq!(found[0].action, Action::Plan("mai".into()));
+        assert_eq!((found.len(), found[1].title.as_str()), (2, "Mail"));
 
         let folder = std::env::temp_dir().join(format!("lamhix-tasks-{}", std::process::id()));
         let path = folder.join("tasks.json");

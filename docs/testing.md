@@ -57,7 +57,7 @@ itself.
 | `unix/run-windows.sh` | On Linux: switching to windows and moving them, workspaces, snippets as you type, text from the screen, quitting an app |
 | `unix/run-places.sh` | Placing windows: by name, by hotkey, on the grid, with the mouse, full screen, another desktop |
 | `unix/run-undo.sh` | Undo: a deleted clip, a cleared history, a snippet in the settings, a timer, and the list of changes |
-| `unix/run-tasks.sh` | Scheduled tasks: a script, a reminder and a question at their time, pause, change, delete, and what was missed |
+| `unix/run-tasks.sh` | Scheduled tasks: what a made-up AI works out from a text with a mistake in it, a script, a reminder and a question at their time, pause, change, delete, and what was missed |
 | `unix/run-convert.sh` | Converting files: every kind from a terminal, copied and selected files in the window, a size to stay under, stopping. Gets FFmpeg |
 | `unix/check-disk-image.sh` | On macOS: what is in the disk image, and that its window finds the picture |
 | `unix/run-by-hand.sh` | Before a release: asks through what only a person can judge (`by-hand.tsv`), and goes on where you stopped |
@@ -73,7 +73,7 @@ itself.
 | `windows/run-ai.ps1` | Questions, commands on selected text and Claude Code, with made-up answers from `ai.py`. Needs Python |
 | `windows/run-windows.ps1` | Placing windows: by name, by hotkey, on the grid, with the mouse, a gap, and all of it in the settings |
 | `windows/run-undo.ps1` | Undo: a deleted clip, a cleared history, a snippet in the settings, a timer, and the list of changes |
-| `windows/run-tasks.ps1` | Scheduled tasks: a script, a reminder and a question at their time, pause, change, delete, and what was missed |
+| `windows/run-tasks.ps1` | Scheduled tasks: what a made-up AI works out from a text with a mistake in it, a script, a reminder and a question at their time, pause, change, delete, and what was missed |
 | `windows/run-convert.ps1` | Converting files: every kind from a terminal, copied and selected files in the window, a size to stay under, stopping. Gets FFmpeg |
 | `windows/run-clipboard.ps1` | Clipboard history with images and files |
 | `windows/run-hotkeys.ps1` | Hotkeys, short names, and text typed in the wrong layout |

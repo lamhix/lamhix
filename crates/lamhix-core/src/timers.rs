@@ -17,7 +17,7 @@ const WORDS: &[&str] = &["timer", "timers"];
 
 /// "25m", "1h30m", "90s", "25 min", "1.5h", "10 دقائق" → seconds, plus whatever text
 /// follows (the label). A number without a unit is minutes.
-pub(crate) fn parse_duration(text: &str) -> Option<(u64, String)> {
+fn parse_duration(text: &str) -> Option<(u64, String)> {
     let text = crate::calc::normalize(text);
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut seconds = 0.0;
@@ -75,7 +75,7 @@ fn number_parts(word: &str) -> Option<Option<Vec<Part>>> {
     Some(Some(parts))
 }
 
-pub(crate) fn unit_seconds(unit: &str) -> Option<f64> {
+fn unit_seconds(unit: &str) -> Option<f64> {
     use crate::lang::is_word;
     let words = &crate::lang::get().words;
     if is_word(

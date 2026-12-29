@@ -270,24 +270,27 @@ Settings > Hotkeys lists them all.
 
 ## Scheduled tasks
 
-Type when, and then what: it is found as you type, like anything else, and Enter schedules it.
+Type `schedule` and a space, then when and what, in your own words and in any language. The AI
+you chose works it out, and Lamhix shows what it understood, with the first time it will
+happen. Enter again keeps it.
 
-| Type | It does |
+| For example | It does |
 |---|---|
-| `every weekday at 9:00 mail` | Opens an app, a website, a file or a workspace |
-| `every day at 18:00 backup` | Runs a [script](docs/script-commands.md) of yours; what it prints comes as a notification |
-| `at 23:30 shut down`, `every hour lock` | A command of the computer. You are told a minute before it shuts down or restarts |
-| `every morning ask three facts about space` | Asks the AI. The answers stay together in one chat |
-| `remind me tomorrow at 17:00 to call Sam`, `remind me every month on the 1st to pay the rent` | Reminds you |
+| `schedule open mail every weekday at 9` | Opens an app, a website, a file or a workspace |
+| `schedule backup every evening` | Runs a [script](docs/script-commands.md) of yours; what it prints comes as a notification |
+| `schedule shut down at half past eleven tonight` | A command of the computer. You are told a minute before it shuts down or restarts |
+| `schedule every morning ask three facts about space` | Asks the AI. The answers stay together in one chat |
+| `schedule pay the rent on the first of every month` | Reminds you |
 
-Times can be `at 18:30`, `tomorrow at 9`, `friday at noon`, `in 20 minutes`, `every 2 hours`,
-`every mon and thu at 8:15`, `every month on the 1st`, `on 3 march at 10`, or the same in [other languages](docs/languages.md):
-`كل يوم الساعة ٩ قفل`. **Schedule…** in the actions of a result (Ctrl+K) starts from that.
+A wrong letter doesn't matter, and where something is missing, it asks. **Schedule…** in the
+actions of a result (Ctrl+K) starts from that. Scheduling needs an AI, chosen in
+**Settings › AI**; it is only asked when you make or change a task, not each time one is done.
 
-`tasks` and a space lists them, with when each is next and how the last time went: Enter does it
-now, and the actions pause, change or delete it. They stay on this computer and need Lamhix to be
-running. What was missed while the computer was off or asleep is done once, as soon as it is back;
-commands such as locking and shutting down are not, and you can have any other skip it too.
+What is scheduled is on the same page, with when each is next and how the last time went: Enter
+does it now, and the actions pause, change or delete it. The tasks stay on this computer and
+need Lamhix to be running. What was missed while the computer was off or asleep is done once,
+as soon as it is back; commands such as locking and shutting down are not, and you can have any
+other skip it too.
 
 ## Undo
 

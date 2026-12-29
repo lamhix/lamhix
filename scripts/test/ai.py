@@ -5,12 +5,14 @@
                                   while there is a file LOG.signed-out
 
 LOG gets a line of JSON for each question: who was asked, what was said, and how many
-files went with it. A text with "teh" in it comes back with "the".
+files went with it. A text with "teh" in it comes back with "the", and a scheduled task as its
+JSON: it knows "every day at 9:00", "in 3s" and "remind me", also with "evry".
 """
 
 import http.server
 import json
 import os
+import re
 import sys
 import time
 
@@ -25,8 +27,26 @@ light(450)
 """
 
 
+def task(typed):
+    """What a scheduled task is, as Lamhix wants it."""
+    does = "remind" if typed.startswith("remind me ") else "open"
+    text = typed.removeprefix("remind me ")
+    if soon := re.search(r"in (\d+)s ", text):
+        when = {"repeat": "once", "minutes": int(soon[1]) / 60}
+    elif soon := re.search(r"eve?ry day at (\d+:\d+) ", text):
+        when = {"repeat": "days", "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "time": soon[1].zfill(5)}
+    else:
+        return json.dumps({"unclear": "When should that be?"})
+    what = text.replace(soon[0], "").removeprefix("to ").removeprefix("open ")
+    if what.startswith("ask "):
+        does, what = "ask", what.removeprefix("ask ")
+    return json.dumps({"do": does, "what": what, **when})
+
+
 def answer(turns, web=False):
     last = turns[-1]["content"]
+    if "They typed:\n" in last:
+        return task(last.split("They typed:\n")[1])
     if web:
         pages = "[Weather](https://example.com/weather)\n- [News](https://news.example.org/today)"
         return f"It is sunny.\n\nSources:\n- {pages}"
