@@ -147,8 +147,9 @@ smaller it is, and nothing leaves your computer. [More](docs/converting.md).
 
 ### Ask an AI
 
-Choose one in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
-Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/ai.md).
+Add one or several in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
+Gemini, or Ollama on your own computer. Until then nothing is sent.
+Each model says which of them it is from. [More](docs/ai.md).
 
 | Type | Get |
 |---|---|

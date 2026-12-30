@@ -27,16 +27,8 @@ pub fn claude_code_uses(model: String, cx: &mut App) {
     cx.default_global::<Ai>().claude_code_uses = Some(model);
 }
 
-pub fn model_shown(provider: Provider, cx: &App) -> String {
-    let picked = crate::config::get(cx).ai_models.get(provider.id());
-    shown(provider, picked.map(String::as_str), cx)
-}
-
 pub fn chosen_model(choice: &Choice, cx: &App) -> String {
-    shown(choice.provider, choice.model.as_deref(), cx)
-}
-
-fn shown(provider: Provider, picked: Option<&str>, cx: &App) -> String {
+    let (provider, picked) = (choice.provider, choice.model.as_deref());
     let ai = cx.try_global::<Ai>();
     let known = ai.and_then(|ai| ai.models.get(&provider));
     let id = match picked.or(provider.default_model()) {
@@ -283,7 +275,7 @@ async fn list_models(provider: Provider, cx: &mut AsyncApp) -> Result<Vec<Model>
 
 pub fn all_models(cx: &App) -> Task<Vec<(Provider, Vec<Model>)>> {
     let now = crate::config::get(cx).ai_provider();
-    let mut providers = Provider::ALL.to_vec();
+    let mut providers = crate::config::get(cx).ais();
     providers.sort_by_key(|provider| Some(*provider) != now);
     let asked: Vec<_> = providers
         .into_iter()
@@ -329,11 +321,7 @@ pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
     use lamhix_core::preferences as prefs;
     let id = choice.provider.id();
     crate::config::change(cx, |doc| {
-        prefs::set_str(doc, "ai", id);
-        match choice.model.as_deref().filter(|model| !model.is_empty()) {
-            Some(model) => prefs::set_entry(doc, "ai_models", None, id, model),
-            None => prefs::remove_entry(doc, "ai_models", id),
-        }
+        prefs::choose_model(doc, choice);
         match &choice.effort {
             Some(effort) => prefs::set_entry(doc, "ai_efforts", None, id, effort),
             None => prefs::remove_entry(doc, "ai_efforts", id),

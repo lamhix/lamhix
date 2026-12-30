@@ -375,6 +375,9 @@ impl Chat {
     fn send(&mut self, cx: &mut Context<Self>) {
         let settings = crate::config::get(cx);
         let web = settings.ai_web.unwrap_or(false) && self.command.is_none();
+        let added = settings.ais();
+        self.choice
+            .take_if(|choice| !added.contains(&choice.provider));
         self.provider = match &self.choice {
             Some(choice) => Some(choice.provider),
             None => settings.ai_provider(),

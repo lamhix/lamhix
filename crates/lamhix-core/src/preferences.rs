@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::ai::{self, Choice, Provider};
 use crate::find_setting::Texts;
 use crate::undo::Difference;
 use toml_edit::{DocumentMut, Item, Table};
@@ -199,13 +200,13 @@ fn engines() -> Vec<(String, String)> {
     .to_vec()
 }
 
-fn ais() -> Vec<(String, String)> {
+pub fn ais() -> Vec<(String, String)> {
     use crate::ai::{Access, Provider};
     let nobody = (String::new(), "Nobody".to_string());
     let label = |provider: Provider| match provider.access() {
-        Access::SignIn => format!("{}, with your plan", provider.title()),
-        Access::Key(_) => format!("{}, with a key", provider.title()),
-        Access::Program(_) => format!("{}, on this computer", provider.title()),
+        Access::SignIn => format!("{}, with your plan", provider.source()),
+        Access::Key(_) => format!("{}, with a key", provider.source()),
+        Access::Program(_) => format!("{}, on this computer", provider.source()),
     };
     let ais = Provider::ALL.map(|provider| (provider.id().to_string(), label(provider)));
     [nobody].into_iter().chain(ais).collect()
@@ -645,13 +646,74 @@ pub fn toggle_in_list(doc: &mut DocumentMut, key: &str, options: &[(String, Stri
             _ => on.contains(option) != (option == value),
         })
         .collect();
+    set_list(doc, key, on.iter().map(String::as_str));
+}
+
+fn set_list<'a>(doc: &mut DocumentMut, key: &str, texts: impl Iterator<Item = &'a str>) {
     let (path, last) = split(key);
     let table = table_mut(doc, &path);
-    if on.is_empty() {
-        table.remove(last);
-    } else {
-        let list: toml_edit::Array = on.iter().map(String::as_str).collect();
-        put(table, last, toml_edit::Value::Array(list));
+    let list: toml_edit::Array = texts.collect();
+    match list.is_empty() {
+        true => drop(table.remove(last)),
+        false => put(table, last, toml_edit::Value::Array(list)),
+    }
+}
+
+pub fn chosen_ai(doc: &DocumentMut) -> Option<Provider> {
+    Provider::by_id(&get_str(doc, "ai")?)
+}
+
+pub fn added_ais(doc: &DocumentMut) -> Vec<Provider> {
+    let listed = get_list(doc, "ai_added");
+    let commands = entries(doc, "ai_command_models");
+    ai::added(
+        listed.iter().map(String::as_str),
+        chosen_ai(doc),
+        commands.iter().map(|(_, choice)| choice.as_str()),
+    )
+}
+
+pub fn add_ai(doc: &mut DocumentMut, provider: Provider) {
+    let mut added = added_ais(doc);
+    if !added.contains(&provider) {
+        added.push(provider);
+    }
+    if added.len() > 1 {
+        set_list(doc, "ai_added", added.iter().map(|one| one.id()));
+    }
+    if chosen_ai(doc).is_none() {
+        set_str(doc, "ai", provider.id());
+    }
+}
+
+pub fn choose_ai(doc: &mut DocumentMut, provider: Provider) {
+    add_ai(doc, provider);
+    if chosen_ai(doc) != Some(provider) {
+        set_str(doc, "ai", provider.id());
+    }
+}
+
+pub fn choose_model(doc: &mut DocumentMut, choice: &Choice) {
+    choose_ai(doc, choice.provider);
+    let id = choice.provider.id();
+    match choice.model.as_deref().filter(|model| !model.is_empty()) {
+        Some(model) => set_entry(doc, "ai_models", None, id, model),
+        None => remove_entry(doc, "ai_models", id),
+    }
+}
+
+pub fn remove_ai(doc: &mut DocumentMut, provider: Provider) {
+    let of_it = |text: &str| Choice::parse(text).is_some_and(|one| one.provider == provider);
+    for (command, choice) in entries(doc, "ai_command_models") {
+        if of_it(&choice) {
+            remove_entry(doc, "ai_command_models", &command);
+        }
+    }
+    let mut left = added_ais(doc);
+    left.retain(|one| *one != provider);
+    set_list(doc, "ai_added", left.iter().map(|one| one.id()));
+    if chosen_ai(doc) == Some(provider) {
+        set_str(doc, "ai", left.first().map_or("", |one| one.id()));
     }
 }
 
@@ -1042,6 +1104,59 @@ sig = "Best,\nSam"
         let keys = entries(&doc, "hotkeys");
         assert!(keys.contains(&("cmd:lock".into(), taken.1)));
         assert!(!keys.iter().any(|(id, _)| id == taken.0));
+    }
+
+    #[test]
+    fn several_ais_are_added_and_removed() {
+        use Provider::{ChatGpt, Claude, ClaudeCode, Ollama};
+        let read = |doc: &DocumentMut| {
+            let (settings, problem) = crate::settings::Settings::parse(&doc.to_string());
+            assert_eq!(problem, None);
+            assert_eq!(settings.ais(), added_ais(doc));
+            assert_eq!(settings.ai_provider(), chosen_ai(doc));
+            settings
+        };
+        let mut doc: DocumentMut = "ai = \"claude-code\"\n".parse().unwrap();
+        assert_eq!(added_ais(&doc), [ClaudeCode]);
+        add_ai(&mut doc, Claude);
+        add_ai(&mut doc, ChatGpt);
+        add_ai(&mut doc, Claude);
+        assert_eq!(added_ais(&doc), [ClaudeCode, Claude, ChatGpt]);
+        assert_eq!(read(&doc).ai_provider(), Some(ClaudeCode));
+
+        let choice = Choice::parse("claude claude-sonnet-5").unwrap();
+        choose_model(&mut doc, &choice);
+        set_entry(&mut doc, "ai_command_models", None, "fix", "claude");
+        set_entry(&mut doc, "ai_command_models", None, "formal", "chatgpt");
+        let settings = read(&doc);
+        assert_eq!(settings.ai_provider(), Some(Claude));
+        assert_eq!(settings.ai_models["claude"], "claude-sonnet-5");
+
+        remove_ai(&mut doc, Claude);
+        let settings = read(&doc);
+        assert_eq!(settings.ais(), [ClaudeCode, ChatGpt]);
+        assert_eq!(settings.ai_provider(), Some(ClaudeCode));
+        let commands: Vec<&String> = settings.ai_command_models.keys().collect();
+        assert_eq!(commands, ["formal"]);
+
+        remove_ai(&mut doc, ClaudeCode);
+        remove_ai(&mut doc, ChatGpt);
+        assert_eq!(read(&doc).ais(), []);
+        assert_eq!(chosen_ai(&doc), None);
+        add_ai(&mut doc, Ollama);
+        assert_eq!(chosen_ai(&doc), Some(Ollama));
+    }
+
+    #[test]
+    fn choosing_another_ai_keeps_the_one_before() {
+        let mut doc: DocumentMut = "ai = \"claude-code\"\n".parse().unwrap();
+        choose_ai(&mut doc, Provider::Gemini);
+        assert_eq!(chosen_ai(&doc), Some(Provider::Gemini));
+        assert_eq!(added_ais(&doc), [Provider::ClaudeCode, Provider::Gemini]);
+        let doc: DocumentMut = "ai = \"claude\"\n[ai_command_models]\nfix = \"ollama a:1b\"\n"
+            .parse()
+            .unwrap();
+        assert_eq!(added_ais(&doc), [Provider::Claude, Provider::Ollama]);
     }
 
     #[test]

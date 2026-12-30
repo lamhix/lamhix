@@ -87,7 +87,7 @@ impl Launcher {
                     selected = actions.len();
                 }
                 let mut label = match several {
-                    true => format!("{} · {}", provider.title(), model.title),
+                    true => format!("{} · {}", model.title, provider.source()),
                     false => model.title.clone(),
                 };
                 if is_now {

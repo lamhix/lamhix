@@ -13,7 +13,7 @@ release takes them as its notes.
 - **Clean edges on Windows.** The window has no thin frame around it any more, and its corners are round to the end.
 - **Clearer settings.** They open in a larger window, with a page for each thing and what belongs together in one group. Every hotkey is on one page, the look of Lamhix has its own, and the models of the AI say what each is for. An arrow leads back from every page inside another.
 - **Put Lamhix anywhere.** Settings › Appearance › Place on the screen shows it in its own size: drag it to where it should open, up and down and from side to side, and keep it there.
-- **The models show at once.** Choosing the model of a command no longer waits for Ollama when it isn't running.
+- **Several AIs together.** Add all that you use in Settings › AI, such as Claude Code, the Claude API and ChatGPT. Choose a model of any of them for questions and for each command; beside each it says where it is from, so Sonnet of your plan and Sonnet of your key are not mixed up. Only the ones you added are asked for their models, and the list opens at once.
 
 ## 0.3.0
 

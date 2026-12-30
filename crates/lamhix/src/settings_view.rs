@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -87,8 +88,9 @@ enum Row {
     Store,
     Installed,
     AiAccess(Provider, Option<Ready>),
-    AiModel(Provider),
-    AiEffort(Provider),
+    AddAi,
+    AiModel,
+    AiEffort,
     AiUsage,
     AiCommand(Shortcut),
 }
@@ -100,6 +102,7 @@ impl Row {
             (Row::Entry(a, _), Row::Entry(b, _)) => a == b,
             (Row::Shortcut(a), Row::Shortcut(b)) => a.id == b.id,
             (Row::AiCommand(a), Row::AiCommand(b)) => a.id == b.id,
+            (Row::AiAccess(a, _), Row::AiAccess(b, _)) => a == b,
             (Row::Heading(a), Row::Heading(b)) => a == b,
             (Row::Fold(a, _), Row::Fold(b, _)) => a == b,
             (Row::Label(a), Row::Label(b)) => a == b,
@@ -132,7 +135,7 @@ struct Shortcut {
     gone: bool,
     hotkey: Option<String>,
     name: Option<String>,
-    who: Option<String>,
+    who: Option<(String, Option<&'static str>)>,
     place: Option<Glyph>,
 }
 
@@ -153,6 +156,12 @@ struct Recording {
     id: Option<String>,
     first: Option<String>,
     _keys: Subscription,
+}
+
+#[derive(Clone)]
+enum ModelFor {
+    Questions,
+    Command(String),
 }
 
 struct Picker {
@@ -212,10 +221,11 @@ pub struct SettingsView {
     found: usize,
     found_scroll: ScrollHandle,
     _search: [Subscription; 2],
-    ai: Option<(Provider, Ready)>,
-    ai_lookup: Option<Task<()>>,
-    signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
-    ai_models: Vec<Model>,
+    ai: HashMap<Provider, Ready>,
+    ai_models: HashMap<Provider, Result<Vec<Model>, String>>,
+    ai_lookups: Vec<Task<()>>,
+    waiting_for_models: Option<ModelFor>,
+    signing_in: Option<(Provider, crate::ai::SigningIn, Task<()>)>,
     scale: f32,
     _installing: Subscription,
     _devices: Subscription,
@@ -316,10 +326,11 @@ impl SettingsView {
             found: 0,
             found_scroll: ScrollHandle::new(),
             _search: [edited, entered],
-            ai: None,
-            ai_lookup: None,
+            ai: HashMap::new(),
+            ai_lookups: Vec::new(),
+            waiting_for_models: None,
             signing_in: None,
-            ai_models: Vec::new(),
+            ai_models: HashMap::new(),
             scale: window.scale_factor(),
             opened: lamhix_core::now_secs(),
             _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
@@ -448,26 +459,29 @@ impl SettingsView {
                 rows
             }
             Section::Ai => {
-                let mut rows = vec![Row::Heading("Connection")];
-                rows.extend(named(&["ai"]));
-                if let Some(provider) = self.provider() {
-                    let ready = self.ai.as_ref().filter(|(of, _)| *of == provider);
-                    let ready = ready.map(|(_, ready)| ready.clone());
-                    let usable = matches!(ready, Some(Ready::Yes(_)));
-                    rows.push(Row::AiAccess(provider, ready));
-                    if usable {
-                        rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
-                        rows.extend([Row::Heading("Models"), Row::AiModel(provider)]);
-                        if !self.efforts(provider).is_empty() {
-                            rows.push(Row::AiEffort(provider));
-                        }
+                let added = prefs::added_ais(doc);
+                let mut rows = vec![Row::Heading("Your AIs")];
+                for provider in &added {
+                    rows.push(Row::AiAccess(*provider, self.ai.get(provider).cloned()));
+                    if *provider == Provider::ChatGpt && self.is_ready(*provider) {
+                        rows.push(Row::AiUsage);
+                    }
+                }
+                rows.extend((added.len() < Provider::ALL.len()).then_some(Row::AddAi));
+                if added.iter().any(|provider| self.is_ready(*provider)) {
+                    rows.extend([Row::Heading("Models"), Row::AiModel]);
+                    if !self.efforts().is_empty() {
+                        rows.push(Row::AiEffort);
                     }
                 }
                 rows.push(Row::Heading("Questions"));
                 rows.extend(named(&["ai_web", "keep_chats"]));
-                if self.provider().is_some() {
-                    rows.push(Row::HotkeysFor(AI));
+                let has_ai = !added.is_empty();
+                rows.extend(has_ai.then_some(Row::HotkeysFor(AI)));
+                if has_ai || !prefs::entries(doc, "ai_commands").is_empty() {
                     rows.push(Row::Heading("Commands on the text you select"));
+                }
+                if has_ai {
                     let theirs = &crate::config::get(cx).ai_commands;
                     let ours = commands::all(&Default::default()).into_iter();
                     let ours = ours.filter(|one| !theirs.contains_key(&one.name));
@@ -575,40 +589,85 @@ impl SettingsView {
     }
 
     fn provider(&self) -> Option<Provider> {
-        Provider::by_id(&prefs::get_str(self.doc.as_ref().ok()?, "ai")?)
+        prefs::chosen_ai(self.doc.as_ref().ok()?)
+    }
+
+    fn added_ais(&self) -> Vec<Provider> {
+        let mut added = self.doc.as_ref().map(prefs::added_ais).unwrap_or_default();
+        let chosen = self.provider();
+        added.sort_by_key(|provider| Some(*provider) != chosen);
+        added
+    }
+
+    fn is_ready(&self, provider: Provider) -> bool {
+        matches!(self.ai.get(&provider), Some(Ready::Yes(_)))
+    }
+
+    fn models_of(&self, provider: Provider) -> &[Model] {
+        match self.ai_models.get(&provider) {
+            Some(Ok(models)) => models,
+            _ => &[],
+        }
+    }
+
+    fn is_looking(&self) -> bool {
+        self.added_ais().iter().any(|provider| {
+            !self.ai.contains_key(provider)
+                || self.is_ready(*provider) && !self.ai_models.contains_key(provider)
+        })
     }
 
     fn look_up_ai(&mut self, cx: &mut Context<Self>) {
-        let shows = self.section == Section::Ai || self.is_searching(cx);
-        let Some(provider) = self.provider().filter(|_| shows) else {
-            return;
-        };
-        if self.ai.as_ref().is_some_and(|(of, _)| *of != provider) {
+        self.ai_lookups.clear();
+        let added = self.added_ais();
+        self.ai.retain(|provider, _| added.contains(provider));
+        self.ai_models
+            .retain(|provider, _| added.contains(provider));
+        let signs_in = self.signing_in.as_ref();
+        if signs_in.is_some_and(|(provider, ..)| !added.contains(provider)) {
             self.signing_in = None;
-            self.ai_models.clear();
         }
+        if self.section == Section::Ai || self.is_searching(cx) {
+            let lookups = added.into_iter();
+            self.ai_lookups = lookups
+                .map(|provider| self.look_up_one(provider, cx))
+                .collect();
+        }
+    }
+
+    fn look_up_one(&self, provider: Provider, cx: &mut Context<Self>) -> Task<()> {
         let ready = crate::ai::ready(provider, cx);
-        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let ready = ready.await;
-            let usable = matches!(ready, Ready::Yes(_));
             let models = this.update(cx, |this, cx| {
-                this.keep_selected(cx, |this| this.ai = Some((provider, ready)));
+                this.keep_selected(cx, |this| {
+                    if !this.is_ready(provider) {
+                        this.ai_models.remove(&provider);
+                    }
+                    this.ai.insert(provider, ready);
+                });
+                this.show_awaited_models();
                 cx.notify();
+                let usable = this.is_ready(provider);
                 usable.then(|| crate::ai::models(provider, cx))
             });
             let Ok(Some(models)) = models else { return };
-            let models = models.await.unwrap_or_default();
+            let models = models.await;
             this.update(cx, |this, cx| {
-                this.keep_selected(cx, |this| this.ai_models = models);
+                this.keep_selected(cx, |this| {
+                    this.ai_models.insert(provider, models);
+                });
+                this.show_awaited_models();
                 cx.notify();
             })
             .ok();
-        }));
+        })
     }
 
     fn sign_in(&mut self, provider: Provider, cx: &mut Context<Self>) {
         self.notice = None;
-        if self.signing_in.take().is_none() {
+        let before = self.signing_in.take();
+        if before.is_none_or(|(of, ..)| of != provider) {
             let (signing_in, done) = crate::ai::sign_in(provider, cx);
             let task = cx.spawn(async move |this, cx| {
                 let done = done.await;
@@ -620,7 +679,7 @@ impl SettingsView {
                 })
                 .ok();
             });
-            self.signing_in = Some((signing_in, task));
+            self.signing_in = Some((provider, signing_in, task));
         }
         cx.notify();
     }
@@ -639,52 +698,133 @@ impl SettingsView {
         .detach();
     }
 
-    fn remove_ai_access(&mut self, provider: Provider, cx: &mut Context<Self>) {
-        let gone = match provider.access() {
-            Access::SignIn => crate::ai::sign_out(cx),
-            _ => {
-                let removed = crate::ai::set_key(provider, String::new(), cx);
-                cx.background_spawn(async move { removed.await.unwrap_or_default() })
-            }
-        };
-        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
-            gone.await;
-            this.update(cx, |this, cx| this.look_up_ai(cx)).ok();
-        }));
+    fn remove_ai(&mut self, provider: Provider, cx: &mut Context<Self>) {
+        match provider.access() {
+            Access::SignIn => crate::ai::sign_out(cx).detach(),
+            Access::Key(_) => crate::ai::set_key(provider, String::new(), cx).detach(),
+            Access::Program(_) => {}
+        }
+        self.write(cx, |doc| prefs::remove_ai(doc, provider));
     }
 
-    fn pick_model(&mut self, provider: Provider, cx: &mut Context<Self>) {
-        let models = crate::ai::models(provider, cx);
+    fn pick_ai_to_add(&mut self, cx: &mut Context<Self>) {
+        let added = self.added_ais();
+        let left = prefs::ais().into_iter().filter(|(id, _)| {
+            let provider = Provider::by_id(id);
+            provider.is_some_and(|provider| !added.contains(&provider))
+        });
+        self.picker = Some(Picker {
+            key: ADD_AI,
+            entry: None,
+            label: ADD_AI_LABEL,
+            options: left.collect(),
+            several: false,
+            selected: 0,
+            scroll: ScrollHandle::new(),
+        });
+        cx.notify();
+    }
+
+    fn pick_model(&mut self, what: ModelFor, cx: &mut Context<Self>) {
+        self.waiting_for_models = Some(what);
+        self.notice = Some("Looking for models…".into());
+        self.show_awaited_models();
+        cx.notify();
+    }
+
+    fn show_awaited_models(&mut self) {
+        if self.is_looking() {
+            return;
+        }
+        let Some(what) = self.waiting_for_models.take() else {
+            return;
+        };
         self.notice = None;
-        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
-            let models = models.await;
-            this.update(cx, |this, cx| {
-                match models {
-                    Ok(models) if !models.is_empty() => {
-                        let options: Vec<(String, String)> =
-                            models.into_iter().map(|m| (m.id, m.title)).collect();
-                        let current = this.model(provider);
-                        let selected = options.iter().position(|(id, _)| *id == current);
-                        let selected = selected.unwrap_or(0);
-                        let scroll = ScrollHandle::new();
-                        scroll.scroll_to_item(selected);
-                        this.picker = Some(Picker {
-                            key: model_key(provider),
-                            entry: None,
-                            label: "Model",
-                            options,
-                            several: false,
-                            selected,
-                            scroll,
-                        });
-                    }
-                    Ok(_) => this.notice = Some("There are no models to choose from.".into()),
-                    Err(problem) => this.notice = Some(problem.into()),
-                }
-                cx.notify();
-            })
-            .ok();
-        }));
+        let mut options = Vec::new();
+        for provider in self.added_ais() {
+            options.extend(self.models_of(provider).iter().map(|model| {
+                let choice = Choice {
+                    provider,
+                    model: Some(model.id.clone()).filter(|id| !id.is_empty()),
+                    effort: None,
+                };
+                (choice.to_text(), model.title.clone())
+            }));
+        }
+        if options.is_empty() {
+            let mut problems = self.ai_models.values().filter_map(|it| it.as_ref().err());
+            let problem = problems.next().cloned();
+            let none = || "There are no models to choose from.".to_string();
+            self.notice = Some(problem.unwrap_or_else(none).into());
+            return;
+        }
+        let (key, entry, label) = match what {
+            ModelFor::Questions => (ANSWERS, None, AI_MODEL.0),
+            ModelFor::Command(name) => {
+                options.insert(0, (String::new(), USUAL.to_string()));
+                (COMMAND_MODELS, Some(name), WHO)
+            }
+        };
+        let now = self.picked_model(entry.as_deref());
+        let selected = options.iter().position(|(value, _)| *value == now);
+        let selected = selected.unwrap_or(0);
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_item(selected);
+        self.picker = Some(Picker {
+            key,
+            entry,
+            label,
+            options,
+            several: false,
+            selected,
+            scroll,
+        });
+    }
+
+    fn picked_model(&self, command: Option<&str>) -> String {
+        let choice = match command {
+            Some(name) => self.command_ai(name),
+            None => self.for_questions(),
+        };
+        let choice = choice.map(|choice| Choice {
+            effort: None,
+            ..choice
+        });
+        choice.map(|choice| choice.to_text()).unwrap_or_default()
+    }
+
+    fn for_questions(&self) -> Option<Choice> {
+        let provider = self.provider()?;
+        let picked = match (self.model(provider), self.models_of(provider).first()) {
+            (model, Some(first)) if model.is_empty() && provider.default_model().is_none() => {
+                first.id.clone()
+            }
+            (model, _) => model,
+        };
+        Some(Choice {
+            provider,
+            model: Some(picked).filter(|model| !model.is_empty()),
+            effort: None,
+        })
+    }
+
+    fn source(&self, provider: Provider) -> Option<&'static str> {
+        (self.added_ais().len() > 1).then(|| provider.source())
+    }
+
+    fn model_button(&self, choice: Option<Choice>, cx: &App) -> AnyElement {
+        let Some(choice) = choice else {
+            return value_button("Choose…").into_any_element();
+        };
+        let own = choice.model.is_none() && choice.provider == Provider::ClaudeCode;
+        let shown = match (crate::ai::chosen_model(&choice, cx), own) {
+            (model, true) if model.is_empty() => "As in Claude Code".into(),
+            (model, true) => format!("As in Claude Code: {model}"),
+            (model, false) if model.is_empty() => "Choose…".into(),
+            (model, false) => model,
+        };
+        let source = self.source(choice.provider).filter(|_| !own);
+        button_with_source(shown, source).into_any_element()
     }
 
     fn command_ai(&self, name: &str) -> Option<Choice> {
@@ -693,60 +833,15 @@ impl SettingsView {
         entries.next().and_then(|(_, text)| Choice::parse(&text))
     }
 
-    fn pick_command_ai(&mut self, name: String, cx: &mut Context<Self>) {
-        let models = crate::ai::all_models(cx);
-        self.notice = Some("Looking for models…".into());
-        self.ai_lookup = Some(cx.spawn(async move |this, cx| {
-            let all = models.await;
-            this.update(cx, |this, cx| {
-                let several = all.len() > 1;
-                let now = this.command_ai(&name).map(|choice| Choice {
-                    effort: None,
-                    ..choice
-                });
-                let now = now.map(|choice| choice.to_text()).unwrap_or_default();
-                let mut options = vec![(String::new(), USUAL.to_string())];
-                for (provider, models) in all {
-                    options.extend(models.into_iter().map(|model| {
-                        let choice = Choice {
-                            provider,
-                            model: Some(model.id).filter(|id| !id.is_empty()),
-                            effort: None,
-                        };
-                        let title = match several {
-                            true => format!("{} · {}", provider.title(), model.title),
-                            false => model.title,
-                        };
-                        (choice.to_text(), title)
-                    }));
-                }
-                let selected = options.iter().position(|(value, _)| *value == now);
-                let selected = selected.unwrap_or(0);
-                let scroll = ScrollHandle::new();
-                scroll.scroll_to_item(selected);
-                this.picker = Some(Picker {
-                    key: "ai_command_models",
-                    entry: Some(name),
-                    label: WHO,
-                    options,
-                    several: false,
-                    selected,
-                    scroll,
-                });
-                this.notice = None;
-                cx.notify();
-            })
-            .ok();
-        }));
-        cx.notify();
-    }
-
-    fn efforts(&self, provider: Provider) -> Vec<String> {
+    fn efforts(&self) -> Vec<String> {
+        let Some(provider) = self.provider() else {
+            return Vec::new();
+        };
         let id = match self.model(provider) {
             id if id.is_empty() => provider.default_model().unwrap_or_default().into(),
             id => id,
         };
-        let models = &self.ai_models;
+        let models = self.models_of(provider);
         let model = models.iter().find(|model| model.id == id);
         let first = models.first().filter(|_| id.is_empty());
         model
@@ -758,13 +853,13 @@ impl SettingsView {
     fn effort(&self, provider: Provider) -> String {
         let doc = self.doc.as_ref().ok();
         let picked = doc.and_then(|doc| prefs::get_str(doc, effort_key(provider)));
-        let picked = picked.filter(|picked| self.efforts(provider).contains(picked));
+        let picked = picked.filter(|picked| self.efforts().contains(picked));
         picked.unwrap_or_default()
     }
 
     fn pick_effort(&mut self, provider: Provider, cx: &mut Context<Self>) {
         let own = (String::new(), OWN_EFFORT.to_string());
-        let efforts = self.efforts(provider).into_iter().map(|effort| {
+        let efforts = self.efforts().into_iter().map(|effort| {
             let name = effort_name(&effort).to_string();
             (effort, name)
         });
@@ -984,6 +1079,7 @@ impl SettingsView {
         self.search.update(cx, |search, cx| search.clear(cx));
         self.section = section;
         self.came_from = None;
+        self.waiting_for_models = None;
         self.editor = None;
         self.line = None;
         self.picker = None;
@@ -1099,7 +1195,11 @@ impl SettingsView {
             Row::AiCommand(command) => {
                 return Texts {
                     title: command.title.clone(),
-                    help: command.who.clone().unwrap_or_default(),
+                    help: match &command.who {
+                        Some((who, Some(source))) => format!("{who} · {source}"),
+                        Some((who, None)) => who.clone(),
+                        None => String::new(),
+                    },
                     words: "ai command text model".into(),
                     ..Texts::default()
                 };
@@ -1128,8 +1228,14 @@ impl SettingsView {
                 };
                 (NOT_FROM.0, help, "exclude ignore private clipboard")
             }
-            Row::AiModel(_) => (AI_MODEL.0, AI_MODEL.1, "ai"),
-            Row::AiEffort(_) => (AI_EFFORT.0, AI_EFFORT.1, "ai effort reasoning thinking"),
+            Row::AddAi => (
+                ADD_AI_LABEL,
+                "Several can be there together.",
+                "assistant model provider chat who answers chatgpt claude gemini openai ollama \
+                 api key account sign in",
+            ),
+            Row::AiModel => (AI_MODEL.0, AI_MODEL.1, "ai"),
+            Row::AiEffort => (AI_EFFORT.0, AI_EFFORT.1, "ai effort reasoning thinking"),
             Row::AiUsage => (AI_USAGE.0, AI_USAGE.1, "limits plan chatgpt"),
         };
         Texts {
@@ -1372,6 +1478,21 @@ impl SettingsView {
             };
             let key = picker.key;
             match &picker.entry {
+                None if key == ADD_AI => {
+                    let Some(provider) = Provider::by_id(value) else {
+                        return;
+                    };
+                    self.write(cx, |doc| prefs::add_ai(doc, provider));
+                    let mut rows = self.rows(cx).into_iter();
+                    let new = rows.position(|row| row.is(&Row::AiAccess(provider, None)));
+                    self.select(new.unwrap_or(self.selected), cx);
+                }
+                None if key == ANSWERS => {
+                    let Some(choice) = Choice::parse(value) else {
+                        return;
+                    };
+                    self.write(cx, |doc| prefs::choose_model(doc, &choice));
+                }
                 None if is_number(key) => {
                     let number = value.parse().unwrap_or(0);
                     self.write(cx, |doc| prefs::set_number(doc, key, number));
@@ -1485,7 +1606,7 @@ impl SettingsView {
             }
             Row::AiCommand(command) => {
                 let name = command.id.strip_prefix(commands::ID).unwrap_or_default();
-                self.pick_command_ai(name.to_string(), cx);
+                self.pick_model(ModelFor::Command(name.to_string()), cx);
             }
             Row::ReadyHotkeys(false) => {
                 let mut added = 0;
@@ -1532,8 +1653,13 @@ impl SettingsView {
                 }
                 (Access::Program(_), _) => self.look_up_ai(cx),
             },
-            Row::AiModel(provider) => self.pick_model(provider, cx),
-            Row::AiEffort(provider) => self.pick_effort(provider, cx),
+            Row::AddAi => self.pick_ai_to_add(cx),
+            Row::AiModel => self.pick_model(ModelFor::Questions, cx),
+            Row::AiEffort => {
+                if let Some(provider) = self.provider() {
+                    self.pick_effort(provider, cx);
+                }
+            }
             Row::AiUsage => {
                 if let Err(err) = lamhix_core::open_target(USAGE_URL) {
                     self.notice = Some(format!("Could not open the browser: {err}").into());
@@ -1584,9 +1710,7 @@ impl SettingsView {
             }
             Some(Row::Entry(name, _)) => name,
             Some(Row::Device(device)) => device.id,
-            Some(Row::AiAccess(provider, Some(Ready::Yes(_)))) if removable(provider) => {
-                AI_ACCESS.into()
-            }
+            Some(Row::AiAccess(provider, _)) => ai_entry(provider),
             Some(Row::Shortcut(s)) if s.hotkey.is_some() || s.name.is_some() => s.id,
             _ => return,
         };
@@ -1600,10 +1724,9 @@ impl SettingsView {
 
     fn remove_entry(&mut self, name: &str, cx: &mut Context<Self>) {
         self.armed = None;
-        if name == AI_ACCESS {
-            if let Some(provider) = self.provider() {
-                self.remove_ai_access(provider, cx);
-            }
+        let ai = name.strip_prefix(AI_ENTRY).and_then(Provider::by_id);
+        if let Some(provider) = ai {
+            self.remove_ai(provider, cx);
         } else if self.section == Section::Computers {
             crate::devices::remove(name, cx);
         } else if self.section == Section::Hotkeys {
@@ -1957,14 +2080,15 @@ impl SettingsView {
             hotkey: get("hotkeys"),
             name: get("short_names"),
             who: id.strip_prefix(commands::ID).map(|name| {
-                let choice = self.command_ai(name);
-                choice.map_or(USUAL.to_string(), |choice| {
-                    match (crate::ai::chosen_model(&choice, cx), &choice.effort) {
-                        (model, _) if model.is_empty() => choice.provider.title().to_string(),
-                        (model, Some(effort)) => format!("{model} · {}", effort_name(effort)),
-                        (model, None) => model,
-                    }
-                })
+                let Some(choice) = self.command_ai(name) else {
+                    return (USUAL.to_string(), None);
+                };
+                let source = self.source(choice.provider);
+                match (crate::ai::chosen_model(&choice, cx), &choice.effort) {
+                    (model, _) if model.is_empty() => (choice.provider.source().into(), None),
+                    (model, Some(effort)) => (format!("{model} · {}", effort_name(effort)), source),
+                    (model, None) => (model, source),
+                }
             }),
             id: id.to_string(),
         }
@@ -1999,12 +2123,15 @@ fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
     }
 }
 
-const AI_ACCESS: &str = "@ai";
+const AI_ENTRY: &str = "@ai:";
+const ADD_AI: &str = "@add-ai";
+const ANSWERS: &str = "@answers";
+const COMMAND_MODELS: &str = "ai_command_models";
 const AI_OWN: [&str; 4] = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
 const GRID: &str = "cmd:gridplace";
 
-fn removable(provider: Provider) -> bool {
-    !matches!(provider.access(), Access::Program(_))
+fn ai_entry(provider: Provider) -> String {
+    format!("{AI_ENTRY}{}", provider.id())
 }
 
 fn model_key(provider: Provider) -> &'static str {
@@ -2039,6 +2166,7 @@ const OPEN_FILE: (&str, &str) = (
     "Edit settings.toml",
     "The same settings as a text file, for editing by hand.",
 );
+const ADD_AI_LABEL: &str = "Add an AI";
 const AI_MODEL: (&str, &str) = (
     "Model for questions",
     "Answers you and changes the text you select. Larger ones know more, smaller ones are faster.",
@@ -2213,6 +2341,21 @@ fn key_button(
 }
 
 fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
+    button_with_source(label, None)
+}
+
+fn source_tag(source: &'static str) -> impl IntoElement {
+    div()
+        .flex_none()
+        .text_xs()
+        .text_color(rgb(theme::get().muted))
+        .child(source)
+}
+
+fn button_with_source(
+    label: impl Into<SharedString>,
+    source: Option<&'static str>,
+) -> impl IntoElement {
     div()
         .flex_none()
         .max_w(px(250.))
@@ -2226,6 +2369,7 @@ fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
         .border_color(rgba(theme::get().border))
         .bg(rgba(theme::get().keycap))
         .child(div().truncate().child(label.into()))
+        .children(source.map(source_tag))
         .child(div().text_color(rgb(theme::get().muted)).child("⌄"))
 }
 
@@ -2583,7 +2727,7 @@ impl SettingsView {
                     .child(control)
                     .into_any_element()
             }
-            Row::Add => base
+            Row::Add | Row::AddAi => base
                 .text_color(rgb(theme::get().accent))
                 .child(
                     div()
@@ -2595,7 +2739,10 @@ impl SettingsView {
                         .bg(rgba(theme::get().selected))
                         .child("+"),
                 )
-                .child(div().flex_1().child(add_label(self.section)))
+                .child(div().flex_1().child(match row {
+                    Row::AddAi => ADD_AI_LABEL,
+                    _ => add_label(self.section),
+                }))
                 .into_any_element(),
             Row::Entry(name, text) => {
                 let armed = self.armed.as_deref() == Some(name.as_str());
@@ -2633,15 +2780,15 @@ impl SettingsView {
                 })
                 .when(!armed && self.section == Section::Ai, |row| {
                     let id = format!("{}{name}", commands::ID);
-                    let who = self.shortcut(&id, cx).who.unwrap_or_default();
+                    let (who, source) = self.shortcut(&id, cx).who.unwrap_or_default();
                     let name = name.clone();
                     row.child(
                         div()
                             .id(("who", ix))
-                            .child(value_button(who))
+                            .child(button_with_source(who, source))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.pick_command_ai(name.clone(), cx);
+                                this.pick_model(ModelFor::Command(name.clone()), cx);
                             })),
                     )
                 })
@@ -2718,7 +2865,12 @@ impl SettingsView {
                         .truncate()
                         .child(command.title.clone()),
                 )
-                .child(value_button(command.who.clone().unwrap_or_default()))
+                .children(
+                    command
+                        .who
+                        .clone()
+                        .map(|(who, source)| button_with_source(who, source)),
+                )
                 .into_any_element(),
             Row::ReadyHotkeys(set) => {
                 let arrows = match cfg!(target_os = "macos") {
@@ -2851,11 +3003,11 @@ impl SettingsView {
                 .into_any_element()
             }
             Row::AiAccess(provider, ready) => {
-                let armed = self.armed.as_deref() == Some(AI_ACCESS);
-                let yes = matches!(ready, Some(Ready::Yes(_)));
+                let entry = ai_entry(*provider);
+                let armed = self.armed.as_ref() == Some(&entry);
                 let (label, help, action) = match armed {
                     true => (
-                        provider.title().to_string(),
+                        provider.source().to_string(),
                         "Press Delete again to remove it".to_string(),
                         "",
                     ),
@@ -2867,34 +3019,21 @@ impl SettingsView {
                 })
                 .child(label_block(label, help))
                 .child(link_text(action, theme::get().muted).flex_none())
-                .when(yes && removable(*provider), |row| {
-                    row.child(remove_button(ix).on_click(cx.listener(|this, _, _, cx| {
+                .child(
+                    remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.remove_entry(AI_ACCESS, cx);
-                    })))
-                })
+                        this.remove_entry(&entry, cx);
+                    })),
+                )
                 .into_any_element()
             }
-            Row::AiModel(provider) => {
-                let picked = !self.model(*provider).is_empty();
-                let shown = match crate::ai::model_shown(*provider, cx) {
-                    model if picked => model,
-                    model if provider != &Provider::ClaudeCode => match model.is_empty() {
-                        true => match self.ai_models.first() {
-                            Some(first) => first.title.clone(),
-                            None => "Choose…".into(),
-                        },
-                        false => model,
-                    },
-                    model if model.is_empty() => "As in Claude Code".into(),
-                    model => format!("As in Claude Code: {model}"),
-                };
-                base.child(label_block(AI_MODEL.0, AI_MODEL.1))
-                    .child(value_button(shown))
-                    .into_any_element()
-            }
-            Row::AiEffort(provider) => {
-                let effort = self.effort(*provider);
+            Row::AiModel => base
+                .child(label_block(AI_MODEL.0, AI_MODEL.1))
+                .child(self.model_button(self.for_questions(), cx))
+                .into_any_element(),
+            Row::AiEffort => {
+                let effort = self.provider().map(|provider| self.effort(provider));
+                let effort = effort.unwrap_or_default();
                 let shown = match effort.as_str() {
                     "" => OWN_EFFORT,
                     effort => effort_name(effort),
@@ -3009,7 +3148,9 @@ impl SettingsView {
         provider: Provider,
         ready: Option<&Ready>,
     ) -> (String, String, &'static str) {
-        let title = provider.title();
+        let title = provider.source();
+        let signing_in = self.signing_in.as_ref();
+        let signing_in = signing_in.is_some_and(|(of, ..)| *of == provider);
         match (provider.access(), ready) {
             (_, None) => (title.to_string(), "Looking…".to_string(), ""),
             (Access::SignIn, Some(Ready::Yes(who))) => (
@@ -3017,13 +3158,11 @@ impl SettingsView {
                 who.clone().unwrap_or_default(),
                 "",
             ),
-            (Access::SignIn | Access::Program(_), Some(Ready::No)) if self.signing_in.is_some() => {
-                (
-                    "Continue in the browser".into(),
-                    "Sign in there and allow Lamhix. Then come back.".into(),
-                    "Cancel",
-                )
-            }
+            (Access::SignIn | Access::Program(_), Some(Ready::No)) if signing_in => (
+                "Continue in the browser".into(),
+                "Sign in there and allow Lamhix. Then come back.".into(),
+                "Cancel",
+            ),
             (Access::SignIn, _) => (
                 "Continue with ChatGPT".into(),
                 "Opens your browser to sign in. Plus and Pro plans, with no key.".into(),
@@ -3422,12 +3561,8 @@ impl SettingsView {
             .as_ref()
             .ok()
             .and_then(|doc| {
-                if let Some(name) = &picker.entry {
-                    let choice = Choice {
-                        effort: None,
-                        ..self.command_ai(name)?
-                    };
-                    return Some(choice.to_text());
+                if [ANSWERS, COMMAND_MODELS].contains(&picker.key) {
+                    return Some(self.picked_model(picker.entry.as_deref()));
                 }
                 prefs::FIELDS
                     .iter()
@@ -3458,6 +3593,11 @@ impl SettingsView {
                     true => on.contains(value),
                     false => value.eq_ignore_ascii_case(&current),
                 };
+                let from = match picker.key {
+                    ANSWERS | COMMAND_MODELS => Choice::parse(value),
+                    _ => None,
+                };
+                let source = from.and_then(|choice| self.source(choice.provider));
                 div()
                     .id(("option", ix))
                     .h(px(32.))
@@ -3486,9 +3626,17 @@ impl SettingsView {
                             .when(picker.several, |row| row.child(check_box(chosen)))
                             .child(div().truncate().child(label.clone())),
                     )
-                    .when(chosen && !picker.several, |row| {
-                        row.child(div().text_color(rgb(theme::get().accent)).child("✓"))
-                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .children(source.map(source_tag))
+                            .when(chosen && !picker.several, |row| {
+                                row.child(div().text_color(rgb(theme::get().accent)).child("✓"))
+                            }),
+                    )
             });
         Some(
             div()

@@ -1,22 +1,28 @@
 # Asking an AI
 
-Nothing goes to an AI until you choose one in **Settings › AI**.
+Nothing goes to an AI until you add one in **Settings › AI**.
 
-## Choose your AI
+## Your AIs
+
+**Add an AI** has these:
 
 | | What it needs |
 |---|---|
 | **ChatGPT** | Your ChatGPT plan: choose **Continue with ChatGPT** and sign in in the browser |
-| **OpenAI** | A key from [platform.openai.com](https://platform.openai.com/api-keys) |
-| **Claude** | A key from [platform.claude.com](https://platform.claude.com/settings/keys) |
+| **OpenAI API** | A key from [platform.openai.com](https://platform.openai.com/api-keys) |
+| **Claude API** | A key from [platform.claude.com](https://platform.claude.com/settings/keys) |
 | **Claude Code** | Your Claude plan, through Claude's own program: **Install** gets it from claude.ai, then **Sign in** opens your browser. Lamhix never sees the sign-in |
 | **Gemini** | A key from [aistudio.google.com](https://aistudio.google.com/apikey), which has a free tier |
 | **Ollama** | [Ollama](https://ollama.com) on this computer with a model, such as `ollama pull gemma3`. Nothing leaves the computer |
 
-You can set up several and change between them at any time. Each has its own **Model for
-questions**, and **How long it thinks** for the models that can be told: longer is better at
-hard questions, shorter answers sooner. A conversation says at the top which model answers,
-and both can be changed below it without going to the settings.
+Add as many as you use, such as Claude Code, the Claude API and ChatGPT together. Every list of
+models has those of all of them, with where each is from: Sonnet of Claude Code uses your plan,
+Sonnet of the Claude API your key. One that you didn't add is never asked for anything. **Remove**
+beside one takes it out, with its key or sign-in.
+
+**Model for questions** answers you, and **How long it thinks** is for the models that can be
+told: longer is better at hard questions, shorter answers sooner. A conversation says at the
+top which model answers, and both can be changed below it without going to the settings.
 
 ## A question
 
@@ -83,7 +89,7 @@ in in green when only some words changed. You can ask for changes first: “shor
 the last line”.
 
 Each command can have a model of its own, in Settings › AI: a quick one for spelling, say, and
-a better one for translations. Each can have a hotkey too, under **AI** in Settings › Hotkeys,
+a better one for translations, also of another AI that you added. Each can have a hotkey too, under **AI** in Settings › Hotkeys,
 as can your chats, **AI Screen**, **AI on Selected Text** and **Write With AI**.
 
 With nothing selected, the same hotkey writes something new: say what you need, such as “an
@@ -107,7 +113,7 @@ as pasting does.
 ## What is sent
 
 Your question, or the text you selected, with what was said before in that conversation: to
-the one you chose, and to nobody else. It sees only the files and the part of the screen that
+the AI whose model you chose for it, and to nobody else. It sees only the files and the part of the screen that
 you add to a question, and it can't do anything on your computer: it only writes text. Pictures
 that you paste or take of the screen are kept with their chat and deleted with it.
 
