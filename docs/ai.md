@@ -1,8 +1,8 @@
 # Asking an AI
 
-Nothing goes to an AI until you choose who answers, in **Settings › AI**.
+Nothing goes to an AI until you choose one in **Settings › AI**.
 
-## Who answers
+## Choose your AI
 
 | | What it needs |
 |---|---|
@@ -13,11 +13,10 @@ Nothing goes to an AI until you choose who answers, in **Settings › AI**.
 | **Gemini** | A key from [aistudio.google.com](https://aistudio.google.com/apikey), which has a free tier |
 | **Ollama** | [Ollama](https://ollama.com) on this computer with a model, such as `ollama pull gemma3`. Nothing leaves the computer |
 
-You can set up several and change who answers at any time. Each has its own **Model** and
-**Effort**, also in the settings: a higher effort thinks longer and is better at hard
-questions, a lower one answers sooner. It shows for the models that can be told. A
-conversation says at the top which model answers, and both can be changed below it without
-going to the settings.
+You can set up several and change between them at any time. Each has its own **Model for
+questions**, and **How long it thinks** for the models that can be told: longer is better at
+hard questions, shorter answers sooner. A conversation says at the top which model answers,
+and both can be changed below it without going to the settings.
 
 ## A question
 
@@ -58,7 +57,7 @@ the conversation, paste them, or choose **Ask AI about it** in the actions (Ctrl
 file or of a copied picture. Ollama needs a model that sees for pictures, and takes no PDFs.
 
 **AI Screen** lets you drag over a part of the screen and ask about that: an error, a chart, a
-text in a language you don't read. Type `ai screen`, or give it a hotkey for any app in Settings › AI. On
+text in a language you don't read. Type `ai screen`, or give it a hotkey for any app in Settings › Hotkeys. On
 sway and Hyprland it needs `slurp` and `grim`.
 
 ## The web
@@ -71,7 +70,7 @@ off, and works with all but Ollama. With a key, the provider may charge for sear
 
 Select text in any app and press the hotkey of **AI on Selected Text**: they show with
 the text above them. Pick one, or type what you want done with it in your own words. You choose
-the hotkey in Settings › AI. Without one, type `ai on` in Lamhix. Nothing shows by itself
+the hotkey in Settings › Hotkeys. Without one, type `ai on` in Lamhix. Nothing shows by itself
 when you select text.
 
 | Command | What you get |
@@ -83,9 +82,9 @@ You see the answer before anything is replaced, with what was taken out in red a
 in in green when only some words changed. You can ask for changes first: “shorter”, “without
 the last line”.
 
-Settings › AI starts with your chats, **AI Screen**, **AI on Selected Text** and **Write With
-AI**: Enter on one gives it a hotkey for any app. Each command below them can have one too, and a
-model of its own: a quick one for spelling, say, and a better one for translations.
+Each command can have a model of its own, in Settings › AI: a quick one for spelling, say, and
+a better one for translations. Each can have a hotkey too, under **AI** in Settings › Hotkeys,
+as can your chats, **AI Screen**, **AI on Selected Text** and **Write With AI**.
 
 With nothing selected, the same hotkey writes something new: say what you need, such as “an
 apology for being late”, and Enter puts it where your cursor is. **Write With AI** does the

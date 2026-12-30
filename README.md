@@ -147,7 +147,7 @@ smaller it is, and nothing leaves your computer. [More](docs/converting.md).
 
 ### Ask an AI
 
-Choose who answers in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
+Choose one in Settings › AI: your ChatGPT plan, Claude Code, a key for OpenAI, Claude or
 Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/ai.md).
 
 | Type | Get |
@@ -229,13 +229,18 @@ Quitting is offered while the app runs.
 
 ## Settings
 
-The gear at the right of the search field opens them inside the launcher: the hotkey, start
-at login, web search engine, light or dark theme or the system's, an accent colour, how high
-on the screen it opens, clipboard history, snippets, quicklinks and extensions. Every change
-applies at once.
+The gear at the right of the search field opens them, and every change applies at once.
+
+| Page | What is there |
+|---|---|
+| General | Start at login, updates, web search and translation |
+| Appearance | The theme, the accent colour and where Lamhix opens |
+| Hotkeys | Every hotkey and short name, in one place |
+| My Computers | What your computers share |
+| AI, Clipboard, Windows, Snippets, Quicklinks, Extensions | A page for each of these |
 
 To find one, type there: `dark mode`, `startup` or `gap` looks in every section, and in your
-own snippets, aliases and hotkeys. Enter goes to the setting, where Enter changes it.
+own snippets, quicklinks and hotkeys. Enter goes to the setting, where Enter changes it.
 
 All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
@@ -251,7 +256,7 @@ key…** (in the settings, **+ second key**). **Set short name…** puts it firs
 With a space after the name you go on typing there: call the clipboard history `h`, and
 `h invoice` finds what you copied with that word. It is the same for every page, a quicklink
 or a script that takes text.
-Settings > Hotkeys lists them all.
+**Settings › Hotkeys** has them all.
 
 ## Make it yours
 
@@ -303,10 +308,10 @@ and press Enter. Two windows side by side: `left half` in one, `right half` in t
 | `place window on grid` | Where you say, on a picture of the screen |
 | `put window back` | To where it was before |
 
-All of them are in **Settings › Window Places**: give the ones you use a hotkey there, or add a
-ready set with one press. The same hotkey again goes on to the next size.
+All of them are in **Settings › Hotkeys** under Window places: give the ones you use a hotkey
+there, or add a ready set with one press. The same hotkey again goes on to the next size.
 
-**With the mouse.** Choose the keys in the same place, such as Ctrl+Alt. Hold them over a
+**With the mouse.** Choose the keys in **Settings › Windows**, such as Ctrl+Alt. Hold them over a
 window and move the mouse to a side of the screen, a corner or the top: a shadow shows the
 place, and the window goes there when you let go. It works on macOS, Windows, and Linux with
 X11. [More](docs/windows.md).
@@ -388,9 +393,9 @@ that do this, `snow` and `spake2`, have had no formal audit.
 ## The same settings on your computers
 
 With two of your computers [connected](#copying-between-computers), open **Share my settings**
-in Settings › My Computers and choose what stays the same: snippets, aliases and quicklinks,
-hotkeys, short names, pins, scripts, extensions, the theme and accent colour, the search engine
-and translation. Each is chosen by itself, so the snippets can be the same everywhere and the
+in Settings › My Computers and choose what stays the same: snippets, quicklinks, hotkeys,
+short names, pins, scripts, extensions, the theme and accent colour, the search engine and
+translation. Each is chosen by itself, so the snippets can be the same everywhere and the
 hotkeys differ. Do it first on the computer that is set up as you like it, then on the others.
 From then on a change on one is made on the others; one that is off catches up when both are
 on again.
