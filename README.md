@@ -268,6 +268,30 @@ Settings > Hotkeys lists them all.
 - **Your language:** a file of words for apps, commands, currencies and the rest, which
   Lamhix reads beside English. See [Languages](docs/languages.md).
 
+## Scheduled tasks
+
+Type `schedule` and a space, then when and what, in your own words and in any language. The AI
+you chose works it out, and Lamhix shows what it understood, with the first time it will
+happen. Enter again keeps it.
+
+| For example | It does |
+|---|---|
+| `schedule open mail every weekday at 9` | Opens an app, a website, a file or a workspace |
+| `schedule backup every evening` | Runs a [script](docs/script-commands.md) of yours; what it prints comes as a notification |
+| `schedule shut down at half past eleven tonight` | A command of the computer. You are told a minute before it shuts down or restarts |
+| `schedule every morning ask three facts about space` | Asks the AI. The answers stay together in one chat |
+| `schedule pay the rent on the first of every month` | Reminds you |
+
+A wrong letter doesn't matter, and where something is missing, it asks. **Schedule…** in the
+actions of a result (Ctrl+K) starts from that. Scheduling needs an AI, chosen in
+**Settings › AI**; it is only asked when you make or change a task, not each time one is done.
+
+What is scheduled is on the same page, with when each is next and how the last time went: Enter
+does it now, and the actions pause, change or delete it. The tasks stay on this computer and
+need Lamhix to be running. What was missed while the computer was off or asleep is done once,
+as soon as it is back; commands such as locking and shutting down are not, and you can have any
+other skip it too.
+
 ## Undo
 
 Ctrl+Z (Cmd+Z) in Lamhix takes back what you just did there: a deleted clip, a cleared history,

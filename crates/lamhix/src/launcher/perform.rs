@@ -8,6 +8,7 @@ use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::preferences as prefs;
+use lamhix_core::tasks::{Plan, TaskDo};
 use lamhix_core::undo::Kind;
 use lamhix_core::{Action, Glyph, Item, plugins};
 
@@ -28,6 +29,30 @@ impl Launcher {
             let chat = crate::chat::about(command, text, cx);
             self.open_chat(chat, cx);
         }
+    }
+
+    /// Have the AI make a scheduled task of `text`, and show it in place of the results.
+    fn plan(&mut self, text: String, cx: &mut Context<Self>) {
+        if matches!(self.plan, Some((_, Plan::Waiting))) {
+            return;
+        }
+        let typed = self.input.read(cx).text().to_owned();
+        self.plan = Some((typed, Plan::Waiting));
+        let asked = crate::tasks::work_out(&text, cx);
+        self.planning = Some(cx.spawn(async move |this, cx| {
+            let plan = match asked.await {
+                Ok(asked) => Plan::Understood(asked),
+                Err(problem) => Plan::Problem(problem),
+            };
+            this.update(cx, |this, cx| {
+                if let Some((_, now)) = &mut this.plan {
+                    *now = plan;
+                    this.refresh(cx);
+                }
+            })
+            .ok();
+        }));
+        self.refresh(cx);
     }
 
     /// Without an AI its settings come first: true then.
@@ -387,6 +412,46 @@ impl Launcher {
             }
             Action::Undo(id) => {
                 self.undo(*id, window, cx);
+                return;
+            }
+            Action::Plan(text) => {
+                self.plan(text.clone(), cx);
+                return;
+            }
+            Action::Schedule(task) => {
+                crate::tasks::add((**task).clone(), self.changing.take(), cx);
+                // In sight, with its time.
+                let list = lamhix_core::tasks::PREFIX;
+                self.input.update(cx, |input, cx| input.set_text(list, cx));
+                return;
+            }
+            Action::Task(id, what) => {
+                let id = *id;
+                match what {
+                    TaskDo::Run => {
+                        self.hide(window, cx);
+                        crate::tasks::run_now(id, cx);
+                        return;
+                    }
+                    TaskDo::Read => {
+                        match crate::chat::of_task(id, cx) {
+                            Some(chat) => self.open_chat(chat, cx),
+                            None => log::info!("the answers of task {id} are gone"),
+                        }
+                        return;
+                    }
+                    TaskDo::Change(query) => {
+                        let query = query.clone();
+                        self.input
+                            .update(cx, |input, cx| input.set_text(&query, cx));
+                        self.changing = Some(id);
+                        return;
+                    }
+                    TaskDo::Pause(paused) => crate::tasks::pause(id, *paused, cx),
+                    TaskDo::SkipLate(skip) => crate::tasks::skip_late(id, *skip, cx),
+                    TaskDo::Delete => crate::tasks::delete(id, cx),
+                }
+                self.refresh_in_place(cx);
                 return;
             }
             Action::ForgetChanges => {

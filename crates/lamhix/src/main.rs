@@ -72,6 +72,7 @@ mod selection;
 mod settings_view;
 mod store_list;
 mod sync;
+mod tasks;
 mod text_input;
 mod theme;
 mod timers;
@@ -267,6 +268,7 @@ fn main() {
             return;
         }
         sync::init(cx);
+        tasks::init(cx);
         ipc::serve(cx);
         cx.background_executor()
             .spawn(async {

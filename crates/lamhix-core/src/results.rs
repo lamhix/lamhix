@@ -47,6 +47,10 @@ pub struct Sources<'a> {
     /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
+    /// What Lamhix does by itself at a time.
+    pub tasks: &'a [crate::tasks::Task],
+    /// What was typed for the AI to make a task of, and how far it is.
+    pub plan: Option<&'a (String, crate::tasks::Plan)>,
     /// What can be taken back, newest first.
     pub changes: &'a [crate::undo::Change],
     /// The file index, once built.
@@ -91,6 +95,8 @@ impl<'a> Sources<'a> {
             snippets: &NO_ALIASES,
             rates: None,
             timers: &[],
+            tasks: &[],
+            plan: None,
             changes: &[],
             files: &[],
             bookmarks: &[],
@@ -126,6 +132,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::undo::PREFIX,
+        crate::tasks::PREFIX,
         crate::store::PREFIX,
         crate::ai::PREFIX,
     ]
@@ -206,6 +213,20 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     if let Some(items) = crate::undo::search(searcher, query, sources.changes, sources.now) {
         return items;
     }
+    if let Some((_, plan)) = sources.plan.filter(|(of, _)| of == typed) {
+        let asked = crate::tasks::asked(typed).unwrap_or(typed);
+        return crate::tasks::planned(plan, asked, sources.now, |what| {
+            let sources = Sources {
+                plan: None,
+                ..*sources
+            };
+            build_rows(searcher, what, &sources)
+        });
+    }
+    let has_ai = sources.ai.is_some();
+    if let Some(items) = crate::tasks::search(searcher, query, sources.tasks, has_ai, sources.now) {
+        return items;
+    }
     if let Some(items) = crate::store::search(query, sources.plugins) {
         return items;
     }
@@ -249,7 +270,10 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     let browsing = query.trim().is_empty();
     let specs: Vec<_> = commands::all()
         .filter(|spec| sources.paired || !commands::needs_device(spec))
-        .filter(|spec| sources.ai.is_some() || !commands::needs_ai(spec))
+        .filter(|spec| {
+            let has_tasks = spec.id == crate::tasks::LIST && !sources.tasks.is_empty();
+            sources.ai.is_some() || has_tasks || !commands::needs_ai(spec)
+        })
         .filter(|spec| !browsing || sources.frecency.is_pinned(spec.id))
         .collect();
     if browsing {
@@ -495,9 +519,15 @@ pub(crate) mod tests {
     fn every_command_is_found_by_its_words() {
         use crate::commands::needs_device;
         let mut wrong = Vec::new();
+        let frecency = Frecency::default();
+        let mut sources = Sources::new(&[], &frecency, 0);
+        // Some are only there with one.
+        sources.ai = Some(crate::ai::Provider::Ollama);
+        let mut searcher = Searcher::default();
         for spec in crate::commands::all().filter(|s| !needs_device(s)) {
             for word in crate::lang::get().command(spec.id) {
-                let found = titles(word, &[]);
+                let found = build(&mut searcher, word, &sources);
+                let found: Vec<String> = found.into_iter().map(|item| item.title).collect();
                 if !found.iter().take(4).any(|title| title == spec.title) {
                     wrong.push(format!("{word}: {found:?}"));
                 }

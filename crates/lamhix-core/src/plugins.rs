@@ -474,6 +474,7 @@ fn reserved() -> Vec<&'static str> {
         crate::projects::PREFIX,
         crate::store::PREFIX,
         crate::undo::PREFIX,
+        crate::tasks::PREFIX,
         "timer",
     ]
 }

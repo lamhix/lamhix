@@ -6,7 +6,7 @@
 #   bash scripts/test/linux/run.sh                      # all of it, about an hour
 #   bash scripts/test/linux/run.sh arch fedora/gnome    # these only
 #   ARCHIVE=lamhix-linux-x86_64.tar.gz bash scripts/test/linux/run.sh  # one that is built
-#   PARTS="keys windows" bash scripts/test/linux/run.sh  # some of visual, keys, features, ai, windows, places, undo, convert
+#   PARTS="keys windows" bash scripts/test/linux/run.sh  # some of visual, keys, features, ai, windows, places, undo, tasks, convert
 #
 # Hyprland, on Arch and as Omarchy has it, runs in the virtual computer of vm.sh.
 #

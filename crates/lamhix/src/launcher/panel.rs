@@ -335,16 +335,21 @@ impl Launcher {
             Action::Launch(app) => crate::app_control::state(app),
             _ => Default::default(),
         };
-        let mut actions = lamhix_core::actions::for_item(&item, frecency, shortcuts, &state);
+        let has_ai = settings.ai_provider().is_some();
+        let mut actions =
+            lamhix_core::actions::for_item(&item, frecency, shortcuts, &state, has_ai);
         // After what is chosen without looking: a copy's second action copies it again.
         let place = match &item.action {
             Action::PasteClip(_) => 2.min(actions.len()),
             _ => 1,
         };
-        if settings.ai_provider().is_some()
-            && let Some(more) = lamhix_core::ai::commands::action_for(&item)
-        {
+        if has_ai && let Some(more) = lamhix_core::ai::commands::action_for(&item) {
             actions.insert(place, more);
+        }
+        if let Action::Task(id, _) = item.action
+            && let Some(task) = crate::tasks::list(cx).iter().find(|task| task.id == id)
+        {
+            actions.extend(task.actions(lamhix_core::now_secs() as i64));
         }
         if let Some(more) = lamhix_core::convert::action_for(&item) {
             actions.insert(place, more);

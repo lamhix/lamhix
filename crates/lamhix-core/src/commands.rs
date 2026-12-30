@@ -105,7 +105,7 @@ pub const AI_WRITE: &str = "cmd:aiwrite";
 
 /// Whether it is only of use with an AI chosen.
 pub fn needs_ai(spec: &Spec) -> bool {
-    [ASK_SCREEN, AI_WRITE].contains(&spec.id)
+    [ASK_SCREEN, AI_WRITE, crate::tasks::LIST].contains(&spec.id)
 }
 
 pub struct Spec {
@@ -457,6 +457,21 @@ pub const COMMANDS: &[Spec] = &[
         keywords: &["undo", "changes", "deleted", "restore deleted"],
         glyph: "↶",
         target: Target::Mode(crate::undo::PREFIX),
+        confirm: false,
+    },
+    Spec {
+        id: crate::tasks::LIST,
+        title: "Schedule",
+        subtitle: "Say when and what, in your own words, and see what is scheduled",
+        keywords: &[
+            "scheduled tasks",
+            "automate",
+            "cron",
+            "reminders",
+            "every day",
+        ],
+        glyph: "◷",
+        target: Target::Mode(crate::tasks::PREFIX),
         confirm: false,
     },
     Spec {

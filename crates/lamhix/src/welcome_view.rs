@@ -554,15 +554,17 @@ impl WelcomeView {
             Step::Yours => page(
                 "Make it yours",
                 &format!(
-                    "Ask an AI in the same box, once you choose who answers. {ACTIONS_KEY} on a \
-                     result shows what else you can do with it, and extensions add more. Type \
-                     \u{201c}welcome tour\u{201d} to see this again."
+                    "Ask an AI in the same box, or say when something should happen, once you \
+                     choose who answers. {ACTIONS_KEY} on a result shows what else you can do \
+                     with it, and extensions add more. Type \u{201c}welcome tour\u{201d} to see \
+                     this again."
                 ),
             )
             .child(self.chips(
                 step,
                 &[
                     ("ai why is the sky blue?", "ask"),
+                    ("schedule call Sam tomorrow at 9", "at a time"),
                     ("extensions", "add more"),
                     ("scripts", "your own commands"),
                     ("settings", "colours, hotkeys and the rest"),

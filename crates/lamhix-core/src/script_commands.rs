@@ -69,7 +69,7 @@ impl ScriptCommand {
             .unwrap_or_else(|| self.title.to_lowercase())
     }
 
-    fn run(&self, argument: Option<String>) -> Action {
+    pub fn run(&self, argument: Option<String>) -> Action {
         Action::Script(Run {
             path: self.path.clone(),
             title: self.title.clone(),

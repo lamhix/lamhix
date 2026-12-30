@@ -50,6 +50,7 @@ if (-not $SkipInteractive) {
     Step "app actions" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-apps.ps1" -Out $out }
     Step "placing windows" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-windows.ps1" -Out $out }
     Step "undo" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-undo.ps1" -Out $out }
+    Step "tasks" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-tasks.ps1" -Out $out }
     Step "converting files" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-convert.ps1" -Out $out }
     Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
     Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }

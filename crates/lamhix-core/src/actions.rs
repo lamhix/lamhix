@@ -16,14 +16,20 @@ pub struct AppState {
     pub uninstall: Option<Uninstall>,
 }
 
-/// Actions for `item`, its Enter action first. `state` is for an app's.
+/// Actions for `item`, its Enter action first. `state` is for an app's; with an AI it can be
+/// scheduled.
 pub fn for_item(
     item: &Item,
     frecency: &Frecency,
     shortcuts: Shortcuts,
     state: &AppState,
+    has_ai: bool,
 ) -> Vec<(String, Action)> {
     let mut actions = vec![(title_case(item.action.verb()), item.action.clone())];
+    // Its own come from the app, which has the task.
+    if matches!(item.action, Action::Task(..)) {
+        return actions;
+    }
     match &item.action {
         Action::Launch(app) => {
             if state.admin {
@@ -108,6 +114,10 @@ pub fn for_item(
             Action::DeleteClip(item.id.clone()),
         ));
     }
+    if has_ai && crate::tasks::allowed(item) {
+        let query = format!("{}{} tomorrow at 9:00", crate::tasks::PREFIX, item.title);
+        actions.push(("Schedule…".into(), Action::SetQuery(query)));
+    }
     // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
         item.action,
@@ -177,7 +187,7 @@ mod tests {
     use crate::results::tests::app;
 
     fn labels(item: &Item, frecency: &Frecency) -> Vec<String> {
-        for_item(item, frecency, Shortcuts::NONE, &AppState::default())
+        for_item(item, frecency, Shortcuts::NONE, &AppState::default(), true)
             .into_iter()
             .map(|(l, _)| l)
             .collect()
@@ -193,6 +203,7 @@ mod tests {
                 "Open",
                 "Show in folder",
                 "Copy name",
+                "Schedule…",
                 "Pin to top",
                 "Set hotkey…",
                 "Set short name…"
@@ -201,7 +212,7 @@ mod tests {
         frecency.toggle_pin(&steam.id);
         frecency.record(&steam.id, 1);
         assert_eq!(
-            labels(&steam, &frecency)[3..5],
+            labels(&steam, &frecency)[4..6],
             ["Unpin".to_string(), "Reset ranking".to_string()]
         );
 
@@ -212,6 +223,7 @@ mod tests {
                 "Open",
                 "Show in folder",
                 "Copy path",
+                "Schedule…",
                 "Pin to top",
                 "Set hotkey…",
                 "Set short name…"
@@ -241,7 +253,7 @@ mod tests {
                 arguments: String::new(),
             }),
         };
-        let actions = for_item(&steam, &Frecency::default(), Shortcuts::NONE, &state);
+        let actions = for_item(&steam, &Frecency::default(), Shortcuts::NONE, &state, true);
         let labels: Vec<&str> = actions.iter().map(|(label, _)| label.as_str()).collect();
         assert_eq!(
             labels[..5],
@@ -273,12 +285,12 @@ mod tests {
         };
         let steam = Item::app(&app("Steam"));
         let state = AppState::default();
-        let labels: Vec<String> = for_item(&steam, &Frecency::default(), shortcuts, &state)
+        let labels: Vec<String> = for_item(&steam, &Frecency::default(), shortcuts, &state, true)
             .into_iter()
             .map(|(label, _)| label)
             .collect();
         assert_eq!(
-            labels[4..],
+            labels[5..],
             [
                 "Change hotkey (Ctrl+Alt+S)…",
                 "Add a second key (Ctrl+Alt+S then…)",

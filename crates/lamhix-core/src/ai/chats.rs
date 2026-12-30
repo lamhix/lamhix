@@ -29,6 +29,9 @@ pub struct Saved {
     /// Stays at the top, and is never let go for newer ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The scheduled task that asks in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<u64>,
 }
 
 pub fn load(path: &Path) -> Vec<Saved> {
@@ -108,6 +111,7 @@ mod tests {
             model: None,
             name: None,
             pinned: false,
+            task: None,
         };
         let many: Vec<Saved> = (0..MOST + 5).map(|n| chat(&format!("why {n}"))).collect();
         save(&path, &many).unwrap();

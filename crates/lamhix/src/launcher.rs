@@ -306,6 +306,7 @@ fn sources<'a>(
         snippets: &settings.snippets,
         rates: crate::rates::get(cx),
         timers: crate::timers::running(cx),
+        tasks: crate::tasks::list(cx),
         changes: crate::undo::list(cx),
         files: crate::file_index::get(cx),
         bookmarks: crate::bookmarks::get(cx),
@@ -697,6 +698,12 @@ pub struct Launcher {
     shown: u64,
     /// When that was, in seconds since the Unix epoch.
     shown_at: u64,
+    /// The scheduled task that what is typed takes the place of.
+    changing: Option<u64>,
+    /// What was typed for the AI to make a task of, and how far it is.
+    plan: Option<(String, lamhix_core::tasks::Plan)>,
+    /// The AI at work on it; dropping it stops that.
+    planning: Option<Task<()>>,
     /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
     /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
@@ -850,6 +857,9 @@ impl Launcher {
             was_active: false,
             shown: 0,
             shown_at: 0,
+            changing: None,
+            plan: None,
+            planning: None,
             last_open: None,
             measured: None,
             trim: None,
@@ -1100,6 +1110,13 @@ impl Launcher {
         }
         self.plugin = None;
         crate::undo::gather(cx);
+        // Gone on to something else.
+        if lamhix_core::tasks::asked(&query).is_none_or(str::is_empty) {
+            self.changing = None;
+        }
+        if self.plan.as_ref().is_some_and(|(of, _)| *of != query) {
+            (self.plan, self.planning) = (None, None);
+        }
         if lamhix_core::open_windows::is_mode(&query) {
             // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {
@@ -1128,6 +1145,7 @@ impl Launcher {
         self.icons = catalog.icons.clone();
         let mut sources = results::Sources {
             arrangement: &self.arrangement,
+            plan: self.plan.as_ref(),
             ..sources(catalog, &self.windows, self.processes.as_ref(), cx)
         };
         if let Some(device) = &self.device

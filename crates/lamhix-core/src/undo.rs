@@ -47,6 +47,8 @@ pub enum Kind {
     Extension(String),
     /// A timer that was cancelled.
     Timer(Timer),
+    /// A scheduled task that was deleted.
+    Task(Box<crate::tasks::Task>),
 }
 
 #[derive(Debug, Clone)]
@@ -186,7 +188,7 @@ impl Change {
             Kind::Settings(_) => "⚙",
             Kind::Ranking(..) => "★",
             Kind::Extension(_) => "◆",
-            Kind::Timer(_) => "◷",
+            Kind::Timer(_) | Kind::Task(_) => "◷",
         }
     }
 

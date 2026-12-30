@@ -3943,6 +3943,7 @@ dependencies = [
  "hayro",
  "image",
  "interprocess",
+ "jiff 0.2.46",
  "jpeg-encoder",
  "lamhix-core",
  "lamhix-js",
