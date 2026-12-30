@@ -60,6 +60,8 @@ const WAITING_LASTS: Duration = Duration::from_secs(24 * 60 * 60);
 /// A quiet connection says something this often, and is given up after the longer time.
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(40);
+/// How long the other side has to end a connection that is over here.
+const GOODBYE: Duration = Duration::from_secs(3);
 /// Connections being opened at once: strangers can't take more than this.
 const OPENING: usize = 16;
 /// Questions a device may have open.
@@ -915,6 +917,7 @@ impl Link {
         let began = Instant::now();
         self.tell(Event::Changed);
 
+        let (listening, ended) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             loop {
                 let message = match to_send.recv_timeout(PING) {
@@ -927,6 +930,8 @@ impl Link {
                     break;
                 }
             }
+            sender.finish();
+            let _ = ended.recv_timeout(GOODBYE);
             sender.close();
         });
 
@@ -936,6 +941,7 @@ impl Link {
             move || transfer::serve(&link, &device, serial, &to_answer)
         });
         let ended = self.listen_to(&mut receiver, &device, ip, serial, &asks);
+        drop(listening);
         log::info!("connection to {short} ended: {ended:#}");
         {
             let mut state = self.state();
@@ -962,14 +968,16 @@ impl Link {
             return err;
         }
         let mut note = String::new();
+        let mut removed = false;
         loop {
             let message = match receiver.receive() {
                 Ok(message) => message,
                 Err(err) => return err,
             };
-            // What it sent before it was removed here no longer counts.
-            if self.state().store.device(device).is_none() {
-                return anyhow!("it was removed");
+            // What it sent before it knew that it was removed here no longer counts.
+            removed |= self.state().store.device(device).is_none();
+            if removed {
+                continue;
             }
             match message {
                 Message::Hello { name, os, port } => self.met(device, &name, &os, ip, port),
@@ -1598,6 +1606,26 @@ mod tests {
         // With no devices nothing listens.
         assert!(a.link.state().listening.is_none());
         assert!(b.link.state().listening.is_none());
+    }
+
+    #[test]
+    fn a_device_that_is_sending_finds_out_that_it_was_removed() {
+        let (a, b) = paired();
+        let key = b.link.state().store.private;
+        let port = a.link.state().listening.as_ref().unwrap().port;
+        let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut device = channel::connect(stream, &key, Purpose::Talk, None).unwrap();
+        let connections = |link: &Link| link.state().connections.len();
+        a.until("a second connection", |link| connections(link) == 2);
+
+        let id = a.link.devices()[0].0.id.clone();
+        a.link.remove(&id);
+        // It is busy, and reads only then.
+        for _ in 0..20 {
+            device.sender.send(&Message::Ping).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        while !matches!(device.receiver.receive().unwrap(), Message::Forget) {}
     }
 
     #[test]
