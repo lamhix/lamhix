@@ -243,6 +243,9 @@ The gear at the right of the search field opens them, and every change applies a
 To find one, type there: `dark mode`, `startup` or `gap` looks in every section, and in your
 own snippets, quicklinks and hotkeys. Enter goes to the setting, where Enter changes it.
 
+Lamhix opens where you put it: **Settings › Appearance › Place on the screen** shows it in its
+own size, and you drag it there.
+
 All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
 comments.

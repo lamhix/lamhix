@@ -20,11 +20,11 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, DisplayId, Entity, FocusHandle, Focusable, Global,
-    ImageSource, KeyBinding, Pixels, PlatformDisplay, ScrollHandle, ScrollStrategy, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
+    ImageSource, KeyBinding, Pixels, PlatformDisplay, Point, ScrollHandle, ScrollStrategy,
+    SharedString, Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
 };
-use lamhix_core::placement::{Area, LauncherTop, Placement};
+use lamhix_core::placement::{Area, Home, Placement, Slide};
 use lamhix_core::transfer::Bundle;
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
@@ -75,8 +75,8 @@ actions!(
 
 const CONTEXT: &str = "Launcher";
 const CHAT_CONTEXT: &str = "Chat";
-const WIDTH: f32 = 720.;
-const HEIGHT: f32 = 468.;
+pub(crate) const WIDTH: f32 = 720.;
+pub(crate) const HEIGHT: f32 = 468.;
 const SETTINGS_WIDTH: f32 = 960.;
 const SETTINGS_HEIGHT: f32 = 660.;
 const MARGIN: f32 = 8.;
@@ -435,11 +435,14 @@ pub fn prewarm(cx: &mut App) {
     }
 }
 
-fn top_on(display: &dyn PlatformDisplay, height: f32) -> LauncherTop {
-    let sides =
-        |bounds: Bounds<Pixels>| (f32::from(bounds.origin.y), f32::from(bounds.size.height));
+fn slides(display: &dyn PlatformDisplay, (width, height): (f32, f32)) -> (Slide, Slide) {
     let (screen, visible) = (display.bounds(), display.visible_bounds());
-    LauncherTop::new(sides(screen), sides(visible), height, MARGIN)
+    let along = |bounds: Bounds<Pixels>| (f32::from(bounds.origin.x), f32::from(bounds.size.width));
+    let down = |bounds: Bounds<Pixels>| (f32::from(bounds.origin.y), f32::from(bounds.size.height));
+    (
+        Slide::across(along(screen), along(visible), width, MARGIN),
+        Slide::up(down(screen), down(visible), height, MARGIN),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -465,9 +468,17 @@ impl Shows {
     }
 }
 
+fn chosen_home(cx: &App) -> Home {
+    let settings = crate::config::get(cx);
+    Home {
+        up: settings.open_at,
+        across: settings.open_across,
+    }
+}
+
 fn home_on(
     display: Option<DisplayId>,
-    level: Option<u32>,
+    home: Home,
     shows: Shows,
     cx: &App,
 ) -> (Bounds<Pixels>, Option<DisplayId>) {
@@ -478,16 +489,19 @@ fn home_on(
     let (width, height) = shows.size(display.as_deref());
     let mut bounds = Bounds::centered(id, size(px(width), px(height)), cx);
     if let Some(display) = display {
-        bounds.origin.y = px(top_on(&*display, height).at(level));
+        let (across, up) = slides(&*display, (width, height));
+        bounds.origin = point(px(across.at(home.across)), px(up.at(home.up)));
     }
     (bounds, id)
 }
 
-pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
+fn move_to(home: Home, shows: Shows, dragged: bool, window: &mut Window, cx: &mut App) {
     let display = window.display(cx).map(|display| display.id());
-    let (bounds, display) = home_on(display, level, Shows::Settings, cx);
+    let (bounds, display) = home_on(display, home, shows, cx);
     window.set_bounds(bounds, display);
-    log_place(bounds, native::display_origin(display), window);
+    if !dragged {
+        log_place(bounds, native::display_origin(display), window);
+    }
     #[cfg(target_os = "macos")]
     with_launcher(cx, move |this, window, cx| {
         (this.home, this.display) = (bounds, display);
@@ -495,9 +509,35 @@ pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
     });
 }
 
-pub fn usual_level(window: &Window, cx: &App) -> u32 {
-    let display = window.display(cx).or_else(|| cx.primary_display());
-    display.map_or(0, |display| top_on(&*display, HEIGHT).usual_level())
+pub fn show_where_it_opens(home: Home, dragged: bool, window: &mut Window, cx: &mut App) {
+    move_to(home, Shows::Search, dragged, window, cx);
+}
+
+pub fn back_to_settings(window: &mut Window, cx: &mut App) {
+    move_to(chosen_home(cx), Shows::Settings, false, window, cx);
+}
+
+pub fn slides_here(window: &Window, cx: &App) -> Option<(Slide, Slide)> {
+    let display = window.display(cx).or_else(|| cx.primary_display())?;
+    Some(slides(&*display, (WIDTH, HEIGHT)))
+}
+
+pub fn pointer_on_screen(in_window: Point<Pixels>, window: &Window, cx: &App) -> Point<Pixels> {
+    #[cfg(target_os = "macos")]
+    if let Some((x, y)) = native::mouse().1 {
+        let display = window.display(cx).map(|display| display.id());
+        let (left, top) = native::display_origin(display);
+        return point(px(x as f32 - left), px(y as f32 - top));
+    }
+    let _ = cx;
+    window.bounds().origin + in_window
+}
+
+pub fn can_be_dragged() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !native::on_wayland();
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    true
 }
 
 pub fn can_choose_level() -> bool {
@@ -514,25 +554,37 @@ fn kind(cx: &App) -> WindowKind {
     #[cfg(all(unix, not(target_os = "macos")))]
     if native::on_wayland() && !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed) {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, LayerShellOptions};
-        let level = crate::config::get(cx).open_at;
-        let screen = cx.displays().into_iter().next();
-        let place = level.zip(screen).map(|(level, screen)| {
-            let height = screen.bounds().size.height;
-            let top = px(top_on(&*screen, HEIGHT).at(Some(level))) - screen.bounds().origin.y;
-            let zero = px(0.);
-            match level > 50 {
-                true => (Anchor::TOP, (top, zero, zero, zero)),
-                false => {
-                    let bottom = height - top - px(HEIGHT);
-                    (Anchor::BOTTOM, (zero, zero, bottom, zero))
+        let home = chosen_home(cx);
+        let zero = px(0.);
+        let (mut anchor, mut margin) = (Anchor::default(), (zero, zero, zero, zero));
+        if let Some(screen) = cx.displays().into_iter().next() {
+            let bounds = screen.bounds();
+            let (across, up) = slides(&*screen, (WIDTH, HEIGHT));
+            if let Some(part) = home.up {
+                let top = px(up.at(Some(part))) - bounds.origin.y;
+                if part > 50. {
+                    anchor |= Anchor::TOP;
+                    margin.0 = top;
+                } else {
+                    anchor |= Anchor::BOTTOM;
+                    margin.2 = bounds.size.height - top - px(HEIGHT);
                 }
             }
-        });
-        let (anchor, margin) = place.unzip();
+            if let Some(part) = home.across {
+                let left = px(across.at(Some(part))) - bounds.origin.x;
+                if part > 50. {
+                    anchor |= Anchor::RIGHT;
+                    margin.1 = bounds.size.width - left - px(WIDTH);
+                } else {
+                    anchor |= Anchor::LEFT;
+                    margin.3 = left;
+                }
+            }
+        }
         return WindowKind::LayerShell(LayerShellOptions {
             namespace: "lamhix".into(),
-            anchor: anchor.unwrap_or_default(),
-            margin,
+            anchor,
+            margin: Some(margin),
             keyboard_interactivity: KeyboardInteractivity::Exclusive,
             ..Default::default()
         });
@@ -553,7 +605,7 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
     if show {
         look_again(cx);
     }
-    let (bounds, _) = home_on(None, crate::config::get(cx).open_at, Shows::Search, cx);
+    let (bounds, _) = home_on(None, chosen_home(cx), Shows::Search, cx);
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -874,7 +926,7 @@ impl Launcher {
         self.shown_at = now_secs();
         (self.home, self.display) = home_on(
             native::display_under_pointer(),
-            crate::config::get(cx).open_at,
+            chosen_home(cx),
             Shows::Search,
             cx,
         );
@@ -1200,7 +1252,7 @@ impl Launcher {
         let display = window.display(cx).map(|display| display.id());
         let display = display.or(self.display);
         self.rise = None;
-        (self.home, self.display) = home_on(display, crate::config::get(cx).open_at, shows, cx);
+        (self.home, self.display) = home_on(display, chosen_home(cx), shows, cx);
         window.set_bounds(self.home, self.display);
         log_place(self.home, native::display_origin(self.display), window);
         #[cfg(target_os = "macos")]

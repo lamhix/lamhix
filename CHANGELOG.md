@@ -12,6 +12,7 @@ release takes them as its notes.
 - **Find a setting.** Type in the settings, or press Ctrl+F (Cmd+F on a Mac): it looks in every section, also for other names, such as `dark mode` or `startup`, and for your own snippets, quicklinks and hotkeys. Enter goes to the setting.
 - **Clean edges on Windows.** The window has no thin frame around it any more, and its corners are round to the end.
 - **Clearer settings.** They open in a larger window, with a page for each thing and what belongs together in one group. Every hotkey is on one page, the look of Lamhix has its own, and the models of the AI say what each is for.
+- **Put Lamhix anywhere.** Settings › Appearance › Place on the screen shows it in its own size: drag it to where it should open, up and down and from side to side, and keep it there.
 
 ## 0.3.0
 

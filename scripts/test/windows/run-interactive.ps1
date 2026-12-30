@@ -86,14 +86,14 @@ if (-not $StoreOnly) {
     Result "no frame around the window" ($outside -eq "$($inside.Rt)x$($inside.B)") "$outside outside, $($inside.Rt)x$($inside.B) inside"
     Send-Lamhix $Exe "" ""; $usual = Get-Top; & $Exe hide
     Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "place on the screen{ENTER}"
-    Send-LamhixKeys "{ENTER}{UP 21}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\interactive-place.png"
+    Send-LamhixKeys "{ENTER}{UP 21}{LEFT 21}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\interactive-place.png"
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500; & $Exe hide
-    $saved = Select-String -Path $script:TestSettings -Pattern '^open_at = 100' -Quiet
+    $saved = @(Select-String -Path $script:TestSettings -Pattern '^open_at = 100', '^open_across = 0').Count -eq 2
     Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
     $area = [System.Windows.Forms.Screen]::PrimaryScreen
-    Result "place, at the top" ($saved -and $top -lt $usual -and $top -le $area.WorkingArea.Y + 8) "from $usual to $top"
+    Result "place, in the top left corner" ($saved -and $top -lt $usual -and $top -le $area.WorkingArea.Y + 8) "from $usual to $top"
     Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "place on the screen{ENTER}"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -Milliseconds 500; & $Exe hide
-    $saved = Select-String -Path $script:TestSettings -Pattern '^open_at' -Quiet
+    $saved = Select-String -Path $script:TestSettings -Pattern '^open_a' -Quiet
     Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
     Result "place, the usual" (-not $saved -and $top -eq $usual) "back to $top"
     Send-Lamhix $Exe "greet Sam" "{ENTER}"; Start-Sleep 3

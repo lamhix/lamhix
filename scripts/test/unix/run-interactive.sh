@@ -99,6 +99,7 @@ if grep -q 'found "Theme" in Appearance' "$log"; then
 else result FAIL "find a setting" "$(grep 'settings found' "$log" | tail -1)"; fi
 "$exe" hide; sleep 0.4
 top() { grep -o "window at [^ ]* [^ ]*" "$log" | tail -1 | awk '{print int($4)}'; }
+left() { grep -o "window at [^ ]* [^ ]*" "$log" | tail -1 | awk '{print int($3)}'; }
 open_place() { "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; type_text "place on the screen"; sleep 0.4; press Return; sleep 0.3; }
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
     result SKIP "place" "this desktop places every window itself"
@@ -110,9 +111,18 @@ else
     if grep -q '^open_at = 100' "$test_settings" && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$at" -lt "$usual" ]; }; then
         result OK "place, at the top" "from $usual to $at"
     else result FAIL "place, at the top" "from $usual to $at; $(grep open_at "$test_settings")"; fi
+    if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+        from="$(left) $(top)"; read -r x y <<<"$from"
+        open_place; press Return; sleep 0.4
+        mouse_in_lamhix "$log" 200 40 120 90; press Return; sleep 0.6; "$exe" hide
+        "$exe" search ""; sleep 1; capture "$out/interactive-dragged.png" "$log"; to="$(left) $(top)"; "$exe" hide
+        if awk -v to="$to" -v x="$((x - 80))" -v y="$((y + 50))" 'BEGIN { split(to, at, " "); a = at[1] - x; b = at[2] - y; exit !(a * a <= 9 && b * b <= 9) }'; then
+            result OK "place, with the mouse" "from $from to $to"
+        else result FAIL "place, with the mouse" "from $from to $to; $(grep open_ "$test_settings")"; fi
+    fi
     open_place; press BackSpace; sleep 0.6; "$exe" hide
     "$exe" search ""; sleep 1; at=$(top); "$exe" hide
-    if ! grep -q '^open_at' "$test_settings" && [ "$at" = "$usual" ]; then result OK "place, the usual" "back to $at"
+    if ! grep -q '^open_a' "$test_settings" && [ "$at" = "$usual" ]; then result OK "place, the usual" "back to $at"
     else result FAIL "place, the usual" "at $at, not $usual; $(grep open_at "$test_settings")"; fi
 fi
 "$exe" search "greet Sam"; sleep 0.7; press Return; sleep 3

@@ -304,8 +304,16 @@ pub const FIELDS: &[Field] = &[
         section: Section::Appearance,
         key: "open_at",
         label: "Place on the screen",
-        help: "How high Lamhix opens, from the bottom of the screen to the top.",
-        words: "position height window top bottom level",
+        help: "Drag Lamhix to where it should open. It opens there on every screen.",
+        words: "position height window top bottom level move drag",
+        kind: Kind::Level,
+    },
+    Field {
+        section: Section::Appearance,
+        key: "open_across",
+        label: "From left to right",
+        help: "Where Lamhix opens between the left and the right side of the screen.",
+        words: "side horizontal middle",
         kind: Kind::Level,
     },
     Field {
@@ -550,15 +558,26 @@ pub fn set_number(doc: &mut DocumentMut, key: &str, number: i64) {
     }
 }
 
-pub fn level(doc: &DocumentMut, key: &str) -> Option<u32> {
-    get_number(doc, key).map(|level| level.clamp(0, 100) as u32)
+pub fn level(doc: &DocumentMut, key: &str) -> Option<f32> {
+    let (path, last) = split(key);
+    let value = table(doc, &path)?.get(last)?;
+    let level = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|level| level as f64))?;
+    Some(level.clamp(0., 100.) as f32)
 }
 
-pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<u32>) {
+pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<f32>) {
     let (path, last) = split(key);
     let table = table_mut(doc, &path);
     match level {
-        Some(level) => put(table, last, i64::from(level).into()),
+        Some(level) => {
+            let level = (f64::from(level) * 10.).round() / 10.;
+            match level.fract() == 0. {
+                true => put(table, last, (level as i64).into()),
+                false => put(table, last, level.into()),
+            }
+        }
         None => {
             table.remove(last);
         }
@@ -1030,7 +1049,10 @@ sig = "Best,\nSam"
         let field = FIELDS.iter().find(|f| f.key == "open_at").unwrap();
         let mut doc: DocumentMut = "open_at = 250 # high\n".parse().unwrap();
         assert_eq!(current_label(&doc, field), "100%");
-        set_level(&mut doc, field.key, Some(0));
+        set_level(&mut doc, field.key, Some(37.44));
+        assert_eq!(doc.to_string(), "open_at = 37.4 # high\n");
+        assert_eq!(current_label(&doc, field), "37.4%");
+        set_level(&mut doc, field.key, Some(0.));
         assert_eq!(doc.to_string(), "open_at = 0 # high\n");
         assert_eq!(current_label(&doc, field), "0%");
         set_level(&mut doc, field.key, None);
