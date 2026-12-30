@@ -1,12 +1,9 @@
-// Prints a page to a PDF with what macOS has itself: osascript -l JavaScript -e <this> PAGE COPY.
-// It goes on until it is stopped, for only the file tells when it is written.
 ObjC.import("AppKit");
 ObjC.import("WebKit");
 
 function run([page, copy]) {
     $.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
     const html = $.NSString.stringWithContentsOfFileEncodingError(page, $.NSUTF8StringEncoding, $());
-    // WebKit leaves the size and the margins of the sheets to whoever prints.
     const sheet = (/@page[^{]*\{([^}@]*)/.exec(html.js) || ["", ""])[1];
     const points = { pt: 1, px: 0.75, mm: 72 / 25.4, cm: 72 / 2.54, in: 72 };
     const lengths = (name, usual) => {

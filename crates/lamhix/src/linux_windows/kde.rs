@@ -21,7 +21,6 @@ const area = (kind, w) => workspace.clientArea(kind, w);
 const here = w => w.onAllDesktops || (w.desktops !== undefined
     ? w.desktops.some(d => d === workspace.currentDesktop || d.id === workspace.currentDesktop.id)
     : w.desktop === workspace.currentDesktop);
-// KWin 5 counts desktops from 1.
 const desktops = () => typeof workspace.desktops === "number" ? workspace.desktops : workspace.desktops.length;
 const desktop = () => typeof workspace.desktops === "number" ? workspace.currentDesktop - 1
     : Array.from(workspace.desktops).findIndex(d => d.id === workspace.currentDesktop.id);

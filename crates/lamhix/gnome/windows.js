@@ -1,5 +1,3 @@
-// What Lamhix asks for on the message bus: which windows there are, and to do something
-// with one of them. Nothing leaves the computer.
 const INTERFACE = `<node><interface name="org.lamhix.Windows">
   <method name="Look"><arg type="s" direction="out"/></method>
   <method name="Act">
@@ -22,7 +20,6 @@ class Windows {
         this._bus.unexport();
     }
 
-    // Those used last come first.
     _all() {
         return global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null);
     }
@@ -48,7 +45,6 @@ class Windows {
     }
 
     _unmaximize(window) {
-        // GNOME 49 left out the directions.
         if (window.set_unmaximize_flags)
             window.unmaximize();
         else
@@ -72,7 +68,6 @@ class Windows {
             window.unminimize();
             break;
         case 'maximize':
-            // GNOME 49 left out the directions.
             if (window.set_maximize_flags)
                 window.maximize();
             else
