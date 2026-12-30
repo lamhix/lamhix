@@ -11,6 +11,7 @@ use super::{
     ACTIONS_KEY, CONTEXT, ChatScreen, Launcher, OPEN_ANIMATION, OpenSettings, Quick1, Quick2,
     Quick3, Quick4, Quick5, Quick6, Quick7, Quick8, Quick9, SCREEN_KEY, UNDO_KEYS,
 };
+use crate::native;
 use crate::theme;
 use crate::welcome_view::{self, Page};
 
@@ -308,7 +309,7 @@ impl Render for Launcher {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(14.))
+            .rounded(px(native::corner_radius()))
             .border_1()
             .border_color(rgba(theme::get().border))
             .bg(rgba(theme::get().panel))

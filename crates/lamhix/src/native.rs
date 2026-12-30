@@ -56,9 +56,19 @@ fn order_out(view: crate::objc::Id) {
 
 pub fn prepare(window: &Window) {
     #[cfg(target_os = "windows")]
-    windows_impl::round_corners(window);
+    {
+        windows_impl::take_off_frame(window);
+        windows_impl::round_corners(window);
+    }
     #[cfg(not(target_os = "windows"))]
     let _ = window;
+}
+
+pub fn corner_radius() -> f32 {
+    #[cfg(target_os = "windows")]
+    return windows_impl::corner_radius();
+    #[cfg(not(target_os = "windows"))]
+    14.
 }
 
 pub fn list_windows(apps: &[lamhix_core::AppEntry]) -> Vec<lamhix_core::open_windows::OpenWindow> {
@@ -1673,16 +1683,47 @@ mod windows_impl {
             .collect()
     }
 
+    static ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
     pub fn round_corners(window: &Window) {
         let Some(hwnd) = hwnd(window) else { return };
         let preference = DWMWCP_ROUND;
-        unsafe {
-            let _ = DwmSetWindowAttribute(
+        let rounded = unsafe {
+            DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &preference as *const _ as *const _,
                 size_of_val(&preference) as u32,
-            );
+            )
+        };
+        ROUNDED.store(rounded.is_ok(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn corner_radius() -> f32 {
+        const RADIUS_OF_WINDOWS_11: f32 = 8.;
+        match ROUNDED.load(std::sync::atomic::Ordering::Relaxed) {
+            true => RADIUS_OF_WINDOWS_11,
+            false => 0.,
+        }
+    }
+
+    pub fn take_off_frame(window: &Window) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SPI_SETNONCLIENTMETRICS, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+            SetWindowPos, WM_SETTINGCHANGE, WS_CAPTION, WS_EX_WINDOWEDGE, WS_POPUP,
+        };
+        let Some(hwnd) = hwnd(window) else { return };
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) & !(WS_CAPTION.0 as isize);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_POPUP.0 as isize);
+            let edge = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & !(WS_EX_WINDOWEDGE.0 as isize);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, edge);
+            let stay = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, stay | SWP_FRAMECHANGED);
+            let metrics = WPARAM(SPI_SETNONCLIENTMETRICS.0 as usize);
+            SendMessageW(hwnd, WM_SETTINGCHANGE, Some(metrics), Some(LPARAM(0)));
         }
     }
 }
