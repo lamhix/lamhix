@@ -92,7 +92,7 @@ Save-LamhixWindow "$Out\hotkeys-name-space.png"
 Result "and a space" ((Last-Results) -match 'results for "clip zz"') (Last-Results)
 & $Exe hide
 
-Send-Lamhix $Exe "" "^,{RIGHT}{UP}{UP}{UP}{ENTER}"
+Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "clipboard hotkey{ENTER}"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 300
 Send-LamhixKeys "^%+{F9}"; Send-LamhixKeys "{ENTER}"
 Save-LamhixWindow "$Out\hotkeys-settings.png"
 Result "set in the settings" (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F9"') "hotkeys-settings.png"

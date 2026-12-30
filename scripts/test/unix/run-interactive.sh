@@ -81,7 +81,7 @@ app="${PIN_APP:-$( [ "$(uname)" = Darwin ] && echo Calculator || first_app )}"
 pins=$(grep -oE "\] (pinned|unpinned) " "$log" | awk '{print $2}' | paste -sd, -)
 [ "$pins" = "pinned,unpinned" ] && result OK "pin, unpin" "interactive-pinned.png shows $app first with a star" \
     || result FAIL "pin, unpin" "log says: $pins"
-"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Right Right Right Right Down Return; sleep 0.5
+"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; type_text "add a snippet"; sleep 0.4; press Return; sleep 0.3; press Return; sleep 0.5
 type_text "tst"; press Tab; type_text "Hello from settings"; press Return; sleep 0.5
 capture "$out/interactive-settings.png" "$log"
 press Escape; "$exe" hide
@@ -91,7 +91,7 @@ grep -q '^tst = "Hello from settings"' "$test_settings" \
 "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; type_text "night mode"; sleep 0.5
 capture "$out/interactive-find-setting.png" "$log"
 press Return; sleep 0.5
-if grep -q 'found "Theme" in General' "$log"; then
+if grep -q 'found "Theme" in Appearance' "$log"; then
     press Return; sleep 0.3; press Down Return; sleep 0.5
     grep -q '^theme = "dark"' "$test_settings" \
         && result OK "find a setting" "\"night mode\" went to the theme, and Enter changed it" \
@@ -99,11 +99,12 @@ if grep -q 'found "Theme" in General' "$log"; then
 else result FAIL "find a setting" "$(grep 'settings found' "$log" | tail -1)"; fi
 "$exe" hide; sleep 0.4
 top() { grep -o "window at [^ ]* [^ ]*" "$log" | tail -1 | awk '{print int($4)}'; }
-open_place() { "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; press Down Down Down Down Down Down; sleep 0.3; }
+open_place() { "$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; type_text "place on the screen"; sleep 0.4; press Return; sleep 0.3; }
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
     result SKIP "place" "this desktop places every window itself"
 else
-    open_place; usual=$(top)
+    "$exe" search ""; sleep 1; usual=$(top); "$exe" hide; sleep 0.4
+    open_place
     press Return; for _ in $(seq 21); do press Up; done; sleep 0.4; press Return; sleep 0.6; "$exe" hide
     "$exe" search ""; sleep 1; capture "$out/interactive-place.png" "$log"; at=$(top); "$exe" hide
     if grep -q '^open_at = 100' "$test_settings" && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$at" -lt "$usual" ]; }; then

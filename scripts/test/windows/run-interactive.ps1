@@ -63,7 +63,7 @@ if (-not $StoreOnly) {
     Send-Lamhix $Exe "calculator" "^k{UP}{UP}{UP}{UP}{ENTER}"; & $Exe hide
     $pins = Select-String -Path $log -Pattern "^\S+ INFO  lamhix::launcher[\w:]*\] (pinned|unpinned)" | ForEach-Object { $_.Matches[0].Groups[1].Value }
     Result "pin, unpin" (($pins -join ",") -eq "pinned,unpinned") "interactive-pinned.png shows Calculator first with a star"
-    Send-Lamhix $Exe "" "^,{RIGHT 4}{DOWN}{ENTER}"
+    Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "add a snippet{ENTER}"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
     Send-LamhixKeys "tst{TAB}Hello from settings{ENTER}"; Start-Sleep -Milliseconds 600
     Save-LamhixWindow "$Out\interactive-settings.png"
     Send-LamhixKeys "{ESC}"; & $Exe hide
@@ -72,7 +72,7 @@ if (-not $StoreOnly) {
     Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "night mode"; Start-Sleep -Milliseconds 500
     Save-LamhixWindow "$Out\interactive-find-setting.png"
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
-    $found = Select-String -Path $log -Pattern 'found "Theme" in General' -Quiet
+    $found = Select-String -Path $log -Pattern 'found "Theme" in Appearance' -Quiet
     if ($found) { Send-LamhixKeys "{ENTER}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 500 }
     & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^theme = "dark"' -Quiet
@@ -84,14 +84,15 @@ if (-not $StoreOnly) {
     & $Exe hide
     $outside = "$($all.Rt - $all.L)x$($all.B - $all.T)"
     Result "no frame around the window" ($outside -eq "$($inside.Rt)x$($inside.B)") "$outside outside, $($inside.Rt)x$($inside.B) inside"
-    Send-Lamhix $Exe "" "^,{DOWN 6}"; $usual = Get-Top
+    Send-Lamhix $Exe "" ""; $usual = Get-Top; & $Exe hide
+    Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "place on the screen{ENTER}"
     Send-LamhixKeys "{ENTER}{UP 21}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\interactive-place.png"
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500; & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^open_at = 100' -Quiet
     Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
     $area = [System.Windows.Forms.Screen]::PrimaryScreen
     Result "place, at the top" ($saved -and $top -lt $usual -and $top -le $area.WorkingArea.Y + 8) "from $usual to $top"
-    Send-Lamhix $Exe "" "^,{DOWN 6}{BACKSPACE}"; Start-Sleep -Milliseconds 500; & $Exe hide
+    Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "place on the screen{ENTER}"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -Milliseconds 500; & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^open_at' -Quiet
     Send-Lamhix $Exe "" ""; $top = Get-Top; & $Exe hide
     Result "place, the usual" (-not $saved -and $top -eq $usual) "back to $top"

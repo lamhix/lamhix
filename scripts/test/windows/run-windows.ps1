@@ -148,11 +148,11 @@ By-Name "reading"; Test-Place "a place of your own" 50, 0, 42, 100
 
 & $Exe hide; Focus-Form
 Send-Lamhix $Exe "lamhix settings" "{ENTER}"
-Send-LamhixKeys "{TAB}{TAB}"
+Send-LamhixKeys "gap around windows{ENTER}"; Start-Sleep -Milliseconds 300
 Save-LamhixWindow "$Out\windows-settings.png"
-Send-LamhixKeys "{DOWN}{ENTER}{DOWN}{DOWN}{ENTER}"
+Send-LamhixKeys "{ENTER}{DOWN}{DOWN}{ENTER}"
 Result "gap" ((Settings-Text) -match '(?m)^window_gap = 16\r?$') ""
-Send-LamhixKeys "{DOWN}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 400
+Send-LamhixKeys "ready hotkeys{ENTER}"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
 Result "ready hotkeys" ((Settings-Text) -match '"layout:right" = "Ctrl\+Alt\+ArrowRight"' -and (Settings-Text) -match '"layout:left" = "Ctrl\+Alt\+Shift\+F7"') "the one that was there stays"
 Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}"
 Save-LamhixWindow "$Out\windows-settings-list.png"

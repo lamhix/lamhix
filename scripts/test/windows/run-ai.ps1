@@ -167,14 +167,13 @@ if (Test-LamhixInFront) {
 [System.Windows.Forms.Cursor]::Position = $pointer
 
 Send-Lamhix $Exe "lamhix settings" "{ENTER}"; Start-Sleep 1
-Send-LamhixKeys "{TAB 6}"; Start-Sleep 1; Save-LamhixWindow "$Out\ai-settings.png"
-Send-LamhixKeys "{UP 4}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-settings-commands.png"
+Send-LamhixKeys "model for questions{ENTER}"; Start-Sleep 1; Save-LamhixWindow "$Out\ai-settings.png"
+Send-LamhixKeys "make shorter{ENTER}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-settings-commands.png"
 
 [IO.File]::WriteAllText("$asked.signed-out", "")
 Set-Answers "claude-code"
 Send-Lamhix $Exe "lamhix settings" "{ENTER}"; Start-Sleep -Seconds 1
-Send-LamhixKeys "{TAB 6}"; Start-Sleep -Seconds 2
-Send-LamhixKeys "{DOWN 5}"; Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\ai-signed-out.png"
+Send-LamhixKeys "claude code account{ENTER}"; Start-Sleep -Seconds 2; Save-LamhixWindow "$Out\ai-signed-out.png"
 Send-LamhixKeys "{ENTER}"; Start-Sleep -Seconds 5; Save-LamhixWindow "$Out\ai-signed-in.png"
 Result "sign in to Claude Code" ((Read-Log).Contains("signed in to Claude Code") -and -not (Test-Path "$asked.signed-out")) "with its own sign-in"
 Remove-Item "$asked.signed-out" -ErrorAction SilentlyContinue
