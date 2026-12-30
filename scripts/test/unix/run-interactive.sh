@@ -110,6 +110,18 @@ press Escape; "$exe" hide
 grep -q '^tst = "Hello from settings"' "$test_settings" \
     && result OK "settings screen" "a snippet added there is in settings.toml" \
     || result FAIL "settings screen" "no tst snippet in $test_settings"
+# Finding a setting: two words that are only other names for the theme, Enter goes to it, and
+# Enter, Down and Enter there choose the dark one. Nothing is pressed if it isn't found.
+"$exe" search ""; sleep 0.7; press ctrl+comma; sleep 1; type_text "night mode"; sleep 0.5
+capture "$out/interactive-find-setting.png" "$log"
+press Return; sleep 0.5
+if grep -q 'found "Theme" in General' "$log"; then
+    press Return; sleep 0.3; press Down Return; sleep 0.5
+    grep -q '^theme = "dark"' "$test_settings" \
+        && result OK "find a setting" "\"night mode\" went to the theme, and Enter changed it" \
+        || result FAIL "find a setting" "the theme wasn't changed there"
+else result FAIL "find a setting" "$(grep 'settings found' "$log" | tail -1)"; fi
+"$exe" hide; sleep 0.4
 # Its place on the screen, the seventh option: up to the top with the arrow keys, there the
 # next time too, and Backspace takes it to the usual one. Wayland tells no app where its
 # window is: there the picture shows it.

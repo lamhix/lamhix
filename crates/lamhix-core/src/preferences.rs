@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use crate::find_setting::Texts;
 use crate::undo::Difference;
 use toml_edit::{DocumentMut, Item, Table};
 
@@ -141,7 +142,35 @@ pub struct Field {
     pub key: &'static str,
     pub label: &'static str,
     pub help: &'static str,
+    /// Other names people look for it by; what can be chosen needs no mention.
+    pub words: &'static str,
     pub kind: Kind,
+}
+
+impl Field {
+    /// What a search of the settings finds it by.
+    pub fn texts(&self) -> Texts {
+        let mut words = self.words.to_string();
+        let mut add = |label: &str| {
+            words.push(' ');
+            words.push_str(label);
+        };
+        match self.kind {
+            Kind::Choice { options, .. } | Kind::Number { options } | Kind::Several { options } => {
+                options().iter().for_each(|(_, label)| add(label));
+            }
+            Kind::Held => crate::gesture::KEYS
+                .iter()
+                .for_each(|(_, label)| add(label)),
+            Kind::Toggle { .. } | Kind::Level | Kind::Hotkey { .. } => {}
+        }
+        Texts {
+            title: self.label.into(),
+            words,
+            section: self.section.title().into(),
+            help: self.help.into(),
+        }
+    }
 }
 
 fn gaps() -> Vec<(String, String)> {
@@ -217,6 +246,7 @@ pub const FIELDS: &[Field] = &[
         key: "hotkey",
         label: "Hotkey",
         help: "Shows and hides Lamhix from anywhere.",
+        words: "shortcut keyboard keys open launcher",
         kind: Kind::Hotkey {
             default: crate::settings::HOTKEY,
         },
@@ -226,6 +256,7 @@ pub const FIELDS: &[Field] = &[
         key: "@autostart",
         label: "Start at login",
         help: "Open Lamhix in the background when you sign in.",
+        words: "startup boot launch log in automatically",
         kind: Kind::Toggle { default: false },
     },
     Field {
@@ -233,6 +264,7 @@ pub const FIELDS: &[Field] = &[
         key: "search_engine",
         label: "Web search",
         help: "Used by the last row of every search.",
+        words: "browser engine default",
         kind: Kind::Choice {
             options: engines,
             default: "google",
@@ -244,6 +276,7 @@ pub const FIELDS: &[Field] = &[
         label: "Translate into",
         help: "What tr hello gives you. Automatic takes the language of your system or \
                keyboard; tr hello to spanish asks for another.",
+        words: "translation language",
         kind: Kind::Choice {
             options: crate::translate::choices,
             default: "auto",
@@ -254,6 +287,7 @@ pub const FIELDS: &[Field] = &[
         key: "theme",
         label: "Theme",
         help: "Light or dark. System follows the system's setting as it changes.",
+        words: "appearance mode night",
         kind: Kind::Choice {
             options: themes,
             default: "system",
@@ -264,6 +298,7 @@ pub const FIELDS: &[Field] = &[
         key: "accent",
         label: "Accent colour",
         help: "The colour of the selected row, the cursor and the logo.",
+        words: "color highlight appearance",
         kind: Kind::Choice {
             options: accents,
             default: "olive",
@@ -274,6 +309,7 @@ pub const FIELDS: &[Field] = &[
         key: "open_at",
         label: "Place on the screen",
         help: "How high Lamhix opens, from the bottom of the screen to the top.",
+        words: "position height window top bottom level",
         kind: Kind::Level,
     },
     Field {
@@ -282,6 +318,7 @@ pub const FIELDS: &[Field] = &[
         label: "Update automatically",
         help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
                either way.",
+        words: "upgrade version automatic updates",
         kind: Kind::Toggle { default: true },
     },
     Field {
@@ -290,6 +327,7 @@ pub const FIELDS: &[Field] = &[
         label: "Place windows with the mouse",
         help: "Hold the keys you choose over a window and move the mouse to a side of the screen, \
                a corner or the top: the window goes there when you let go. The bottom puts it back.",
+        words: "drag snap move tile modifier",
         kind: Kind::Held,
     },
     Field {
@@ -297,6 +335,7 @@ pub const FIELDS: &[Field] = &[
         key: "window_gap",
         label: "Gap around windows",
         help: "Room to leave between two windows side by side, and at the edges of the screen.",
+        words: "margin padding space spacing tile",
         kind: Kind::Number { options: gaps },
     },
     Field {
@@ -304,6 +343,7 @@ pub const FIELDS: &[Field] = &[
         key: "cycle_sizes",
         label: "Same hotkey again, next size",
         help: "A half becomes two thirds, then a third, then a half again.",
+        words: "cycle resize repeat",
         kind: Kind::Toggle { default: true },
     },
     Field {
@@ -311,6 +351,7 @@ pub const FIELDS: &[Field] = &[
         key: "ai",
         label: "Who answers",
         help: "Questions you ask in Lamhix, and commands on the text you select.",
+        words: "assistant model provider chat",
         kind: Kind::Choice {
             options: ais,
             default: "",
@@ -322,6 +363,7 @@ pub const FIELDS: &[Field] = &[
         label: "Search the web",
         help: "Let it look things up when a question needs it, and show where from. Not in \
                Ollama. With a key, a search may cost a little more.",
+        words: "internet online browse",
         kind: Kind::Toggle { default: false },
     },
     Field {
@@ -330,6 +372,7 @@ pub const FIELDS: &[Field] = &[
         label: "Keep conversations",
         help: "Your last 50, on this computer only. Turned off, the saved ones are deleted and \
                new ones are gone when Lamhix closes.",
+        words: "history chats save privacy",
         kind: Kind::Toggle { default: true },
     },
     Field {
@@ -338,6 +381,7 @@ pub const FIELDS: &[Field] = &[
         label: "Clipboard history",
         help: "Keep your last 200 copies on this computer. What password managers \
                mark as secret is skipped.",
+        words: "copy paste copies",
         kind: Kind::Toggle { default: true },
     },
     Field {
@@ -346,6 +390,7 @@ pub const FIELDS: &[Field] = &[
         label: "Share my clipboard",
         help: "What you copy here can be pasted on the others: type clip and a space there, then \
                Tab. What password managers mark as secret is never sent.",
+        words: "sync copy paste",
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),
         },
@@ -357,6 +402,7 @@ pub const FIELDS: &[Field] = &[
         help: "Choose the same on each of your computers, first on the one that is set up as \
                you like it. Nothing comes to a computer where it isn't chosen. Only for \
                computers that are yours: scripts and extensions are programs.",
+        words: "sync same",
         kind: Kind::Several { options: alike },
     },
     Field {
@@ -365,6 +411,7 @@ pub const FIELDS: &[Field] = &[
         label: "Expand in any app",
         help: "Type ; and a snippet's name anywhere (;sig) and it turns into the text. \
                Windows and macOS.",
+        words: "text expander expansion autocomplete type",
         kind: Kind::Toggle {
             default: cfg!(any(windows, target_os = "macos")),
         },

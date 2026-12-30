@@ -10,12 +10,13 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, ScrollHandle, SharedString, Subscription, Task, Window, actions, canvas, div, img,
-    prelude::*, px, relative, rgb, rgba,
+    Focusable, FontWeight, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, ScrollHandle, SharedString, Subscription, Task, Window, actions, canvas,
+    div, img, prelude::*, px, relative, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
+use lamhix_core::find_setting::{self, Texts};
 use lamhix_core::items::Glyph;
 use lamhix_core::placement::{self, Area};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
@@ -25,7 +26,7 @@ use crate::ai::Ready;
 use crate::grid_view::{Event as GridEvent, GridView};
 use crate::hotkey::Recorded;
 use crate::launcher::{back_arrow, keycap, link_text};
-use crate::text_input::TextInput;
+use crate::text_input::{InputEdited, TextInput, primary};
 use crate::theme;
 
 actions!(
@@ -38,12 +39,18 @@ actions!(
         NextSection,
         PrevSection,
         Remove,
-        UndoHere
+        UndoHere,
+        Search
     ]
 );
 
 const CONTEXT: &str = "Settings";
 const SIDEBAR_WIDTH: f32 = 172.;
+const SEARCH_KEY: &str = if cfg!(target_os = "macos") {
+    "⌘F"
+} else {
+    "Ctrl F"
+};
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -58,6 +65,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", Remove, Some(CONTEXT)),
         KeyBinding::new("backspace", Remove, Some(CONTEXT)),
         KeyBinding::new(crate::text_input::UNDO_KEY, UndoHere, Some(CONTEXT)),
+        KeyBinding::new(primary!("f"), Search, Some(CONTEXT)),
     ]);
 }
 
@@ -103,6 +111,27 @@ enum Row {
     AiEffort(Provider),
     /// What Lamhix takes of a ChatGPT plan.
     AiUsage,
+}
+
+impl Row {
+    /// Whether this is `other`, though what it shows may have changed since.
+    fn is(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Field(a), Row::Field(b)) => a.key == b.key,
+            (Row::Entry(a, _), Row::Entry(b, _)) => a == b,
+            (Row::Shortcut(a), Row::Shortcut(b)) => a.id == b.id,
+            (Row::Heading(a), Row::Heading(b)) => a == b,
+            (Row::Device(a), Row::Device(b)) => a.id == b.id,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+}
+
+/// A setting that has what is searched for.
+struct Found {
+    section: Section,
+    row: Row,
+    texts: Texts,
 }
 
 #[derive(Clone)]
@@ -206,6 +235,15 @@ pub struct SettingsView {
     armed: Option<String>,
     notice: Option<SharedString>,
     scroll: ScrollHandle,
+    /// Finds a setting in any section: while it has text, what it finds shows instead of the
+    /// section.
+    search: Entity<TextInput>,
+    /// Whether it had text before the last change.
+    searched: bool,
+    /// Which of those found is selected.
+    found: usize,
+    found_scroll: ScrollHandle,
+    _search: [Subscription; 2],
     /// Whether the AI last looked up is ready.
     ai: Option<(Provider, Ready)>,
     ai_lookup: Option<Task<()>>,
@@ -290,6 +328,14 @@ impl SettingsView {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let search = new_input("Search settings", "", cx);
+        let edited = cx.subscribe(&search, |this, _, _: &InputEdited, cx| {
+            this.search_edited(cx);
+        });
+        // What was open would take the keys that are for the search now.
+        let entered = cx.on_focus(&search.focus_handle(cx), window, |this, window, cx| {
+            this.close_open(window, cx);
+        });
         let mut this = Self {
             focus,
             section: Section::General,
@@ -305,6 +351,11 @@ impl SettingsView {
             armed: None,
             notice: None,
             scroll: ScrollHandle::new(),
+            search,
+            searched: false,
+            found: 0,
+            found_scroll: ScrollHandle::new(),
+            _search: [edited, entered],
             ai: None,
             ai_lookup: None,
             signing_in: None,
@@ -350,11 +401,16 @@ impl SettingsView {
         this
     }
 
+    /// Those of the section that is open.
     fn rows(&self, cx: &App) -> Vec<Row> {
+        self.rows_of(self.section, cx)
+    }
+
+    fn rows_of(&self, section: Section, cx: &App) -> Vec<Row> {
         let Ok(doc) = &self.doc else {
             return vec![Row::OpenFile];
         };
-        match self.section {
+        match section {
             Section::General => prefs::fields(Section::General)
                 .filter(|field| field.key != "open_at" || crate::launcher::can_choose_level())
                 .map(Row::Field)
@@ -393,9 +449,9 @@ impl SettingsView {
                 .chain([Row::ClearClipboard])
                 .collect(),
             Section::Snippets | Section::Aliases => {
-                let table = self.section.table().expect("a list section");
+                let table = section.table().expect("a list section");
                 // The section's options (expanding snippets in any app), then the list.
-                prefs::fields(self.section)
+                prefs::fields(section)
                     .map(Row::Field)
                     .chain([Row::Add])
                     .chain(
@@ -471,9 +527,10 @@ impl SettingsView {
         Provider::by_id(&prefs::get_str(self.doc.as_ref().ok()?, "ai")?)
     }
 
-    /// Look up whether the chosen AI can answer, while its section shows.
+    /// Look up whether the chosen AI can answer, while its section shows or is searched.
     fn look_up_ai(&mut self, cx: &mut Context<Self>) {
-        let Some(provider) = self.provider().filter(|_| self.section == Section::Ai) else {
+        let shows = self.section == Section::Ai || self.is_searching(cx);
+        let Some(provider) = self.provider().filter(|_| shows) else {
             return;
         };
         // A sign-in under way is for the one chosen before.
@@ -486,7 +543,7 @@ impl SettingsView {
             let ready = ready.await;
             let usable = matches!(ready, Ready::Yes(_));
             let models = this.update(cx, |this, cx| {
-                this.ai = Some((provider, ready));
+                this.keep_selected(cx, |this| this.ai = Some((provider, ready)));
                 cx.notify();
                 usable.then(|| crate::ai::models(provider, cx))
             });
@@ -494,7 +551,7 @@ impl SettingsView {
             // Without them the names stay as they are in the file.
             let models = models.await.unwrap_or_default();
             this.update(cx, |this, cx| {
-                this.ai_models = models;
+                this.keep_selected(cx, |this| this.ai_models = models);
                 cx.notify();
             })
             .ok();
@@ -787,7 +844,20 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Make a change that may add rows above the selected one, and stay on that one.
+    fn keep_selected(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self)) {
+        let selected = self.rows(cx).get(self.selected).cloned();
+        change(self);
+        let Some(selected) = selected else { return };
+        let now = self.rows(cx).iter().position(|row| row.is(&selected));
+        if let Some(ix) = now.filter(|ix| *ix != self.selected) {
+            self.selected = ix;
+            self.scroll.scroll_to_item(ix);
+        }
+    }
+
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.search.update(cx, |search, cx| search.clear(cx));
         self.section = section;
         self.editor = None;
         self.line = None;
@@ -797,6 +867,252 @@ impl SettingsView {
         self.scroll.scroll_to_item(0);
         self.look_up_ai(cx);
         cx.notify();
+    }
+
+    // ---- searching ---------------------------------------------------------------------------
+
+    fn is_searching(&self, cx: &App) -> bool {
+        !self.search.read(cx).text().trim().is_empty()
+    }
+
+    /// The settings of every section that have what is typed, best first.
+    fn find(&self, cx: &App) -> Vec<Found> {
+        let mut all: Vec<Found> = Vec::new();
+        for section in Section::ALL {
+            // A file with a mistake has one row, whatever the section.
+            if self.doc.is_err() && section != Section::General {
+                break;
+            }
+            let mut group = "";
+            for row in self.rows_of(section, cx) {
+                if let Row::Heading(title) = row {
+                    group = title;
+                    continue;
+                }
+                let mut texts = self.texts(section, &row, cx);
+                texts.section = format!("{} {group}", section.title());
+                all.push(Found {
+                    section,
+                    row,
+                    texts,
+                });
+            }
+        }
+        // What has a hotkey is in Hotkeys, and may be in a section of its own: once is enough.
+        let elsewhere: Vec<String> = all
+            .iter()
+            .filter(|found| found.section != Section::Hotkeys)
+            .filter_map(|found| match &found.row {
+                Row::Shortcut(shortcut) => Some(shortcut.id.clone()),
+                Row::Entry(name, _) if found.section == Section::Windows => {
+                    Some(format!("{}{name}", placement::OWN))
+                }
+                _ => None,
+            })
+            .collect();
+        all.retain(|found| match &found.row {
+            Row::Shortcut(shortcut) if found.section == Section::Hotkeys => {
+                !elsewhere.contains(&shortcut.id)
+            }
+            _ => true,
+        });
+        // "Clipboard history" is the setting before it is something to give a hotkey.
+        all.sort_by_key(|found| found.section == Section::Hotkeys);
+        let texts: Vec<Texts> = all.iter().map(|found| found.texts.clone()).collect();
+        let mut all: Vec<Option<Found>> = all.into_iter().map(Some).collect();
+        let best = find_setting::find(self.search.read(cx).text(), &texts).into_iter();
+        best.filter_map(|ix| all[ix].take()).collect()
+    }
+
+    /// What a search finds `row` by. What it is called there is also what the row shows.
+    fn texts(&self, section: Section, row: &Row, cx: &App) -> Texts {
+        let (title, help, words): (&str, &str, &str) = match row {
+            Row::Field(field) => return field.texts(),
+            Row::Entry(name, text) => {
+                return Texts {
+                    title: name.clone(),
+                    help: text.replace('\n', " ⏎ "),
+                    ..Texts::default()
+                };
+            }
+            Row::Shortcut(shortcut) => {
+                let parts = [&shortcut.hotkey, &shortcut.name, &shortcut.who];
+                let parts: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
+                return Texts {
+                    title: shortcut.title.clone(),
+                    help: match parts.is_empty() {
+                        true => "No hotkey yet".into(),
+                        false => parts.join(" · "),
+                    },
+                    words: "hotkey shortcut".into(),
+                    ..Texts::default()
+                };
+            }
+            Row::AiAccess(provider, ready) => {
+                let (title, help, _) = self.ai_access(*provider, ready.as_ref());
+                return Texts {
+                    title,
+                    help,
+                    words: format!("{} account api key sign in log in", provider.title()),
+                    ..Texts::default()
+                };
+            }
+            Row::Device(device) => {
+                return Texts {
+                    title: device.name.clone(),
+                    help: "A computer of yours".into(),
+                    words: "device paired".into(),
+                    ..Texts::default()
+                };
+            }
+            Row::Installed => {
+                let installed = crate::plugin_host::list(cx).iter();
+                let names: Vec<String> = installed.map(|one| one.name.to_string()).collect();
+                return Texts {
+                    title: INSTALLED.into(),
+                    help: names.join(", "),
+                    words: "plugins addons folder".into(),
+                    ..Texts::default()
+                };
+            }
+            Row::Store => (
+                STORE,
+                "Weather, notes, a dictionary and more to add with one Enter.",
+                "plugins addons install",
+            ),
+            Row::Scripts => (
+                SCRIPTS,
+                "A script in the scripts folder becomes a command.",
+                "shell python powershell",
+            ),
+            Row::Heading(title) => (title, "", ""),
+            Row::Add => (add_label(section), "", "new create"),
+            Row::ReadyHotkeys(false) => {
+                (READY.0, "For halves of the screen and more.", "shortcuts")
+            }
+            Row::ReadyHotkeys(true) => {
+                (READY.1, "Change each of them, or remove them.", "shortcuts")
+            }
+            Row::OpenFile => (OPEN_FILE.0, OPEN_FILE.1, "config configuration"),
+            Row::ClearClipboard => (CLEAR_CLIPBOARD.0, CLEAR_CLIPBOARD.1, "delete remove"),
+            Row::RemoveFfmpeg => (REMOVE_FFMPEG.0, REMOVE_FFMPEG.1, "delete uninstall"),
+            Row::ShowCode(_) => (SHOW_CODE.0, SHOW_CODE.1, "pair device sync link show"),
+            Row::TypeCode => (TYPE_CODE.0, TYPE_CODE.1, "pair device sync link connect"),
+            Row::NotFrom(apps) => {
+                let help = match apps.as_str() {
+                    "" => NOT_FROM.1,
+                    apps => apps,
+                };
+                (NOT_FROM.0, help, "exclude ignore private clipboard")
+            }
+            Row::AiModel(_) => (AI_MODEL.0, AI_MODEL.1, "ai"),
+            Row::AiEffort(_) => (AI_EFFORT.0, AI_EFFORT.1, "ai reasoning thinking"),
+            Row::AiUsage => (AI_USAGE.0, AI_USAGE.1, "limits plan chatgpt"),
+        };
+        Texts {
+            title: title.into(),
+            help: help.into(),
+            words: words.into(),
+            ..Texts::default()
+        }
+    }
+
+    /// Ctrl+F / Cmd+F: type what to look for.
+    fn search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.search.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// Typing anywhere on the screen searches too, where nothing else waits for the keys.
+    fn type_to_search(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keys = &event.keystroke;
+        let held = &keys.modifiers;
+        let busy = self.picker.is_some() || self.raising.is_some() || self.recording.is_some();
+        // AltGr is Ctrl and Alt on Windows, and types.
+        let command = held.platform || held.control != held.alt || held.function;
+        let option = cfg!(target_os = "macos") && held.alt && !held.control && !held.platform;
+        if !self.focus.is_focused(window) || busy || (command && !option) {
+            return;
+        }
+        let Some(typed) = keys.key_char.as_deref() else {
+            return;
+        };
+        // A space only between words.
+        let space = typed.trim().is_empty() && !self.is_searching(cx);
+        if space || typed.chars().any(char::is_control) {
+            return;
+        }
+        let text = format!("{}{typed}", self.search.read(cx).text());
+        self.search
+            .update(cx, |search, cx| search.set_text(&text, cx));
+        window.focus(&self.search.focus_handle(cx), cx);
+        cx.stop_propagation();
+    }
+
+    fn search_edited(&mut self, cx: &mut Context<Self>) {
+        let searching = self.is_searching(cx);
+        self.found = 0;
+        self.found_scroll.scroll_to_item(0);
+        if searching && !self.searched {
+            self.look_up_ai(cx);
+        }
+        self.searched = searching;
+        if searching {
+            // The test runners in scripts/test read this line.
+            log::debug!("{} settings found", self.find(cx).len());
+        }
+        cx.notify();
+    }
+
+    /// Leave what was being changed, as another section does.
+    fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_recording(cx);
+        if self.raising.take().is_some() {
+            crate::launcher::preview_level(self.level(), window, cx);
+        }
+        self.editor = None;
+        self.line = None;
+        self.picker = None;
+        self.armed = None;
+        cx.notify();
+    }
+
+    /// Give the keys back to the rows when the search has nothing typed.
+    fn leave_empty_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_searching(cx) && self.search.focus_handle(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// To the next one found, or the one before; false when nothing is searched for.
+    fn step_found(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        if !self.is_searching(cx) {
+            return false;
+        }
+        let count = self.find(cx).len().max(1) as isize;
+        self.found = (self.found as isize + by).rem_euclid(count) as usize;
+        self.found_scroll.scroll_to_item(self.found);
+        cx.notify();
+        true
+    }
+
+    /// Open the section of the one found at `ix`, with that setting selected.
+    fn open_found(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(found) = self.find(cx).into_iter().nth(ix) else {
+            return;
+        };
+        self.notice = None;
+        self.set_section(found.section, cx);
+        let rows = self.rows(cx);
+        let row = rows.iter().position(|row| row.is(&found.row));
+        self.select(row.unwrap_or(0), cx);
+        window.focus(&self.focus, cx);
+        log::info!("found {:?} in {}", found.texts.title, found.section.title());
     }
 
     /// To the next row that can be chosen, or the one before.
@@ -814,7 +1130,8 @@ impl SettingsView {
     }
 
     fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
-        if self.raise_by(1, window, cx) {
+        self.leave_empty_search(window, cx);
+        if self.step_found(-1, cx) || self.raise_by(1, window, cx) {
         } else if let Some(picker) = &mut self.picker {
             let count = picker.options.len();
             picker.selected = (picker.selected + count - 1) % count;
@@ -826,7 +1143,8 @@ impl SettingsView {
     }
 
     fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
-        if self.raise_by(-1, window, cx) {
+        self.leave_empty_search(window, cx);
+        if self.step_found(1, cx) || self.raise_by(-1, window, cx) {
         } else if let Some(picker) = &mut self.picker {
             picker.selected = (picker.selected + 1) % picker.options.len();
             picker.scroll.scroll_to_item(picker.selected);
@@ -837,6 +1155,10 @@ impl SettingsView {
     }
 
     fn next_section(&mut self, _: &NextSection, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_empty_search(window, cx);
+        if self.step_found(1, cx) {
+            return;
+        }
         if let Some(editor) = &self.editor {
             // Tab moves between the two fields.
             let name_focused = editor.name.focus_handle(cx).is_focused(window);
@@ -859,6 +1181,10 @@ impl SettingsView {
     }
 
     fn prev_section(&mut self, _: &PrevSection, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_empty_search(window, cx);
+        if self.step_found(-1, cx) {
+            return;
+        }
         if self.editor.is_some() {
             self.next_section(&NextSection, window, cx);
             return;
@@ -879,6 +1205,9 @@ impl SettingsView {
             self.stop_recording(cx);
         } else if self.raising.take().is_some() {
             crate::launcher::preview_level(self.level(), window, cx);
+        } else if self.is_searching(cx) {
+            self.search.update(cx, |search, cx| search.clear(cx));
+            window.focus(&self.focus, cx);
         } else if self.picker.take().is_some() || self.armed.take().is_some() {
         } else if self.editor.take().is_some() || self.line.take().is_some() {
             window.focus(&self.focus, cx);
@@ -889,6 +1218,11 @@ impl SettingsView {
     }
 
     fn activate(&mut self, _: &Activate, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_empty_search(window, cx);
+        if self.is_searching(cx) {
+            self.open_found(self.found, window, cx);
+            return;
+        }
         if let Some(raising) = &self.raising {
             self.keep_level(Some(raising.level), window, cx);
             return;
@@ -1093,6 +1427,11 @@ impl SettingsView {
     }
 
     fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_searching(cx) {
+            // It was for the text.
+            window.focus(&self.search.focus_handle(cx), cx);
+            return;
+        }
         if self.editor.is_some() || self.picker.is_some() || self.line.is_some() {
             return;
         }
@@ -1568,6 +1907,57 @@ fn effort_key(provider: Provider) -> &'static str {
 
 const OWN_EFFORT: &str = "Set by the model";
 
+// What rows say, there and where they are found: the title, and mostly the help under it.
+const SCRIPTS: &str = "Script commands";
+const STORE: &str = "Extension store";
+const INSTALLED: &str = "Installed extensions";
+/// Before they are set, and after.
+const READY: (&str, &str) = ("Set ready hotkeys", "Ready hotkeys are set");
+const OPEN_FILE: (&str, &str) = (
+    "Edit settings.toml",
+    "The same settings as a text file, for editing by hand.",
+);
+const AI_MODEL: (&str, &str) = ("Model", "Larger ones know more, smaller ones are faster.");
+const AI_EFFORT: (&str, &str) = (
+    "Effort",
+    "Higher thinks longer and is better at hard questions, lower answers sooner.",
+);
+const AI_USAGE: (&str, &str) = (
+    "Manage usage",
+    "See and limit what Lamhix takes of your plan, on ChatGPT's site.",
+);
+const SHOW_CODE: (&str, &str) = (
+    "Connect another computer",
+    "Copy on one and paste on the other, and keep their settings the same. This shows a code \
+     to type there, in the same place.",
+);
+const TYPE_CODE: (&str, &str) = (
+    "Type a code",
+    "If the other computer already shows six digits, type them here.",
+);
+const NOT_FROM: (&str, &str) = (
+    "Never from these apps",
+    "What you copy in them stays on this computer.",
+);
+const CLEAR_CLIPBOARD: (&str, &str) = (
+    "Clear clipboard history",
+    "Forget everything you copied, except what you pinned.",
+);
+const REMOVE_FFMPEG: (&str, &str) = (
+    "Remove FFmpeg",
+    "Lamhix got it to convert files, and gets it again when that needs it.",
+);
+
+/// The row that adds one to the list of `section`.
+fn add_label(section: Section) -> &'static str {
+    match section {
+        Section::Snippets => "Add a snippet",
+        Section::Ai => "Add a command of your own",
+        Section::Windows => "Add a place",
+        _ => "Add an alias",
+    }
+}
+
 // ---- drawing -----------------------------------------------------------------------------
 
 pub fn switch(on: bool) -> impl IntoElement {
@@ -1926,27 +2316,20 @@ impl SettingsView {
                     .child(control)
                     .into_any_element()
             }
-            Row::Add => {
-                let what = match self.section {
-                    Section::Snippets => "Add a snippet",
-                    Section::Ai => "Add a command of your own",
-                    Section::Windows => "Add a place",
-                    _ => "Add an alias",
-                };
-                base.text_color(rgb(theme::get().accent))
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(rgba(theme::get().selected))
-                            .child("+"),
-                    )
-                    .child(div().flex_1().child(what))
-                    .into_any_element()
-            }
+            Row::Add => base
+                .text_color(rgb(theme::get().accent))
+                .child(
+                    div()
+                        .size(px(22.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(rgba(theme::get().selected))
+                        .child("+"),
+                )
+                .child(div().flex_1().child(add_label(self.section)))
+                .into_any_element(),
             Row::Entry(name, text) => {
                 let armed = self.armed.as_deref() == Some(name.as_str());
                 let preview = text.replace('\n', " ⏎ ");
@@ -2012,14 +2395,14 @@ impl SettingsView {
                 };
                 let (label, help, control) = match set {
                     false => (
-                        "Set ready hotkeys",
+                        READY.0,
                         format!(
                             "{arrows} for halves, and more for the rest. Yours stay as they are."
                         ),
                         "Set them",
                     ),
                     true => (
-                        "Ready hotkeys are set",
+                        READY.1,
                         "Each can be changed below.".to_string(),
                         "Remove them",
                     ),
@@ -2121,10 +2504,7 @@ impl SettingsView {
                 .into_any_element()
             }
             Row::OpenFile => base
-                .child(label_block(
-                    "Edit settings.toml",
-                    "The same settings as a text file, for editing by hand.",
-                ))
+                .child(label_block(OPEN_FILE.0, OPEN_FILE.1))
                 .child(link_text("Open ↗", theme::get().muted))
                 .into_any_element(),
             Row::Scripts => {
@@ -2150,7 +2530,7 @@ impl SettingsView {
                         .child("›_"),
                 )
                 .child(label_block(
-                    "Script commands",
+                    SCRIPTS,
                     format!(
                         "{found}. A script in {dir} with a \"@lamhix.title\" line becomes a command, in any language."
                     ),
@@ -2172,7 +2552,7 @@ impl SettingsView {
                         .child("+"),
                 )
                 .child(label_block(
-                    "Extension store",
+                    STORE,
                     format!(
                         "{} to add with one Enter. Or type {} and a space.",
                         lamhix_core::store::current()
@@ -2217,85 +2597,20 @@ impl SettingsView {
                         .text_color(rgb(theme::get().accent))
                         .child("◆"),
                 )
-                .child(label_block("Installed extensions", text))
+                .child(label_block(INSTALLED, text))
                 .child(link_text("Open folder ↗", theme::get().muted))
                 .into_any_element()
             }
             Row::AiAccess(provider, ready) => {
                 let armed = self.armed.as_deref() == Some(AI_ACCESS);
-                let title = provider.title();
                 let yes = matches!(ready, Some(Ready::Yes(_)));
-                let (label, help, action) = match (provider.access(), ready) {
-                    (_, None) => (title.to_string(), "Looking…".to_string(), ""),
-                    _ if armed => (title.into(), "Press Delete again to remove it".into(), ""),
-                    (Access::SignIn, Some(Ready::Yes(who))) => (
-                        "Using ChatGPT plan".into(),
-                        who.clone().unwrap_or_default(),
+                let (label, help, action) = match armed {
+                    true => (
+                        provider.title().to_string(),
+                        "Press Delete again to remove it".to_string(),
                         "",
                     ),
-                    (Access::SignIn | Access::Program(_), Some(Ready::No))
-                        if self.signing_in.is_some() =>
-                    {
-                        (
-                            "Continue in the browser".into(),
-                            "Sign in there and allow Lamhix. Then come back.".into(),
-                            "Cancel",
-                        )
-                    }
-                    (Access::SignIn, _) => (
-                        "Continue with ChatGPT".into(),
-                        "Opens your browser to sign in. Plus and Pro plans, with no key.".into(),
-                        "Sign in ↗",
-                    ),
-                    (Access::Key(_), Some(Ready::Yes(_))) => (
-                        format!("{title} key"),
-                        "Kept with your system's passwords, never in settings.toml.".into(),
-                        "Change",
-                    ),
-                    (Access::Key(_), _) => (
-                        format!("Add your {title} key"),
-                        if provider == &Provider::Claude {
-                            "From the Claude Console. Max, Ultra and Team plans come with \
-                             monthly credits for it."
-                                .into()
-                        } else {
-                            "You make it on their site; what you use is billed there.".into()
-                        },
-                        "Add",
-                    ),
-                    (Access::Program(_), Some(Ready::Yes(who))) => (
-                        format!("{title} is ready"),
-                        match (provider, who) {
-                            (_, Some(who)) => who.clone(),
-                            (Provider::ClaudeCode, None) => {
-                                "Answers with the account you are signed in to there.".into()
-                            }
-                            _ => "Nothing you ask leaves this computer.".into(),
-                        },
-                        "",
-                    ),
-                    (Access::Program(_), Some(Ready::Installing)) => (
-                        format!("Installing {title}…"),
-                        "This can take a few minutes, also with Lamhix hidden.".into(),
-                        "",
-                    ),
-                    (Access::Program(_), Some(Ready::No)) => (
-                        "Sign in to Claude".into(),
-                        "Opens your browser. Lamhix never sees your password.".into(),
-                        "Sign in ↗",
-                    ),
-                    (Access::Program(_), _) if provider == &Provider::ClaudeCode => (
-                        format!("Install {title}"),
-                        "Gets Claude's own program from claude.ai, about 330 MB. It answers \
-                         with your Claude plan."
-                            .into(),
-                        "Install",
-                    ),
-                    (Access::Program(_), _) => (
-                        "Ollama isn't running".into(),
-                        "Lamhix uses it once it is here.".into(),
-                        "Look again",
-                    ),
+                    false => self.ai_access(*provider, ready.as_ref()),
                 };
                 base.when(armed, |row| {
                     row.bg(rgba(theme::get().warn_soft))
@@ -2326,12 +2641,9 @@ impl SettingsView {
                     model if model.is_empty() => "As in Claude Code".into(),
                     model => format!("As in Claude Code: {model}"),
                 };
-                base.child(label_block(
-                    "Model",
-                    "Larger ones know more, smaller ones are faster.",
-                ))
-                .child(value_button(shown))
-                .into_any_element()
+                base.child(label_block(AI_MODEL.0, AI_MODEL.1))
+                    .child(value_button(shown))
+                    .into_any_element()
             }
             Row::AiEffort(provider) => {
                 let effort = self.effort(*provider);
@@ -2339,18 +2651,12 @@ impl SettingsView {
                     "" => OWN_EFFORT,
                     effort => effort_name(effort),
                 };
-                base.child(label_block(
-                    "Effort",
-                    "Higher thinks longer and is better at hard questions, lower answers sooner.",
-                ))
-                .child(value_button(shown.to_string()))
-                .into_any_element()
+                base.child(label_block(AI_EFFORT.0, AI_EFFORT.1))
+                    .child(value_button(shown.to_string()))
+                    .into_any_element()
             }
             Row::AiUsage => base
-                .child(label_block(
-                    "Manage usage",
-                    "See and limit what Lamhix takes of your plan, on ChatGPT's site.",
-                ))
+                .child(label_block(AI_USAGE.0, AI_USAGE.1))
                 .child(link_text("Open ↗", theme::get().muted))
                 .into_any_element(),
             Row::Device(device) => {
@@ -2387,11 +2693,7 @@ impl SettingsView {
                 .into_any_element()
             }
             Row::ShowCode(None) => base
-                .child(label_block(
-                    "Connect another computer",
-                    "Copy on one and paste on the other, and keep their settings the same. This \
-                     shows a code to type there, in the same place.",
-                ))
+                .child(label_block(SHOW_CODE.0, SHOW_CODE.1))
                 .child(
                     div()
                         .flex_none()
@@ -2419,10 +2721,7 @@ impl SettingsView {
                     .into_any_element()
             }
             Row::TypeCode => base
-                .child(label_block(
-                    "Type a code",
-                    "If the other computer already shows six digits, type them here.",
-                ))
+                .child(label_block(TYPE_CODE.0, TYPE_CODE.1))
                 .child(
                     div()
                         .flex_none()
@@ -2432,9 +2731,9 @@ impl SettingsView {
                 .into_any_element(),
             Row::NotFrom(apps) => base
                 .child(label_block(
-                    "Never from these apps",
+                    NOT_FROM.0,
                     if apps.is_empty() {
-                        "What you copy in them stays on this computer.".to_string()
+                        NOT_FROM.1.to_string()
                     } else {
                         apps.clone()
                     },
@@ -2447,19 +2746,92 @@ impl SettingsView {
                 )
                 .into_any_element(),
             Row::ClearClipboard => base
-                .child(label_block(
-                    "Clear clipboard history",
-                    "Forget everything you copied, except what you pinned.",
-                ))
+                .child(label_block(CLEAR_CLIPBOARD.0, CLEAR_CLIPBOARD.1))
                 .child(div().text_color(rgb(theme::get().muted)).child("Clear"))
                 .into_any_element(),
             Row::RemoveFfmpeg => base
-                .child(label_block(
-                    "Remove FFmpeg",
-                    "Lamhix got it to convert files, and gets it again when that needs it.",
-                ))
+                .child(label_block(REMOVE_FFMPEG.0, REMOVE_FFMPEG.1))
                 .child(div().text_color(rgb(theme::get().muted)).child("Remove"))
                 .into_any_element(),
+        }
+    }
+
+    /// What the row for the key, sign-in or program of `provider` says: its title, the help
+    /// under it and what Enter does.
+    fn ai_access(
+        &self,
+        provider: Provider,
+        ready: Option<&Ready>,
+    ) -> (String, String, &'static str) {
+        let title = provider.title();
+        match (provider.access(), ready) {
+            (_, None) => (title.to_string(), "Looking…".to_string(), ""),
+            (Access::SignIn, Some(Ready::Yes(who))) => (
+                "Using ChatGPT plan".into(),
+                who.clone().unwrap_or_default(),
+                "",
+            ),
+            (Access::SignIn | Access::Program(_), Some(Ready::No)) if self.signing_in.is_some() => {
+                (
+                    "Continue in the browser".into(),
+                    "Sign in there and allow Lamhix. Then come back.".into(),
+                    "Cancel",
+                )
+            }
+            (Access::SignIn, _) => (
+                "Continue with ChatGPT".into(),
+                "Opens your browser to sign in. Plus and Pro plans, with no key.".into(),
+                "Sign in ↗",
+            ),
+            (Access::Key(_), Some(Ready::Yes(_))) => (
+                format!("{title} key"),
+                "Kept with your system's passwords, never in settings.toml.".into(),
+                "Change",
+            ),
+            (Access::Key(_), _) => (
+                format!("Add your {title} key"),
+                if provider == Provider::Claude {
+                    "From the Claude Console. Max, Ultra and Team plans come with \
+                     monthly credits for it."
+                        .into()
+                } else {
+                    "You make it on their site; what you use is billed there.".into()
+                },
+                "Add",
+            ),
+            (Access::Program(_), Some(Ready::Yes(who))) => (
+                format!("{title} is ready"),
+                match (provider, who) {
+                    (_, Some(who)) => who.clone(),
+                    (Provider::ClaudeCode, None) => {
+                        "Answers with the account you are signed in to there.".into()
+                    }
+                    _ => "Nothing you ask leaves this computer.".into(),
+                },
+                "",
+            ),
+            (Access::Program(_), Some(Ready::Installing)) => (
+                format!("Installing {title}…"),
+                "This can take a few minutes, also with Lamhix hidden.".into(),
+                "",
+            ),
+            (Access::Program(_), Some(Ready::No)) => (
+                "Sign in to Claude".into(),
+                "Opens your browser. Lamhix never sees your password.".into(),
+                "Sign in ↗",
+            ),
+            (Access::Program(_), _) if provider == Provider::ClaudeCode => (
+                format!("Install {title}"),
+                "Gets Claude's own program from claude.ai, about 330 MB. It answers \
+                 with your Claude plan."
+                    .into(),
+                "Install",
+            ),
+            (Access::Program(_), _) => (
+                "Ollama isn't running".into(),
+                "Lamhix uses it once it is here.".into(),
+                "Look again",
+            ),
         }
     }
 
@@ -2934,11 +3306,98 @@ impl SettingsView {
     }
 }
 
+impl SettingsView {
+    /// The field at the top that finds a setting.
+    fn render_search(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::get();
+        let focused = self.search.focus_handle(cx).is_focused(window);
+        let empty = self.search.read(cx).text().is_empty();
+        div()
+            .id("search-settings")
+            .w(px(240.))
+            .h(px(32.))
+            .flex_none()
+            .px_2p5()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(match focused {
+                true => rgb(t.accent),
+                false => rgba(t.border),
+            })
+            .bg(rgba(t.keycap))
+            .on_click(cx.listener(|this, _, window, cx| this.search(&Search, window, cx)))
+            .child(div().flex_1().min_w_0().child(self.search.clone()))
+            .when(empty && !focused, |field| field.child(keycap(SEARCH_KEY)))
+    }
+
+    /// One of those found: what it is called, its help, and the section it is in.
+    fn render_found(&self, ix: usize, found: &Found, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme::get();
+        div()
+            .id(("found", ix))
+            .w_full()
+            .min_h(px(54.))
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .hover(|row| row.bg(rgba(theme::get().hover)))
+            .when(ix == self.found, |row| {
+                row.bg(rgba(t.selected))
+                    .border_color(rgba(t.selected_border))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.open_found(ix, window, cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(div().truncate().child(found.texts.title.clone()))
+                    .when(!found.texts.help.is_empty(), |texts| {
+                        texts.child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(t.muted))
+                                .child(found.texts.help.clone()),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(t.faint))
+                    .child(found.section.title()),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.scale = window.scale_factor();
-        let rows = self.rows(cx);
-        if self.selected >= rows.len() {
+        let searching = self.is_searching(cx);
+        let found = match searching {
+            true => self.find(cx),
+            false => Vec::new(),
+        };
+        self.found = self.found.min(found.len().saturating_sub(1));
+        let rows = match searching {
+            true => Vec::new(),
+            false => self.rows(cx),
+        };
+        if !searching && self.selected >= rows.len() {
             self.selected = rows.len().saturating_sub(1);
         }
         let header = div()
@@ -2963,7 +3422,8 @@ impl Render for SettingsView {
                     .text_xs()
                     .text_color(rgb(theme::get().faint))
                     .child("Changes save on their own"),
-            );
+            )
+            .child(self.render_search(window, cx));
 
         let computers = crate::devices::paired(cx).len();
         let counts = |section: Section| -> Option<usize> {
@@ -2990,7 +3450,7 @@ impl Render for SettingsView {
             .border_color(rgba(theme::get().divider))
             .children(Section::ALL.iter().enumerate().map(|(ix, section)| {
                 let section = *section;
-                let current = section == self.section;
+                let current = section == self.section && !searching;
                 div()
                     .id(("section", ix))
                     .h(px(34.))
@@ -3043,6 +3503,17 @@ impl Render for SettingsView {
                 .text_color(rgb(theme::get().warn))
                 .child(notice)
         });
+        let (title, help) = match (searching, found.len()) {
+            (false, _) => (self.section.title(), self.section.help()),
+            (true, 0) => (
+                "Nothing found",
+                "No setting has all of these words. Try fewer, or another one.",
+            ),
+            (true, _) => (
+                "Found",
+                "Enter goes to the setting, where you can change it.",
+            ),
+        };
         let content = div()
             .flex_1()
             .min_w_0()
@@ -3060,13 +3531,13 @@ impl Render for SettingsView {
                         div()
                             .text_size(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.section.title()),
+                            .child(title),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(theme::get().muted))
-                            .child(self.section.help()),
+                            .child(help),
                     ),
             )
             .children(problem)
@@ -3075,13 +3546,27 @@ impl Render for SettingsView {
             .children(self.render_line(cx))
             .child(
                 div()
-                    .id("settings-rows")
+                    .id(match searching {
+                        true => "settings-found",
+                        false => "settings-rows",
+                    })
                     .flex_1()
                     .min_h_0()
                     .px_2()
                     .pb_2()
                     .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
+                    .track_scroll(match searching {
+                        true => &self.found_scroll,
+                        false => &self.scroll,
+                    })
+                    // Only one of the two has any.
+                    .children(
+                        found
+                            .iter()
+                            .enumerate()
+                            .map(|(ix, found)| self.render_found(ix, found, cx))
+                            .collect::<Vec<_>>(),
+                    )
                     .children(
                         rows.iter()
                             .enumerate()
@@ -3121,8 +3606,14 @@ impl Render for SettingsView {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(hint("Change", "enter"))
-                    .child(hint("Section", "Tab"))
+                    .map(|hints| match searching {
+                        true if found.is_empty() => hints,
+                        true => hints.child(hint("Go to it", "enter")),
+                        false => hints
+                            .child(hint("Change", "enter"))
+                            .child(hint("Section", "Tab"))
+                            .child(hint("Search", SEARCH_KEY)),
+                    })
                     .child(hint("Back", "Esc")),
             );
 
@@ -3137,6 +3628,8 @@ impl Render for SettingsView {
             .on_action(cx.listener(Self::prev_section))
             .on_action(cx.listener(Self::remove))
             .on_action(cx.listener(Self::undo_here))
+            .on_action(cx.listener(Self::search))
+            .on_key_down(cx.listener(Self::type_to_search))
             .size_full()
             .flex()
             .flex_col()

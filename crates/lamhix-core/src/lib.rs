@@ -13,6 +13,7 @@ pub mod convert;
 pub mod currency;
 pub mod emoji;
 pub mod files;
+pub mod find_setting;
 pub mod frecency;
 pub mod gesture;
 mod hangul;
