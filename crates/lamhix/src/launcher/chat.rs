@@ -338,20 +338,18 @@ impl Launcher {
         let Some(left) = self.left_chat(cx) else {
             return;
         };
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
             prompt: Some("Add".into()),
-        });
+        };
+        let picked = crate::dialog::open_files(options, cx);
         // Not a task of the window: on Linux that is gone while it is hidden.
         let app: &mut App = cx;
         app.spawn(async move |cx| {
             let picked = picked.await;
-            cx.update(|cx| {
-                let files = picked.ok().and_then(|picked| picked.ok()?);
-                left.back(files.unwrap_or_default(), cx);
-            });
+            cx.update(|cx| left.back(picked.unwrap_or_default(), cx));
         })
         .detach();
     }

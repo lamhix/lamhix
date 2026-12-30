@@ -168,6 +168,48 @@ else
     result SKIP "selected files" "Thunar isn't installed"
 fi
 
+# The dialog that asks for files is a window of Lamhix on macOS: it stays when the launcher
+# hides, and the launcher opens over it and stays too.
+if [ "$(uname)" = Darwin ]; then
+    # Which of the two is on the screen: "dialog", "launcher", both or neither.
+    windows() {
+        osascript -l JavaScript -e 'ObjC.import("CoreGraphics");
+            const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
+                $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0)))
+                .filter(w => /^lamhix$/i.test(w.kCGWindowOwnerName) && w.kCGWindowBounds.Height > 150);
+            [all.some(w => w.kCGWindowLayer != 101) && "dialog", all.some(w => w.kCGWindowLayer == 101) && "launcher"]
+                .filter(Boolean).join(" ")'
+    }
+    front() { osascript -e 'tell application "System Events" to name of first process whose frontmost is true'; }
+    expect() { # $1 = name, $2 = what is to be there, $3 = a picture
+        screencapture -x "$out/$3"; local is; is=$(windows)
+        [ "$is" = "$2" ] && result OK "$1" "" || result FAIL "$1" "there is: ${is:-nothing}, wanted: ${2:-nothing}. See $3"
+    }
+    chosen() { grep -c "files to convert: 1" "$log"; }
+    was=$(front); copy_file "$files/photo.png"
+    open_with "convert files"; press Return; sleep 1; press ctrl+o; sleep 3
+    expect "the dialog stays" "dialog" convert-dialog.png
+    [[ "$(front)" =~ ^[Ll]amhix$ ]] && result OK "the dialog has the keys" "" || result FAIL "the dialog has the keys" "in front: $(front)"
+    "$exe" search "6*7"; sleep 2; expect "Lamhix over the dialog" "dialog launcher" convert-dialog-over.png
+    "$exe" hide; sleep 1; expect "the dialog after it" "dialog" convert-dialog-after.png
+    if [[ "$(front)" =~ ^[Ll]amhix$ ]]; then
+        before=$(chosen); cp "$files/photo.png" "$files/pick/other.png"
+        osascript -e "tell application \"System Events\"
+            keystroke \"g\" using {command down, shift down}
+            delay 1.5
+            keystroke \"$files/pick/other.png\"
+            delay 1.5
+            key code 36
+            delay 1.5
+            key code 36
+        end tell"
+        sleep 2; [ "$(chosen)" -gt "$before" ] && result OK "a file chosen" "" || result FAIL "a file chosen" "$(tail -1 "$log")"
+        expect "Lamhix comes back" "launcher" convert-dialog-chosen.png
+    fi
+    "$exe" hide; sleep 1; expect "all closed" "" convert-dialog-closed.png
+    [ "$(front)" = "$was" ] && result OK "back to the app before" "$was" || result FAIL "back to the app before" "in front: $(front), before: $was"
+fi
+
 # A long one that is left alone, gone back to, and stopped.
 copy_file "$files/film.mov"
 open_with "convert files"; press Return; sleep 1.5

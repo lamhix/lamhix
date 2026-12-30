@@ -9,6 +9,7 @@ use lamhix_core::{Action, Item};
 
 use super::Launcher;
 use crate::catalog::Catalog;
+use crate::dialog;
 
 impl Launcher {
     /// Show rows under `title` once a file dialog is done. It took the focus, which hid the
@@ -31,9 +32,10 @@ impl Launcher {
         let folder = dirs::desktop_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&folder, Some(transfer::FILE_NAME));
+        let picked = dialog::save_file(&folder, transfer::FILE_NAME, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = picked.await else {
+            let Some(path) = picked.await else {
+                this.update(cx, |_, cx| dialog::leave(cx)).ok();
                 return;
             };
             this.update_in(cx, |this, window, cx| {
@@ -82,14 +84,16 @@ impl Launcher {
 
     /// Pick a file of settings and show what is in it; Enter then brings it in.
     pub(super) fn import_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some("Import".into()),
-        });
+        };
+        let picked = dialog::open_files(options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
+            let Some(paths) = picked.await else {
+                this.update(cx, |_, cx| dialog::leave(cx)).ok();
                 return;
             };
             let Some(path) = paths.first() else { return };
