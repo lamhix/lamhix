@@ -194,10 +194,15 @@ if [ "$(uname)" = Darwin ]; then
     [ "$took" -ge 0 ] && [ "$took" -le 2 ] && result OK "nothing selected" "after about $took s" || result FAIL "nothing selected" "after about $took s"
     sleep 1; press ctrl+o; sleep 3
     expect "the dialog stays" "dialog" convert-dialog.png
-    [[ "$(front)" =~ ^[Ll]amhix$ ]] && result OK "the dialog has the keys" "" || result FAIL "the dialog has the keys" "in front: $(front)"
-    "$exe" search "6*7"; sleep 2; expect "Lamhix over the dialog" "dialog launcher" convert-dialog-over.png
-    "$exe" hide; sleep 1; expect "the dialog after it" "dialog" convert-dialog-after.png
-    if [[ "$(front)" =~ ^[Ll]amhix$ ]]; then
+    # Closed with a key, without choosing: the file from before is still there.
+    before=$(grep -c "conversion opened" "$log")
+    osascript -e 'tell application "System Events" to key code 53'; sleep 2
+    expect "the dialog has the keys" "launcher" convert-dialog-none.png
+    [ "$(grep -c "conversion opened" "$log")" -gt "$before" ] && result OK "none chosen" "the file from before" || result FAIL "none chosen" "see convert-dialog-none.png"
+    if [ "$(windows)" = launcher ]; then
+        press ctrl+o; sleep 2
+        "$exe" search "6*7"; sleep 2; expect "Lamhix over the dialog" "dialog launcher" convert-dialog-over.png
+        "$exe" hide; sleep 1; expect "the dialog after it" "dialog" convert-dialog-after.png
         before=$(chosen); cp "$files/photo.png" "$files/pick/other.png"
         osascript -e "tell application \"System Events\"
             keystroke \"g\" using {command down, shift down}
@@ -206,15 +211,11 @@ if [ "$(uname)" = Darwin ]; then
             delay 1.5
             key code 36
             delay 1.5
-            key code 36
         end tell"
+        screencapture -x "$out/convert-dialog-path.png"
+        osascript -e 'tell application "System Events" to key code 36'
         sleep 2; [ "$(chosen)" -gt "$before" ] && result OK "a file chosen" "" || result FAIL "a file chosen" "$(tail -1 "$log")"
         expect "Lamhix comes back" "launcher" convert-dialog-chosen.png
-        # Closed without choosing: the file from before is still there.
-        before=$(grep -c "conversion opened" "$log"); press ctrl+o; sleep 2
-        osascript -e 'tell application "System Events" to key code 53'; sleep 2
-        expect "none chosen" "launcher" convert-dialog-none.png
-        [ "$(grep -c "conversion opened" "$log")" -gt "$before" ] && result OK "the one from before" "" || result FAIL "the one from before" "see convert-dialog-none.png"
     fi
     "$exe" hide; sleep 1; expect "all closed" "" convert-dialog-closed.png
     [ "$(front)" = "$was" ] && result OK "back to the app before" "$was" || result FAIL "back to the app before" "in front: $(front), before: $was"
