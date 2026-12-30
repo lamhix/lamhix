@@ -244,6 +244,9 @@ To reach something without searching for it, find it once and press Ctrl+K (Cmd+
 say), as soon as you press it. A hotkey can also have two steps: Alt+O, let go, then W, so
 one combination opens many things. For that, set Alt+O and then choose **Add a second
 key…** (in the settings, **+ second key**). **Set short name…** puts it first when you type that name.
+With a space after the name you go on typing there: call the clipboard history `h`, and
+`h invoice` finds what you copied with that word. It is the same for every page, a quicklink
+or a script that takes text.
 Settings > Hotkeys lists them all.
 
 ## Make it yours

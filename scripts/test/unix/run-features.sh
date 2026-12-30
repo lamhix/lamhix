@@ -118,6 +118,10 @@ grep -q "clipboard history cleared" "$log" && ! grep -q "first copied" "$data/la
 open_with "stamp"; press ctrl+k Up Return; type_text "qq"; press Return; sleep 0.5
 open_with "qq"; got=$(last_results "qq")
 [[ "$got" == stamp* ]] && result OK "short name" "qq finds stamp first" || result FAIL "short name" "qq finds: $got"
+# With a space after it, the page it is for opens and the rest is typed there.
+open_with "clipboard history"; press ctrl+k Up Return; type_text "hh"; press Return; sleep 0.5
+open_with ""; type_text "hh zz"; sleep 0.5; capture "$out/features-name.png" "$log"
+grep -qF 'results for "clip zz": ' "$log" && result OK "and a space" "hh zz is clip zz" || result FAIL "and a space" "$(grep "results for" "$log" | tail -1)"
 "$exe" hide
 
 if grep -q "no hotkeys on this desktop" "$log"; then

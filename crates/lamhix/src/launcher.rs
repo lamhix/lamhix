@@ -749,6 +749,8 @@ pub struct Launcher {
     intro: Option<(Entity<WelcomeView>, Subscription)>,
     /// The tour step the user left to try something; the footer offers to go back to it.
     tour_paused: Option<usize>,
+    /// The text of the search field before its last change.
+    before: String,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -783,7 +785,9 @@ impl Launcher {
                 this.output = None;
                 this.script = None;
                 this.import = None;
-                this.refresh(cx)
+                if !this.write_out_name(cx) {
+                    this.refresh(cx)
+                }
             }),
             // The system went light or dark.
             cx.observe_window_appearance(window, |_, _, cx| {
@@ -858,6 +862,7 @@ impl Launcher {
             grid: None,
             intro: None,
             tour_paused: None,
+            before: String::new(),
             output: None,
             import: None,
             script: None,
@@ -1064,6 +1069,23 @@ impl Launcher {
             })
             .ok();
         });
+    }
+
+    /// Have a short name and a space open the page they are for, by the word it opens with.
+    fn write_out_name(&mut self, cx: &mut Context<Self>) -> bool {
+        let input = self.input.read(cx);
+        let (text, typed) = (input.text().to_owned(), input.typed_at_end());
+        let before = std::mem::replace(&mut self.before, text.clone());
+        if !typed || self.on_text.is_some() {
+            return false;
+        }
+        let sources = sources(self.catalog.read(cx), &[], None, cx);
+        let Some(query) = shortcuts::written_out(&before, &text, sources.names, &sources) else {
+            return false;
+        };
+        self.input
+            .update(cx, |input, cx| input.set_text(&query, cx));
+        true
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {

@@ -97,6 +97,13 @@ Send-LamhixKeys "{ENTER}"
 Send-Lamhix $Exe "qq" ""
 Result "short name" ((Settings-Have '"snippet:stamp" = "qq"') -and (Last-Results) -match 'results for "qq": stamp') (Last-Results)
 & $Exe hide
+# With a space after it, the page it is for opens and the rest is typed there.
+Send-Lamhix $Exe "clipboard history" "^k{UP}{ENTER}"
+Send-LamhixKeys "hh"; Send-LamhixKeys "{ENTER}"
+Send-Lamhix $Exe "" "hh zz"
+Save-LamhixWindow "$Out\hotkeys-name-space.png"
+Result "and a space" ((Last-Results) -match 'results for "clip zz"') (Last-Results)
+& $Exe hide
 
 # Settings: the Hotkeys section, one right of General; its suggestions come last,
 # the clipboard history, text from the screen and fixing text.

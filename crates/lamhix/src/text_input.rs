@@ -94,6 +94,8 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// Whether the last change was typed or pasted, not made by Lamhix.
+    typed: bool,
 }
 
 impl EventEmitter<InputEdited> for TextInput {}
@@ -117,6 +119,7 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            typed: false,
         }
     }
 
@@ -137,6 +140,7 @@ impl TextInput {
     /// Replace the text and put the cursor at its end.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.content = text.to_string().into();
+        self.typed = false;
         self.selected_range = self.content.len()..self.content.len();
         self.selection_reversed = false;
         self.marked_range = None;
@@ -157,6 +161,11 @@ impl TextInput {
             && self.selected_range == (self.content.len()..self.content.len())
     }
 
+    /// Whether the text was just typed or pasted at its end.
+    pub fn typed_at_end(&self) -> bool {
+        self.typed && self.at_end()
+    }
+
     pub fn has_selection(&self) -> bool {
         !self.selected_range.is_empty()
     }
@@ -175,6 +184,7 @@ impl TextInput {
             return;
         }
         self.content = SharedString::default();
+        self.typed = false;
         self.selected_range = 0..0;
         self.selection_reversed = false;
         self.marked_range = None;
@@ -480,6 +490,7 @@ impl EntityInputHandler for TextInput {
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
+        self.typed = true;
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
@@ -506,6 +517,7 @@ impl EntityInputHandler for TextInput {
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
+        self.typed = true;
         self.marked_range =
             (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
         let insertion_start_utf16 = self.offset_to_utf16(range.start);

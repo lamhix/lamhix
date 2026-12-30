@@ -139,6 +139,32 @@ pub fn named(query: &str, names: &BTreeMap<String, String>, sources: &Sources) -
         .collect()
 }
 
+/// `typed` with a short name and a space in front written out, for what takes text after
+/// it: a page such as the clipboard history, a quicklink, a script. "h invoice" becomes
+/// "clip invoice". Only as the space is typed: `before` is the text until then.
+pub fn written_out(
+    before: &str,
+    typed: &str,
+    names: &BTreeMap<String, String>,
+    sources: &Sources,
+) -> Option<String> {
+    let text = typed.trim_start();
+    names.iter().find_map(|(id, name)| {
+        let words = name.split_whitespace().count().checked_sub(1)?;
+        let (at, _) = text.match_indices(' ').nth(words)?;
+        let (head, rest) = text.split_at(at + 1);
+        if crate::lang::fold(head) != crate::lang::fold(name)
+            || before.trim_start().starts_with(head)
+        {
+            return None;
+        }
+        match find(id, sources)?.action {
+            Action::SetQuery(query) => Some(query + rest.trim_start()).filter(|q| q != text),
+            _ => None,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,5 +257,46 @@ mod tests {
         );
         assert!(found.contains(&"Discord".to_string()));
         assert_eq!(titles("قف")[0], "Lock Screen");
+    }
+
+    #[test]
+    fn a_short_name_and_a_space_open_what_takes_text() {
+        let apps = [app("Discord")];
+        let frecency = Frecency::default();
+        let aliases = map(&[("jira", "https://j/{query}"), ("gh", "https://github.com")]);
+        let names = map(&[
+            ("mode:clipboard", "h"),
+            ("mode:emoji", "face"),
+            ("mode:files", "my files"),
+            ("mode:projects", "شغل"),
+            ("mode:windows", "clip"),
+            ("mode:undo", "undo"),
+            ("alias:jira", "j"),
+            ("alias:gh", "g"),
+            ("discord", "d"),
+            ("mode:kill", ""),
+        ]);
+        let sources = Sources {
+            names: &names,
+            aliases: &aliases,
+            ..Sources::new(&apps, &frecency, 0)
+        };
+        let out = |before: &str, typed: &str| written_out(before, typed, &names, &sources);
+        assert_eq!(out("h", "h ").as_deref(), Some("clip "));
+        assert_eq!(out("H", "H ").as_deref(), Some("clip "));
+        assert_eq!(out("", "h invoice").as_deref(), Some("clip invoice"));
+        assert_eq!(out("face", "face ").as_deref(), Some(":"));
+        assert_eq!(out("my files", "my files ").as_deref(), Some("f "));
+        assert_eq!(out("شغل", "شغل ").as_deref(), Some("p "));
+        assert_eq!(out("j", "j ").as_deref(), Some("jira "));
+        // Already there, or opened by a hotkey: what is typed next stays as it is.
+        assert_eq!(out("clip ", "clip a"), None);
+        assert_eq!(out("h ", "h i"), None);
+        // Nothing to type after these, no name, or the word itself.
+        for (before, typed) in [("d", "d "), ("g", "g "), ("x", "x "), ("undo", "undo ")] {
+            assert_eq!(out(before, typed), None, "{typed}");
+        }
+        assert_eq!(out("", " "), None);
+        assert_eq!(out("my", "my "), None);
     }
 }
