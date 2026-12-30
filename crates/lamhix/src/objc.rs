@@ -1,6 +1,3 @@
-//! The few Objective-C calls Lamhix makes on macOS beside GPUI's: enough to send messages
-//! and read strings and lists, without another dependency.
-
 use std::ffi::{CStr, CString, c_char, c_void};
 
 pub type Id = *mut c_void;
@@ -16,7 +13,6 @@ unsafe extern "C" {
     fn objc_autoreleasePoolPop(pool: Id);
 }
 
-/// What is made while this lives and not kept is freed when it goes.
 pub struct Pool(Id);
 
 impl Pool {
@@ -33,17 +29,11 @@ impl Drop for Pool {
     }
 }
 
-/// A class by name; null, which answers null or 0 to everything, where there is none.
 pub fn class(name: &CStr) -> Id {
     // SAFETY: a lookup by a C string.
     unsafe { objc_getClass(name.as_ptr()) }
 }
 
-/// `[to name:with]`, for a method that takes one argument the size of a pointer or smaller,
-/// or none (`with` is ignored then), and returns a pointer, an integer or nothing.
-///
-/// # Safety
-/// `to` is null or an object that has such a method.
 pub unsafe fn send(to: Id, name: &CStr, with: usize) -> Id {
     // SAFETY: up to the caller.
     unsafe {
@@ -53,10 +43,6 @@ pub unsafe fn send(to: Id, name: &CStr, with: usize) -> Id {
     }
 }
 
-/// [`send`] with two arguments.
-///
-/// # Safety
-/// As for [`send`].
 pub unsafe fn send2(to: Id, name: &CStr, a: usize, b: usize) -> Id {
     // SAFETY: up to the caller.
     unsafe {
@@ -66,10 +52,6 @@ pub unsafe fn send2(to: Id, name: &CStr, a: usize, b: usize) -> Id {
     }
 }
 
-/// [`send`] with three arguments.
-///
-/// # Safety
-/// As for [`send`].
 pub unsafe fn send3(to: Id, name: &CStr, a: usize, b: usize, c: usize) -> Id {
     // SAFETY: up to the caller.
     unsafe {
@@ -87,10 +69,6 @@ struct Rect {
     height: f64,
 }
 
-/// Give a window its frame: x, y, width, height, from the bottom left of the main display.
-///
-/// # Safety
-/// `window` is null or an NSWindow, and this is the main thread.
 pub unsafe fn set_frame(window: Id, [x, y, width, height]: [f64; 4]) {
     let frame = Rect {
         x,
@@ -111,12 +89,7 @@ pub unsafe fn set_frame(window: Id, [x, y, width, height]: [f64; 4]) {
     }
 }
 
-/// `[to name]` for a method that returns an NSRect: x, y, width, height.
-///
-/// # Safety
-/// `to` is an object that has such a method.
 pub unsafe fn send_rect(to: Id, name: &CStr) -> [f64; 4] {
-    // Intel returns what doesn't fit two registers through its own entry point.
     #[cfg(target_arch = "x86_64")]
     let entry = objc_msgSend_stret as *const c_void;
     #[cfg(not(target_arch = "x86_64"))]
@@ -129,10 +102,6 @@ pub unsafe fn send_rect(to: Id, name: &CStr) -> [f64; 4] {
     [rect.x, rect.y, rect.width, rect.height]
 }
 
-/// Whether an object has a method.
-///
-/// # Safety
-/// `to` is null or an object.
 pub unsafe fn responds(to: Id, method: &CStr) -> bool {
     // SAFETY: every object has respondsToSelector:, which returns a BOOL.
     unsafe {
@@ -146,7 +115,6 @@ pub unsafe fn responds(to: Id, method: &CStr) -> bool {
     }
 }
 
-/// An NSString, freed with the pool.
 pub fn string(text: &str) -> Id {
     let text = CString::new(text).unwrap_or_default();
     // SAFETY: NSString copies the bytes.
@@ -159,10 +127,6 @@ pub fn string(text: &str) -> Id {
     }
 }
 
-/// What an NSString says; empty for anything else.
-///
-/// # Safety
-/// `string` is null or an object.
 pub unsafe fn text(string: Id) -> String {
     // SAFETY: the bytes live as long as the string.
     unsafe {
@@ -177,10 +141,6 @@ pub unsafe fn text(string: Id) -> String {
     }
 }
 
-/// What is in an NSArray, alive as long as it is; empty for anything else.
-///
-/// # Safety
-/// `array` is null or an object.
 pub unsafe fn items(array: Id) -> Vec<Id> {
     // SAFETY: only arrays (and ordered sets) have objectAtIndex: and count.
     unsafe {

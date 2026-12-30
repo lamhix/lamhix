@@ -1,5 +1,3 @@
-//! Starting an application, detached from the launcher.
-
 use std::process::{Command, Stdio};
 
 use anyhow::Context as _;
@@ -14,7 +12,6 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
         }
         Launch::Exec { command, terminal } => {
             let line = if *terminal {
-                // Honour $TERMINAL, fall back to a common default.
                 let term = std::env::var("TERMINAL").unwrap_or_else(|_| "xterm".into());
                 format!("{term} -e {command}")
             } else {
@@ -33,7 +30,6 @@ pub fn launch(app: &AppEntry) -> anyhow::Result<()> {
     }
 }
 
-/// Start an app on a folder: an editor on a project.
 pub fn launch_on(app: &AppEntry, folder: &str) -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
@@ -41,7 +37,6 @@ pub fn launch_on(app: &AppEntry, folder: &str) -> anyhow::Result<()> {
         command.arg("-a").arg(&app.id);
         command
     };
-    // Without its program known, the app alone is the best there is.
     #[cfg(not(target_os = "macos"))]
     let mut command = match &app.program {
         Some(program) => Command::new(program),
@@ -57,10 +52,7 @@ pub fn launch_on(app: &AppEntry, folder: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Open a URL, file or folder with the system's default handler.
 pub fn open_target(target: &str) -> anyhow::Result<()> {
-    // On Windows the shell call the `open` crate makes for a folder can succeed without
-    // showing anything; starting Explorer on it always opens a window.
     #[cfg(target_os = "windows")]
     if std::path::Path::new(target).is_dir() {
         Command::new("explorer")
@@ -69,7 +61,6 @@ pub fn open_target(target: &str) -> anyhow::Result<()> {
             .with_context(|| format!("running explorer {target}"))?;
         return Ok(());
     }
-    // Nor does that call take an address this long, like a page of text to translate.
     #[cfg(target_os = "windows")]
     if target.len() > 2000
         && target.starts_with("http")
@@ -87,7 +78,6 @@ pub fn open_target(target: &str) -> anyhow::Result<()> {
     open::that_detached(target).with_context(|| format!("opening {target}"))
 }
 
-/// The program of the default browser.
 #[cfg(target_os = "windows")]
 fn browser() -> Option<std::path::PathBuf> {
     use windows::Win32::UI::Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
@@ -107,12 +97,10 @@ fn browser() -> Option<std::path::PathBuf> {
         .ok()
         .ok()?;
     }
-    // The length counts the closing zero.
     let path = String::from_utf16_lossy(&path[..(len as usize).saturating_sub(1)]);
     Some(std::path::PathBuf::from(path)).filter(|path| path.is_file())
 }
 
-/// Show `path` selected in the file manager (its folder, where selecting isn't possible).
 pub fn reveal(path: &str) -> anyhow::Result<()> {
     #[cfg(target_os = "windows")]
     {

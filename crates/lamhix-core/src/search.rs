@@ -1,23 +1,15 @@
-//! Fuzzy matching (nucleo) blended with frecency.
-
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 use crate::apps::AppEntry;
 use crate::frecency::Frecency;
 
-/// How many match points one unit of frecency is worth. Big enough that an app you use
-/// daily wins a close race, small enough that a clearly better match still wins.
 const FRECENCY_WEIGHT: f32 = 12.0;
 const FRECENCY_CAP: f32 = 240.0;
-/// Pinned results: always on top of the list you see on opening, and a strong lift when
-/// they match a search.
 const PIN_BROWSING: f32 = 100_000.0;
 const PIN_SEARCHING: f32 = 120.0;
-/// Bonus for typing the whole name of an app, or a command's whole title or keyword.
 const EXACT: u32 = 40;
 
-/// The query in the ways that count as typing a whole name.
 fn whole(query: &str) -> [String; 2] {
     [query.to_lowercase(), crate::lang::fold(query)]
 }
@@ -31,10 +23,8 @@ fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
     (frecency.score(id, now) * FRECENCY_WEIGHT).min(FRECENCY_CAP) + pin
 }
 
-/// One way to read the query.
 struct Reading {
     pattern: Pattern,
-    /// The most it can score.
     most: u32,
 }
 
@@ -44,7 +34,6 @@ impl Reading {
     }
 }
 
-/// What was typed, plus what it means in another keyboard layout or another language.
 fn readings(query: &str, matcher: &mut Matcher) -> Vec<Reading> {
     let parse = |text: &str| Pattern::parse(text, CaseMatching::Ignore, Normalization::Smart);
     let folded = crate::lang::fold(query);
@@ -57,13 +46,11 @@ fn readings(query: &str, matcher: &mut Matcher) -> Vec<Reading> {
             most: u32::MAX,
         })
         .collect();
-    // "calcu" for "calculadora" counts as those five letters, not as all of "calculator".
     let mut buf = Vec::new();
     for (word, english) in crate::layouts::app_words(query) {
         let typed = parse(&folded).score(Utf32Str::new(word, &mut buf), matcher);
         readings.push(Reading {
             pattern: parse(english),
-            // And a little less, so that an app really called that goes first.
             most: typed.unwrap_or_default().saturating_sub(1),
         });
     }
@@ -73,7 +60,6 @@ fn readings(query: &str, matcher: &mut Matcher) -> Vec<Reading> {
 pub struct Searcher {
     matcher: Matcher,
     buf: Vec<char>,
-    /// The last query and its readings: a search asks for the same ones for every command.
     read: (String, Vec<Reading>),
 }
 
@@ -88,7 +74,6 @@ impl Default for Searcher {
 }
 
 impl Searcher {
-    /// Take the readings of `query`; give them back with [`Self::keep`].
     fn take(&mut self, query: &str) -> Vec<Reading> {
         let (last, readings) = std::mem::take(&mut self.read);
         if last == query && !readings.is_empty() {
@@ -101,7 +86,6 @@ impl Searcher {
         self.read = (query.to_string(), readings);
     }
 
-    /// Indices into `apps`, best first. An empty query lists everything by frecency, then name.
     pub fn rank(
         &mut self,
         query: &str,
@@ -115,8 +99,6 @@ impl Searcher {
             .collect()
     }
 
-    /// [`Self::rank`] with each app's score (match quality plus frecency bonus), so other
-    /// kinds of results can be merged in by [`Self::score`].
     pub fn rank_scored(
         &mut self,
         query: &str,
@@ -145,8 +127,6 @@ impl Searcher {
                         .filter_map(|p| p.score(haystack, &mut self.matcher))
                         .max()
                         .map(|s| {
-                            // One more: "Files" is the app, not the command that also has
-                            // that keyword.
                             let named = whole.contains(&app.name.to_lowercase());
                             let s = s + (EXACT + 1) * u32::from(named);
                             (i, s as f32 + bonus(app))
@@ -157,8 +137,6 @@ impl Searcher {
             scored
         };
 
-        // Equal scores: when searching, the shorter name is the tighter match; when
-        // browsing (empty query), alphabetical is easier to scan.
         let browsing = query.is_empty();
         scored.sort_by(|(ia, sa), (ib, sb)| {
             sb.total_cmp(sa).then_with(|| {
@@ -173,8 +151,6 @@ impl Searcher {
         scored
     }
 
-    /// Match one query against many texts (building its patterns once): indices and scores
-    /// of the texts that match, unsorted. No frecency.
     pub fn score_batch<'a>(
         &mut self,
         query: &str,
@@ -197,8 +173,6 @@ impl Searcher {
         scored
     }
 
-    /// How well `query` matches any of `texts` (best one), plus the frecency bonus of `id`;
-    /// `None` if none match. Comparable with [`Self::rank_scored`] scores.
     pub fn score<'a>(
         &mut self,
         query: &str,
@@ -221,7 +195,6 @@ impl Searcher {
                 .iter()
                 .filter_map(|p| p.score(haystack, &mut self.matcher))
                 .max()
-                // A name or keyword typed in full beats one that only contains it.
                 .map(|s| s + EXACT * u32::from(exact.contains(&text.to_lowercase())));
             best = best.max(score);
         }
@@ -229,8 +202,6 @@ impl Searcher {
         best.map(|s| s as f32 + bonus)
     }
 
-    /// Char positions in `name` that `query` matched, sorted, for highlighting.
-    /// Empty for an empty query or no match.
     pub fn match_indices(&mut self, query: &str, name: &str) -> Vec<u32> {
         let query = query.trim();
         if query.is_empty() {
@@ -316,7 +287,6 @@ mod tests {
         }
         assert_eq!(first("réglages"), "Settings");
         assert_eq!(first("REGLAGES"), "Settings");
-        // The name of an app goes before a word that only begins like it.
         assert_eq!(first("para"), "Parallels Desktop");
         assert_eq!(first("calculu"), "Calculus Made Easy");
     }

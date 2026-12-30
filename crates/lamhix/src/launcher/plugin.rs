@@ -1,5 +1,3 @@
-//! The extension whose keyword starts the search: what it is asked and what it answers.
-
 use gpui::{Context, ScrollStrategy};
 use lamhix_core::plugins::{self, Plugin};
 use lamhix_core::{Action, Item};
@@ -8,8 +6,6 @@ use super::{Launcher, hide};
 use crate::plugin_host;
 
 impl Launcher {
-    /// Pass the search to the extension `plugin` (starting it if it isn't running); its
-    /// rows replace these when it answers.
     pub(super) fn ask_plugin(&mut self, plugin: Plugin, query: &str, cx: &mut Context<Self>) {
         let running = self
             .plugin
@@ -56,7 +52,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Handle what the running extension sent; false once it has stopped.
     fn on_plugin_event(&mut self, event: plugin_host::Event, cx: &mut Context<Self>) -> bool {
         use lamhix_core::plugins::Reply;
         let Some((session, _)) = &self.plugin else {
@@ -64,7 +59,6 @@ impl Launcher {
         };
         let plugin = session.plugin.clone();
         match event {
-            // An answer to a search that has since changed.
             plugin_host::Event::Reply(reply) if reply.id() != session.latest => return true,
             plugin_host::Event::Reply(Reply::Items { items, .. }) => {
                 self.items = items
@@ -73,7 +67,6 @@ impl Launcher {
                     .enumerate()
                     .map(|(i, item)| plugins::to_item(&plugin, i, item))
                     .collect();
-                // Read by the test runners, like the line in `refresh`.
                 if log::log_enabled!(log::Level::Debug) {
                     let query = self.input.read(cx).text().to_owned();
                     let top: Vec<&str> = self
@@ -100,7 +93,6 @@ impl Launcher {
                 };
                 log::error!("extension {} stopped: {message}", plugin.id);
                 self.items = vec![plugins::problem(&plugin, &message)];
-                // Dropped after this update: the task ends with it.
                 if let Some((session, task)) = self.plugin.take() {
                     drop(session);
                     task.detach();

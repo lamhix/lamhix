@@ -1,5 +1,3 @@
-//! Gives the Windows executable its icon.
-
 fn main() {
     println!("cargo:rerun-if-changed=lamhix.rc");
     println!("cargo:rerun-if-changed=resources/lamhix.ico");

@@ -1,6 +1,3 @@
-//! Turning files into another kind, in the place of the rows: the original on the left, the
-//! copy on the right, and what it can become below. The search field takes the kind too.
-
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -16,7 +13,6 @@ use super::{ChooseFiles, Launcher, PLACEHOLDER};
 use crate::convert::{Conversion, Look, Part, State, Step};
 use crate::theme;
 
-/// The row that leads back to a conversion under way.
 const GO_ON: &str = "convert-on";
 
 #[cfg(target_os = "macos")]
@@ -29,13 +25,9 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-/// What the files can become, each the likeliest first.
 struct Kinds {
-    /// Other kinds of file.
     kinds: Vec<Target>,
-    /// What else can be done with them.
     more: Vec<Target>,
-    /// Kinds that are seldom wanted: only to be typed.
     rare: Vec<Target>,
 }
 
@@ -52,7 +44,6 @@ fn sorted(conversion: &Conversion) -> Kinds {
     Kinds { kinds, more, rare }
 }
 
-/// Sizes that are often asked for, for files like these.
 fn limits(kind: Option<Kind>, target: Target, largest: u64) -> Vec<u64> {
     let of_kind: &[u64] = match (kind, target) {
         (_, Target::Gif | Target::Wav | Target::Flac | Target::Pdf | Target::Ico) => &[],
@@ -71,7 +62,6 @@ fn limits(kind: Option<Kind>, target: Target, largest: u64) -> Vec<u64> {
 }
 
 impl Launcher {
-    /// Open with `files`, or with nothing yet: they are chosen there.
     pub(super) fn show_conversion(mut files: Vec<PathBuf>, wish: Option<Wish>, cx: &mut App) {
         files.retain(|file| file.is_file());
         log::info!("files to convert: {}", files.len());
@@ -80,7 +70,6 @@ impl Launcher {
         super::with_launcher(cx, move |launcher, window, cx| {
             launcher.uncover_search(window, cx);
             launcher.open_conversion(conversion.clone(), cx);
-            // All is said: it only has to be done.
             if wish.is_some() {
                 conversion.update(cx, |conversion, cx| conversion.start(false, cx));
             }
@@ -93,7 +82,6 @@ impl Launcher {
         self.panel = None;
         self.armed = None;
         self.output = None;
-        // Nothing behind it answers to a key.
         self.items.clear();
         self.conversion = Some((open, watch));
         self.input.update(cx, |input, cx| {
@@ -104,7 +92,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Back to the search. What is under way goes on.
     pub(super) fn close_conversion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((conversion, _)) = self.conversion.take() else {
             return false;
@@ -126,7 +113,6 @@ impl Launcher {
         true
     }
 
-    /// The way back to one that works while something else was searched.
     pub(super) fn offer_conversion(&mut self, query: &str, cx: &Context<Self>) {
         if !query.is_empty() {
             return;
@@ -147,7 +133,6 @@ impl Launcher {
         self.items.insert(0, item);
     }
 
-    /// Something was typed: a kind, a size, or both.
     pub(super) fn conversion_typed(&mut self, cx: &mut Context<Self>) {
         let Some((conversion, _)) = &self.conversion else {
             return;
@@ -159,13 +144,11 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The arrow keys and Tab: another kind.
     pub(super) fn step_conversion(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         let Some((conversion, _)) = &self.conversion else {
             return false;
         };
         conversion.update(cx, |conversion, cx| {
-            // As they are on the screen.
             let Kinds { kinds, more, .. } = sorted(conversion);
             let all = [kinds, more].concat();
             if all.is_empty() {
@@ -181,7 +164,6 @@ impl Launcher {
         true
     }
 
-    /// What Enter does now.
     pub(super) fn conversion_verb(&self, cx: &App) -> Option<&'static str> {
         let conversion = self.conversion.as_ref()?.0.read(cx);
         Some(match &conversion.state {
@@ -230,7 +212,6 @@ impl Launcher {
         true
     }
 
-    /// Open a copy, or show where it is.
     fn use_copy(&mut self, copy: PathBuf, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let path = copy.to_string_lossy().into_owned();
         let action = match open {
@@ -241,13 +222,11 @@ impl Launcher {
         self.perform(item, action, window, cx);
     }
 
-    /// Whether Ctrl+K / Cmd+K has something to show.
     pub(super) fn has_actions(&self, cx: &App) -> bool {
         let conversion = self.conversion.as_ref();
         conversion.is_none_or(|(conversion, _)| !conversion.read(cx).copies().is_empty())
     }
 
-    /// Ctrl+K / Cmd+K: what can be done with the copy, or the first of them.
     pub(super) fn open_conversion_panel(&mut self, cx: &mut Context<Self>) {
         let Some((conversion, _)) = &self.conversion else {
             return;
@@ -266,7 +245,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Ctrl+O / Cmd+O: other files, unless these are being converted.
     pub(super) fn choose_files(&mut self, _: &ChooseFiles, _: &mut Window, cx: &mut Context<Self>) {
         let open = self.conversion.as_ref();
         if open.is_some_and(|(conversion, _)| !conversion.read(cx).is_busy()) {
@@ -277,7 +255,6 @@ impl Launcher {
     fn pick_files_to_convert(&mut self, cx: &mut Context<Self>) {
         let before = self.conversion.as_ref().map(|(it, _)| it.clone());
         let wish = before.as_ref().map(|it| it.read(cx).wish);
-        // Something was typed before the files were there.
         let wish = wish.filter(|_| convert::understood(self.input.read(cx).text()).is_some());
         let options = PathPromptOptions {
             files: true,
@@ -286,7 +263,6 @@ impl Launcher {
             prompt: Some("Convert".into()),
         };
         let picked = crate::dialog::open_files(options, cx);
-        // Not a task of the window: on Linux that is gone while it is hidden.
         let app: &mut App = cx;
         app.spawn(async move |cx| {
             let picked = picked.await;
@@ -294,7 +270,6 @@ impl Launcher {
                 if let Some(files) = picked {
                     return Self::show_conversion(files, wish, cx);
                 }
-                // As it was, with the files from before.
                 super::show(std::time::Instant::now(), cx);
                 if let Some(before) = before {
                     super::with_launcher(cx, |launcher, window, cx| {
@@ -334,7 +309,6 @@ impl Launcher {
                     .into_any_element(),
             );
         }
-        // Several that become one are one thing to look at, and so is one alone.
         let alone = conversion.files.len() == 1;
         let change = (!conversion.is_busy()).then(|| {
             button("change-files", false)
@@ -363,7 +337,6 @@ impl Launcher {
         )
     }
 
-    /// Between the files and the kinds: what can be done now, or what is wrong.
     fn render_news(&self, conversion: &Conversion, cx: &Context<Self>) -> AnyElement {
         let t = theme::get();
         let row = div().flex_none().h(px(30.)).flex().items_center().gap_2();
@@ -509,7 +482,6 @@ impl Launcher {
                     false => chip.cursor_pointer(),
                 })
         };
-        // What the chips after it are.
         let row = |label: &'static str, chips: Vec<gpui::Stateful<gpui::Div>>, typed: Vec<&str>| {
             (!chips.is_empty()).then(|| {
                 div()
@@ -563,13 +535,11 @@ impl Launcher {
             .first()
             .and_then(|file| convert::kind(&file.path));
         let mut sizes = limits(kind, wish.target, largest.unwrap_or(0));
-        // The one that was typed.
         let typed = wish.limit.filter(|limit| !sizes.contains(limit));
         sizes.extend(typed);
         let limited = sizes.iter().enumerate().map(|(ix, limit)| {
             let on = wish.limit == Some(*limit);
             let title = format!("Under {}", size(*limit));
-            // Once more takes it back.
             let limit = (!on).then_some(*limit);
             chip(("limit", ix), on).child(title).on_click(choose(Wish {
                 target: wish.target,
@@ -593,7 +563,6 @@ impl Launcher {
     }
 }
 
-/// How much was saved, of all together.
 fn summary(conversion: &Conversion) -> String {
     let (mut before, mut after, mut failed) = (0, 0, 0);
     for part in &conversion.parts {
@@ -640,7 +609,6 @@ fn button(id: &'static str, main: bool) -> gpui::Stateful<gpui::Div> {
         })
 }
 
-/// A sheet with the ending on it, for what has no picture.
 fn sheet(ending: &str, faint: bool) -> impl IntoElement + use<> {
     let t = theme::get();
     div()
@@ -659,7 +627,6 @@ fn sheet(ending: &str, faint: bool) -> impl IntoElement + use<> {
         .child(ending.to_uppercase())
 }
 
-/// One file as a card: how it looks, its name and size, and a line as long as it is large.
 fn card(
     look: Option<&Look>,
     ending: &str,
@@ -719,7 +686,6 @@ fn card(
                                 .text_color(rgb(t.muted))
                                 .child(div().truncate().child(about))
                                 .children(less.map(|less| {
-                                    // Larger is nothing to be glad about.
                                     let good = less.ends_with("smaller");
                                     div()
                                         .flex_none()
@@ -750,7 +716,6 @@ fn card(
         )
 }
 
-/// One file and its copy.
 fn render_cards(
     conversion: &Conversion,
     change: Option<gpui::Stateful<gpui::Div>>,
@@ -842,7 +807,6 @@ fn getting(far: f32) -> String {
     format!("Getting ready… {:.0}%", far * 100.)
 }
 
-/// Several files, a row for each.
 fn render_list(
     conversion: &Conversion,
     change: Option<gpui::Stateful<gpui::Div>>,
@@ -924,7 +888,6 @@ fn render_list(
             })
     });
     let rows: Vec<_> = rows.collect();
-    // All of them become one.
     let joined = joins.then(|| {
         let part = conversion.parts.first();
         let text = match part.map(|part| (&part.step, part)) {

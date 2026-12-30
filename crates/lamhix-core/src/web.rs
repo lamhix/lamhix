@@ -1,14 +1,8 @@
-//! The web from the launcher: `yt rust` searches YouTube, `github.com/zed-industries`
-//! opens the page, and anything else offers a web search as the last row.
-
 use crate::items::{Action, Glyph, Item};
 
-/// Sites reachable by typing their prefix, a space, then the search. Single letters are
-/// avoided (only `g`), so "x box" or "r studio" still find apps.
 pub struct Site {
     pub prefix: &'static str,
     pub name: &'static str,
-    /// `{q}` is replaced by the percent-encoded search.
     pub url: &'static str,
 }
 
@@ -105,7 +99,6 @@ pub const SITES: &[Site] = &[
     },
 ];
 
-/// Engine used for the fallback row, by name or prefix (`google`, `ddg`…).
 pub fn engine(name: &str) -> &'static Site {
     let name = name.trim().to_lowercase();
     SITES
@@ -114,7 +107,6 @@ pub fn engine(name: &str) -> &'static Site {
         .unwrap_or(&SITES[0])
 }
 
-/// The row for a site prefix (`yt rust`), if the query starts with one.
 pub fn prefixed(query: &str) -> Option<Item> {
     let (prefix, rest) = query.trim_start().split_once(' ')?;
     let rest = rest.trim();
@@ -127,7 +119,6 @@ pub fn prefixed(query: &str) -> Option<Item> {
     Some(search_item(site, rest))
 }
 
-/// The row that searches the web for the whole query.
 pub fn fallback(query: &str, engine: &Site) -> Option<Item> {
     let query = query.trim();
     (!query.is_empty()).then(|| search_item(engine, query))
@@ -144,7 +135,6 @@ fn search_item(site: &Site, query: &str) -> Item {
     .glyph(Glyph::Text("🔎".into()))
 }
 
-/// A row that opens `query` when it looks like a web address.
 pub fn address(query: &str) -> Option<Item> {
     let text = query.trim();
     if text.is_empty() || text.contains(char::is_whitespace) {
@@ -187,12 +177,12 @@ fn looks_like_domain(text: &str) -> bool {
             .all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
         && (2..=24).contains(&tld.len())
         && tld.chars().all(|c| c.is_ascii_alphabetic())
-        // "file.txt", "setup.exe": files, not sites.
-        && !["txt", "exe", "md", "rs", "pdf", "png", "jpg", "zip", "json", "toml", "lnk"]
-            .contains(&tld.to_lowercase().as_str())
+        && ![
+            "txt", "exe", "md", "rs", "pdf", "png", "jpg", "zip", "json", "toml", "lnk",
+        ]
+        .contains(&tld.to_lowercase().as_str())
 }
 
-/// Percent-encode for a URL query: everything but unreserved characters.
 pub fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 3);
     for byte in text.bytes() {

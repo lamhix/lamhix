@@ -1,6 +1,3 @@
-//! The loaded `settings.toml`, reloaded when the file changes (checked each time the
-//! launcher opens, so edits apply without a restart).
-
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -38,7 +35,6 @@ fn load(path: Option<&std::path::Path>) -> (Settings, Option<String>, Option<Sys
     (settings, error, settings::modified(path))
 }
 
-/// Say that the file has a mistake, where, and what applies until it is fixed.
 fn tell(error: &str, until: &str) {
     log::error!("settings.toml: {error}");
     let place = error.lines().next().unwrap_or_default();
@@ -52,12 +48,10 @@ pub fn get(cx: &App) -> &Settings {
     &cx.global::<Config>().settings
 }
 
-/// Where settings are kept (`None` without a config folder).
 pub fn path(cx: &App) -> Option<PathBuf> {
     cx.global::<Config>().path.clone()
 }
 
-/// Reload if the file changed since it was read; apply what can change while running.
 pub fn reload_if_changed(cx: &mut App) {
     let config = cx.global::<Config>();
     let Some(path) = config.path.clone() else {
@@ -68,7 +62,6 @@ pub fn reload_if_changed(cx: &mut App) {
     }
 }
 
-/// Read the file again and apply what changed (after the settings screen saved it).
 pub fn reload(cx: &mut App) {
     let Some(path) = cx.global::<Config>().path.clone() else {
         return;
@@ -108,8 +101,6 @@ pub fn reload(cx: &mut App) {
     }
 }
 
-/// Change settings.toml (keeping its comments and layout) and apply it. An error when the
-/// file has a mistake or can't be written; then nothing changes.
 pub fn change(
     cx: &mut App,
     change: impl FnOnce(&mut lamhix_core::preferences::Document),
@@ -119,7 +110,6 @@ pub fn change(
     Ok(())
 }
 
-/// The same for what the user didn't change here, or takes back: it can't be undone.
 pub fn change_quietly(
     cx: &mut App,
     change: impl FnOnce(&mut lamhix_core::preferences::Document),
@@ -127,7 +117,6 @@ pub fn change_quietly(
     write(cx, change).map(drop)
 }
 
-/// The settings before and after.
 fn write(
     cx: &mut App,
     change: impl FnOnce(&mut lamhix_core::preferences::Document),
@@ -146,7 +135,6 @@ fn write(
     Ok((before, doc))
 }
 
-/// Create the file if needed and open it in the user's editor.
 pub fn open_in_editor(cx: &App) -> anyhow::Result<()> {
     let path = cx
         .global::<Config>()
@@ -157,7 +145,6 @@ pub fn open_in_editor(cx: &App) -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use lamhix_core::Start as _;
-        // `-t`: the default text editor, whatever handles .toml.
         std::process::Command::new("open")
             .arg("-t")
             .arg(&path)
@@ -167,7 +154,6 @@ pub fn open_in_editor(cx: &App) -> anyhow::Result<()> {
     #[cfg(not(target_os = "macos"))]
     {
         let opened = lamhix_core::open_target(&path.to_string_lossy());
-        // Windows has no editor for .toml out of the box.
         #[cfg(target_os = "windows")]
         if opened.is_err() {
             use lamhix_core::Start as _;

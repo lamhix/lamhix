@@ -1,11 +1,3 @@
-//! Global hotkeys: the one that shows the launcher (Alt+Space, on macOS Cmd+Space, unless
-//! settings say otherwise), and the ones the user gave to single results (`[hotkeys]` in settings.toml).
-//! Those can have two steps: "Alt+O then W" is Alt+O, let go, and W.
-//!
-//! On Windows, macOS and X11 Lamhix takes the keys itself. On Wayland only the desktop can,
-//! so it is told to (`desktop_keys`); where that can't be done, users bind a key to
-//! `lamhix toggle` in its settings.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -22,13 +14,9 @@ use lamhix_core::shortcuts::{READY, READY_MOUSE};
 #[cfg(target_os = "linux")]
 use crate::desktop_keys::DesktopKeys;
 
-/// How long after its first step a hotkey waits for the second.
 const SECOND_STEP: Duration = Duration::from_secs(2);
-/// A hotkey just recorded is often still held down, and would act by repeating: hotkeys
-/// do nothing until none came for this long.
 const SETTLE: Duration = Duration::from_millis(700);
 
-/// A hotkey from settings.toml.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Keys {
     first: HotKey,
@@ -49,7 +37,6 @@ impl Keys {
         })
     }
 
-    /// Whether both can't be used: one is the other, or the start of the other.
     fn clash(&self, other: &Self) -> bool {
         self.first.id() == other.first.id()
             && match (self.second, other.second) {
@@ -59,30 +46,21 @@ impl Keys {
     }
 }
 
-/// What a hotkey does.
 #[derive(Clone, Debug, PartialEq)]
 enum Target {
     Launcher,
-    /// Opens or runs the result with this id.
     Item(String),
-    /// Waits for one of these second steps, each for a result.
     Steps(Vec<(HotKey, String)>),
 }
 
-/// The second steps being waited for. Registered only meanwhile, as they are often plain
-/// letters.
 struct Waiting {
     steps: Vec<(HotKey, String)>,
-    /// Those of them that are registered; the others already were, for something else.
     registered: Vec<HotKey>,
     _timeout: Task<()>,
 }
 
-/// Who takes the keys.
 enum Manager {
     System(GlobalHotKeyManager),
-    /// With the hotkeys it is to have, which it gets by [`Manager::send`]. Those it refuses
-    /// come back later, to [`refused`].
     #[cfg(target_os = "linux")]
     Desktop(DesktopKeys, RefCell<Vec<HotKey>>),
 }
@@ -109,7 +87,6 @@ impl Manager {
         }
     }
 
-    /// The hotkeys are the ones they should be now.
     fn send(&self) {
         #[cfg(target_os = "linux")]
         if let Self::Desktop(desktop, wanted) = self {
@@ -117,7 +94,6 @@ impl Manager {
         }
     }
 
-    /// Whether no other app has it. Asked while none of ours are registered.
     fn free(&self, hotkey: HotKey) -> bool {
         match self {
             Self::System(manager) => match manager.register(hotkey) {
@@ -136,25 +112,19 @@ impl Manager {
     }
 }
 
-/// Keeps the hotkeys registered for as long as the app runs.
 struct Registration {
     manager: Manager,
     bound: Vec<(HotKey, Target)>,
-    /// Results whose hotkey another app holds, or that isn't valid.
     failed: Vec<String>,
-    /// Whether another app holds the launcher's.
     launcher_failed: bool,
-    /// Whether macOS gives the launcher's to Spotlight, and whether that was said.
     spotlight: bool,
     spotlight_told: bool,
     waiting: Option<Waiting>,
-    /// Until when hotkeys do nothing, after one was recorded.
     quiet_until: Option<Instant>,
 }
 impl Global for Registration {}
 
 impl Registration {
-    /// Unregister all of them, still to be sent.
     fn let_go(&mut self) {
         self.stop_waiting();
         for (hotkey, _) in self.bound.drain(..) {
@@ -162,7 +132,6 @@ impl Registration {
         }
     }
 
-    /// Another app has `hotkey`.
     fn fail(&mut self, hotkey: &HotKey, target: Target) {
         match target {
             Target::Launcher => {
@@ -186,7 +155,6 @@ impl Registration {
 }
 
 pub fn init(cx: &mut App) {
-    // The callback runs on the hotkey backend's thread; forward to GPUI's foreground executor.
     let (tx, rx) = async_channel::unbounded::<(u32, Instant)>();
     let Some(manager) = manager(&tx, cx) else {
         return;
@@ -258,7 +226,6 @@ fn system_manager() -> Option<Manager> {
     }
 }
 
-/// Something else on this desktop uses these already.
 #[cfg(target_os = "linux")]
 fn refused(hotkeys: &[HotKey], cx: &mut App) {
     let registration = cx.global_mut::<Registration>();
@@ -273,7 +240,6 @@ fn refused(hotkeys: &[HotKey], cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Runs a hotkey of which the desktop says that it was pressed (`lamhix hotkey <id>`).
 pub fn run(id: u32, pressed_at: Instant, cx: &mut App) {
     if cx.has_global::<Registration>() {
         pressed(id, pressed_at, cx);
@@ -304,7 +270,6 @@ fn pressed(id: u32, pressed_at: Instant, cx: &mut App) {
     }
 }
 
-/// The first step `first` was pressed: take the next key if it is one of `steps`.
 fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
     let timeout = cx.spawn(async move |cx| {
         cx.background_executor().timer(SECOND_STEP).await;
@@ -313,7 +278,6 @@ fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
     let registration = cx.global_mut::<Registration>();
     let mut held = registration.bound.iter().map(|(hotkey, _)| hotkey);
     let held = held.find(|hotkey| hotkey.id() == first).map(|h| h.mods);
-    // Someone quick still holds the first step's Alt.
     let quick: Vec<(HotKey, String)> = steps
         .iter()
         .filter(|(step, _)| step.mods.is_empty())
@@ -335,8 +299,6 @@ fn wait_for(first: u32, steps: Vec<(HotKey, String)>, cx: &mut App) {
     });
 }
 
-/// Let go of every hotkey while a new one is being recorded, so pressing one of them there
-/// is recorded instead of acting. [`apply`] takes them back.
 pub fn suspend(cx: &mut App) {
     if cx.has_global::<Registration>() {
         let registration = cx.global_mut::<Registration>();
@@ -345,7 +307,6 @@ pub fn suspend(cx: &mut App) {
     }
 }
 
-/// Register the hotkeys in the settings, in place of the ones registered now.
 pub fn apply(cx: &mut App) {
     if !cx.has_global::<Registration>() {
         return;
@@ -416,7 +377,6 @@ pub fn apply(cx: &mut App) {
     look_for_spotlight(cx);
 }
 
-/// See whether Spotlight still has the launcher's keys, and take them once it let go.
 pub fn look_for_spotlight(cx: &mut App) {
     if !cfg!(target_os = "macos") {
         return;
@@ -429,7 +389,6 @@ pub fn look_for_spotlight(cx: &mut App) {
                 return;
             }
             let registration = cx.global_mut::<Registration>();
-            // A new one is being recorded.
             if registration.bound.is_empty() {
                 return;
             }
@@ -461,14 +420,11 @@ pub fn look_for_spotlight(cx: &mut App) {
     .detach();
 }
 
-/// Whether Spotlight has the hotkey that opens Lamhix.
 pub fn spotlight_has_it(cx: &App) -> bool {
     cx.try_global::<Registration>()
         .is_some_and(|registration| registration.spotlight)
 }
 
-/// Whether hotkeys work here at all: some Wayland desktops take them from their own
-/// settings only.
 pub fn supported() -> bool {
     #[cfg(target_os = "linux")]
     if crate::native::on_wayland() {
@@ -477,14 +433,11 @@ pub fn supported() -> bool {
     true
 }
 
-/// Whether another app has the hotkey that opens Lamhix.
 pub fn launcher_failed(cx: &App) -> bool {
     cx.try_global::<Registration>()
         .is_some_and(|registration| registration.launcher_failed)
 }
 
-/// Without its hotkey Lamhix seems not to run at all, so say why nothing happens: dwm, for
-/// one, keeps Alt+Space for itself.
 fn tell_taken(hotkey: &HotKey) {
     let keys = hotkey.to_string().replace('+', " + ");
     crate::native::notify(
@@ -493,14 +446,11 @@ fn tell_taken(hotkey: &HotKey) {
     );
 }
 
-/// Whether the hotkey of the result `id` could not be registered.
 pub fn failed(id: &str, cx: &App) -> bool {
     cx.try_global::<Registration>()
         .is_some_and(|registration| registration.failed.iter().any(|failed| failed == id))
 }
 
-/// Why `spec` can't be the hotkey of `id` (`None`: the launcher itself), if it can't. Asked
-/// while recording, when none of ours are registered.
 fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
     let settings = crate::config::get(cx);
     match conflict(spec, id, &settings.hotkey, &settings.hotkeys) {
@@ -514,7 +464,6 @@ fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
             let taken = settings.hotkeys.get(&other).map_or(spec, String::as_str);
             Some(format!("{taken} is already for {title}."))
         }
-        // Another app may hold it: the only way to know is to try.
         None => {
             let manager = &cx.try_global::<Registration>()?.manager;
             let first = spec.split(THEN).next().unwrap_or(spec);
@@ -527,7 +476,6 @@ fn problem(spec: &str, id: Option<&str>, cx: &App) -> Option<String> {
 #[derive(Debug, PartialEq)]
 enum Conflict {
     Invalid,
-    /// Copy, paste and the like: taking them would break every app.
     Everyday,
     Launcher,
     Item(String),
@@ -563,8 +511,6 @@ fn conflict(
         .map(|(other, _)| Conflict::Item(other.clone()))
 }
 
-/// Give the main commands the hotkeys Lamhix comes with, except those that have one and keys
-/// that open something else, here or in another app; and the mouse the keys to move windows.
 pub fn give_ready(cx: &mut App) {
     suspend(cx);
     let settings = crate::config::get(cx);
@@ -595,31 +541,22 @@ pub fn give_ready(cx: &mut App) {
     apply(cx);
 }
 
-/// What a key press while recording means.
 pub enum Recorded {
-    /// Esc: keep what was set before.
     Cancel,
-    /// The hotkey, as settings.toml writes it. It can be used.
     Spec(String),
-    /// The first step of a hotkey in two; the key after it is next.
     First(String),
-    /// Why the keys can't be used. Still recording, after the first step if there is one.
     Problem(String),
 }
 
 type OnPress = Rc<dyn Fn(Recorded, &mut App)>;
 
-/// What [`record`] has so far.
 struct Recorder {
-    /// The result it is for; `None` for the launcher's own, which has one step.
     id: Option<String>,
-    /// The first step, when the next key is the second.
     first: Option<String>,
     on_press: OnPress,
 }
 
 impl Recorder {
-    /// `spec` is all of it: hand it over if it can be used.
     fn finish(this: &RefCell<Self>, spec: String, cx: &mut App) {
         let recorder = this.borrow();
         let recorded = match problem(&spec, recorder.id.as_deref(), cx) {
@@ -663,8 +600,6 @@ impl Recorder {
     }
 }
 
-/// Whether `spec` is already the first step of other hotkeys, so that it can only be the
-/// first step of this one too.
 fn starts_others(
     spec: &str,
     id: Option<&str>,
@@ -677,8 +612,6 @@ fn starts_others(
     )
 }
 
-/// The key after `first`: any key will do, as it is only waited for a moment. `None` for
-/// `first` itself, which repeats while it is held down.
 fn second_step(keystroke: &Keystroke, first: &str) -> Option<String> {
     let spec = key_spec(keystroke)?;
     let (step, first) = (spec.parse::<HotKey>().ok()?, first.parse::<HotKey>().ok()?);
@@ -688,14 +621,9 @@ fn second_step(keystroke: &Keystroke, first: &str) -> Option<String> {
     if step.mods != first.mods {
         return Some(spec);
     }
-    // The first step's Alt was still held; without it works as well (`wait_for`).
     spec.rsplit('+').next().map(Into::into)
 }
 
-/// Take the next key press as a new hotkey, before anything else in the window sees it.
-/// `id` is the result it is for (`None`: the launcher itself). With `first`, the hotkey it
-/// has, the next key becomes its second step. Records until the subscription is dropped;
-/// call [`apply`] then.
 pub fn record(
     id: Option<String>,
     first: Option<String>,
@@ -715,11 +643,8 @@ pub fn record(
     })
 }
 
-/// A key press as a hotkey for settings.toml ("Ctrl+Shift+K"); `None` for modifier keys
-/// alone and keys a global hotkey can't use.
 fn spec(keystroke: &Keystroke) -> Option<String> {
     let m = &keystroke.modifiers;
-    // A plain or shifted letter would fire while typing anywhere; function keys are fine.
     let function_key = keystroke.key.len() > 1 && keystroke.key.starts_with('f');
     if !function_key && !(m.control || m.alt || m.platform) {
         return None;
@@ -727,7 +652,6 @@ fn spec(keystroke: &Keystroke) -> Option<String> {
     key_spec(keystroke)
 }
 
-/// Any key press as settings.toml writes it.
 fn key_spec(keystroke: &Keystroke) -> Option<String> {
     let key = keystroke.key.as_str();
     let main = match key {
@@ -751,7 +675,6 @@ fn key_spec(keystroke: &Keystroke) -> Option<String> {
         parts.push("Ctrl");
     }
     if m.alt {
-        // The key's own name on each keyboard; the hotkey parser takes both.
         parts.push(if cfg!(target_os = "macos") {
             "Option"
         } else {
@@ -853,7 +776,6 @@ mod tests {
             Some("F9")
         );
         assert_eq!(spec(&key("f9", shift)).as_deref(), Some("Shift+F9"));
-        // These would fire while typing.
         assert_eq!(spec(&key("k", Modifiers::default())), None);
         assert_eq!(spec(&key("f", shift)), None);
         assert_eq!(spec(&key("space", shift)), None);
@@ -865,7 +787,6 @@ mod tests {
         let hotkeys = BTreeMap::from([("cmd:lock".to_string(), "Ctrl+Alt+L".to_string())]);
         let check = |spec: &str, id| conflict(spec, id, "Alt+Space", &hotkeys);
         assert_eq!(check("Ctrl+Alt+K", Some("steam")), None);
-        // Written another way, still the same keys.
         assert_eq!(
             check("Alt+Ctrl+L", Some("steam")),
             Some(Conflict::Item("cmd:lock".into()))
@@ -893,7 +814,6 @@ mod tests {
             ("brave".to_string(), "Alt+B".to_string()),
         ]);
         let check = |spec: &str, id: &str| conflict(spec, Some(id), "Alt+Space", &hotkeys);
-        // The first step can be shared, but not be a hotkey itself.
         assert_eq!(check("Alt+O then E", "x"), None);
         assert_eq!(check("Alt+O", "x"), Some(Conflict::Item("steam".into())));
         assert_eq!(check("Alt+O", "steam"), None);
@@ -907,7 +827,6 @@ mod tests {
             alt: true,
             ..Default::default()
         };
-        // Pressing it for another result: only a second step can follow.
         let starts = |spec: &str, id: &str| starts_others(spec, Some(id), "Alt+Space", &hotkeys);
         assert!(starts("Alt+O", "x"));
         assert!(!starts("Alt+O", "steam"));

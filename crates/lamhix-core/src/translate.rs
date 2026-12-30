@@ -1,13 +1,8 @@
-//! `tr good morning`: Google Translate, into your language. Which one that is comes from
-//! the settings, or from the languages the system and its keyboards are in. "to spanish"
-//! at either end of the text asks for another.
-
 use std::sync::RwLock;
 
 use crate::items::{Action, Glyph, Item};
 use crate::lang::fold;
 
-/// Code, English name and own name.
 pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("ar", "Arabic", "العربية"),
     ("hy", "Armenian", "Հայերեն"),
@@ -83,12 +78,8 @@ pub const LANGUAGES: &[(&str, &str, &str)] = &[
 
 type Language = &'static (&'static str, &'static str, &'static str);
 
-/// The languages you use besides English, the main one first.
 static YOURS: RwLock<Vec<Language>> = RwLock::new(Vec::new());
 
-/// Work out the languages you use: `system` has the codes of those the system is shown in
-/// ("ar-JO", "fr_FR.UTF-8"), `keyboards` the English names of those of your keyboards,
-/// both among whatever else.
 pub fn set_yours(system: &str, keyboards: &str) {
     *YOURS.write().unwrap_or_else(|err| err.into_inner()) = yours(system, keyboards);
 }
@@ -123,7 +114,6 @@ fn by_code(code: &str) -> Option<Language> {
     LANGUAGES.iter().find(|(c, ..)| *c == code)
 }
 
-/// The language called `name`, in English, in itself or in another language's words.
 fn by_name(name: &str) -> Option<Language> {
     let name = fold(name);
     LANGUAGES
@@ -132,7 +122,6 @@ fn by_name(name: &str) -> Option<Language> {
         .or_else(|| by_code(crate::lang::get().language(&name)?))
 }
 
-/// Kinds of letters, told apart as far as translating needs.
 fn script(c: char) -> u32 {
     match c as u32 {
         0x0370..=0x03FF => 1,
@@ -144,13 +133,11 @@ fn script(c: char) -> u32 {
         0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7A3 => 7,
         0x3040..=0x30FF => 8,
         0x4E00..=0x9FFF => 9,
-        // India's, and Thai and Lao: a block of 128 each.
         code @ 0x0900..=0x0EFF => code >> 7,
         _ => 0,
     }
 }
 
-/// The letters `text` is written in; 0 for those of English, which many languages share.
 fn written_in(text: &str) -> u32 {
     let scripts = || text.chars().map(script);
     if scripts().any(|s| s == 8) {
@@ -167,7 +154,6 @@ fn letters_of(language: Language) -> u32 {
     }
 }
 
-/// "good morning to spanish", "to spanish good morning": the text, and the language asked for.
 fn asked(text: &str) -> Option<(&str, Language)> {
     let to = |word: &str| {
         crate::lang::is_word(word, &["to", "into", "in"], &crate::lang::get().words.to)
@@ -180,7 +166,6 @@ fn asked(text: &str) -> Option<(&str, Language)> {
         {
             return Some((rest.trim_end(), language));
         }
-        // Arabic glues it on: "بالإسباني", "للإسبانية".
         let folded = fold(last);
         let glued = ["بال", "لل"].iter().find_map(|p| folded.strip_prefix(p));
         if let Some(language) = glued.and_then(by_name) {
@@ -193,16 +178,12 @@ fn asked(text: &str) -> Option<(&str, Language)> {
     Some((rest.trim_start(), language))
 }
 
-/// The English name of the language you translate into: the one chosen in the settings, or
-/// the main one you use besides English.
 pub fn yours_or(setting: &str) -> &'static str {
     let yours = YOURS.read().unwrap_or_else(|err| err.into_inner());
     let language = by_code(setting).or(yours.first().copied());
     language.map_or("English", |language| language.1)
 }
 
-/// Rows for `tr` and a text (or a language's word: "ترجم مرحبا"). `setting` is the code
-/// of the language chosen in the settings, or "auto".
 pub fn rows(query: &str, setting: &str) -> Vec<Item> {
     let yours = YOURS.read().unwrap_or_else(|err| err.into_inner());
     rows_for(query, setting, &yours)
@@ -225,11 +206,9 @@ fn rows_for(query: &str, setting: &str, yours: &[Language]) -> Vec<Item> {
     let mut into: Vec<Language> = by_code(setting).into_iter().collect();
     into.extend(yours.iter().filter(|l| l.0 != setting));
     into.truncate(2);
-    // Into English too, where the text may well be in your own language.
     if letters != 0 || into.first().is_some_and(|l| letters_of(l) == 0) {
         into.extend(by_code("en").filter(|_| setting != "en"));
     }
-    // Not into the language it is in.
     into.retain(|language| letters == 0 || letters_of(language) != letters);
     if into.is_empty() {
         rows.push(row(text, None));
@@ -238,7 +217,6 @@ fn rows_for(query: &str, setting: &str, yours: &[Language]) -> Vec<Item> {
     rows
 }
 
-/// Without a language, Google takes the one used there last.
 fn row(text: &str, into: Option<Language>) -> Item {
     let code = into.map_or("", |language| language.0);
     let target = match code {
@@ -263,7 +241,6 @@ fn row(text: &str, into: Option<Language>) -> Item {
     .glyph(Glyph::Text("文".into()))
 }
 
-/// Choices for the settings: (code, name).
 pub fn choices() -> Vec<(String, String)> {
     let named = LANGUAGES.iter().map(|(code, name, own)| {
         let label = if name == own {
@@ -282,7 +259,6 @@ pub fn choices() -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    /// The languages offered, and the text of the first.
     fn into(query: &str, setting: &str, yours: &[Language]) -> (Vec<String>, String) {
         let rows = rows_for(query, setting, yours);
         let code = |item: &Item| item.id.trim_start_matches("web:translate:").to_string();
@@ -303,10 +279,8 @@ mod tests {
         let both = super::yours("(\n \"ja-JP\",\n \"en-JP\"\n)", "Korean");
         assert_eq!(codes("tr hello", "auto", &both), ["ja", "ko"]);
         assert_eq!(codes("tr こんにちは", "auto", &both), ["ko", "en"]);
-        // Nothing but English: Google takes the last one used there.
         assert_eq!(codes("tr hola", "auto", &[]), [""]);
         assert_eq!(codes("tr привет", "auto", &[]), ["en"]);
-        // The settings go first.
         assert_eq!(codes("tr hello", "es", &arabic), ["es", "ar", "en"]);
         assert_eq!(codes("tr hola", "en", &[]), ["en"]);
         assert!(codes("translate", "auto", &arabic).is_empty());

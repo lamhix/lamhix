@@ -1,6 +1,3 @@
-//! Keeps exchange rates fresh: loads the cached ones at startup, refetches in the
-//! background when they are older than half a day, checking hourly.
-
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global};

@@ -1,7 +1,3 @@
-//! Copied images: written to the clipboard history's folder as PNG with two small copies
-//! (one for the preview, one for the row), and put back on the clipboard for pasting.
-//! All of it is slow enough to stay off the UI thread.
-
 use std::io::Cursor;
 use std::path::Path;
 
@@ -10,27 +6,21 @@ use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, ImageFormat, ImageReader, RgbaImage};
 use lamhix_core::clipboard::{ClipImage, fingerprint};
 
-/// Larger images are left out of the history.
 const MAX_PIXELS: u64 = 50_000_000;
-/// The preview pane, at twice its size for sharp screens.
 const PREVIEW: (u32, u32) = (800, 640);
 const TILE: u32 = 96;
 
-/// A copied image, not written yet.
 pub struct Prepared {
     pub image: ClipImage,
-    /// In the order of [`ClipImage::SIZES`].
     files: [Vec<u8>; 3],
 }
 
 impl Prepared {
-    /// The whole image as PNG.
     pub fn into_png(self) -> Vec<u8> {
         let [png, ..] = self.files;
         png
     }
 
-    /// Write it to `dir`.
     pub fn store(&self, dir: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
         for (ending, bytes) in ClipImage::SIZES.iter().zip(&self.files) {
@@ -40,8 +30,6 @@ impl Prepared {
     }
 }
 
-/// Read a copied image. The same picture always gets the same name, whatever format an app
-/// copied it in.
 pub fn prepare(bytes: &[u8]) -> anyhow::Result<Prepared> {
     let image = decode(bytes)?;
     let (width, height) = image.dimensions();
@@ -56,7 +44,6 @@ pub fn prepare(bytes: &[u8]) -> anyhow::Result<Prepared> {
     };
     let image = DynamicImage::from(image);
     let small = |width, height| {
-        // Never larger than the image itself.
         let fits = image.width() <= width && image.height() <= height;
         let small = if fits {
             image.to_rgba8()
@@ -79,7 +66,6 @@ fn decode(bytes: &[u8]) -> anyhow::Result<RgbaImage> {
         bail!("{width} x {height} is too large to keep");
     }
     let mut image = reader()?.decode()?.to_rgba8();
-    // Some apps leave the transparency of a screenshot at nothing at all.
     if image.pixels().all(|pixel| pixel.0[3] == 0) {
         image.pixels_mut().for_each(|pixel| pixel.0[3] = 255);
     }
@@ -94,10 +80,8 @@ fn encode(image: &RgbaImage) -> anyhow::Result<Vec<u8>> {
     Ok(png)
 }
 
-/// An image from the history, ready for the clipboard.
 pub struct Ready {
     png: Vec<u8>,
-    /// The bitmap older Windows apps look for.
     #[cfg(target_os = "windows")]
     dib: Vec<u8>,
 }
@@ -128,8 +112,6 @@ pub fn copy(ready: Ready, cx: &mut gpui::App) {
     )));
 }
 
-/// CF_DIB: a 40-byte header, then rows of BGR from the bottom up, each padded to 4 bytes.
-/// It has no transparency, so that is drawn on white.
 #[cfg(target_os = "windows")]
 fn to_dib(image: &RgbaImage) -> Vec<u8> {
     let (width, height) = image.dimensions();
@@ -139,11 +121,11 @@ fn to_dib(image: &RgbaImage) -> Vec<u8> {
     dib.extend(40u32.to_le_bytes());
     dib.extend(width.to_le_bytes());
     dib.extend(height.to_le_bytes());
-    dib.extend(1u16.to_le_bytes()); // planes
-    dib.extend(24u16.to_le_bytes()); // bits per pixel
-    dib.extend(0u32.to_le_bytes()); // not compressed
+    dib.extend(1u16.to_le_bytes());
+    dib.extend(24u16.to_le_bytes());
+    dib.extend(0u32.to_le_bytes());
     dib.extend((size as u32).to_le_bytes());
-    dib.extend([0u8; 16]); // resolution and palette: none
+    dib.extend([0u8; 16]);
     for y in (0..height).rev() {
         let start = dib.len();
         for x in 0..width {

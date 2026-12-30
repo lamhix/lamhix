@@ -1,7 +1,3 @@
-//! The welcome tour on a new install, and "What's new" after an update: screens shown in
-//! the launcher window in place of the search, like settings. What to show, and what was
-//! already seen, is worked out in `lamhix_core::welcome`.
-
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -34,25 +30,16 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// A screen to show.
 #[derive(Clone)]
 pub enum Page {
-    /// The tour, at this step.
     Tour(usize),
-    News {
-        version: String,
-        notes: Vec<Note>,
-    },
+    News { version: String, notes: Vec<Note> },
 }
 
-/// The screen waiting for the launcher to open.
 #[derive(Default)]
 struct Pending(Option<Page>);
 impl Global for Pending {}
 
-/// What to show this time, worked out before anything else writes to the data folder
-/// (whether it was there already is part of the answer). Test copies (`LAMHIX_INSTANCE`)
-/// show nothing unless `LAMHIX_WELCOME` is set.
 pub fn startup(updated: bool) -> Intro {
     let test_copy = std::env::var_os("LAMHIX_INSTANCE").is_some_and(|i| !i.is_empty());
     if test_copy && std::env::var_os("LAMHIX_WELCOME").is_none() {
@@ -73,9 +60,6 @@ pub fn startup(updated: bool) -> Intro {
     intro
 }
 
-/// Have `intro` ready for the next time the launcher opens. "What's new" waits for the
-/// release's notes from GitHub; a release with nothing new to tell (only fixes) shows
-/// nothing, and without a connection the next start tries again.
 pub fn init(intro: Intro, cx: &mut App) {
     cx.set_global(Pending::default());
     match intro {
@@ -112,24 +96,19 @@ pub fn init(intro: Intro, cx: &mut App) {
     }
 }
 
-/// The screen to show now that the launcher opens, if one is waiting.
 pub fn take(cx: &mut App) -> Option<Page> {
     cx.default_global::<Pending>().0.take()
 }
 
-/// Keep `page` for the next open (the launcher hid while it showed).
 pub fn put_back(page: Page, cx: &mut App) {
     cx.default_global::<Pending>().0 = Some(page);
 }
 
-/// Not to be shown again by itself. The Welcome Tour command still opens it.
 pub fn tour_seen() {
     permissions::hold(false);
     record(|seen| seen.tour = true);
 }
 
-/// The user went to allow `permission`, with the tour waiting behind: show it again once
-/// that is done, so the next one can be allowed.
 pub fn come_back(permission: Permission, cx: &mut App) {
     const PATIENCE: usize = 10 * 60;
     cx.spawn(async move |cx| {
@@ -155,8 +134,6 @@ pub fn come_back(permission: Permission, cx: &mut App) {
     .detach();
 }
 
-/// The hotkeys Lamhix comes with, the first time the tour shows them. Not at an update: nobody
-/// would know why a key does something else now.
 fn give_ready_keys(cx: &mut App) {
     let seen = welcome::path().and_then(|path| welcome::load(&path));
     if !seen.unwrap_or_default().ready_keys {
@@ -165,7 +142,6 @@ fn give_ready_keys(cx: &mut App) {
     }
 }
 
-/// Change the saved record.
 fn record(change: impl FnOnce(&mut Seen)) {
     let Some(path) = welcome::path() else { return };
     let mut seen = welcome::load(&path).unwrap_or_default();
@@ -177,19 +153,12 @@ fn record(change: impl FnOnce(&mut Seen)) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    /// macOS only: everything it asks the user to allow. First, as macOS starts Lamhix again
-    /// for some of it.
     Access,
     Hotkey,
-    /// Hotkeys for what is used most.
     Keys,
-    /// Apps, files and answers.
     Find,
-    /// The clipboard history and snippets.
     Keep,
-    /// Windows, converting files and undo.
     Work,
-    /// The AI, extensions and settings.
     Yours,
 }
 
@@ -206,14 +175,12 @@ fn steps() -> Vec<Step> {
     steps
 }
 
-/// The key of the actions menu.
 const ACTIONS_KEY: &str = if cfg!(target_os = "macos") {
     "Cmd+K"
 } else {
     "Ctrl+K"
 };
 
-/// The key that takes back the last change.
 const UNDO_KEY: &str = if cfg!(target_os = "macos") {
     "Cmd+Z"
 } else {
@@ -256,23 +223,15 @@ fn snippets_text() -> &'static str {
     "For text you type often, type ; and a snippet's name in any app (;sig), or ; here and pick one."
 }
 
-/// What the launcher does when the user acts on the screen.
 pub enum Event {
-    /// Finished, skipped or read: back to searching.
     Done,
-    /// Type `query` into the search to try it, with the tour paused at `step`.
     Try { query: String, step: usize },
-    /// Open settings at a section, with the tour paused at `step`.
     Settings { at: &'static str, step: usize },
-    /// Have macOS ask for this, and come back to the same step.
     Allow(Permission),
 }
 
-/// Waiting for the keys of a new hotkey.
 struct Recording {
-    /// The result it is for; `None` for the one that opens Lamhix.
     id: Option<&'static str>,
-    /// The first step, when the second is next.
     first: Option<String>,
     _keys: Subscription,
 }
@@ -280,12 +239,9 @@ struct Recording {
 pub struct WelcomeView {
     focus: FocusHandle,
     page: Page,
-    /// Which of `permissions::ALL` are, which can change while the tour waits.
     allowed: [bool; permissions::ALL.len()],
     recording: Option<Recording>,
-    /// The keys for the mouse are being chosen.
     choosing: bool,
-    /// Why the keys just pressed can't be used.
     problem: Option<String>,
     _watch: Option<Task<()>>,
 }
@@ -306,7 +262,6 @@ impl WelcomeView {
             permissions::prepare();
             give_ready_keys(cx);
         }
-        // Show a permission as granted as soon as it is, and the hotkey as Lamhix's.
         let watch = cfg!(target_os = "macos").then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
@@ -333,7 +288,6 @@ impl WelcomeView {
         Self {
             focus,
             page,
-            // The one that asks other processes is looked at in the background.
             allowed: permissions::ALL.map(|permission| {
                 !permission.is_a_question() && permissions::is_allowed(permission)
             }),
@@ -348,7 +302,6 @@ impl WelcomeView {
         self.page.clone()
     }
 
-    /// Take the next key press as the hotkey of `id` (`None`: the one that opens Lamhix).
     fn record(&mut self, id: Option<&'static str>, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let keys = crate::hotkey::record(id.map(Into::into), None, cx, move |pressed, cx| {
@@ -365,7 +318,6 @@ impl WelcomeView {
         cx.notify();
     }
 
-    /// Stop listening for a new hotkey and take the current ones back.
     pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
         self.problem = None;
         self.choosing = false;
@@ -407,7 +359,6 @@ impl WelcomeView {
 
     fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Self>) {
         self.stop_recording(cx);
-        // What isn't allowed by now, macOS may ask about when it comes up.
         permissions::hold(false);
         match &mut self.page {
             Page::Tour(step) if *step + 1 < tour_len() => {
@@ -432,7 +383,6 @@ impl WelcomeView {
         self.finish(cx);
     }
 
-    /// Done with it, for good: it does not come back on its own.
     fn finish(&mut self, cx: &mut Context<Self>) {
         self.stop_recording(cx);
         match &self.page {
@@ -465,8 +415,6 @@ impl WelcomeView {
                     crate::native::open_settings_page(crate::native::KEYBOARD_SETTINGS)
                 })))
             })
-            // The Windows and Linux installers turn it on; an app dragged into Applications
-            // has none.
             .when(cfg!(target_os = "macos"), |page| {
                 page.child(self.login_row(cx))
             }),
@@ -579,7 +527,6 @@ impl WelcomeView {
         }
     }
 
-    /// A button that opens settings at a section, with the tour waiting at `step`.
     fn settings_button(
         &self,
         id: &'static str,
@@ -594,7 +541,6 @@ impl WelcomeView {
         )
     }
 
-    /// The hotkey of `id` and a button to set it, or what is being pressed.
     fn keys_control(
         &self,
         id: Option<&'static str>,
@@ -620,7 +566,6 @@ impl WelcomeView {
         )
     }
 
-    /// Whether Lamhix starts with the computer, with a switch.
     fn login_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::get();
         let on = crate::autostart::is_enabled();
@@ -657,8 +602,6 @@ impl WelcomeView {
             .child(crate::settings_view::switch(on))
     }
 
-    /// The keys that move windows with the mouse, as those of a hotkey are shown. They are
-    /// held, not pressed: to change them, each is a button that turns it on or off.
     fn mouse_keys(&self, cx: &mut Context<Self>) -> Div {
         let t = theme::get();
         let held = Held::parse(&crate::config::get(cx).mouse_keys).unwrap_or_default();
@@ -707,7 +650,6 @@ impl WelcomeView {
             })))
     }
 
-    /// The commands that are best with a hotkey, each with its own, and the keys for the mouse.
     fn keys_list(&self, cx: &mut Context<Self>) -> Div {
         let t = theme::get();
         let hotkeys = crate::config::get(cx).hotkeys.clone();
@@ -749,7 +691,6 @@ impl WelcomeView {
             })
     }
 
-    /// Each permission, with a button that leads to it until it is there.
     fn permission_list(&self, cx: &mut Context<Self>) -> Div {
         let t = theme::get();
         let rows = permissions::ALL.into_iter().zip(self.allowed);
@@ -810,7 +751,6 @@ impl WelcomeView {
             })
     }
 
-    /// Under a hotkey: why the keys pressed can't be used, what to press, or `text`.
     fn keys_hint(&self, text: &str) -> Div {
         match (&self.problem, &self.recording) {
             (Some(problem), _) => hint(problem).text_color(rgb(theme::get().warn)),
@@ -822,7 +762,6 @@ impl WelcomeView {
         }
     }
 
-    /// Examples to try: a click types one into the search.
     fn chips(&self, step: usize, chips: &[(&str, &str)], cx: &mut Context<Self>) -> Div {
         let t = theme::get();
         div()
@@ -906,7 +845,6 @@ fn open_page(url: &str) {
 const PERMISSION_BUTTONS: [&str; permissions::ALL.len()] =
     ["allow-control", "allow-screen", "allow-files", "allow-apps"];
 
-/// What a command of [`READY`] is for, in a few words.
 fn what_it_does(id: &str) -> &'static str {
     match id {
         "mode:clipboard" => "Everything you copied, to paste again",
@@ -917,7 +855,6 @@ fn what_it_does(id: &str) -> &'static str {
     }
 }
 
-/// How an example reads on its chip: a trailing space would be invisible.
 fn query_text(query: &str) -> String {
     match query.strip_suffix(' ') {
         Some(word) => format!("{word} ␣"),
@@ -925,7 +862,6 @@ fn query_text(query: &str) -> String {
     }
 }
 
-/// A step: its title and what it says.
 fn page(title: &str, text: &str) -> Div {
     let t = theme::get();
     div()

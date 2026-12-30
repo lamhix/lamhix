@@ -1,10 +1,3 @@
-//! Snippets: saved text pasted into whatever you were typing in. Type a snippet's name,
-//! or `;` to browse them all. Placeholders: {date}, {time}, {datetime}, {clipboard}, {uuid}.
-//!
-//! Typed anywhere, `;name` turns into the snippet's text too (see [`Typed`]).
-//!
-//! Defined under `[snippets]` in settings.toml.
-
 use std::collections::BTreeMap;
 
 use jiff::Zoned;
@@ -12,10 +5,8 @@ use jiff::Zoned;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// Typing this first lists snippets.
 pub const PREFIX: &str = ";";
 
-/// Fill in placeholders. `clipboard` is the latest copied text, if known.
 pub fn expand(text: &str, clipboard: Option<&str>) -> String {
     let mut out = text.to_string();
     if out.contains('{') {
@@ -51,7 +42,6 @@ fn item(name: &str, text: &str, clipboard: Option<&str>) -> Item {
         .highlighted()
 }
 
-/// All snippets for a `;` query (filtered by what follows); `None` for other queries.
 pub fn browse(
     searcher: &mut Searcher,
     query: &str,
@@ -76,7 +66,6 @@ pub fn browse(
     )
 }
 
-/// Snippets whose name starts with `query`, exact name first (shown with other results).
 pub fn named(
     query: &str,
     snippets: &BTreeMap<String, String>,
@@ -97,7 +86,6 @@ pub fn named(
         .collect()
 }
 
-/// The snippet with exactly this name.
 pub fn get(
     name: &str,
     snippets: &BTreeMap<String, String>,
@@ -107,13 +95,10 @@ pub fn get(
     Some(item(name, text, clipboard))
 }
 
-/// What starts a snippet keyword typed in another app: `;` and the Arabic `؛`.
 pub const TRIGGERS: [char; 2] = [';', '؛'];
 
-/// Longest keyword looked for; older typing is forgotten.
 const KEEP: usize = 48;
 
-/// The names that work as keywords (no spaces), lowercased: what [`Typed::push`] takes.
 pub fn keywords(snippets: &BTreeMap<String, String>) -> Vec<String> {
     snippets
         .keys()
@@ -122,7 +107,6 @@ pub fn keywords(snippets: &BTreeMap<String, String>) -> Vec<String> {
         .collect()
 }
 
-/// The snippet called `keyword` (any case).
 pub fn by_keyword<'a>(snippets: &'a BTreeMap<String, String>, keyword: &str) -> Option<&'a str> {
     snippets
         .iter()
@@ -130,22 +114,13 @@ pub fn by_keyword<'a>(snippets: &'a BTreeMap<String, String>, keyword: &str) -> 
         .map(|(_, text)| text.as_str())
 }
 
-/// A keyword just typed: erase that many characters, then type the snippet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expansion {
     pub keyword: String,
-    /// The trigger and the name, as typed.
     pub erase: usize,
-    /// Typed after the snippet: the space that ended an ambiguous keyword.
     pub then_space: bool,
 }
 
-/// The last few characters typed in the app in front, to notice `;name`.
-///
-/// A keyword expands as soon as it is complete, unless a longer name starts with it
-/// (`;sig` while `;signature` exists): then a space ends it. The trigger must start a word,
-/// so `a;b` in code is left alone. Only kept in memory, and cleared whenever the user
-/// moves elsewhere.
 #[derive(Debug, Default)]
 pub struct Typed {
     chars: Vec<char>,
@@ -164,7 +139,6 @@ impl Typed {
         self.chars.pop();
     }
 
-    /// Record a typed character; `keywords` from [`keywords`].
     pub fn push(&mut self, c: char, keywords: &[String]) -> Option<Expansion> {
         let found = if c == ' ' {
             self.keyword_at_end(keywords, true)
@@ -199,8 +173,6 @@ impl Typed {
         }
     }
 
-    /// The keyword the typing ends with, and how many characters it took. `ambiguous`:
-    /// only one a longer keyword starts with (those wait for a space), else only others.
     fn keyword_at_end(&self, keywords: &[String], ambiguous: bool) -> Option<(String, usize)> {
         let at = self.chars.iter().rposition(|c| TRIGGERS.contains(c))?;
         if at > 0 && self.chars[at - 1].is_alphanumeric() {
@@ -273,15 +245,12 @@ mod tests {
         assert_eq!(by_keyword(&snippets, "signature"), Some("Sam, Lamhix"));
 
         let mut typed = Typed::default();
-        // Unique: expands on its last letter, whatever the case.
         let found = type_all(&mut typed, "hello ;ADDR", &keywords).unwrap();
         assert_eq!(
             (found.keyword.as_str(), found.erase, found.then_space),
             ("addr", 5, false)
         );
-        // Arabic keyboards type ؛ for the same key.
         assert!(type_all(&mut typed, "؛today", &keywords).is_some());
-        // A longer name starts with "sig": wait for the space, which is swallowed.
         assert_eq!(type_all(&mut typed, ";sig", &keywords), None);
         let found = typed.push(' ', &keywords).unwrap();
         assert_eq!(
@@ -289,11 +258,9 @@ mod tests {
             ("sig", 4, true)
         );
         assert!(type_all(&mut typed, ";signature", &keywords).is_some());
-        // Not at the start of a word, or not a name.
         assert_eq!(type_all(&mut typed, "a;addr", &keywords), None);
         typed.reset();
         assert_eq!(type_all(&mut typed, ";nope ", &keywords), None);
-        // Backspace fixes a typo.
         typed.reset();
         type_all(&mut typed, ";adx", &keywords);
         typed.backspace();

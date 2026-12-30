@@ -1,6 +1,3 @@
-//! Placing windows with the mouse on X11: noticing that the keys are held, and the
-//! shadow's window, which clicks go through.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
@@ -18,12 +15,9 @@ use x11rb::rust_connection::RustConnection;
 
 use crate::move_windows::{self, Look};
 
-/// Whether the keys are wanted.
 static ON: AtomicBool = AtomicBool::new(false);
-/// Whether the thread is there. It ends with the first key after they aren't.
 static RUNS: AtomicBool = AtomicBool::new(false);
 
-/// Follow the keys on a thread of its own.
 pub fn watch() {
     ON.store(true, Ordering::Relaxed);
     if RUNS.swap(true, Ordering::Relaxed) {
@@ -54,7 +48,6 @@ fn follow_keys() -> anyhow::Result<()> {
     x.extension_information(xinput::X11_EXTENSION_NAME)?
         .context("X has no XInput")?;
     x.xinput_xi_query_version(2, 2)?.reply()?;
-    // The main keyboard, which all others act through.
     let events = xinput::EventMask {
         deviceid: 1,
         mask: vec![XIEventMask::RAW_KEY_PRESS],
@@ -68,10 +61,8 @@ fn follow_keys() -> anyhow::Result<()> {
         }
         match event {
             Event::XinputRawKeyPress(key) if has(&modifiers, key.detail as usize) => {
-                // One that fails is as good as a key in between.
                 let mut remapped = false;
                 move_windows::follow(|| {
-                    // A short press is up again by the next look, but its event is there.
                     let mut pressed = false;
                     while let Ok(Some(event)) = x.poll_for_event() {
                         match event {
@@ -94,14 +85,12 @@ fn follow_keys() -> anyhow::Result<()> {
                     modifiers = self::modifiers(&x)?;
                 }
             }
-            // Another keyboard layout.
             Event::MappingNotify(_) => modifiers = self::modifiers(&x)?,
             _ => {}
         }
     }
 }
 
-/// One bit for each key, as X tells which are down.
 type Keys = [u8; 32];
 
 fn has(keys: &Keys, key: usize) -> bool {
@@ -109,10 +98,8 @@ fn has(keys: &Keys, key: usize) -> bool {
         .is_some_and(|byte| byte & 1 << (key % 8) != 0)
 }
 
-/// The keys that are Ctrl, Alt, Shift, Super or a lock.
 fn modifiers(x: &RustConnection) -> anyhow::Result<Keys> {
     let mut keys = Keys::default();
-    // Unused places are 0, which is no key.
     for key in x.get_modifier_mapping()?.reply()?.keycodes {
         keys[usize::from(key) / 8] |= 1 << (key % 8);
     }
@@ -144,8 +131,6 @@ fn look(x: &RustConnection, root: Id, modifiers: &Keys) -> anyhow::Result<Look> 
     })
 }
 
-/// Whether anything can be seen through: without a compositor (a bare window manager) what
-/// isn't drawn is black.
 pub fn see_through() -> bool {
     let ask = || -> anyhow::Result<bool> {
         let (x, screen) = x11rb::connect(None)?;
@@ -156,7 +141,6 @@ pub fn see_through() -> bool {
     ask().unwrap_or(false)
 }
 
-/// Have clicks go to what is behind `window`, and leave only `parts` of it.
 pub fn shape(window: &Window, parts: Option<Vec<Rect>>) {
     let Some(id) = crate::x11_keyboard::id(window) else {
         return;

@@ -1,17 +1,3 @@
-//! Lamhix: a fast, native, cross-platform launcher.
-//!
-//! Runs in the background; Alt+Space (Cmd+Space on macOS) toggles the launcher window.
-//!
-//! - `lamhix`: start (or show the already running one).
-//! - `lamhix --hidden`: start without showing the window (for autostart).
-//! - `lamhix toggle | show | hide`: control the running one, from a key of the desktop.
-//! - `lamhix search <text>`: show it with `<text>` already typed.
-//! - `lamhix convert <files> to <kind>`: turn files into another kind, without the window.
-//! - `lamhix update`: install the latest release (through the running copy if there is one).
-//! - `lamhix autostart [on|off]`: start at login, or check whether it does.
-//! - `lamhix --version`: print the version.
-//! - `lamhix bench [file]`: measure opening, searching and memory, write them as JSON.
-
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ai;
@@ -106,19 +92,16 @@ use gpui::{App, QuitMode};
 
 fn main() {
     let started = Instant::now();
-    // Not a launcher but one of its extensions: nothing below is for it.
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|arg| arg == plugin_host::EXTENSION) {
         let dir = args.next().unwrap_or_default();
         std::process::exit(lamhix_js::run(std::path::Path::new(&dir)));
     }
-    // Nor this: a copy that turns one file into another kind.
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|arg| arg == convert::work::ONE) {
         let job = args.next().unwrap_or_default();
         std::process::exit(convert::work::one(std::path::Path::new(&job)));
     }
-    // Or one that draws the first page of a PDF.
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|arg| arg == convert::work::LOOK) {
         std::process::exit(convert::work::look(&args[1..]));
@@ -134,7 +117,6 @@ fn main() {
     .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    // Opened by a link. Only the link counts: nothing a website puts after it.
     let link = args.first().and_then(|arg| links::search_for(arg));
     let args = if link.is_some() { Vec::new() } else { args };
     if let Some(search) = &link
@@ -162,13 +144,11 @@ fn main() {
     if args.first().map(String::as_str) == Some("convert") {
         std::process::exit(convert::command_line(&args[1..]));
     }
-    // What uninstalling does last.
     #[cfg(target_os = "linux")]
     if args.first().map(String::as_str) == Some("forget-hotkeys") {
         desktop_keys::forget();
         return;
     }
-    // What shows Lamhix your windows on GNOME: `on`, or `off` when uninstalling.
     #[cfg(target_os = "linux")]
     if args.first().map(String::as_str) == Some("gnome-extension") {
         let done = match args.get(1).map(String::as_str) {
@@ -184,10 +164,7 @@ fn main() {
     let bench = (args.first().map(String::as_str) == Some("bench"))
         .then(|| bench::out_path(args.get(1).map(String::as_str)));
     let start_hidden = args.iter().any(|arg| arg == "--hidden");
-    // Started again by an update.
     let updated = args.iter().any(|arg| arg == "--updated");
-    // Single instance: hand over to the copy that is already running. A bench runs beside
-    // it, without the hotkey, tray or socket.
     if bench.is_none() && ipc::is_running() {
         if !start_hidden {
             ipc::send(ipc::Command::Show);
@@ -195,7 +172,6 @@ fn main() {
         return;
     }
 
-    // Before anything writes to the data folder: whether it exists tells a new install.
     let intro = if bench.is_none() {
         welcome_view::startup(updated)
     } else {
@@ -213,24 +189,18 @@ fn main() {
     let app = gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
-    // macOS hands links to the app itself, running or just started.
     let (opened, links) = async_channel::unbounded();
     app.on_open_urls(move |urls| {
         for search in urls.iter().filter_map(|url| links::search_for(url)) {
             opened.try_send(search).ok();
         }
     });
-    // Opened again from Finder or the Dock while it runs in the background. Only macOS
-    // starts no second copy, which would ask this one to show itself.
     app.on_reopen(|cx| launcher::show(Instant::now(), cx));
     app.run(move |cx: &mut App| {
-        // GPUI has read it by now, and not before.
         #[cfg(all(unix, not(target_os = "macos")))]
         if told_scale {
             linux_scale::forget();
         }
-        // A launcher lives in the background: no Dock icon, no place in Cmd+Tab. GPUI
-        // makes every windowed app a regular one, whatever Info.plist's LSUIElement says.
         #[cfg(target_os = "macos")]
         cx.set_activation_policy(gpui::ActivationPolicy::Accessory);
         text_input::bind_keys(cx);
@@ -271,7 +241,6 @@ fn main() {
         ipc::serve(cx);
         cx.background_executor()
             .spawn(async {
-                // Read the languages now, not at the first letter you type.
                 lamhix_core::lang::get();
                 let keyboards = native::keyboards_installed();
                 lamhix_core::layouts::set_installed(&keyboards);
@@ -286,7 +255,6 @@ fn main() {
             updater::announce_updated();
         }
         welcome_view::init(intro, cx);
-        // A new install opens on the tour, even when started in the background.
         if start_hidden && intro != lamhix_core::welcome::Intro::Tour {
             launcher::prewarm(cx);
         } else {
@@ -304,7 +272,6 @@ fn main() {
     });
 }
 
-/// `lamhix autostart [on|off]`: turn starting at login on or off, or print whether it is.
 fn autostart_command(arg: Option<&str>) -> i32 {
     let result = match arg {
         Some("on") => autostart::set_enabled(true),

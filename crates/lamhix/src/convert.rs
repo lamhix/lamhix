@@ -1,7 +1,3 @@
-//! Turning files into other kinds: what is chosen, how far it is, and what came of it. It
-//! goes on when the launcher is closed, and a notification says when it is over.
-//! `lamhix_core::convert` knows what becomes what.
-
 pub mod ffmpeg;
 pub mod pictures;
 pub mod print;
@@ -16,16 +12,13 @@ use lamhix_core::convert::{self, Job, Kind, Target, Wish, size};
 
 use work::Stop;
 
-/// How large a file is shown, at twice its size for sharp screens.
 const SHOWN: (u32, u32) = (560, 240);
 
-/// One file, before.
 pub struct Original {
     pub path: PathBuf,
     pub size: u64,
 }
 
-/// How a file looks, and how large it really is; nothing for a page.
 #[derive(Clone)]
 pub struct Look {
     pub image: Arc<gpui::RenderImage>,
@@ -34,60 +27,49 @@ pub struct Look {
 
 pub enum Step {
     Waiting,
-    /// From 0 to 1; `None` where nobody knows.
     Working(Option<f32>),
     Done(u64),
     Failed(String),
 }
 
-/// A copy to make, or one that was made.
 pub struct Part {
     pub job: Job,
-    /// Together, of all it is made from.
     pub before: u64,
     pub step: Step,
 }
 
 pub enum State {
     Choosing,
-    /// It takes FFmpeg, which isn't there: one press gets it.
     NeedsFfmpeg,
     Getting(f32),
     Working,
     Done,
-    /// Nothing was tried yet that could have failed for one file alone.
     Problem(String),
 }
 
 pub struct Conversion {
     pub files: Vec<Original>,
-    /// What they can become.
     pub targets: Vec<Target>,
     pub wish: Wish,
     pub state: State,
     pub parts: Vec<Part>,
-    /// The first file, and its copy.
     pub before: Option<Look>,
     pub after: Option<Look>,
-    /// Whether somebody is looking.
     pub shown: bool,
     stop: Arc<Stop>,
     task: Option<Task<()>>,
     look: Option<Task<()>>,
 }
 
-/// The last one, to go back to while it works.
 #[derive(Default)]
 struct Current(Option<Entity<Conversion>>);
 impl Global for Current {}
 
-/// The one that is under way.
 pub fn working(cx: &App) -> Option<Entity<Conversion>> {
     let current = cx.try_global::<Current>()?.0.clone()?;
     current.read(cx).is_busy().then_some(current)
 }
 
-/// Get ready to turn `files` into something: `wish`, if that was said already.
 pub fn new(files: Vec<PathBuf>, wish: Option<Wish>, cx: &mut App) -> Entity<Conversion> {
     let conversion = cx.new(|cx| {
         let targets = convert::targets_of(&files);
@@ -129,7 +111,6 @@ pub fn new(files: Vec<PathBuf>, wish: Option<Wish>, cx: &mut App) -> Entity<Conv
     conversion
 }
 
-/// What a picture or a video looks like.
 fn look(path: PathBuf, cx: &App) -> Task<Option<Look>> {
     cx.background_spawn(async move {
         let small = |path: &Path| pictures::small(path, SHOWN.0, SHOWN.1);
@@ -142,7 +123,6 @@ fn look(path: PathBuf, cx: &App) -> Task<Option<Look>> {
         if kind == Kind::Pdf {
             let drawn = work::first_page(&path, SHOWN)?;
             let (image, _) = small(&drawn.0)?;
-            // Its size is that of paper, not of a picture.
             return Some(Look {
                 image,
                 size: (0, 0),
@@ -151,7 +131,6 @@ fn look(path: PathBuf, cx: &App) -> Task<Option<Look>> {
         if !matches!(kind, Kind::Picture | Kind::Video) {
             return None;
         }
-        // Any will do for one frame.
         let program = ffmpeg::any()?;
         let about = ffmpeg::about(&program, &path);
         let picture = about.picture?;
@@ -167,14 +146,12 @@ impl Conversion {
         matches!(self.state, State::Getting(_) | State::Working)
     }
 
-    /// The copies there are.
     pub fn copies(&self) -> Vec<PathBuf> {
         let done = self.parts.iter();
         let done = done.filter(|part| matches!(part.step, Step::Done(_)));
         done.map(|part| part.job.copy.clone()).collect()
     }
 
-    /// How far all of it is, from 0 to 1.
     pub fn progress(&self) -> f32 {
         let part = |part: &Part| match part.step {
             Step::Waiting => 0.,
@@ -185,7 +162,6 @@ impl Conversion {
         all / self.parts.len().max(1) as f32
     }
 
-    /// Choose something else, once the last is over.
     pub fn choose(&mut self, wish: Wish, cx: &mut Context<Self>) {
         if self.is_busy() {
             return;
@@ -201,8 +177,6 @@ impl Conversion {
         cx.notify();
     }
 
-    /// Whether files can become what is chosen. Something may be typed that they can't.
-    /// The files to convert.
     pub fn paths(&self) -> Vec<PathBuf> {
         self.files.iter().map(|file| file.path.clone()).collect()
     }
@@ -220,7 +194,6 @@ impl Conversion {
         cx.notify();
     }
 
-    /// Do it. `get`: FFmpeg may be got if it takes that.
     pub fn start(&mut self, get: bool, cx: &mut Context<Self>) {
         if self.is_busy() || self.files.is_empty() || !self.is_possible() {
             return;
@@ -317,7 +290,6 @@ impl Conversion {
         cx.notify();
     }
 
-    /// What came of it, for somebody who isn't looking.
     fn told(&self) -> (String, String) {
         let name = |path: &Path| {
             path.file_name()
@@ -364,7 +336,6 @@ fn set(this: &gpui::WeakEntity<Conversion>, state: State, cx: &mut gpui::AsyncAp
     .ok();
 }
 
-/// What to do, with which FFmpeg, and whether it takes one.
 fn plan(files: &[PathBuf], wish: Wish) -> (Vec<Job>, Option<PathBuf>, bool) {
     let folder = dirs::download_dir()
         .or_else(dirs::home_dir)
@@ -412,13 +383,11 @@ enum News {
     Over(Result<work::Made, String>),
 }
 
-/// Do `jobs` on threads of their own, a few at a time.
 fn work_on(
     jobs: Vec<Job>,
     program: Option<PathBuf>,
     stop: Arc<Stop>,
 ) -> async_channel::Receiver<(usize, News)> {
-    // A video takes all processors by itself.
     let kinds = jobs.iter().filter_map(|job| convert::kind(&job.sources[0]));
     let heavy = kinds.into_iter().any(|kind| kind == Kind::Video);
     let processors = std::thread::available_parallelism().map_or(2, |count| count.get());
@@ -442,7 +411,6 @@ fn work_on(
                 say(News::Far(None));
                 let mut said = 0.;
                 let done = work::run(&job, program.as_deref(), &stop, |far| {
-                    // The window needn't be drawn for less.
                     if far - said >= 0.01 {
                         said = far;
                         say(News::Far(Some(far)));
@@ -457,14 +425,12 @@ fn work_on(
     told
 }
 
-/// `lamhix convert FILE… to mp3`: without the window.
 pub fn command_line(args: &[String]) -> i32 {
     const USAGE: &str = "usage: lamhix convert [--download] FILE… to KIND [under SIZE]\n\
         for example: lamhix convert film.mov to mp4 under 25mb\n\
         --download gets FFmpeg first if it takes that and there is none";
     let get = args.first().is_some_and(|arg| arg == "--download");
     let args = if get { &args[1..] } else { args };
-    // The files are those until the words that say what to do.
     let split = (1..args.len()).find_map(|at| {
         let wish = convert::understood(&args[at..].join(" "))?;
         Some((&args[..at], wish))

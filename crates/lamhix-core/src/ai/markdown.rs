@@ -1,5 +1,3 @@
-//! The little Markdown that answers come in, taken apart to be drawn.
-
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,7 +5,6 @@ pub enum Style {
     Bold,
     Italic,
     Code,
-    /// Opens the page that [`Block::links`] has for it.
     Link,
 }
 
@@ -15,9 +12,7 @@ pub enum Style {
 pub enum Kind {
     Paragraph,
     Heading,
-    /// With what stands before it: "•" or "2.", and how deep it is.
     Entry(String, usize),
-    /// Lines of code, drawn as they are.
     Code,
     Quote,
 }
@@ -25,19 +20,14 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     pub kind: Kind,
-    /// Without the marks.
     pub text: String,
-    /// Parts of `text`, in bytes, in order.
     pub styles: Vec<(Range<usize>, Style)>,
-    /// Parts of `text` that lead to a page of the web, and which.
     pub links: Vec<(Range<usize>, String)>,
 }
 
-/// Take `text` apart. It may end anywhere: an answer is drawn while it comes.
 pub fn parse(text: &str) -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
     let mut lines = text.lines();
-    // Whether the next line goes on with the paragraph before it.
     let mut open = false;
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
@@ -125,7 +115,6 @@ fn kind(line: &str, depth: usize) -> (Kind, &str) {
     }
 }
 
-/// The text without its marks, and what they were for.
 #[allow(clippy::type_complexity)]
 fn inline(
     text: &str,
@@ -146,7 +135,6 @@ fn inline(
             rest = &rest[1 + mark.len_utf8()..];
             continue;
         }
-        // The word before "*" or "_" makes it a part of that word: 2*3, snake_case.
         let after_word = out.chars().next_back().is_some_and(char::is_alphanumeric);
         let marked = [("**", Style::Bold), ("__", Style::Bold), ("`", Style::Code)]
             .into_iter()
@@ -169,7 +157,6 @@ fn inline(
                 out.push_str(inside);
                 styles.push((start..out.len(), style));
             } else {
-                // Marks inside marks, such as code in bold: what is inside decides how it looks.
                 let (text, inner, pages) = inline(inside);
                 out.push_str(&text);
                 let moved = |range: Range<usize>| start + range.start..start + range.end;
@@ -198,7 +185,6 @@ fn inline(
         {
             let start = out.len();
             out.push_str(label);
-            // Only pages: an answer can't open a file or a program.
             if url.starts_with("https://") || url.starts_with("http://") {
                 if !label.is_empty() {
                     styles.push((start..out.len(), Style::Link));
@@ -216,7 +202,6 @@ fn inline(
     (out, styles, links)
 }
 
-/// Whether `text` is read from right to left: its first letter decides.
 pub fn right_to_left(text: &str) -> bool {
     text.chars().find(|c| c.is_alphabetic()).is_some_and(
         |c| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'),
@@ -301,7 +286,6 @@ mod tests {
         assert_eq!(&out[links[0].0.clone()], "b");
     }
 
-    /// An answer is drawn at every length it has while it comes.
     #[test]
     fn an_unfinished_answer_is_fine() {
         let text = "# é **b** `c` [l](u)\n```\nكود **x\n```\n1. ٣ _a_";

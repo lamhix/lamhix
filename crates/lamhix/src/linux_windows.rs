@@ -1,7 +1,3 @@
-//! Other apps' windows on Linux: listing, switching, closing and moving them. X11 has one
-//! way for all window managers; on Wayland each desktop has its own, and those without one
-//! show no windows.
-
 use std::cell::RefCell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,26 +20,20 @@ mod kde;
 mod sway;
 mod x11;
 
-/// Where there is no desktop on that side.
 const NO_DESKTOP: &str = "There is no desktop on that side.";
 
-/// How long the desktop has to answer: the UI waits for it.
 pub const PATIENCE: Duration = Duration::from_millis(700);
 
-/// A window as the desktop tells of it.
 #[derive(Clone, Debug, Default)]
 pub struct Found {
     pub id: u64,
     pub title: String,
-    /// Its class and instance on X11, its app id on Wayland.
     pub classes: Vec<String>,
     pub pid: Option<u32>,
     pub frame: Option<Rect>,
     pub active: bool,
     pub maximized: bool,
-    /// Not on the screen: minimised, or on another workspace.
     pub away: bool,
-    /// Its place is up to the window manager.
     pub tiled: bool,
 }
 
@@ -58,7 +48,6 @@ impl Found {
         linux_apps::owner(&classes, self.program().as_deref(), apps)
     }
 
-    /// What to call it where no app is known.
     fn name(&self) -> String {
         let class = self.classes.iter().rev().find(|class| !class.is_empty());
         class.map_or_else(
@@ -71,32 +60,24 @@ impl Found {
     }
 }
 
-/// What each desktop can do with windows. Numbers of windows that are gone are errors.
 trait Desktop {
-    /// Front-most first.
     fn windows(&mut self) -> anyhow::Result<Vec<Found>>;
     fn displays(&mut self) -> anyhow::Result<Vec<Display>>;
     fn focus(&mut self, id: u64) -> anyhow::Result<()>;
     fn close(&mut self, id: u64) -> anyhow::Result<()>;
-    /// To the workspace in use, on the screen.
     fn bring(&mut self, id: u64) -> anyhow::Result<()>;
     fn put(&mut self, id: u64, frame: Rect, maximized: bool) -> anyhow::Result<()>;
-    /// Back into the layout, where the window manager has one.
     fn tile(&mut self, _id: u64) -> anyhow::Result<()> {
         Ok(())
     }
-    /// No longer over the whole screen, at the size it had before.
     fn unmaximize(&mut self, _id: u64) -> anyhow::Result<()> {
         Ok(())
     }
     fn minimize(&mut self, _id: u64) -> anyhow::Result<()> {
         anyhow::bail!("This window manager has no minimized windows.")
     }
-    /// Over the whole screen without a bar, or back.
     fn full_screen(&mut self, id: u64) -> anyhow::Result<()>;
-    /// So many desktops (workspaces) further on, and the screen with it.
     fn to_desktop(&mut self, id: u64, by: i32) -> anyhow::Result<()>;
-    /// What to do about a window that stayed where it was.
     fn why_not(&self) -> &'static str {
         "The window didn't take the place."
     }
@@ -127,16 +108,13 @@ fn connect() -> anyhow::Result<Box<dyn Desktop>> {
 
 struct State {
     desktop: Box<dyn Desktop>,
-    /// From the last look.
     found: Vec<Found>,
 }
 
 thread_local! {
-    // The UI thread's.
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-/// Ask the desktop something. After an error it is connected to again.
 fn ask<T: Default>(what: &str, f: impl FnOnce(&mut State) -> anyhow::Result<T>) -> T {
     STATE.with_borrow_mut(|state| {
         let attempt = || {
@@ -159,13 +137,11 @@ fn ask<T: Default>(what: &str, f: impl FnOnce(&mut State) -> anyhow::Result<T>) 
     })
 }
 
-/// Windows of other apps, front-most first.
 fn look() -> Vec<Found> {
     let ours = std::process::id();
     ask("list the windows", |state| {
         let mut found = state.desktop.windows()?;
         found.retain(|window| window.pid != Some(ours));
-        // The one in use first, wherever it is in the list.
         found.sort_by_key(|window| !window.active);
         state.found = found.clone();
         Ok(found)
@@ -229,8 +205,6 @@ pub fn close(id: u64) {
     ask("close the window", |state| state.desktop.close(id));
 }
 
-/// Bring a window one step nearer to its place; true once it is there. Goes by the last
-/// look at the windows.
 pub fn settle(id: u64, goal: &Goal) -> bool {
     ask("move the window", |state| {
         let Some(window) = state.found.iter().find(|window| window.id == id) else {
@@ -259,7 +233,6 @@ pub fn settle(id: u64, goal: &Goal) -> bool {
     })
 }
 
-/// Put windows above all others, the last one front-most and in use.
 pub fn raise(ids: &[u64]) {
     ask("bring the windows to the front", |state| {
         for id in ids {
@@ -269,8 +242,6 @@ pub fn raise(ids: &[u64]) {
     });
 }
 
-/// The keys that paste in the window in front. It may have the keyboard back only in a
-/// moment; where the desktop doesn't tell, they are the usual ones.
 pub fn paste_keys() -> PasteKeys {
     in_window_in_front(linux_apps::paste_keys).unwrap_or_else(|err| {
         log::debug!("pasting with Ctrl+V: {err:#}");
@@ -278,12 +249,10 @@ pub fn paste_keys() -> PasteKeys {
     })
 }
 
-/// Whether the window in front shows files.
 pub fn file_manager_in_front() -> bool {
     in_window_in_front(linux_apps::is_file_manager).unwrap_or(false)
 }
 
-/// What `find` makes of the classes and the program of the window in front.
 fn in_window_in_front<T>(find: fn(&[&str], Option<&str>) -> T) -> anyhow::Result<T> {
     let ours = std::process::id();
     let mut desktop = connect()?;
@@ -299,7 +268,6 @@ fn in_window_in_front<T>(find: fn(&[&str], Option<&str>) -> T) -> anyhow::Result
     anyhow::bail!("no window is in front")
 }
 
-/// How many pixels one of Lamhix's is on X11, times a thousand. Wayland has done that sum.
 static SCALE: AtomicU32 = AtomicU32::new(1000);
 
 pub fn set_scale(scale: f32) {
@@ -314,7 +282,6 @@ pub fn scale() -> f32 {
 
 pub use crate::x11_mouse::{stop, watch};
 
-/// Windows that were taken out of the layout of their window manager, to go back into it.
 static FROM_LAYOUT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 fn ordered(mut displays: Vec<Display>) -> Vec<Display> {
@@ -332,10 +299,8 @@ fn now(window: &Found) -> Option<Now> {
     })
 }
 
-/// The window at a point of the screen, that of another app, with the displays.
 pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     let mut windows = look();
-    // What floats is above the layout.
     windows.sort_by_key(|window| window.tiled);
     let there = windows
         .iter()
@@ -343,7 +308,6 @@ pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     Some((now(there?)?, displays()))
 }
 
-/// The window in front behind Lamhix, with the displays.
 pub fn in_front() -> Option<(Now, Vec<Display>)> {
     let ours = std::process::id();
     let ask = || -> anyhow::Result<_> {
@@ -359,7 +323,6 @@ pub fn in_front() -> Option<(Now, Vec<Display>)> {
     })
 }
 
-/// The window that has the keyboard, once Lamhix is gone, which takes a moment.
 fn front(desktop: &mut dyn Desktop) -> anyhow::Result<Found> {
     let ours = std::process::id();
     let began = Instant::now();
@@ -382,7 +345,6 @@ fn frame_of(desktop: &mut dyn Desktop, id: u64) -> anyhow::Result<Option<Rect>> 
     Ok(same.next().and_then(|window| window.frame))
 }
 
-/// Do what `order` says. Waits for the window, so never on the UI thread.
 pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     let mut desktop = connect()?;
     let desktop = desktop.as_mut();
@@ -396,7 +358,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     let window = window.context("The window is gone.")?;
     let mut now = now(&window).context("The window doesn't say where it is.")?;
     let displays = ordered(desktop.displays()?);
-    // Its own size counts, not that of the screen it fills now.
     let put_back = window.maximized && !window.tiled && move_windows::moves(order);
     if put_back && desktop.unmaximize(window.id).is_ok() {
         for _ in 0..8 {
@@ -446,7 +407,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
 
     let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
     if maximized && display_of(to, &whole) != display_of(now.seen, &whole) {
-        // It fills the display it is on.
         desktop.put(window.id, to, false)?;
         std::thread::sleep(Duration::from_millis(60));
     }
@@ -455,7 +415,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     for look in 0..24 {
         std::thread::sleep(Duration::from_millis(25));
         if look == 10 {
-            // Its frame has other sides once it is no longer maximized.
             desktop.put(window.id, asked, maximized)?;
         }
         let was = is;
@@ -463,8 +422,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         if near(is, to) {
             break;
         }
-        // One that can't be that small is kept on the screen. It is still asked for the size
-        // it should have: it may only be slow. GNOME moves some only with the size they have.
         still = if is == was { still + 1 } else { 0 };
         let kept = move_windows::kept_on(is, to, &displays);
         if still >= 4 && !maximized && !near(is, kept) && asked != kept {
@@ -482,14 +439,11 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         _ => to,
     };
     move_windows::came_to(window.id, is);
-    // The test script reads this line.
     log::info!("window moved: {}, wanted {to:?}, is {is:?}", near(is, to));
-    // One that keeps to steps of its own, like a terminal, is only nearly there.
     anyhow::ensure!(is != now.seen || near(is, to), "{}", desktop.why_not());
     Ok(())
 }
 
-/// The processes of an app: those behind its windows, and those that run its program.
 pub fn processes(app: &AppEntry) -> Vec<u32> {
     let mut pids: Vec<u32> = windows_of(app)
         .iter()
@@ -525,7 +479,6 @@ fn owner_of(folder: &std::fs::Metadata) -> u32 {
     std::os::unix::fs::MetadataExt::uid(folder)
 }
 
-/// The windows of an app, from a new look.
 pub fn windows_of(app: &AppEntry) -> Vec<Found> {
     look()
         .into_iter()

@@ -1,8 +1,3 @@
-//! Currency conversion: `100 usd to jod`, `$50 in eur`, `٢٠ دولار الى دينار`.
-//!
-//! Rates (base USD) come from the free open.er-api.com feed by ExchangeRate-API, fetched by
-//! the app in the background and cached; conversion itself never waits on the network.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -11,16 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::items::{Action, Glyph, Item};
 
-/// Where the app downloads rates from; parse the body with [`Rates::from_feed`].
 pub const FEED: &str = "https://open.er-api.com/v6/latest/USD";
-/// Refetch after this long.
 pub const MAX_AGE_SECS: u64 = 12 * 60 * 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rates {
-    /// When the provider last updated them, seconds since the Unix epoch.
     pub updated: u64,
-    /// Units of each currency per US dollar.
     pub rates: HashMap<String, f64>,
 }
 
@@ -41,7 +32,6 @@ impl Rates {
         Ok(())
     }
 
-    /// Read the body of [`FEED`].
     pub fn from_feed(body: &str) -> anyhow::Result<Self> {
         #[derive(Deserialize)]
         struct Response {
@@ -66,7 +56,6 @@ impl Rates {
     }
 }
 
-/// A currency name, symbol or code to its ISO code.
 fn code(word: &str, rates: &Rates) -> Option<String> {
     let word = crate::layouts::normalize_arabic(&word.trim().to_lowercase());
     let named = match word.as_str() {
@@ -90,7 +79,6 @@ fn code(word: &str, rates: &Rates) -> Option<String> {
     rates.rates.contains_key(&code).then_some(code)
 }
 
-/// The currency in a word that starts with a language's glued "to": "بالدولار" → "دولار".
 fn glued_to(word: &str) -> Option<String> {
     let word = crate::lang::fold(word);
     crate::lang::get()
@@ -103,8 +91,6 @@ fn glued_to(word: &str) -> Option<String> {
         })
 }
 
-/// `<amount> <currency> (to|in) <currency>`, with the amount and first currency possibly
-/// glued (`100usd`, `$100`).
 pub fn answer(query: &str, rates: Option<&Rates>) -> Option<Item> {
     let rates = rates?;
     let text = crate::calc::normalize_to(query);
@@ -112,7 +98,6 @@ pub fn answer(query: &str, rates: Option<&Rates>) -> Option<Item> {
     let (amount_from, to) = match words.as_slice() {
         [a, b, "to" | "in" | "=", to] => (format!("{a} {b}"), (*to).to_string()),
         [a, "to" | "in" | "=", to] => ((*a).to_string(), (*to).to_string()),
-        // "٥٠ دينار بالدولار": "to" glued to the currency.
         [a, b, glued] => (format!("{a} {b}"), glued_to(glued)?),
         [a, glued] => ((*a).to_string(), glued_to(glued)?),
         _ => return None,
@@ -144,7 +129,6 @@ pub fn answer(query: &str, rates: Option<&Rates>) -> Option<Item> {
     )
 }
 
-/// "100 usd", "100usd", "$100", "usd 100" → (100, "usd").
 fn split_amount(text: &str) -> Option<(f64, String)> {
     let text = text.trim();
     let parse = |s: &str| s.replace(',', "").parse::<f64>().ok();
@@ -200,7 +184,6 @@ mod tests {
         assert_eq!(title("$100 to eur").as_deref(), Some("90 EUR"));
         assert_eq!(title("75 sar to usd").as_deref(), Some("20 USD"));
         assert_eq!(title("١٠٠ دولار الى دينار").as_deref(), Some("70.9 JOD"));
-        // "to" glued to the currency, and hamza on the alef.
         assert_eq!(title("١٠٠ دولار بالدينار").as_deref(), Some("70.9 JOD"));
         assert_eq!(title("100 دولار إلى دينار").as_deref(), Some("70.9 JOD"));
         assert_eq!(title("1 jod to usd").as_deref(), Some("1.41 USD"));

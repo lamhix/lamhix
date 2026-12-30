@@ -1,11 +1,3 @@
-//! Pairing: one device shows six digits, they are typed on the other, and each then knows
-//! the other's key.
-//!
-//! The connection is encrypted before this but could be to anyone. SPAKE2 turns the code
-//! into a key only two sides with the same code share. Someone in between gets one guess
-//! for each try and nothing to go on afterwards. The proofs also cover the connection's
-//! hash, so what is proven is that both ends are the ends of this very connection.
-
 use anyhow::{Context as _, Result, bail};
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::Sha256;
@@ -16,7 +8,6 @@ use crate::keys::{hex, unhex};
 
 pub const DIGITS: usize = 6;
 
-/// What a device says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct About {
     pub name: String,
@@ -24,7 +15,6 @@ pub struct About {
     pub port: u16,
 }
 
-/// The code typed isn't the one shown.
 #[derive(Debug)]
 pub struct WrongCode;
 
@@ -37,7 +27,6 @@ impl std::error::Error for WrongCode {}
 
 pub fn new_code() -> Result<String> {
     let limit = 10u32.pow(DIGITS as u32);
-    // Numbers past the last whole round would make some codes likelier.
     let whole = u32::MAX - u32::MAX % limit;
     loop {
         let mut bytes = [0; 4];
@@ -65,9 +54,7 @@ fn start(code: &str) -> Exchange {
     }
 }
 
-/// The key both sides get if their codes are the same.
 fn shared(exchange: Exchange, theirs: &str) -> Result<Vec<u8>> {
-    // Sent back to us, our own share would say nothing about the other side.
     anyhow::ensure!(exchange.share != theirs, "it repeated what we sent");
     let theirs = unhex(theirs).context("not a share")?;
     exchange
@@ -99,8 +86,6 @@ fn own_proof(key: &[u8], role: &[u8], hash: &[u8], me: &About) -> Message {
 const TYPED: &[u8] = b"typed";
 const SHOWN: &[u8] = b"shown";
 
-/// On the device where the code was typed. Returns who the other one is; it takes this one
-/// in once it is told [`Message::Paired`].
 pub fn typed(channel: &mut Channel, code: &str, me: &About) -> Result<About> {
     let exchange = start(code);
     channel.sender.send(&Message::Start {
@@ -108,7 +93,6 @@ pub fn typed(channel: &mut Channel, code: &str, me: &About) -> Result<About> {
     })?;
     let theirs = match channel.receiver.receive()? {
         Message::Start { share } => share,
-        // It shows none any more.
         Message::WrongCode => return Err(WrongCode.into()),
         other => bail!("unexpected answer: {other:?}"),
     };
@@ -128,7 +112,6 @@ pub fn typed(channel: &mut Channel, code: &str, me: &About) -> Result<About> {
     }
 }
 
-/// On the device that shows the code. The caller has counted this try already.
 pub fn shown(channel: &mut Channel, code: &str, me: &About) -> Result<About> {
     let Message::Start { share } = channel.receiver.receive()? else {
         bail!("it didn't start");
@@ -203,7 +186,6 @@ mod tests {
 
     #[test]
     fn someone_in_between_who_passes_everything_on_gets_nowhere() {
-        // Two connections, as someone in between would have, and the pairing passed along.
         let (mut a, mut middle_a) = pair(Purpose::Pair);
         let (mut middle_b, mut b) = pair(Purpose::Pair);
         let typing = std::thread::spawn(move || typed(&mut a, "123456", &about("a")));

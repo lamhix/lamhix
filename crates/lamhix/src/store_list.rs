@@ -1,9 +1,3 @@
-//! Keeps the store's list fresh. The last one fetched is kept in the cache folder and read
-//! at startup; a few minutes later and then every six hours Lamhix asks for a newer one,
-//! unless `auto_update = false`. A list is taken only with the signature of Lamhix's
-//! releases, from the cache too, and only while the launcher is hidden: what a row says
-//! about an extension is still so when Enter installs it.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,16 +6,13 @@ use lamhix_core::{store, update};
 
 use crate::updater;
 
-/// After the check for a new version of Lamhix.
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(5);
 
-/// The list and its signature.
 type Signed = (String, String);
 
 pub fn init(cx: &mut App) {
-    // A test copy checks only against a stand-in server.
     let test_copy = std::env::var_os("LAMHIX_INSTANCE").is_some_and(|i| !i.is_empty());
     if test_copy && std::env::var_os("LAMHIX_UPDATE_API").is_none() {
         return;
@@ -64,7 +55,6 @@ async fn check(cx: &mut AsyncApp) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The list as it is on GitHub, or `None` when there is none this machine can see.
 fn fetch(api: &str) -> anyhow::Result<Option<Signed>> {
     let file = |name: &str| {
         let url = format!("{api}/repos/{}/contents/{name}", store::REPO);
@@ -76,7 +66,6 @@ fn fetch(api: &str) -> anyhow::Result<Option<Signed>> {
             },
         }
     };
-    // Not signed yet: nothing to take.
     let Some(signature) = file(store::SIGNATURE)? else {
         return Ok(None);
     };
@@ -103,7 +92,6 @@ mod tests {
     use super::*;
     use std::io::{BufRead as _, BufReader, Write as _};
 
-    /// A stand-in for GitHub with these files.
     fn github(files: &'static [(&'static str, &'static str)]) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -134,7 +122,6 @@ mod tests {
         let both = github(&[("store.json", "list"), ("store.json.minisig", "signature")]);
         let signed = fetch(&both).unwrap().unwrap();
         assert_eq!(signed, ("list".into(), "signature".into()));
-        // Without a signature there is nothing to take, and that is no error.
         assert!(fetch(&github(&[("store.json", "list")])).unwrap().is_none());
         assert!(fetch("http://127.0.0.1:1").is_err());
     }

@@ -1,5 +1,3 @@
-//! What the window looks like around the rows.
-
 use std::ops::Range;
 
 use gpui::{
@@ -17,7 +15,6 @@ use crate::theme;
 use crate::welcome_view::{self, Page};
 
 impl Launcher {
-    /// "Back to the tour", after leaving it to try something; × ends the tour.
     fn render_tour_chip(&self, step: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::get();
         div()
@@ -59,7 +56,6 @@ impl Launcher {
             )
     }
 
-    /// What an empty list means.
     fn nothing_to_show(&self, query: &str, cx: &App) -> String {
         if self.apps.is_empty() {
             return "Looking for apps…".into();
@@ -164,13 +160,11 @@ impl Render for Launcher {
             .items_center()
             .gap_3()
             .child(if self.is_on_a_page(cx) {
-                // Its middle is where that of the magnifier is, so what is typed stays put.
                 back_arrow("back")
                     .mx(px(-6.))
                     .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
                     .into_any_element()
             } else {
-                // Vector, drawn at the screen's resolution (an img would be a bitmap).
                 svg()
                     .path(crate::assets::SEARCH_ICON)
                     .size(px(20.))
@@ -369,8 +363,6 @@ impl Render for Launcher {
     }
 }
 
-/// The Lamhix mark (three circles, as in assets/mark.svg) drawn with GPUI shapes, so it is
-/// sharp at any size and screen scale. `side` is the width of its 64-unit square.
 pub(crate) fn mark(side: f32) -> impl IntoElement {
     let unit = side / 64.;
     let mark = crate::theme::get().mark;
@@ -392,7 +384,6 @@ pub(crate) fn mark(side: f32) -> impl IntoElement {
         .child(circle(42., 18., mark[2]))
 }
 
-/// The arrow at the top left of a page, back to where it was opened.
 pub(crate) fn back_arrow(id: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -412,8 +403,6 @@ pub(crate) fn back_arrow(id: &'static str) -> gpui::Stateful<gpui::Div> {
         )
 }
 
-/// The words of a button or a link. A "↗" at the end, for one that leaves Lamhix, is drawn: some
-/// fonts on Linux make a coloured emoji of it.
 pub(crate) fn link_text(text: impl Into<SharedString>, color: u32) -> gpui::Div {
     let text = text.into();
     let row = div().flex().items_center().gap_1().text_color(rgb(color));
@@ -447,13 +436,11 @@ pub(crate) fn keycap(label: impl Into<SharedString>) -> impl IntoElement {
         .child(label.into())
 }
 
-/// The mode a prefix switched on, shown as a chip in the search field.
 pub(super) fn mode_label(query: &str) -> Option<&'static str> {
     use lamhix_core::{
         bookmarks, clipboard, emoji, files, open_windows, processes, projects, snippets,
     };
     let query = query.trim_start();
-    // "حافظة ": a language's word for "clip".
     let words = &lamhix_core::lang::get().words.clipboard;
     if lamhix_core::lang::after_word(query, &[], words).is_some() {
         return Some("Clipboard");
@@ -479,7 +466,6 @@ pub(super) fn mode_label(query: &str) -> Option<&'static str> {
     .map(|(_, label)| label)
 }
 
-/// A picture to click at the right of the search field.
 fn header_button(id: &'static str, icon: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -499,7 +485,6 @@ fn header_button(id: &'static str, icon: &'static str) -> Stateful<Div> {
         )
 }
 
-/// "open" → "Open".
 fn title_case(word: &str) -> String {
     let mut chars = word.chars();
     chars

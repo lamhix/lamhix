@@ -1,18 +1,10 @@
-//! Colours: dark or light (or whichever the system uses), with one accent colour.
-//!
-//! Views read the current palette with [`get`] while they draw; [`apply`] picks it from the
-//! settings and the system's appearance, at start, after settings change and when the
-//! system switches between light and dark.
-
 use std::sync::RwLock;
 
 use gpui::{App, WindowAppearance};
 
-/// Every colour the views use, as 0xRRGGBB or 0xRRGGBBAA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub dark: bool,
-    /// Translucent so the blurred desktop shows through (acrylic on Windows 11).
     pub panel: u32,
     pub panel_solid: u32,
     pub border: u32,
@@ -32,20 +24,14 @@ pub struct Palette {
     pub warn: u32,
     pub warn_soft: u32,
     pub warn_border: u32,
-    /// Text that came in, and behind it.
     pub added: u32,
     pub added_soft: u32,
-    /// Text that was taken out, and behind it.
     pub removed: u32,
     pub removed_soft: u32,
-    /// Behind a dialog, over the rest of the window.
     pub scrim: u32,
-    /// The three circles of the Lamhix mark, small to large.
     pub mark: [u32; 3],
 }
 
-/// An accent: its name in settings (`lamhix_core::preferences::ACCENTS`) and tones (base,
-/// light for dark mode, deep for light mode).
 pub struct Accent {
     pub id: &'static str,
     base: u32,
@@ -92,8 +78,6 @@ pub const ACCENTS: &[Accent] = &[
     },
 ];
 
-/// Greys: olive keeps the warm olive-tinted ones it was designed with, other accents get
-/// neutral ones.
 struct Neutrals {
     panel: u32,
     panel_solid: u32,
@@ -136,7 +120,6 @@ const LIGHT_GREY: Neutrals = Neutrals {
     tile: 0xe4e5e9,
 };
 
-/// `rgb` with an alpha byte.
 const fn alpha(rgb: u32, a: u8) -> u32 {
     (rgb << 8) | a as u32
 }
@@ -241,12 +224,10 @@ static CURRENT: RwLock<Palette> = RwLock::new(Palette {
     mark: [0xaab783, 0xc3cd9e, 0xeef1de],
 });
 
-/// The palette to draw with now.
 pub fn get() -> Palette {
     *CURRENT.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Whether `mode` ("system", "dark", "light") means dark, given the system's appearance.
 pub fn is_dark(mode: &str, system: WindowAppearance) -> bool {
     match mode {
         "dark" => true,
@@ -258,8 +239,6 @@ pub fn is_dark(mode: &str, system: WindowAppearance) -> bool {
     }
 }
 
-/// Pick the palette from the settings and the system's appearance; true if it changed
-/// (the caller redraws).
 pub fn apply(cx: &App) -> bool {
     let settings = crate::config::get(cx);
     let dark = is_dark(&settings.theme, cx.window_appearance());
@@ -284,7 +263,6 @@ mod tests {
     #[test]
     fn the_default_is_the_original_olive() {
         assert_eq!(get(), Palette::new(true, "olive"));
-        // Unknown accents fall back to olive.
         assert_eq!(Palette::new(false, "nope"), Palette::new(false, "olive"));
     }
 

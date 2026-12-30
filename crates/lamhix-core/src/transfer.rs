@@ -1,13 +1,3 @@
-//! Taking your Lamhix to another computer: one file with your settings, pins, scripts and
-//! extensions. It is JSON, so you can read what is in it.
-//!
-//! Clipboard history and what you open most stay out of it. Things that are named
-//! differently on another computer are translated: an app is found again by its name, and
-//! a path in your home folder is kept as `~/…`.
-//!
-//! Nothing is lost on the way in: what the file and this computer both have is taken from
-//! the file, the rest stays, and what was replaced is copied to a `backups` folder first.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -20,31 +10,22 @@ use crate::preferences;
 use crate::settings::is_default_elsewhere;
 use crate::tools::{base64_decode, base64_encode};
 
-/// What the file is called when it is saved.
 pub const FILE_NAME: &str = "my-settings.lamhix";
-/// The format's version. A file with a higher one is from a newer Lamhix.
 const VERSION: u32 = 1;
-/// Scripts and small extensions; not somebody's downloaded packages.
 const MOST_BYTES: usize = 20 * 1024 * 1024;
-/// Folders that are made again by a tool and belong to one computer.
 pub(crate) const LEFT_OUT: [&str; 5] = ["node_modules", ".git", "target", "__pycache__", ".venv"];
-/// The folders beside settings.toml that go along.
 const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
     lamhix: u32,
-    /// settings.toml.
     settings: String,
-    /// The names of the apps that `settings` and `pinned` mention, by id.
     #[serde(default)]
     apps: BTreeMap<String, String>,
     #[serde(default)]
     pinned: Vec<String>,
-    /// `scripts/hello.ps1` and so on, always with `/`.
     #[serde(default)]
     files: BTreeMap<String, File>,
-    /// What was too big or is made again by a tool.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<String>,
 }
@@ -74,23 +55,18 @@ impl File {
     }
 }
 
-/// This computer: where its settings are and what is on it.
 pub struct Computer<'a> {
     pub settings: &'a Path,
     pub home: Option<PathBuf>,
     pub apps: &'a [AppEntry],
 }
 
-/// What came of bringing a file in.
 #[derive(Debug, Default, PartialEq)]
 pub struct Outcome {
-    /// One line each, for the user.
     pub lines: Vec<String>,
-    /// To pin, in this order (ids of this computer).
     pub pinned: Vec<String>,
 }
 
-/// Everything that goes along from this computer.
 pub fn pack(computer: &Computer, pinned: &[String]) -> anyhow::Result<Bundle> {
     let mut doc = load(computer.settings)?;
     let mut apps = BTreeMap::new();
@@ -135,7 +111,6 @@ fn load(settings: &Path) -> anyhow::Result<DocumentMut> {
 }
 
 impl Bundle {
-    /// Add the files under `dir`, called `name` in the bundle. A missing folder is empty.
     fn collect(&mut self, dir: &Path, name: &str, room: &mut usize) -> anyhow::Result<()> {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Ok(());
@@ -173,7 +148,6 @@ impl Bundle {
             .with_context(|| format!("could not write {}", path.display()))
     }
 
-    /// Read a file [`Bundle::save`] wrote, on any computer.
     pub fn read(path: &Path) -> anyhow::Result<Self> {
         let bytes =
             std::fs::read(path).with_context(|| format!("could not read {}", path.display()))?;
@@ -200,14 +174,12 @@ impl Bundle {
     }
 
     fn doc(&self) -> anyhow::Result<DocumentMut> {
-        // Also as Lamhix reads it, so a wrong kind of value can't break the settings here.
         if let (_, Some(err)) = crate::settings::Settings::parse(&self.settings) {
             bail!("the settings in the file have a mistake: {err}");
         }
         self.settings.parse().context("the file is damaged")
     }
 
-    /// What is in it, one line each.
     pub fn contents(&self) -> Vec<String> {
         let doc = self.settings.parse::<DocumentMut>().unwrap_or_default();
         let names = |table: &str| -> Vec<String> {
@@ -266,12 +238,10 @@ impl Bundle {
         lines
     }
 
-    /// Whether it brings programs, which are only as safe as who the file is from.
     pub fn has_programs(&self) -> bool {
         !self.files.is_empty()
     }
 
-    /// The files and folders right inside `folder`.
     fn names_in(&self, folder: &str) -> Vec<String> {
         let mut names: Vec<String> = self
             .files
@@ -284,7 +254,6 @@ impl Bundle {
         names
     }
 
-    /// Bring everything into this computer's settings and folders.
     pub fn unpack(&self, computer: &Computer) -> anyhow::Result<Outcome> {
         let mut outcome = Outcome::default();
         let new = self.doc()?;
@@ -300,7 +269,6 @@ impl Bundle {
                         }
                     }
                 }
-                // Cmd+Space from a Mac is nothing to press on Windows.
                 "hotkey" if item.as_str().is_some_and(is_default_elsewhere) => {}
                 _ => merge(doc.as_table_mut(), key, item),
             }
@@ -311,7 +279,6 @@ impl Bundle {
             }
         }
 
-        // First copy what is about to be replaced, then write.
         let folder = computer.folder()?;
         let mut changed: Vec<(PathBuf, String, Vec<u8>)> = Vec::new();
         changed.push((
@@ -362,7 +329,6 @@ impl Bundle {
         Ok(outcome)
     }
 
-    /// An id of the bundle on this computer, or what it is called when it isn't here.
     fn local_id(&self, id: &str, computer: &Computer) -> Result<String, String> {
         if let Some(name) = self.apps.get(id) {
             let same = |app: &&AppEntry| app.id == *id;
@@ -387,11 +353,9 @@ impl Bundle {
     }
 }
 
-/// Ids that are a path after this.
 pub(crate) const PATHS: [&str; 2] = ["file:", "project:"];
 
 impl Computer<'_> {
-    /// Where settings.toml, scripts and extensions are.
     pub(crate) fn folder(&self) -> anyhow::Result<&Path> {
         self.settings.parent().context("no settings folder")
     }
@@ -405,7 +369,6 @@ impl Computer<'_> {
         id.to_string()
     }
 
-    /// A path in the home folder as `~/…`; anything else as it is.
     pub(crate) fn portable_path(&self, path: &str) -> String {
         let home = self.home.as_ref().map(|home| home.to_string_lossy());
         match home.and_then(|home| path.strip_prefix(&*home)) {
@@ -428,7 +391,6 @@ impl Computer<'_> {
     }
 }
 
-/// Whether a file's name stays inside [`FOLDERS`] on every system.
 pub(crate) fn is_inside(name: &str) -> bool {
     let mut parts = name.split('/');
     parts.next().is_some_and(|first| FOLDERS.contains(&first))
@@ -440,7 +402,6 @@ pub(crate) fn is_inside(name: &str) -> bool {
         })
 }
 
-/// Give a hotkey or short name to `id`, taking it from whatever had it here.
 fn set_unique(doc: &mut DocumentMut, table: &str, id: &str, keys: &str) {
     let plain = |keys: &str| keys.to_lowercase().replace(' ', "");
     for (other, theirs) in preferences::entries(doc, table) {
@@ -451,7 +412,6 @@ fn set_unique(doc: &mut DocumentMut, table: &str, id: &str, keys: &str) {
     preferences::set_entry(doc, table, None, id, keys);
 }
 
-/// Put `item` in `into`, keeping comments and, in tables, what only `into` has.
 fn merge(into: &mut Table, key: &str, item: &Item) {
     if let Some(from) = item.as_table() {
         if !into.get(key).is_some_and(Item::is_table) {
@@ -474,7 +434,6 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     crate::replace_file(path, bytes)?;
-    // A script that starts with #! is run directly.
     #[cfg(unix)]
     if bytes.starts_with(b"#!") {
         use std::os::unix::fs::PermissionsExt as _;
@@ -499,7 +458,6 @@ mod tests {
         }
     }
 
-    /// A computer with its own home folder and `settings` in it.
     struct Pc {
         dir: tempfile::TempDir,
         apps: Vec<AppEntry>,
@@ -533,7 +491,6 @@ mod tests {
                 apps: &self.apps,
             })
         }
-        /// Save this one's file and read it back, as the other computer would.
         fn file(&self, pinned: &[&str]) -> Bundle {
             let pinned: Vec<String> = pinned.iter().map(|id| id.to_string()).collect();
             let bundle = self.with(|pc| pack(pc, &pinned)).unwrap();
@@ -593,7 +550,6 @@ mod tests {
         assert_eq!(new.read("config/scripts/hi.ps1"), "echo hi");
         let icon = std::fs::read(new.path("config/extensions/hello/icon.png")).unwrap();
         assert_eq!(icon, [0x89, 0x50, 0xff, 0]);
-        // Once more changes nothing.
         let again = new.with(|pc| bundle.unpack(pc)).unwrap();
         assert_eq!(again.lines, ["Everything in the file was here already"]);
         assert!(!new.path("config/backups").exists());

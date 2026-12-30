@@ -1,8 +1,3 @@
-//! `settings.toml`: the hotkey, the web search engine, clipboard history and aliases.
-//!
-//! Every field is optional; a missing or broken file means defaults (and a broken one is
-//! reported, never fatal). The app reloads it when it changes.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -11,14 +6,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::items::{Action, Glyph, Item};
 
-/// Shows and hides the launcher until another one is chosen.
 pub const HOTKEY: &str = if cfg!(target_os = "macos") {
     "Cmd+Space"
 } else {
     "Alt+Space"
 };
 
-/// Whether `hotkey` is only what Lamhix starts with on another system.
 pub fn is_default_elsewhere(hotkey: &str) -> bool {
     hotkey != HOTKEY && ["Alt+Space", "Cmd+Space"].contains(&hotkey)
 }
@@ -26,64 +19,33 @@ pub fn is_default_elsewhere(hotkey: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Shows and hides the launcher, e.g. "Alt+Space", "Ctrl+Shift+K", "Super+Space".
     pub hotkey: String,
-    /// Engine for the "Search the web" row: google, ddg, bing, brave, kagi.
     pub search_engine: String,
-    /// Language `tr` translates into, by code ("es"), or auto.
     pub translate_to: String,
-    /// system (follow light or dark mode), dark or light.
     pub theme: String,
-    /// The accent colour: olive, blue, purple, rose, teal, amber.
     pub accent: String,
-    /// Keep clipboard history. Unset: on.
     pub clipboard_history: Option<bool>,
-    /// Send what is copied to the paired computers. Unset: on where private copies can be
-    /// detected (Windows and macOS).
     pub share_copies: Option<bool>,
-    /// What is kept the same as on the paired computers (see `sync::PARTS`).
     pub keep_alike: Vec<String>,
-    /// Apps whose copies are never sent, separated by commas.
     pub share_not_from: String,
-    /// Your own shortcuts: type the name, Enter opens the URL, file or folder.
     pub aliases: BTreeMap<String, String>,
-    /// Hotkeys for results, by id: `"cmd:lock" = "Ctrl+Alt+L"` (see `shortcuts`).
     pub hotkeys: BTreeMap<String, String>,
-    /// Short names that put a result first, by id: `"cmd:lock" = "l"`.
     pub short_names: BTreeMap<String, String>,
-    /// Saved text to paste: name to text, with {date}, {time}, {clipboard}… placeholders.
     pub snippets: BTreeMap<String, String>,
-    /// Typing `;name` in any app turns it into that snippet. Unset: on where supported.
     pub snippet_expansion: Option<bool>,
-    /// Room around the windows that Lamhix places, in pixels.
     pub window_gap: u32,
-    /// The hotkey of a half, pressed again, goes on to two thirds and a third. Unset: on.
     pub cycle_sizes: Option<bool>,
-    /// The keys that, held, let the mouse place windows (see `gesture::KEYS`). Unset: off.
     pub mouse_keys: String,
-    /// Your own places for windows: name to "x y width height" in percent of the screen.
     pub places: BTreeMap<String, String>,
-    /// Windows kept together under a name (see `workspaces`).
     pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
-    /// Whose AI answers (see `ai::Provider::id`). Unset: none, and nothing is asked.
     pub ai: Option<String>,
-    /// The model picked for each provider, by its id.
     pub ai_models: BTreeMap<String, String>,
-    /// How hard each provider's model thinks, by the provider's id. Unset: the model's own way.
     pub ai_efforts: BTreeMap<String, String>,
-    /// Your own AI commands: name to what is done with the selected text.
     pub ai_commands: BTreeMap<String, String>,
-    /// Who answers an AI command, by its name, where that isn't the usual one (see
-    /// `ai::Choice`).
     pub ai_command_models: BTreeMap<String, String>,
-    /// Let the AI look things up on the web. Unset: off.
     pub ai_web: Option<bool>,
-    /// Keep conversations with the AI until they are deleted. Unset: on.
     pub keep_chats: Option<bool>,
-    /// How high Lamhix opens, in percent: 0 is the bottom of the screen, 100 the top. Unset:
-    /// its usual place, from the middle down.
     pub open_at: Option<u32>,
-    /// Look for new releases and install them while Lamhix is hidden. Unset: on.
     pub auto_update: Option<bool>,
 }
 
@@ -122,7 +84,6 @@ impl Default for Settings {
     }
 }
 
-/// Written the first time settings are opened, so every option is visible.
 pub fn template() -> String {
     TEMPLATE.replace("{hotkey}", HOTKEY)
 }
@@ -242,9 +203,7 @@ accent = "olive"
 "#;
 
 impl Settings {
-    /// The room to leave around windows.
     pub fn gaps(&self) -> crate::placement::Gaps {
-        // More than this is a mistake, and leaves no room for the windows.
         let gap = self.window_gap.min(200) as i32;
         crate::placement::Gaps {
             windows: gap,
@@ -252,14 +211,10 @@ impl Settings {
         }
     }
 
-    /// Whose AI answers, once the user chose one.
     pub fn ai_provider(&self) -> Option<crate::ai::Provider> {
         crate::ai::Provider::by_id(self.ai.as_deref()?)
     }
 
-    /// `<config dir>/lamhix/settings.toml`, e.g. `%APPDATA%\lamhix\settings.toml`.
-    /// `LAMHIX_SETTINGS` if set (tests use their own file), else
-    /// `<config dir>/lamhix/settings.toml`.
     pub fn default_path() -> Option<PathBuf> {
         if let Some(path) = std::env::var_os("LAMHIX_SETTINGS") {
             return Some(PathBuf::from(path));
@@ -267,7 +222,6 @@ impl Settings {
         dirs::config_dir().map(|d| d.join("lamhix").join("settings.toml"))
     }
 
-    /// Parse settings text. On an error, the defaults and a message for the user.
     pub fn parse(text: &str) -> (Self, Option<String>) {
         match toml::from_str(text) {
             Ok(settings) => (settings, None),
@@ -275,8 +229,6 @@ impl Settings {
         }
     }
 
-    /// Load `path`; a missing file is defaults without an error. With an error it is
-    /// defaults too, except that copies are neither kept nor shared: the file may say so.
     pub fn load(path: &Path) -> (Self, Option<String>) {
         let (settings, error) = match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text),
@@ -294,7 +246,6 @@ impl Settings {
         (careful, error)
     }
 
-    /// Create `path` from [`template`] if it doesn't exist yet.
     pub fn ensure_file(path: &Path) -> anyhow::Result<()> {
         if !path.exists() {
             if let Some(dir) = path.parent() {
@@ -306,16 +257,10 @@ impl Settings {
     }
 }
 
-/// When `path` was last changed, to notice edits.
 pub fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// Alias rows for `query`: an exact name first, then names starting with it.
-///
-/// An alias whose target holds `{query}` is a quicklink: "jira 123" opens it with 123
-/// in place (percent-encoded in web addresses), and picking it without text puts its name
-/// in the search box, ready for the text.
 pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item> {
     let typed = query.trim_start();
     if let Some((name, text)) = typed.split_once(' ')
@@ -352,7 +297,6 @@ pub fn alias_items(query: &str, aliases: &BTreeMap<String, String>) -> Vec<Item>
         .collect()
 }
 
-/// The alias with exactly this name.
 pub fn alias(name: &str, aliases: &BTreeMap<String, String>) -> Option<Item> {
     let (name, target) = aliases.get_key_value(name)?;
     Some(alias_row(name, target))
@@ -383,7 +327,6 @@ fn takes_query(target: &str) -> bool {
     PLACEHOLDERS.iter().any(|p| target.contains(p))
 }
 
-/// `target` with its placeholders replaced by `text`, encoded when it is a web address.
 fn fill(target: &str, text: &str) -> String {
     let web = target.starts_with("http://") || target.starts_with("https://");
     let text = if web {
@@ -396,7 +339,6 @@ fn fill(target: &str, text: &str) -> String {
         .fold(target.to_string(), |out, p| out.replace(p, &text))
 }
 
-/// `~/x` to the home folder.
 pub(crate) fn expand_home(target: &str) -> String {
     match (target.strip_prefix("~/"), dirs::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
@@ -404,7 +346,6 @@ pub(crate) fn expand_home(target: &str) -> String {
     }
 }
 
-/// A path in the home folder as `~/…`, the same on every computer; others as they are.
 pub(crate) fn shorten_home(path: &str) -> String {
     let home = dirs::home_dir().map(|home| home.to_string_lossy().into_owned());
     match home.and_then(|home| path.strip_prefix(home.as_str())) {
@@ -495,7 +436,6 @@ mod tests {
         let bare = alias_items("tw", &aliases);
         assert!(matches!(&bare[0].action, Action::SetQuery(q) if q == "tw "));
 
-        // Text after a plain alias is a normal search, not a quicklink.
         assert!(alias_items("gh zed", &aliases).is_empty());
     }
 

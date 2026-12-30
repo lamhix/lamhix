@@ -1,13 +1,8 @@
-//! Which app a window or a process belongs to on Linux, where nothing tells for sure: a
-//! window has a class (its app id on Wayland), a process its command line, and an app the
-//! name of its `.desktop` file, a `StartupWMClass` and what it runs.
-
 use std::path::Path;
 
 use crate::AppEntry;
 use crate::apps::Launch;
 
-/// Programs that run others: they say nothing about the app.
 const RUNNERS: &[&str] = &[
     "env",
     "sh",
@@ -38,8 +33,6 @@ const RUNNERS: &[&str] = &[
     "xterm",
 ];
 
-/// Terminals by the names of their windows and programs, without what is before a dot
-/// (`org.gnome.Console`). Ctrl+V means something else in them.
 const TERMINALS: &[&str] = &[
     "alacritty",
     "blackbox",
@@ -80,16 +73,13 @@ const TERMINALS: &[&str] = &[
     "yakuake",
 ];
 
-/// What pastes from the clipboard in a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasteKeys {
     CtrlV,
     CtrlShiftV,
-    /// Only rxvt.
     CtrlAltV,
 }
 
-/// The keys that paste in a window with these classes (or app id), run by `program`.
 pub fn paste_keys(classes: &[&str], program: Option<&str>) -> PasteKeys {
     let class = |class: &&str| class.rsplit('.').next().unwrap_or(class).to_lowercase();
     let mut names: Vec<String> = classes.iter().map(class).collect();
@@ -103,7 +93,6 @@ pub fn paste_keys(classes: &[&str], program: Option<&str>) -> PasteKeys {
     }
 }
 
-/// Programs whose windows show files.
 const FILE_MANAGERS: &[&str] = &[
     "caja",
     "cosmic-files",
@@ -120,8 +109,6 @@ const FILE_MANAGERS: &[&str] = &[
     "thunar",
 ];
 
-/// Whether a window with these classes (or app id), run by `program`, shows files: "Thunar",
-/// "org.gnome.Nautilus".
 pub fn is_file_manager(classes: &[&str], program: Option<&str>) -> bool {
     let known = |name: &str| {
         let name = name.to_lowercase();
@@ -140,7 +127,6 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// The name of the program that a command line runs; `None` for one that runs others.
 pub fn program_of(command: &str) -> Option<String> {
     let mut words = command
         .split_whitespace()
@@ -153,7 +139,6 @@ pub fn program_of(command: &str) -> Option<String> {
     (!name.is_empty() && !is_runner(&name)).then_some(name)
 }
 
-/// The program that `app` starts, unless that is a terminal's or one that runs others.
 fn own_program(app: &AppEntry) -> Option<String> {
     match &app.launch {
         Launch::Exec {
@@ -164,13 +149,11 @@ fn own_program(app: &AppEntry) -> Option<String> {
     }
 }
 
-/// `firefox` of `/usr/share/applications/firefox.desktop`.
 fn entry_name(app: &AppEntry) -> String {
     let stem = Path::new(&app.id).file_stem().unwrap_or_default();
     stem.to_string_lossy().to_lowercase()
 }
 
-/// The app of a window with these classes (or app id), run by `program`.
 pub fn owner<'a>(
     classes: &[&str],
     program: Option<&str>,
@@ -190,7 +173,6 @@ pub fn owner<'a>(
         let class = app.window_class.as_deref().map(str::to_lowercase);
         class.is_some_and(|class| is_class(&class))
     };
-    // org.gnome.Nautilus.desktop for a window that says "nautilus".
     let short = |app: &&AppEntry| {
         let name = entry_name(app);
         name.matches('.').count() >= 2 && name.rsplit('.').next().is_some_and(is_class)
@@ -199,7 +181,6 @@ pub fn owner<'a>(
     let runs = |app: &&AppEntry| {
         own_program(app).is_some_and(|own| is_class(&own) || program.as_deref() == Some(&*own))
     };
-    // Several entries may start the same program; the plain one has the shortest name.
     let shortest = |app: &&AppEntry| app.name.len();
     apps.iter()
         .find(told)
@@ -209,15 +190,12 @@ pub fn owner<'a>(
         .or_else(|| apps.iter().filter(runs).min_by_key(shortest))
 }
 
-/// Whether a process with this command line (its words end in zeros, as in `/proc`) is
-/// `app`'s.
 pub fn runs(app: &AppEntry, command_line: &str) -> bool {
     let Some(own) = own_program(app) else {
         return false;
     };
     let mut words = command_line.split('\0');
     let first = file_name(words.next().unwrap_or_default()).to_lowercase();
-    // A script is run by its language: "python3 /usr/bin/terminator".
     first == own
         || is_runner(&first)
             && words
@@ -325,7 +303,6 @@ mod tests {
         assert_eq!(running("python3\0/usr/bin/terminator\0"), ["Terminator"]);
         assert_eq!(running("bash\0-c\0sleep 9\0"), [""; 0]);
         assert_eq!(running("vim\0/etc/mousepad\0"), [""; 0]);
-        // Flatpak runs many apps: which one this is, it doesn't say.
         assert_eq!(running("/usr/bin/flatpak\0run\0org.other.App\0"), [""; 0]);
     }
 }

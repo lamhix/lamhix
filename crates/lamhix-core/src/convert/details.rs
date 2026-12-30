@@ -1,8 +1,3 @@
-//! Photos without what the camera wrote into them: where and when they were taken and with
-//! what. The picture itself stays as it is, to the last bit.
-
-/// The picture without its details, and whether there were any. `None` for a file that
-/// isn't what it says.
 pub fn strip(bytes: &[u8]) -> Option<(Vec<u8>, bool)> {
     let stripped = match bytes {
         [0xFF, 0xD8, ..] => jpeg(bytes),
@@ -28,7 +23,6 @@ pub fn strip(bytes: &[u8]) -> Option<(Vec<u8>, bool)> {
     Some((stripped, had_some))
 }
 
-/// Which way up a photo is (1 to 8), of all that a camera writes the one thing needed.
 fn orientation(exif: &[u8]) -> Option<u16> {
     let tiff = exif.strip_prefix(b"Exif\0\0")?;
     let little = tiff.starts_with(b"II");
@@ -52,7 +46,6 @@ fn orientation(exif: &[u8]) -> Option<u16> {
         .filter(|turned| (2..=8).contains(turned))
 }
 
-/// A block of EXIF that says only that.
 fn only_orientation(turned: u16) -> Vec<u8> {
     let mut block = vec![0xFF, 0xE1, 0, 34];
     block.extend(b"Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
@@ -70,13 +63,10 @@ fn jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
         match marker {
-            // Filling between two blocks.
             0xFF => {
                 at += 1;
                 continue;
             }
-            // From here on it is the picture. Phones put a second one after its end, with
-            // details of its own.
             0xDA => {
                 let end = end_of_picture(bytes, at)?;
                 out.extend(&bytes[at..end]);
@@ -96,11 +86,8 @@ fn jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
                     out.extend(only_orientation(turned));
                 }
             }
-            // The colours are in 0xE2, but so is the list of the pictures after the first.
             0xE2 if content.starts_with(b"ICC_PROFILE") => out.extend(block),
-            // How it is stored, and which colours Adobe's programs meant.
             0xE0 | 0xEE => out.extend(block),
-            // What other makers add, and comments.
             0xE2..=0xEF | 0xFE => {}
             _ => out.extend(block),
         }
@@ -108,8 +95,6 @@ fn jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// Where the first picture ends: the mark for it is never inside, where 0xFF is always
-/// followed by 0 or the number of a restart.
 fn end_of_picture(bytes: &[u8], start: usize) -> Option<usize> {
     let mut at = start;
     while let Some(next) = bytes.get(at..at + 2) {
@@ -118,7 +103,6 @@ fn end_of_picture(bytes: &[u8], start: usize) -> Option<usize> {
         }
         at += 1;
     }
-    // Cut short, but it can be seen as far as it goes.
     Some(bytes.len())
 }
 
@@ -152,7 +136,6 @@ fn webp(bytes: &[u8]) -> Option<Vec<u8>> {
             b"VP8X" => {
                 let from = out.len();
                 out.extend(block);
-                // It says which blocks follow; these two no longer do.
                 *out.get_mut(from + 8)? &= !0b0000_1100;
             }
             _ => out.extend(block),
@@ -177,7 +160,6 @@ mod tests {
 
     #[test]
     fn a_photo_forgets_where_it_was_taken() {
-        // Turned by a quarter (6), and with a place.
         let mut exif = b"Exif\0\0II\x2A\0\x08\0\0\0\x02\0".to_vec();
         exif.extend(b"\x12\x01\x03\0\x01\0\0\0\x06\0\0\0");
         exif.extend(b"\x25\x88\x04\0\x01\0\0\0\x20\0\0\0GPS 31.9N");
@@ -200,7 +182,6 @@ mod tests {
         assert!(!has(b"GPS") && !has(b"place") && !has(b"hand"));
         assert!(has(b"JFIF") && has(b"colours") && has(b"table"));
         assert!(stripped.ends_with(picture));
-        // It still stands the right way up.
         let at = stripped
             .windows(4)
             .position(|part| part == b"Exif")

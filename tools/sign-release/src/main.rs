@@ -1,16 +1,3 @@
-//! Signs a release, or the list of the store, so that installed copies of Lamhix take it as
-//! an update. The key of releases stays on the computer of whoever makes them, never on
-//! GitHub: somebody who gets into the account there still can't make an update. The store
-//! has a key of its own there, which signs its lists and nothing else.
-//!
-//! ```sh
-//! cargo run -p sign-release -- new-key          # once
-//! cargo run -p sign-release -- new-store-key    # once
-//! cargo run -p sign-release -- 0.2.0      # a drafted release, then publish it
-//! cargo run -p sign-release -- dist       # or a folder with the files and SHA256SUMS
-//! cargo run -p sign-release -- ../extensions/store.json    # the list of the store
-//! ```
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,10 +7,8 @@ use lamhix_core::store::{self, Store};
 use lamhix_core::update::{self, REPO, SIGNATURE, SUMS};
 use minisign::{KeyAlgorithm, KeyPair, PublicKey, SecretKey, SecretKeyBox};
 
-/// What the key of the store is called among the secrets of its repository.
 const STORE_SECRET: &str = "STORE_KEY";
 
-/// Where the workflow there puts it for this program.
 const STORE_KEY: &str = "LAMHIX_STORE_KEY";
 
 fn main() {
@@ -49,8 +34,6 @@ fn main() {
     }
 }
 
-/// The secret key: outside the repository, in the home folder. `LAMHIX_SIGNING_KEY` is for
-/// one kept elsewhere, such as on a USB stick.
 fn key_path() -> PathBuf {
     std::env::var_os("LAMHIX_SIGNING_KEY").map_or_else(
         || {
@@ -63,7 +46,6 @@ fn key_path() -> PathBuf {
     )
 }
 
-/// A public key, built into Lamhix.
 fn public_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/lamhix-core/src")
@@ -104,8 +86,6 @@ fn new_key(secret: &Path, public: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Make the key of the store's lists and hand it to `keep`. It is written nowhere here, so
-/// nobody has it but GitHub; if it is lost, the next Lamhix comes with another.
 fn new_store_key(public: &Path, keep: impl Fn(&str) -> anyhow::Result<()>) -> anyhow::Result<()> {
     ensure!(
         update::keys(&std::fs::read_to_string(public)?).is_empty(),
@@ -124,8 +104,6 @@ fn new_store_key(public: &Path, keep: impl Fn(&str) -> anyhow::Result<()>) -> an
     Ok(())
 }
 
-/// Keep `key` as a secret of the store's repository. Only its workflows can use it, and
-/// nobody can read it there.
 fn give_to_github(key: &str) -> anyhow::Result<()> {
     let mut gh = Command::new("gh")
         .args(["secret", "set", STORE_SECRET, "--repo", store::REPO])
@@ -147,7 +125,6 @@ fn public_text(key: &PublicKey, what: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// Write a new file that only this user can read.
 fn write_secret(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         lamhix_core::make_private(dir)?;
@@ -167,7 +144,6 @@ fn write_secret(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Sign the drafted release of `version` on GitHub.
 fn sign_release(version: &str) -> anyhow::Result<()> {
     let version = version.trim_start_matches('v');
     let tag = format!("v{version}");
@@ -187,7 +163,6 @@ fn sign_release(version: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Run the GitHub CLI on Lamhix's repository.
 fn gh(args: &[&str]) -> anyhow::Result<String> {
     let out = Command::new("gh")
         .args(args)
@@ -203,7 +178,6 @@ fn gh(args: &[&str]) -> anyhow::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Check the files in `folder` against their sums, and sign the sums.
 fn sign_folder(folder: &Path, version: Option<&str>) -> anyhow::Result<()> {
     let sums = std::fs::read_to_string(folder.join(SUMS))
         .with_context(|| format!("no {SUMS} in {}", folder.display()))?;
@@ -217,7 +191,6 @@ fn sign_folder(folder: &Path, version: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Sign the list of the store, `store.json`, after showing what is in it.
 fn sign_list(path: &Path) -> anyhow::Result<()> {
     let list = std::fs::read_to_string(path)
         .with_context(|| format!("could not read {}", path.display()))?;
@@ -239,9 +212,7 @@ fn sign_list(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The list, when an installed copy takes all of it.
 fn check_list(list: &str) -> anyhow::Result<Store> {
-    // GitHub has it without them, so the signature would not fit.
     ensure!(!list.contains('\r'), "the list has Windows line endings");
     let store = Store::parse(list)?;
     ensure!(
@@ -253,7 +224,6 @@ fn check_list(list: &str) -> anyhow::Result<Store> {
     Ok(store)
 }
 
-/// On GitHub: sign the list with the key of the store.
 fn sign_with_store_key(key: &str, list: &str) -> anyhow::Result<String> {
     ensure!(
         !key.is_empty(),
@@ -270,7 +240,6 @@ fn sign_with_store_key(key: &str, list: &str) -> anyhow::Result<String> {
     Ok(signature)
 }
 
-/// Ask for the key's password and sign `text`.
 fn sign_text(text: &str, what: &str) -> anyhow::Result<String> {
     let path = key_path();
     let key = std::fs::read_to_string(&path).with_context(|| {
@@ -281,7 +250,6 @@ fn sign_text(text: &str, what: &str) -> anyhow::Result<String> {
     })?;
     let key = SecretKeyBox::from_string(&key)?.into_secret_key(None)?;
     let signature = sign(&key, text, what)?;
-    // What an installed copy will do.
     update::verify(text, &signature).context(
         "This is not the key Lamhix is built with (crates/lamhix-core/src/update.pub), so \
          nothing was signed",
@@ -294,8 +262,6 @@ fn sign(key: &SecretKey, text: &str, what: &str) -> anyhow::Result<String> {
     Ok(signature.into_string())
 }
 
-/// The files `sums` lists: each is there and matches, nothing else is, and there is one for
-/// every system, of `version` if that is known.
 fn check_files(folder: &Path, sums: &str, version: Option<&str>) -> anyhow::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder)? {
@@ -340,13 +306,11 @@ mod tests {
         assert!(update::verify_with(&public, "bb  lamhix.exe\n", &signature).is_err());
         let forged = sign(&other.sk, sums, "test").unwrap();
         assert!(update::verify_with(&public, sums, &forged).is_err());
-        // Two keys, while moving from one to the next.
         let both = public + &public_text(&other.pk, "test").unwrap();
         assert!(update::verify_with(&both, sums, &forged).is_ok());
         assert!(update::verify_with(&both, sums, &signature).is_ok());
     }
 
-    /// `packaging/linux/get.sh` checks signatures with openssl, so it has to read these.
     #[cfg(target_os = "linux")]
     #[test]
     fn what_is_signed_here_is_installed_by_the_line_for_linux() {
@@ -356,7 +320,6 @@ mod tests {
         let at = |name: &str| dir.path().join(name);
         let name = update::asset_name(update::Os::Linux, "9.0.0");
 
-        // A release whose install.sh only says that it ran.
         for folder in ["lamhix", "latest/download", "download/v9.0.0"] {
             std::fs::create_dir_all(at(folder)).unwrap();
         }
@@ -368,7 +331,6 @@ mod tests {
         let sums = format!("{}  {name}\n", update::sha256_file(&archive).unwrap());
         std::fs::write(at("latest/download").join(SUMS), &sums).unwrap();
 
-        // The script, with this key in place of the real one.
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/linux/get.sh");
         let script = std::fs::read_to_string(script).unwrap();
         let real = include_str!("../../../crates/lamhix-core/src/update.pub");
@@ -443,9 +405,7 @@ mod tests {
         std::fs::write(&file, "abc").unwrap();
         let sums = format!("{}  a.zip\n", update::sha256_file(&file).unwrap());
         assert_eq!(check_files(dir.path(), &sums, None).unwrap(), ["a.zip"]);
-        // Not what this version should have.
         assert!(check_files(dir.path(), &sums, Some("0.2.0")).is_err());
-        // One more listed than there is, one more there than listed, and another content.
         let more = format!("{sums}{}  b.zip\n", "b".repeat(64));
         assert!(check_files(dir.path(), &more, None).is_err());
         assert!(check_files(dir.path(), "", None).is_err());
@@ -458,7 +418,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let public = dir.path().join("store.pub");
         std::fs::write(&public, "untrusted comment: none yet\n").unwrap();
-        // Without the secret there, the public half would be of no use.
         assert!(new_store_key(&public, |_| bail!("offline")).is_err());
         assert!(update::keys(&std::fs::read_to_string(&public).unwrap()).is_empty());
 
@@ -475,7 +434,6 @@ mod tests {
         let signature = sign(&key, "list", "test").unwrap();
         let keys = std::fs::read_to_string(&public).unwrap();
         assert!(update::verify_with(&keys, "list", &signature).is_ok());
-        // Not good for a release of Lamhix.
         assert!(update::verify("list", &signature).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         assert!(new_store_key(&public, |_| Ok(())).is_err());

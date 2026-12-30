@@ -1,7 +1,3 @@
-//! File search: `f ` and part of a name, or `fo ` for folders only. The app builds a
-//! [`FileIndex`] of the home folder and one of the rest of the computer in the background;
-//! searching them is in memory.
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,15 +6,12 @@ use std::time::Instant;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// Typing this first searches files.
 pub const PREFIX: &str = "f ";
-/// Typing this first searches folders only.
 pub const FOLDERS_PREFIX: &str = "fo ";
 const MAX_ENTRIES: usize = 250_000;
 const MAX_DEPTH: usize = 10;
 const SHOWN: usize = 60;
 
-/// Folders never worth indexing: dependencies, build output, app data, caches.
 const SKIP: &[&str] = &[
     "node_modules",
     "target",
@@ -35,33 +28,24 @@ const SKIP: &[&str] = &[
     "snap",
 ];
 
-/// One file or folder. Only its name is kept; the path is rebuilt from the parents, so
-/// the home folder's path is not stored 45,000 times.
 #[derive(Clone, Copy)]
 struct Entry {
-    /// Byte range of the name in [`FileIndex::names`].
     name_start: u32,
     name_len: u16,
-    /// Folders below the root, 0 for the root's own children.
     depth: u8,
     dir: bool,
-    /// The folder it is in: an entry, or [`ROOT`] minus the root's number.
     parent: u32,
 }
 
 const ROOT: u32 = u32::MAX;
 
-/// Where an index starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub root: PathBuf,
-    /// The disk the system is on: only its folders, not the thousands of files programs
-    /// install, and nothing inside the system's own folders ([`is_closed`]).
     pub system: bool,
 }
 
 impl Place {
-    /// The home folder.
     pub fn home() -> Vec<Self> {
         dirs::home_dir()
             .into_iter()
@@ -72,7 +56,6 @@ impl Place {
             .collect()
     }
 
-    /// Everything else: the folders beside the home folder, and other disks.
     #[cfg(target_os = "windows")]
     pub fn elsewhere() -> Vec<Self> {
         let system = dirs::home_dir().and_then(|home| home.components().next().map(drive_letter));
@@ -85,7 +68,6 @@ impl Place {
             .collect()
     }
 
-    /// Everything else: the folders beside the home folder.
     #[cfg(not(target_os = "windows"))]
     pub fn elsewhere() -> Vec<Self> {
         vec![Self {
@@ -100,14 +82,11 @@ fn drive_letter(drive: std::path::Component) -> String {
     drive.as_os_str().to_string_lossy().to_uppercase()
 }
 
-/// Whether the folder `name`, right under the system disk's root, is listed but not
-/// looked into.
 fn is_closed(name: &str) -> bool {
     if cfg!(target_os = "windows") {
         let closed = ["Windows", "Windows.old", "Recovery", "PerfLogs"];
         closed.iter().any(|c| name.eq_ignore_ascii_case(c))
     } else if cfg!(target_os = "macos") {
-        // Not Volumes: macOS asks the user before an app may read another disk.
         !["Applications", "Users", "opt"].contains(&name)
     } else {
         !["etc", "home", "media", "mnt", "opt", "srv"].contains(&name)
@@ -139,12 +118,10 @@ impl FileIndex {
         self.entries[i].dir
     }
 
-    /// Every name, in index order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         (0..self.len()).map(|i| self.name(i))
     }
 
-    /// The full path of entry `i`.
     pub fn path(&self, i: usize) -> String {
         let mut parts = vec![self.name(i)];
         let mut parent = self.entries[i].parent;
@@ -157,9 +134,6 @@ impl FileIndex {
         path.to_string_lossy().into_owned()
     }
 
-    /// Walk `places` (no hidden files, no links, skipping [`SKIP`]). Folders in `known` are
-    /// listed but not looked into: another index has them. What is nearest to the top comes
-    /// first, so the limit leaves out what lies deepest, not whole folders.
     pub fn build(places: &[Place], known: &[Place]) -> Self {
         Self::build_up_to(MAX_ENTRIES, places, known)
     }
@@ -173,7 +147,6 @@ impl FileIndex {
                 .collect(),
             ..Self::default()
         };
-        // The system disk is walked first: it is never what the limit leaves out.
         let mut places: Vec<(PathBuf, u8, u32, bool)> = places
             .iter()
             .enumerate()
@@ -218,7 +191,6 @@ impl FileIndex {
                     log::warn!("file index full at {most} entries");
                     break 'walk;
                 }
-                // A Mac app is a folder too, but nobody looks for what is inside.
                 let open = kind.is_dir()
                     && (depth as usize) < MAX_DEPTH
                     && !name.ends_with(".app")
@@ -242,14 +214,11 @@ impl FileIndex {
     }
 }
 
-/// What follows [`FOLDERS_PREFIX`], or a language's word for it ("مجلد ").
 pub fn folders_query(query: &str) -> Option<&str> {
     let words = &crate::lang::get().words.folder;
     crate::lang::after_word(query, &[FOLDERS_PREFIX.trim()], words)
 }
 
-/// Rows for a query that starts with [`PREFIX`] or [`FOLDERS_PREFIX`]; `None` for other
-/// queries. `indexes` are the home folder's first, then the others once they are ready.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -294,7 +263,6 @@ pub fn search(
         let found = searcher.score_batch(rest, names);
         scored.extend(found.into_iter().map(|(i, score)| (n, i, score)));
     }
-    // Best match first; then shorter names, then your own folder, then shallower paths.
     scored.sort_by_key(|&(n, i, score)| {
         let entry = &indexes[n].entries[i];
         (std::cmp::Reverse(score), entry.name_len, n, entry.depth)
@@ -313,7 +281,6 @@ fn item(index: &FileIndex, i: usize, home: Option<&str>) -> Item {
     row(&index.path(i), index.name(i), index.is_dir(i), home)
 }
 
-/// The row of one file or folder, by its path.
 pub fn entry(path: &str) -> Item {
     let name = Path::new(path)
         .file_name()
@@ -338,7 +305,6 @@ fn row(path: &str, name: &str, dir: bool, home: Option<&str>) -> Item {
         .highlighted()
 }
 
-/// The symbol for the file or folder at `path`.
 pub fn icon_of(path: &str) -> &'static str {
     icon(path, Path::new(path).is_dir())
 }
@@ -403,7 +369,6 @@ mod tests {
         assert_eq!(found[0].kind, "File");
         let found = search(&mut Searcher::default(), "f lamhix", &indexes).unwrap();
         assert_eq!(found[0].kind, "Folder");
-        // The path is rebuilt from the parents.
         let found = search(&mut Searcher::default(), "f launcher.rs", &indexes).unwrap();
         let expected = root
             .join("projects")
@@ -448,7 +413,6 @@ mod tests {
     #[test]
     fn finds_folders_outside_the_home_folder() {
         let dir = tempfile::tempdir().unwrap();
-        // "home" and "opt" stand in for folders on the system disk.
         let known = [Place {
             root: dir.path().join("home").join("sam"),
             system: false,
@@ -472,12 +436,10 @@ mod tests {
                 .map(|item| item.id)
                 .collect()
         };
-        // Only folders, your own first.
         let found = find("fo photos");
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found[0].contains("Work") && found[1].contains("opt"));
         assert_eq!(find("مجلد photos"), found);
-        // With files: those of the home folder only.
         assert_eq!(find("f photos").len(), 3);
     }
 }

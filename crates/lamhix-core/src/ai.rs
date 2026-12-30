@@ -1,8 +1,3 @@
-//! Asking an AI: what to send to each provider and how to read what comes back.
-//!
-//! Nothing here goes on the network. The app sends a [`Request`], or runs the program of
-//! [`program`], and gives every line of the reply to [`read`].
-
 pub mod changes;
 pub mod chats;
 pub mod commands;
@@ -16,30 +11,20 @@ use serde_json::{Value, json};
 
 use crate::items::{Action, Item};
 
-/// Whose AI answers, and how it is paid for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
-    /// A ChatGPT plan, signed in to in the browser.
     ChatGpt,
-    /// OpenAI by key.
     OpenAi,
-    /// Claude by key.
     Claude,
-    /// Claude Code, when it is installed: it is signed in by itself.
     ClaudeCode,
-    /// Gemini by key.
     Gemini,
-    /// Models on this computer.
     Ollama,
 }
 
-/// What the user has to do before a provider answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     SignIn,
-    /// Paste a key made on this page.
     Key(&'static str),
-    /// Have this program installed.
     Program(&'static str),
 }
 
@@ -53,7 +38,6 @@ impl Provider {
         Self::Ollama,
     ];
 
-    /// Its name in settings.toml.
     pub fn id(self) -> &'static str {
         match self {
             Self::ChatGpt => "chatgpt",
@@ -91,20 +75,17 @@ impl Provider {
         }
     }
 
-    /// The model until the user picks one; `None` where the first of [`models`] is taken.
     pub fn default_model(self) -> Option<&'static str> {
         match self {
             Self::OpenAi => Some("gpt-6.2-sol"),
             Self::Claude => Some("claude-opus-5-6"),
             Self::Gemini => Some("gemini-4-neon"),
-            // Whichever Claude Code is set to.
             Self::ClaudeCode => Some(""),
             Self::ChatGpt | Self::Ollama => None,
         }
     }
 }
 
-/// Starts a question, "ai why is the sky blue".
 pub const PREFIX: &str = "ai ";
 
 fn ask_item(provider: Provider, question: &str) -> Item {
@@ -117,7 +98,6 @@ fn ask_item(provider: Provider, question: &str) -> Item {
     .glyph(commands::icon(""))
 }
 
-/// The only row for a question that starts with [`PREFIX`].
 pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
     let question = after_prefix(typed)?;
     let provider = provider?;
@@ -125,7 +105,6 @@ pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
         let hint = format!("Your chats. Or type a question for {}", provider.title());
         return Some(vec![commands::chats().subtitle(hint)]);
     }
-    // Rows whose own names begin with "ai ", once enough of one is typed.
     let typed = typed.trim().to_lowercase();
     let named = [commands::on_screen(), commands::on_selected()];
     let named = named.into_iter().filter(|row| {
@@ -134,15 +113,12 @@ pub fn asked(typed: &str, provider: Option<Provider>) -> Option<Vec<Item>> {
     Some(named.chain([ask_item(provider, question)]).collect())
 }
 
-/// The row that asks what is typed, among the results.
 pub fn offer(typed: &str, provider: Option<Provider>) -> Option<Item> {
     let question = typed.trim();
-    // One letter is the start of something else.
     question.chars().nth(1)?;
     Some(ask_item(provider?, question))
 }
 
-/// What follows [`PREFIX`], however that is written: "AI " too.
 fn after_prefix(typed: &str) -> Option<&str> {
     let typed = typed.trim_start();
     let start = typed.get(..PREFIX.len())?;
@@ -151,21 +127,17 @@ fn after_prefix(typed: &str) -> Option<&str> {
         .then(|| typed[PREFIX.len()..].trim())
 }
 
-/// Whether it ends the way questions do.
 pub fn is_question(query: &str) -> bool {
     let query = query.trim_end();
     query.contains(char::is_whitespace) && query.ends_with(['?', '؟', '？'])
 }
 
-/// One side's part of the conversation.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Turn {
     pub mine: bool,
     pub text: String,
-    /// Files that go with what was said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<PathBuf>,
-    /// Pages of the web that the answer is from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Source>,
 }
@@ -189,7 +161,6 @@ impl Turn {
     }
 }
 
-/// A page of the web.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Source {
     pub title: String,
@@ -203,7 +174,6 @@ impl Source {
         Some(Self { title, url })
     }
 
-    /// Where it is, in short: "example.com".
     pub fn site(&self) -> &str {
         site(&self.url)
     }
@@ -215,11 +185,8 @@ fn site(url: &str) -> &str {
     host.trim_start_matches("www.")
 }
 
-/// In the place of a model in a [`Choice`]: the one the provider answers with by itself.
 const ITS_OWN: &str = "default";
 
-/// Who answers: a provider, one of its models and an effort. What is left out is as in the
-/// settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     pub provider: Provider,
@@ -228,7 +195,6 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// As written in settings.toml: "claude-code haiku low", "ollama qwen3:8b".
     pub fn parse(text: &str) -> Option<Self> {
         let mut words = text.split_whitespace();
         Some(Self {
@@ -247,23 +213,17 @@ impl Choice {
     }
 }
 
-/// A question with all that was said before it.
 #[derive(Debug, Clone)]
 pub struct Ask {
     pub provider: Provider,
     pub model: String,
-    /// How hard it thinks (see [`Model::efforts`]); `None` leaves it to the model.
     pub effort: Option<String>,
-    /// How to answer; the user doesn't see it.
     pub instructions: String,
     pub turns: Vec<Turn>,
-    /// The files of `turns`.
     pub files: files::Files,
-    /// It may look things up on the web.
     pub web: bool,
 }
 
-/// How to answer a question typed in Lamhix.
 pub const ANSWER: &str = "You answer inside a small launcher window. Be brief and direct: the \
     answer first, then only what is needed to use it. Answer in the language of the question. \
     Use Markdown sparingly, and no tables.";
@@ -272,7 +232,6 @@ pub const ANSWER: &str = "You answer inside a small launcher window. Be brief an
 pub struct Request {
     pub url: String,
     pub headers: Vec<(&'static str, String)>,
-    /// `None` for a GET.
     pub body: Option<String>,
 }
 
@@ -280,14 +239,12 @@ const OPENAI: &str = "https://api.openai.com/v1";
 const CLAUDE: &str = "https://api.anthropic.com/v1";
 const GEMINI: &str = "https://generativelanguage.googleapis.com/v1beta";
 
-/// Where Ollama answers: this computer, or what `OLLAMA_HOST` says, as for its own program.
 fn ollama(host: Option<&str>) -> String {
     let host = host
         .map(str::trim)
         .unwrap_or_default()
         .trim_end_matches('/');
     let (scheme, rest) = host.split_once("://").unwrap_or(("http", host));
-    // The address it listens on may stand for all of this computer's.
     let rest = rest.replacen("0.0.0.0", "127.0.0.1", 1);
     match rest.as_str() {
         "" => "http://127.0.0.1:11434/api".into(),
@@ -301,7 +258,6 @@ fn ollama_here() -> String {
     ollama(std::env::var("OLLAMA_HOST").ok().as_deref())
 }
 
-/// The headers that say who asks; `secret` is a key, or the token of a sign-in.
 fn headers(provider: Provider, secret: &str) -> Vec<(&'static str, String)> {
     match provider {
         Provider::ChatGpt | Provider::OpenAi => {
@@ -316,7 +272,6 @@ fn headers(provider: Provider, secret: &str) -> Vec<(&'static str, String)> {
     }
 }
 
-/// Models that can hand a question they turn down to another one.
 const FALLBACKS: [&str; 7] = [
     "claude-opus-5-6",
     "claude-opus-5-5",
@@ -327,7 +282,6 @@ const FALLBACKS: [&str; 7] = [
     "claude-fable-5-1",
 ];
 
-/// The request that asks; `None` for Claude Code, which is a program (see [`program`]).
 pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
     let mut headers = headers(ask.provider, secret);
     let role = |turn: &Turn, theirs: &'static str| if turn.mine { "user" } else { theirs };
@@ -364,7 +318,6 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
                 "stream": true,
             });
             if ask.web {
-                // This version of it works with every model.
                 let tool = json!({
                     "type": "web_search_20250305",
                     "name": "web_search",
@@ -429,15 +382,11 @@ pub fn request(ask: &Ask, secret: &str) -> Option<Request> {
 }
 
 impl Provider {
-    /// Whether it can look things up on the web.
     pub fn has_web(self) -> bool {
         self != Self::Ollama
     }
 }
 
-/// How to run Claude Code: its arguments, and what to write to it. It gets no tools but the
-/// web search, so it can only answer, and none of the user's own set-up, which is for their
-/// projects.
 pub fn program(ask: &Ask) -> (Vec<String>, String) {
     let mut args: Vec<String> = [
         "--print",
@@ -464,7 +413,6 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
     if ask.web {
         args.extend(["--allowedTools".into(), "WebSearch".into()]);
     }
-    // It takes one text: what was said before is told in it.
     let input = match ask.turns.as_slice() {
         [only] => files::said(only, &ask.files),
         turns => {
@@ -490,27 +438,19 @@ pub fn program(ask: &Ask) -> (Vec<String>, String) {
     }
 }
 
-/// What a line of the reply says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// The model that answers, by its id.
     Model(String),
-    /// More of the answer.
     Text(String),
-    /// It looks something up on the web.
     Searching,
-    /// Pages that the answer is from.
     Sources(Vec<Source>),
     Done,
-    /// It ended here because it got too long.
     Cut,
-    /// It won't come; why, for the user.
     Problem(String),
 }
 
 const REFUSED: &str = "It won't answer that.";
 
-/// Read one line of a reply. `None` for a line that says nothing of interest.
 pub fn read(provider: Provider, line: &str) -> Option<Event> {
     let line = line.trim();
     let data = match provider {
@@ -523,13 +463,11 @@ pub fn read(provider: Provider, line: &str) -> Option<Event> {
         Provider::Claude => read_claude(&value),
         Provider::ClaudeCode => match value["type"].as_str()? {
             "stream_event" => match read_claude(&value["event"])? {
-                // More may follow; "result" is the end.
                 Event::Done => None,
                 event => Some(event),
             },
             "result" if value["is_error"] == true => {
                 Some(Event::Problem(match text_of(&value["result"]) {
-                    // "Not logged in · Please run /login", which can't be done here.
                     Some(said) if said.contains("/login") => {
                         "Sign in to Claude first, in Settings › AI.".into()
                     }
@@ -537,7 +475,6 @@ pub fn read(provider: Provider, line: &str) -> Option<Event> {
                 }))
             }
             "result" => Some(Event::Done),
-            // Which one is behind "opus", or what Claude Code is set to.
             "system" if value["subtype"] == "init" => text_of(&value["model"]).map(Event::Model),
             _ => None,
         },
@@ -604,7 +541,6 @@ fn read_claude(value: &Value) -> Option<Event> {
         }
         "content_block_start" => match value["content_block"]["type"].as_str()? {
             "server_tool_use" => Some(Event::Searching),
-            // Claude Code has a search of its own.
             "tool_use" if value["content_block"]["name"] == "WebSearch" => Some(Event::Searching),
             _ => None,
         },
@@ -647,13 +583,11 @@ fn read_gemini(value: &Value) -> Option<Event> {
         .filter_map(|part| part["text"].as_str())
         .collect();
     if !text.is_empty() {
-        // The last piece says why it ended too: see [`ends`].
         return Some(Event::Text(text));
     }
     gemini_end(candidate)
 }
 
-/// The pages Gemini's answer is from, which come beside its text.
 fn gemini_sources(candidate: &Value) -> Vec<Source> {
     let chunks = candidate["groundingMetadata"]["groundingChunks"].as_array();
     let pages = chunks.into_iter().flatten();
@@ -670,7 +604,6 @@ fn gemini_end(candidate: &Value) -> Option<Event> {
     })
 }
 
-/// The pages named in a line that [`read`] took something else from.
 pub fn sources(provider: Provider, line: &str) -> Vec<Source> {
     if provider != Provider::Gemini || !line.contains("groundingChunks") {
         return Vec::new();
@@ -680,7 +613,6 @@ pub fn sources(provider: Provider, line: &str) -> Vec<Source> {
     gemini_sources(&value["candidates"][0])
 }
 
-/// Take the list of pages off the end of an answer, as Claude Code writes one.
 pub fn take_sources(answer: &str) -> (&str, Vec<Source>) {
     let none = || (answer, Vec::new());
     let is_title = |line: &str| {
@@ -706,7 +638,6 @@ pub fn take_sources(answer: &str) -> (&str, Vec<Source>) {
                 title: title.into(),
                 url: url.into(),
             }),
-            // More than a list of links: it stays.
             _ => return none(),
         }
     }
@@ -718,7 +649,6 @@ pub fn take_sources(answer: &str) -> (&str, Vec<Source>) {
     (answer[..start].trim_end(), sources)
 }
 
-/// How the reply ends, when the line that [`read`] took text from says that too.
 pub fn ends(provider: Provider, line: &str) -> Option<Event> {
     let value = |text: &str| serde_json::from_str::<Value>(text).ok();
     match provider {
@@ -734,12 +664,9 @@ pub fn ends(provider: Provider, line: &str) -> Option<Event> {
     }
 }
 
-/// Why a request was turned down, in words for the user. `status` is 0 when the problem
-/// came in the middle of a reply.
 pub fn explain(provider: Provider, status: u16, body: &str) -> String {
     let title = provider.title();
     let body: Value = serde_json::from_str(body).unwrap_or_default();
-    // Gemini may put it in a list; ChatGPT may say only {"detail": …}; Ollama a plain text.
     let body = body.get(0).unwrap_or(&body);
     let error = &body["error"];
     let code = [&error["code"], &error["type"], &error["status"]]
@@ -779,18 +706,15 @@ pub fn explain(provider: Provider, status: u16, body: &str) -> String {
     }
 }
 
-/// A model to pick in the settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub id: String,
     pub title: String,
-    /// How hard it can be told to think, the least first. Empty where it can't be told.
     pub efforts: Vec<String>,
 }
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-/// What an effort is called.
 pub fn effort_name(effort: &str) -> &str {
     match effort {
         "minimal" => "Minimal",
@@ -803,7 +727,6 @@ pub fn effort_name(effort: &str) -> &str {
     }
 }
 
-/// A model's id as people write it: "claude-opus-5-6" is "Opus 5.6".
 pub fn model_name(id: &str) -> String {
     let bare = id.split('[').next().unwrap_or(id);
     let known = ["claude-", "gpt-", "gemini-"];
@@ -814,7 +737,6 @@ pub fn model_name(id: &str) -> String {
     let mut after_number = false;
     for part in bare.trim_start_matches("claude-").split('-') {
         let number = part.starts_with(|c: char| c.is_ascii_digit());
-        // The day it came out.
         if number && part.len() >= 6 {
             continue;
         }
@@ -838,7 +760,6 @@ pub fn model_name(id: &str) -> String {
     name
 }
 
-/// The efforts of a model whose maker's list doesn't tell them.
 fn usual_efforts(id: &str) -> Vec<String> {
     let version = |rest: &str| -> u32 {
         let digits = rest.split(|c: char| !c.is_ascii_digit()).next();
@@ -865,7 +786,6 @@ fn usual_efforts(id: &str) -> Vec<String> {
     some.iter().map(|effort| effort.to_string()).collect()
 }
 
-/// The request that lists the models; `None` when they are known already.
 pub fn models_request(provider: Provider, secret: &str) -> Option<Request> {
     let url = match provider {
         Provider::ChatGpt | Provider::OpenAi => format!("{OPENAI}/models"),
@@ -881,7 +801,6 @@ pub fn models_request(provider: Provider, secret: &str) -> Option<Request> {
     })
 }
 
-/// The models in the reply to [`models_request`]: those that answer in text.
 pub fn models(provider: Provider, body: &str) -> Vec<Model> {
     let body: Value = serde_json::from_str(body).unwrap_or_default();
     let model = |id: &Value, title: &Value| {
@@ -891,7 +810,6 @@ pub fn models(provider: Provider, body: &str) -> Vec<Model> {
         Some(Model { id, title, efforts })
     };
     let list = |name: &str| body[name].as_array().cloned().unwrap_or_default();
-    // Those that speak, draw or listen say so in their names.
     let writes = |model: &Model| {
         ![
             "audio", "embed", "image", "instruct", "live", "realtime", "robotics", "search",
@@ -902,7 +820,6 @@ pub fn models(provider: Provider, body: &str) -> Vec<Model> {
         .any(|other| model.id.contains(other))
     };
     match provider {
-        // It knows the newest of each, and lowers an effort that one doesn't have.
         Provider::ClaudeCode => [
             ("", "As in Claude Code"),
             ("fable", "Fable"),

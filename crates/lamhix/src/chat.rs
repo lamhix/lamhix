@@ -1,6 +1,3 @@
-//! Conversations with the AI. They go on while the launcher is hidden, several at once if
-//! you like, and can be come back to.
-
 use std::path::PathBuf;
 
 use gpui::{App, AppContext as _, Context, Entity, Global, ScrollHandle, Task};
@@ -16,27 +13,16 @@ use crate::ai::attach;
 pub struct Chat {
     instructions: String,
     pub turns: Vec<Turn>,
-    /// What each turn looks like, in step with `turns` once it is shown (see `draw`).
     pub drawn: Vec<Vec<Block>>,
-    /// The command this is, and the selected text it is about.
     pub command: Option<(AiCommand, String)>,
-    /// The text is still selected in the app in front, as far as we know: its place can be
-    /// taken. Not once the conversation was left.
     pub in_place: bool,
-    /// Files that go with the next thing said.
     pub files: Vec<PathBuf>,
-    /// The name the user gave it.
     pub name: Option<String>,
     pub pinned: bool,
-    /// Who answers here, where that isn't the usual one.
     pub choice: Option<Choice>,
-    /// What the last answer changed in the text it is about.
     pub changes: Option<Changes>,
-    /// Whether they are shown, or just the answer.
     pub show_changes: bool,
-    /// Who was asked last.
     pub provider: Option<Provider>,
-    /// The model that answers, and how hard it thinks, as shown.
     pub model: Option<String>,
     effort: Option<String>,
     pub state: State,
@@ -46,22 +32,17 @@ pub struct Chat {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum State {
-    /// Asked, and nothing came yet.
     Waiting,
-    /// It looks something up on the web first.
     Searching,
     Answering,
     Done,
-    /// The answer got too long and ends in the middle.
     Cut,
     Problem(String),
 }
 
-/// All conversations: the pinned ones, then the one something was said in last.
 #[derive(Default)]
 struct Chats {
     all: Vec<Entity<Chat>>,
-    /// The kept ones were read: before that, saving would lose them.
     read: bool,
     saving: Option<Task<()>>,
 }
@@ -71,7 +52,6 @@ pub fn all(cx: &App) -> &[Entity<Chat>] {
     cx.try_global::<Chats>().map_or(&[], |chats| &chats.all)
 }
 
-/// The one something was said in last, or a new one.
 pub fn latest(cx: &mut App) -> Entity<Chat> {
     let latest = all(cx).first().cloned();
     latest.unwrap_or_else(|| new(cx))
@@ -85,7 +65,6 @@ fn are_kept(cx: &App) -> bool {
     crate::config::get(cx).keep_chats.unwrap_or(true)
 }
 
-/// Read the conversations that were kept.
 pub fn init(cx: &mut App) {
     cx.set_global(Chats::default());
     if !are_kept(cx) {
@@ -121,7 +100,6 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// The pinned ones first, and no more than are kept.
 fn sort(cx: &mut App) {
     let mut all = std::mem::take(&mut cx.default_global::<Chats>().all);
     all.sort_by_key(|chat| !chat.read(cx).pinned);
@@ -135,7 +113,6 @@ pub fn pin(chat: &Entity<Chat>, pinned: bool, cx: &mut App) {
     save(cx);
 }
 
-/// An empty name gives it back the one it had by itself.
 pub fn rename(chat: &Entity<Chat>, name: &str, cx: &mut App) {
     let name = name.trim();
     let name = (!name.is_empty()).then(|| name.to_string());
@@ -146,7 +123,6 @@ pub fn rename(chat: &Entity<Chat>, name: &str, cx: &mut App) {
     save(cx);
 }
 
-/// Keep the conversations on the disk as they are now, or nothing where that is turned off.
 pub fn save(cx: &mut App) {
     let Some(path) = path().filter(|_| cx.default_global::<Chats>().read) else {
         return;
@@ -159,7 +135,6 @@ pub fn save(cx: &mut App) {
     };
     let before = cx.default_global::<Chats>().saving.take();
     let task = cx.background_spawn(async move {
-        // One after the other, so that the latest is what stays.
         if let Some(before) = before {
             before.await;
         }
@@ -170,7 +145,6 @@ pub fn save(cx: &mut App) {
     cx.default_global::<Chats>().saving = Some(task);
 }
 
-/// A conversation in which nothing was said yet. It is one of [`all`] once something is.
 pub fn new(cx: &mut App) -> Entity<Chat> {
     cx.new(|_| Chat::new(ai::ANSWER.into(), None))
 }
@@ -184,7 +158,6 @@ pub fn delete(chat: &Entity<Chat>, cx: &mut App) {
         chat.to_keep()
     });
     save(cx);
-    // Nothing was said in the others.
     if let Some(place) = place {
         let title = format!(
             "Deleted the chat “{}”",
@@ -194,7 +167,6 @@ pub fn delete(chat: &Entity<Chat>, cx: &mut App) {
     }
 }
 
-/// Bring a deleted one back to its place.
 pub fn put_back(saved: Saved, place: usize, cx: &mut App) {
     let chat = cx.new(|_| Chat::kept(saved));
     let all = &mut cx.default_global::<Chats>().all;
@@ -203,14 +175,12 @@ pub fn put_back(saved: Saved, place: usize, cx: &mut App) {
     save(cx);
 }
 
-/// A conversation about `files`, in which nothing was said yet.
 pub fn with_files(files: Vec<PathBuf>, cx: &mut App) -> Entity<Chat> {
     let chat = new(cx);
     chat.update(cx, |chat, _| chat.files = files);
     chat
 }
 
-/// Write something where the cursor is, in the app in front.
 pub fn write(cx: &mut App) -> Entity<Chat> {
     let command = commands::writing();
     let to = lamhix_core::translate::yours_or(&crate::config::get(cx).translate_to);
@@ -222,18 +192,15 @@ pub fn write(cx: &mut App) -> Entity<Chat> {
     })
 }
 
-/// Who answers the AI command `name`, where the user picked one for it.
 fn choice_of(name: &str, cx: &App) -> Option<Choice> {
     let choices = &crate::config::get(cx).ai_command_models;
     choices.get(name).and_then(|text| Choice::parse(text))
 }
 
-/// Start a conversation with a question typed in Lamhix.
 pub fn ask(question: String, cx: &mut App) -> Entity<Chat> {
     start(ai::ANSWER.into(), None, question, cx)
 }
 
-/// Do `command` with the selected `text`.
 pub fn about(command: AiCommand, text: String, cx: &mut App) -> Entity<Chat> {
     let to = lamhix_core::translate::yours_or(&crate::config::get(cx).translate_to);
     let instructions = commands::instructions(&command, to);
@@ -287,7 +254,6 @@ impl Chat {
         chat.model = saved.model;
         chat.name = saved.name;
         chat.pinned = saved.pinned;
-        // Lamhix was closed before the answer came.
         if saved.turns.last().is_some_and(|turn| turn.mine) {
             chat.state = State::Problem("No answer came.".into());
         }
@@ -307,7 +273,6 @@ impl Chat {
         }
     }
 
-    /// Before it is shown: a kept one has not been read yet.
     pub fn draw(&mut self) {
         for turn in &self.turns[self.drawn.len()..] {
             self.drawn.push(draw(turn));
@@ -319,18 +284,15 @@ impl Chat {
         matches!(self.state, Waiting | Searching | Answering)
     }
 
-    /// The last answer, once it is whole. One that was cut off isn't put in a text.
     pub fn answer(&self) -> Option<&str> {
         let last = self.turns.last().filter(|turn| !turn.mine)?;
         matches!(self.state, State::Done | State::Cut).then_some(last.text.as_str())
     }
 
-    /// The text it is about, for a command.
     pub fn selected(&self) -> Option<String> {
         self.command.as_ref().map(|(_, text)| text.clone())
     }
 
-    /// What goes in the place of the selected text, for a command that does that.
     pub fn replacement(&self) -> Option<String> {
         let (command, text) = self.command.as_ref()?;
         let answer = self.answer()?;
@@ -338,7 +300,6 @@ impl Chat {
         replaces.then(|| commands::replacement(text, answer))
     }
 
-    /// What it is about, in a line.
     pub fn title(&self) -> &str {
         match &self.name {
             Some(name) => name,
@@ -346,19 +307,16 @@ impl Chat {
         }
     }
 
-    /// Whether it writes something new, rather than work on a selected text.
     pub fn is_writing(&self) -> bool {
         let command = self.command.as_ref();
         command.is_some_and(|(command, _)| command.is_writing())
     }
 
-    /// Whether the words of `query` were said in it, or are in its name.
     pub fn is_found(&self, query: &str) -> bool {
         let said = self.turns.iter().map(|turn| turn.text.as_str());
         chats::is_found(query, std::iter::once(self.title()).chain(said))
     }
 
-    /// Have `files` go with the next thing said; what is wrong with one that can't.
     pub fn attach(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) -> Option<String> {
         let mut problem = None;
         for file in files {
@@ -372,7 +330,6 @@ impl Chat {
         problem
     }
 
-    /// Say the next thing.
     pub fn say(&mut self, text: String, cx: &mut Context<Self>) {
         let mut turn = Turn::mine(text);
         turn.files = std::mem::take(&mut self.files);
@@ -394,7 +351,6 @@ impl Chat {
         self.turns.push(turn);
     }
 
-    /// Ask for the answer again, without what came of it.
     pub fn again(&mut self, cx: &mut Context<Self>) {
         while self.turns.last().is_some_and(|turn| !turn.mine) {
             self.turns.pop();
@@ -406,7 +362,6 @@ impl Chat {
         self.send(cx);
     }
 
-    /// Stop the answer; what came of it stays.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.asking = None;
         self.state = match self.turns.last() {
@@ -419,7 +374,6 @@ impl Chat {
 
     fn send(&mut self, cx: &mut Context<Self>) {
         let settings = crate::config::get(cx);
-        // A command works on the text alone.
         let web = settings.ai_web.unwrap_or(false) && self.command.is_none();
         self.provider = match &self.choice {
             Some(choice) => Some(choice.provider),
@@ -443,7 +397,6 @@ impl Chat {
             this.update(cx, |this, _| this.effort = answer.effort.clone())
                 .ok();
             while let Ok(event) = answer.events.recv().await {
-                // Drawn once for all that came meanwhile.
                 let more = std::iter::from_fn(|| answer.events.try_recv().ok());
                 let events = std::iter::once(event).chain(more).collect();
                 let more = this.update(cx, |this, cx| this.hear(events, cx));
@@ -455,9 +408,7 @@ impl Chat {
         cx.notify();
     }
 
-    /// Take in what came; false once it has ended.
     fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) -> bool {
-        // Whoever scrolled up to read is left there.
         let below = self.scroll.max_offset().y + self.scroll.offset().y;
         if below < gpui::px(40.) {
             self.scroll.scroll_to_bottom();
@@ -487,7 +438,6 @@ impl Chat {
                     self.state = State::Answering;
                 }
                 Event::Searching => {
-                    // It may have said that it will: what comes next is not the same line.
                     if let Some(turn) = self.turns.last_mut()
                         && !turn.mine
                         && !turn.text.ends_with('\n')
@@ -533,7 +483,6 @@ impl Chat {
         }
         if self.state == State::Done {
             self.changes = self.what_changed();
-            // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
             log::debug!("the AI answered: {}", self.answer().unwrap_or_default());
             let changes = self
                 .changes
@@ -551,7 +500,6 @@ impl Chat {
 }
 
 impl Chat {
-    /// What the answer changes in the selected text, for a command that takes its place.
     fn what_changed(&self) -> Option<Changes> {
         let (command, text) = self.command.as_ref()?;
         if !command.replaces || text.is_empty() {
@@ -569,7 +517,6 @@ fn add_sources(turn: &mut Turn, sources: Vec<ai::Source>) {
     }
 }
 
-/// What it looks like. What you said is shown as you typed it.
 fn draw(turn: &Turn) -> Vec<Block> {
     match turn.mine {
         true => Vec::new(),

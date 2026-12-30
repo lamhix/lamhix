@@ -1,8 +1,3 @@
-//! The AI the user chose: its key or sign-in, its models, and asking it.
-//!
-//! What to say to each provider is in `lamhix_core::ai`; nothing is sent until the user
-//! asks something.
-
 pub mod attach;
 mod claude_code;
 pub mod sign_in;
@@ -22,26 +17,21 @@ const ACCOUNT: &str = "ai-chatgpt";
 
 #[derive(Default)]
 struct Ai {
-    /// Keys read so far; `None` for a provider that has none.
     keys: HashMap<Provider, Option<String>>,
     models: HashMap<Provider, Vec<Model>>,
-    /// What Claude Code answers with while no model is picked, once it said so.
     claude_code_uses: Option<String>,
 }
 impl Global for Ai {}
 
-/// Claude Code told which model it is set to.
 pub fn claude_code_uses(model: String, cx: &mut App) {
     cx.default_global::<Ai>().claude_code_uses = Some(model);
 }
 
-/// The model that answers for `provider`, as shown; empty where it isn't known yet.
 pub fn model_shown(provider: Provider, cx: &App) -> String {
     let picked = crate::config::get(cx).ai_models.get(provider.id());
     shown(provider, picked.map(String::as_str), cx)
 }
 
-/// The model of `choice`, as shown.
 pub fn chosen_model(choice: &Choice, cx: &App) -> String {
     shown(choice.provider, choice.model.as_deref(), cx)
 }
@@ -70,13 +60,11 @@ fn entry(provider: Provider) -> &'static str {
         Provider::Claude => "ai-claude",
         Provider::Gemini => "ai-gemini",
         Provider::ChatGpt => ACCOUNT,
-        // They need none.
         Provider::ClaudeCode => "ai-claude-code",
         Provider::Ollama => "ai-ollama",
     }
 }
 
-/// The key of `provider`, from the system's store the first time.
 async fn key(provider: Provider, cx: &mut AsyncApp) -> Option<String> {
     let known = cx.update(|cx| cx.default_global::<Ai>().keys.get(&provider).cloned());
     if let Some(key) = known {
@@ -88,7 +76,6 @@ async fn key(provider: Provider, cx: &mut AsyncApp) -> Option<String> {
     key
 }
 
-/// The ChatGPT account, from the system's store the first time.
 async fn account(cx: &mut AsyncApp) -> Account {
     if let Some(account) = sign_in::current() {
         return account;
@@ -100,7 +87,6 @@ async fn account(cx: &mut AsyncApp) -> Account {
     account
 }
 
-/// What to show who is asking: a key, or an access token that works now.
 async fn secret(provider: Provider, cx: &mut AsyncApp) -> Result<String, String> {
     match provider.access() {
         Access::Program(_) => Ok(String::new()),
@@ -123,19 +109,14 @@ async fn secret(provider: Provider, cx: &mut AsyncApp) -> Result<String, String>
     }
 }
 
-/// Whether `provider` is ready to be asked, and who with: an account, or nothing to say.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ready {
     Yes(Option<String>),
-    /// No key yet, or not signed in.
     No,
-    /// Its program isn't here.
     Missing,
-    /// Its program is being installed.
     Installing,
 }
 
-/// Whether Claude Code is being installed, which goes on while the settings are closed.
 #[derive(Default)]
 pub struct Installing(bool);
 impl Global for Installing {}
@@ -176,7 +157,6 @@ pub fn ready(provider: Provider, cx: &App) -> Task<Ready> {
     })
 }
 
-/// Keep `key` for `provider`, once it has shown that it works; an empty one removes it.
 pub fn set_key(provider: Provider, new: String, cx: &App) -> Task<Result<(), String>> {
     cx.spawn(async move |cx| {
         if new.is_empty() {
@@ -204,7 +184,6 @@ pub fn set_key(provider: Provider, new: String, cx: &App) -> Task<Result<(), Str
     })
 }
 
-/// A sign-in under way; dropping it ends the wait.
 pub struct SigningIn(Arc<AtomicBool>);
 
 impl Drop for SigningIn {
@@ -213,7 +192,6 @@ impl Drop for SigningIn {
     }
 }
 
-/// Install the program of Claude Code. `Installing` tells when it begins and ends.
 pub fn install_claude_code(cx: &mut App) -> Task<Result<(), String>> {
     cx.set_global(Installing(true));
     let (sender, done) = async_channel::bounded(1);
@@ -221,7 +199,6 @@ pub fn install_claude_code(cx: &mut App) -> Task<Result<(), String>> {
         let _ = sender.send_blocking(claude_code::install());
     });
     let (tell, told) = async_channel::bounded(1);
-    // On its own, so that it is known to be over whoever still waits.
     cx.spawn(async move |cx| {
         let done = done.recv().await.unwrap_or_else(|err| Err(err.to_string()));
         cx.update(|cx| cx.set_global(Installing(false)));
@@ -231,7 +208,6 @@ pub fn install_claude_code(cx: &mut App) -> Task<Result<(), String>> {
     cx.spawn(async move |_| told.recv().await.unwrap_or(Ok(())))
 }
 
-/// Sign in to `provider` in the browser.
 pub fn sign_in(provider: Provider, cx: &App) -> (SigningIn, Task<Result<(), String>>) {
     let cancelled = Arc::new(AtomicBool::new(false));
     let ours = cancelled.clone();
@@ -245,7 +221,6 @@ pub fn sign_in(provider: Provider, cx: &App) -> (SigningIn, Task<Result<(), Stri
         }
         let before = account(cx).await;
         let (sender, done) = async_channel::bounded(1);
-        // It waits for the user: on a thread of its own, not one that others need.
         std::thread::spawn(move || {
             let _ = sender.send_blocking(sign_in::sign_in(before, &ours));
         });
@@ -285,7 +260,6 @@ pub fn sign_out(cx: &App) -> Task<()> {
     })
 }
 
-/// The models of `provider`, asked for once.
 pub fn models(provider: Provider, cx: &App) -> Task<Result<Vec<Model>, String>> {
     cx.spawn(async move |cx| list_models(provider, cx).await)
 }
@@ -298,7 +272,6 @@ async fn list_models(provider: Provider, cx: &mut AsyncApp) -> Result<Vec<Model>
     let secret = secret(provider, cx).await?;
     let models = cx.background_spawn(async move { wire::models(provider, &secret) });
     let models = models.await?;
-    // Ollama's change as they are pulled and removed.
     if provider != Provider::Ollama && !models.is_empty() {
         cx.update(|cx| {
             let ai = cx.default_global::<Ai>();
@@ -308,8 +281,6 @@ async fn list_models(provider: Provider, cx: &mut AsyncApp) -> Result<Vec<Model>
     Ok(models)
 }
 
-/// Every model there is to choose from now: those of the providers that have a key, a
-/// sign-in or a program here. The one that answers now comes first.
 pub fn all_models(cx: &App) -> Task<Vec<(Provider, Vec<Model>)>> {
     let now = crate::config::get(cx).ai_provider();
     let mut providers = Provider::ALL.to_vec();
@@ -336,7 +307,6 @@ pub fn all_models(cx: &App) -> Task<Vec<(Provider, Vec<Model>)>> {
     })
 }
 
-/// The efforts of a model that was listed before.
 pub fn efforts(provider: Provider, model: &str, cx: &App) -> Vec<String> {
     let known = cx
         .try_global::<Ai>()
@@ -345,7 +315,6 @@ pub fn efforts(provider: Provider, model: &str, cx: &App) -> Vec<String> {
     known.map_or_else(Vec::new, |model| model.efforts.clone())
 }
 
-/// Who answers unless told otherwise.
 pub fn usual(cx: &App) -> Option<Choice> {
     let settings = crate::config::get(cx);
     let provider = settings.ai_provider()?;
@@ -356,7 +325,6 @@ pub fn usual(cx: &App) -> Option<Choice> {
     })
 }
 
-/// From now on `choice` answers.
 pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
     use lamhix_core::preferences as prefs;
     let id = choice.provider.id();
@@ -373,7 +341,6 @@ pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
     })
 }
 
-/// Ask `choice`, or the usual one. `turns` ends with what is asked now.
 pub fn ask(
     instructions: String,
     turns: Vec<Turn>,
@@ -405,7 +372,6 @@ pub fn ask(
             },
         };
         let secret = secret(provider, cx).await?;
-        // Not every model can be told, and one turns down what it doesn't know.
         let effort = match effort {
             Some(effort) => {
                 let models = list_models(provider, cx).await.unwrap_or_default();

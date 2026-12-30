@@ -1,5 +1,3 @@
-//! Conversations as they are kept on the disk, the latest first.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -7,26 +5,20 @@ use serde::{Deserialize, Serialize};
 use super::Turn;
 use super::commands::AiCommand;
 
-/// Older ones are let go.
 pub const MOST: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub instructions: String,
     pub turns: Vec<Turn>,
-    /// The command it began with, and the text that was selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<(AiCommand, String)>,
-    /// The id of the provider that was asked last.
     #[serde(default)]
     pub provider: Option<String>,
-    /// The model that answered last, and how hard it thought, as shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// The name the user gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Stays at the top, and is never let go for newer ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
 }
@@ -48,7 +40,6 @@ pub fn load(path: &Path) -> Vec<Saved> {
     })
 }
 
-/// Without any, the file goes.
 pub fn save(path: &Path, chats: &[Saved]) -> anyhow::Result<()> {
     if chats.is_empty() {
         if path.exists() {
@@ -63,7 +54,6 @@ pub fn save(path: &Path, chats: &[Saved]) -> anyhow::Result<()> {
     Ok(crate::replace_file(path, &serde_json::to_vec(chats)?)?)
 }
 
-/// What a conversation is called until the user names it: the first line that was said.
 pub fn title<'a>(command: Option<&'a (AiCommand, String)>, turns: &'a [Turn]) -> &'a str {
     if let Some((command, _)) = command
         && !command.is_writing()
@@ -77,7 +67,6 @@ pub fn title<'a>(command: Option<&'a (AiCommand, String)>, turns: &'a [Turn]) ->
     }
 }
 
-/// Whether every word of `query` is in one of `texts`.
 pub fn is_found<'a>(query: &str, texts: impl Iterator<Item = &'a str>) -> bool {
     let fold = crate::lang::fold;
     let query = fold(query);

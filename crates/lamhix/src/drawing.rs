@@ -1,5 +1,3 @@
-//! Drawings (SVG) with as many pixels as they take on this screen, so that they are sharp.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -9,7 +7,6 @@ use gpui::{App, Global, ImageSource, size};
 struct Drawn(HashMap<(Arc<str>, i32), Option<ImageSource>>);
 impl Global for Drawn {}
 
-/// `svg` for a square of `side` on a screen of this scale. Drawn once and kept.
 pub fn draw(svg: &Arc<str>, side: f32, scale: f32, cx: &mut App) -> Option<ImageSource> {
     let width = (side * scale).round() as i32;
     let key = (svg.clone(), width);

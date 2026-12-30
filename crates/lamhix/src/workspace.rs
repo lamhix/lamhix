@@ -1,25 +1,15 @@
-//! Opening a workspace: starts what isn't open and keeps an eye on the windows until each
-//! is in its place. Which window goes where is decided in `lamhix_core::workspaces`.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Global, Task};
 use lamhix_core::workspaces::{self, Opening, Seen, Spot, Start};
 
-/// How often the windows are looked at while some are on their way.
 const LOOK: Duration = Duration::from_millis(200);
-/// Slow apps take a while; after this, what isn't there is reported.
 const GIVE_UP: Duration = Duration::from_secs(40);
-/// A window that just opened is watched this long: many apps move theirs to where it was
-/// last, after showing it.
 const WATCH: Duration = Duration::from_millis(2500);
-/// How often a window is moved. One that can't be the size asked for would never settle.
 const MOVES: usize = 6;
-/// Later than this, you are doing something else: the windows aren't brought to the front.
 const TO_FRONT: Duration = Duration::from_secs(12);
 
-/// The workspace being opened; another one takes over from it.
 struct Running(#[allow(dead_code, reason = "dropping it stops it")] Task<()>);
 impl Global for Running {}
 
@@ -28,7 +18,6 @@ fn seen(cx: &App) -> Vec<Seen> {
     crate::native::seen_windows(&apps, crate::projects::get(cx))
 }
 
-/// The windows open now, as a workspace.
 pub fn capture(cx: &App) -> Vec<Spot> {
     let started = Instant::now();
     let spots = workspaces::capture(&seen(cx), &crate::native::displays());
@@ -41,11 +30,9 @@ pub fn capture(cx: &App) -> Vec<Spot> {
     spots
 }
 
-/// What happened to a window so far.
 struct Watched {
     since: Instant,
     moves: usize,
-    /// It was open before, so nothing else is moving it.
     old: bool,
 }
 
@@ -59,7 +46,6 @@ struct Job {
 }
 
 impl Job {
-    /// One look: start what is missing, move what is out of place. True once all is done.
     fn step(&mut self, cx: &App) -> bool {
         let now = Instant::now();
         let seen = seen(cx);
@@ -114,7 +100,6 @@ impl Job {
         self.opening.windows.iter().all(Option::is_some)
     }
 
-    /// The windows in the order they were saved in, the front-most one last.
     fn to_front(&self) {
         let ids: Vec<u64> = self
             .opening
@@ -146,7 +131,6 @@ impl Job {
     }
 }
 
-/// Bring a workspace back.
 pub fn open(name: &str, cx: &mut App) -> anyhow::Result<()> {
     let spots = crate::config::get(cx)
         .workspaces
@@ -178,8 +162,6 @@ pub fn open(name: &str, cx: &mut App) -> anyhow::Result<()> {
             cx.background_executor().timer(LOOK).await;
             done = cx.update(|cx| {
                 let done = job.step(cx);
-                // Once more when the last window is there, as each came up over the others;
-                // not over Lamhix, if you opened it again meanwhile.
                 if job.complete() && !complete {
                     complete = true;
                     if job.began.elapsed() < TO_FRONT && !crate::launcher::is_visible(cx) {

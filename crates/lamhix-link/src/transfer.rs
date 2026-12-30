@@ -1,6 +1,3 @@
-//! Images and files: more than fits in a message, so the side that wants them asks for one
-//! piece after the other, on the connection there is. Texts still get through in between.
-
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
@@ -15,20 +12,13 @@ use crate::channel::{Message, PIECE};
 use crate::files::{self, Entry, MAX_ENTRIES, Places};
 use crate::{Event, Link};
 
-/// Asked for at once: enough to keep a fast network busy, little enough that a text copied
-/// meanwhile doesn't wait.
 const WINDOW: u64 = 8 * PIECE as u64;
 const ASKED: usize = 64;
-/// No answer for this long, or no connection: given up.
 const PATIENCE: Duration = Duration::from_secs(40);
-/// Tries that got nothing at all.
 const TRIES: u32 = 3;
-/// Files of the last few copies asked for.
 const LISTED: usize = 4;
-/// A page of a listing, in about the bytes it takes.
 const PAGE: usize = 400_000;
 
-/// The user stopped it.
 #[derive(Debug)]
 pub struct Stopped;
 
@@ -39,7 +29,6 @@ impl std::fmt::Display for Stopped {
 }
 impl std::error::Error for Stopped {}
 
-/// A copy being fetched: where its answers go, and the connection they come on.
 pub(crate) struct Fetch {
     serial: u64,
     answers: mpsc::SyncSender<Message>,
@@ -51,10 +40,8 @@ impl Fetch {
     }
 }
 
-/// Every file and folder of a copy.
 type Contents = Arc<Vec<(PathBuf, Entry)>>;
 
-/// What the other side was told is in a copy, so it means the same files when it asks.
 #[derive(Default)]
 pub(crate) struct Listed(VecDeque<(u64, Contents)>);
 
@@ -73,9 +60,7 @@ impl Listed {
     }
 }
 
-/// Answers a device's questions, off the thread that reads them, until the connection ends.
 pub(crate) fn serve(link: &Link, device: &str, serial: u64, asks: &mpsc::Receiver<Message>) {
-    // Pieces of a file follow each other.
     let mut open: Option<((u64, u32), File)> = None;
     while let Ok(ask) = asks.recv() {
         let (token, answer) = match ask {
@@ -146,7 +131,6 @@ impl Link {
             let end = (start + PIECE).min(image.len());
             return Ok(piece(image[start..end].to_vec()));
         }
-        // What isn't offered any more isn't given either.
         let all = {
             let state = self.state();
             ensure!(state.offers.get(token).is_some(), "it is no longer shared");
@@ -172,18 +156,15 @@ impl Link {
         Ok(piece(data))
     }
 
-    /// Hand an answer to the fetch that waits for it.
     pub(crate) fn answered(&self, serial: u64, token: u64, answer: Message) {
         let state = self.state();
         if let Some(fetch) = state.fetches.get(&token)
             && fetch.serial == serial
         {
-            // More than was asked for doesn't fit; the fetch then notices what is missing.
             let _ = fetch.answers.try_send(answer);
         }
     }
 
-    /// Ask on the connection to `device`; waits for one if it is away.
     fn route(&self, device: &str, token: u64, stop: &AtomicBool) -> Result<Route<'_>> {
         let until = Instant::now() + PATIENCE;
         loop {
@@ -215,7 +196,6 @@ impl Link {
         }
     }
 
-    /// Everything in the copy `token` of `device`.
     fn listing(&self, device: &str, token: u64, stop: &AtomicBool) -> Result<Vec<Entry>> {
         let mut all: Vec<Entry> = Vec::new();
         let route = self.route(device, token, stop)?;
@@ -224,7 +204,6 @@ impl Link {
                 token,
                 from: all.len(),
             });
-            // Answers to a fetch of the same files that was stopped a moment ago come first.
             let answer = loop {
                 let answer = route.wait(stop)?.context("the connection was lost")?;
                 match &answer {
@@ -248,7 +227,6 @@ impl Link {
         }
     }
 
-    /// Get files of these sizes, in order, going on where it was if the connection breaks.
     fn download(
         &self,
         device: &str,
@@ -261,7 +239,6 @@ impl Link {
         let mut waiting: VecDeque<Part> = VecDeque::new();
         let mut tries = 0;
         loop {
-            // What was asked for on a connection that is gone is asked for again.
             if let Some(first) = waiting.front() {
                 parts.go_back(first);
                 waiting.clear();
@@ -305,7 +282,6 @@ impl Link {
                         tries = 0;
                     }
                     Message::Gone { why, .. } => bail!(why),
-                    // To a fetch before this one.
                     Message::Listing { .. } => {}
                     _ => bail!("an unexpected answer"),
                 }
@@ -313,12 +289,6 @@ impl Link {
         }
     }
 
-    /// Get the files of a copy into the new folder `into`, telling `progress` how many bytes
-    /// of how many are there. Returns the files and folders that were copied. Takes as long
-    /// as it takes; ends with [`Stopped`] when `stop` is set.
-    ///
-    /// They are not sent again if one of the folders in `earlier` still has all of them as
-    /// they are there now: then it returns those, and there is no `into`.
     pub fn fetch(
         &self,
         device: &str,
@@ -390,14 +360,12 @@ impl Link {
             Ok(())
         })?;
         drop(open);
-        // Folders last, as what is put into them changes theirs.
         for (entry, place) in entries.iter().zip(&files).rev() {
             finish(entry, place);
         }
         Ok(copied)
     }
 
-    /// Get an image a device has just copied, and tell the app.
     pub(crate) fn take_image(&self, device: &str, id: u64, age: u64, token: u64, bytes: u64) {
         let began = Instant::now();
         let mut png = Vec::new();
@@ -407,7 +375,6 @@ impl Link {
             Ok(())
         });
         if let Err(err) = got {
-            // It is offered again with the next connection.
             log::info!("an image didn't arrive: {err:#}");
             return;
         }
@@ -429,7 +396,6 @@ impl Link {
     }
 }
 
-/// What the file was like there; not worth failing for.
 fn finish(entry: &Entry, place: &Path) {
     #[cfg(unix)]
     if entry.runs {
@@ -445,7 +411,6 @@ fn finish(entry: &Entry, place: &Path) {
     }
 }
 
-/// Asks for one copy on one connection.
 struct Route<'a> {
     link: &'a Link,
     serial: u64,
@@ -455,11 +420,9 @@ struct Route<'a> {
 
 impl Route<'_> {
     fn ask(&self, message: Message) {
-        // Nobody there: `wait` finds out.
         self.link.answer(self.serial, message);
     }
 
-    /// The next answer; `None` when the connection is gone.
     fn wait(&self, stop: &AtomicBool) -> Result<Option<Message>> {
         let until = Instant::now() + PATIENCE;
         loop {
@@ -480,7 +443,6 @@ impl Route<'_> {
 impl Drop for Route<'_> {
     fn drop(&mut self) {
         let fetches: &mut HashMap<u64, Fetch> = &mut self.link.state().fetches;
-        // Not one that has begun since on another connection.
         if fetches
             .get(&self.token)
             .is_some_and(|f| f.serial == self.serial)
@@ -490,7 +452,6 @@ impl Drop for Route<'_> {
     }
 }
 
-/// A piece of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Part {
     file: usize,
@@ -498,7 +459,6 @@ struct Part {
     length: u64,
 }
 
-/// The pieces of files of these sizes, one after the other.
 struct Parts<'a> {
     sizes: &'a [u64],
     file: usize,

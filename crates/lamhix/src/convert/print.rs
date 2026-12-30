@@ -1,8 +1,3 @@
-//! Documents as PDF. LibreOffice does it where there is one, as it knows all that Word can
-//! do. Everywhere else a browser prints the page that `lamhix_core::convert::page` makes of
-//! the document, and there is one on every computer with Windows. macOS prints that page
-//! itself, but not what is at the top and bottom of each sheet: with that a browser is first.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,17 +5,11 @@ use std::time::Duration;
 
 use super::work::{Stop, quietly};
 
-/// None takes longer; one that does waits for something that never comes.
 const LONGEST: Duration = Duration::from_secs(120);
-/// A browser on macOS, where there is another way. One that a company looks after may open
-/// and never print.
 const LONGEST_BESIDE: Duration = Duration::from_secs(20);
 
-/// A browser printed nothing here, and isn't asked again until Lamhix starts anew.
 static NO_BROWSER: AtomicBool = AtomicBool::new(false);
 
-/// Where programs are that PATH doesn't say: an app that was started at login may have a
-/// short one.
 fn look_for(names: &[&str], places: &[PathBuf]) -> Vec<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let more = ["/usr/bin", "/usr/local/bin", "/snap/bin"];
@@ -41,7 +30,6 @@ fn look_for(names: &[&str], places: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-/// Each of `inside` in the folders that programs are installed to.
 fn installed(inside: &[&str]) -> Vec<PathBuf> {
     let folders: Vec<PathBuf> = if cfg!(windows) {
         ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
@@ -99,7 +87,6 @@ fn browsers() -> Vec<PathBuf> {
     look_for(&names, &places)
 }
 
-/// Make `copy` from the document `source`. `as_page` writes it as a page to a file.
 pub fn to_pdf(
     source: &Path,
     copy: &Path,
@@ -108,10 +95,8 @@ pub fn to_pdf(
     as_page: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let is_there = |file: &Path| file.metadata().is_ok_and(|about| about.len() > 0);
-    // Without what they complain about: that is only for the log.
     let run = |command: Command, made: &Path, longest: Duration| {
         let program = command.get_program().to_owned();
-        // A browser may stay open with the page printed, so what counts is the file.
         match stop.run_for(command, longest, || is_whole(made)) {
             Err(complaints) if !is_whole(made) => {
                 log::warn!("not printed by {program:?}: {}", complaints.trim());
@@ -123,7 +108,6 @@ pub fn to_pdf(
     std::fs::create_dir_all(folder).map_err(|err| format!("The copy can't be written: {err}"))?;
     if let Some(office) = office() {
         let mut command = quietly(&office);
-        // With settings of its own, one that is open already is left alone.
         let own = url(&folder.join("office"));
         command
             .arg(format!("-env:UserInstallation={own}"))
@@ -166,7 +150,6 @@ pub fn to_pdf(
         }
         done
     };
-    // Nothing at the top and bottom of the sheets, and all of them the same.
     let simple = mac
         && std::fs::read_to_string(&page).is_ok_and(|page| {
             !["@top-", "@bottom-", "@page s1"]
@@ -180,7 +163,6 @@ pub fn to_pdf(
         if stop.is_stopped() {
             break;
         }
-        // One from a snap sees only some folders.
         let theirs = in_snap(&browser);
         let folder = theirs.as_deref().unwrap_or(folder);
         let (their_page, made) = (folder.join("page.html"), folder.join("page.pdf"));
@@ -203,7 +185,6 @@ pub fn to_pdf(
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--no-pdf-header-footer",
-                // Or macOS may ask for the keychain, and nobody sees who wants it.
                 "--use-mock-keychain",
             ])
             .arg(told("--user-data-dir=", &folder.join("browser")))
@@ -229,7 +210,6 @@ pub fn to_pdf(
     Err("It could not be converted.".into())
 }
 
-/// Whether a PDF is written to its end.
 fn is_whole(file: &Path) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let last = || {
@@ -249,7 +229,6 @@ fn told(name: &str, path: &Path) -> std::ffi::OsString {
     told
 }
 
-/// A file as an address.
 fn url(path: &Path) -> String {
     let path = path.to_string_lossy().replace('\\', "/");
     let mut url = String::from("file://");
@@ -267,7 +246,6 @@ fn url(path: &Path) -> String {
     url
 }
 
-/// A folder that a browser from a snap may use.
 fn in_snap(browser: &Path) -> Option<PathBuf> {
     let name = browser.file_name()?.to_str()?;
     let is_one = cfg!(target_os = "linux")

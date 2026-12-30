@@ -1,31 +1,24 @@
-//! What FFmpeg is told, and what it says: it does video, sound and the newer kinds of
-//! pictures. Where it comes from is the app's business.
-
 use std::ffi::OsString;
 use std::path::Path;
 
 use super::{Job, Kind, Target, ending, kind};
 
-/// What is in a file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct About {
     pub seconds: Option<f64>,
     pub picture: Option<Moving>,
-    /// How the sound is stored.
     pub sound: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moving {
     pub codec: String,
-    /// How its points are stored: old players know only one way.
     pub pixels: String,
     pub width: u32,
     pub height: u32,
     pub per_second: f64,
 }
 
-/// What to say to be told about `source`. It ends with an error, for nothing is made.
 pub fn ask_about(source: &Path) -> Vec<OsString> {
     vec!["-hide_banner".into(), "-i".into(), source.into()]
 }
@@ -45,7 +38,6 @@ pub fn about(told: &str) -> About {
         let Some((_, video)) = stream.split_once("Video: ") else {
             continue;
         };
-        // The cover of an album is a video of one picture.
         if about.picture.is_none() && !video.contains("(attached pic)") {
             about.picture = moving(video);
         }
@@ -65,9 +57,7 @@ fn seconds(time: &str) -> Option<f64> {
         .try_fold(0., |sum, part| Some(sum * 60. + part?))
 }
 
-/// "h264 (High), yuv420p(tv, bt709), 1920x1080 [SAR 1:1], 30 fps, 30 tbr".
 fn moving(video: &str) -> Option<Moving> {
-    // Commas in brackets don't part anything.
     let mut parts = vec![String::new()];
     let mut depth = 0;
     for c in video.chars() {
@@ -99,14 +89,12 @@ fn moving(video: &str) -> Option<Moving> {
     })
 }
 
-/// How far it is, from 0 to 1, by a line of `-progress`.
 pub fn progress(line: &str, seconds: f64) -> Option<f32> {
     let done = line.trim().strip_prefix("out_time_us=")?;
     let done = done.parse::<f64>().ok()? / 1e6;
     (seconds > 0.).then(|| (done / seconds).clamp(0., 1.) as f32)
 }
 
-/// What this can't be done without, for an FFmpeg that somebody else built.
 pub fn needed(job: &Job) -> &'static [&'static str] {
     let source = &job.sources[0];
     match &*job.wish.target.ending(source) {
@@ -122,17 +110,12 @@ pub fn needed(job: &Job) -> &'static [&'static str] {
     }
 }
 
-/// Whether the FFmpeg that says this about itself can do `job`: `version` is what it answers
-/// to `-version`, `encoders` to `-encoders`.
 pub fn can_do(job: &Job, version: &str, encoders: &str) -> bool {
     let has = |name: &&str| encoders.split_whitespace().any(|word| word == *name);
-    // Photos of iPhones are stored as many tiles, which older ones don't put together.
     let photo = ["heic", "heif"].contains(&&*ending(&job.sources[0]));
     needed(job).iter().all(has) && (!photo || since(version, (8, 1)))
 }
 
-/// "ffmpeg version n8.1.3-2-gabc Copyright…" is at least 8.1. One built from the newest
-/// source has a date or a commit instead: that is taken for older.
 fn since(version: &str, wanted: (u32, u32)) -> bool {
     let word = version.strip_prefix("ffmpeg version ").unwrap_or_default();
     let word = word.trim_start_matches('n');
@@ -143,11 +126,8 @@ fn since(version: &str, wanted: (u32, u32)) -> bool {
     found >= wanted && found.0 < 1000
 }
 
-/// The most that is tried to get under a size.
 pub const TRIES: u32 = 5;
 
-/// What to say for `job`, with `copy` to write to. `less`: 1 at first, and smaller each time
-/// the copy came out larger than was asked for.
 pub fn say(job: &Job, about: &About, copy: &Path, less: f64) -> Result<Vec<OsString>, String> {
     let source = &job.sources[0];
     let ending = job.wish.target.ending(source);
@@ -182,7 +162,6 @@ fn words(text: &str) -> Vec<OsString> {
     text.split(' ').map(OsString::from).collect()
 }
 
-/// Bits for each second so that the copy stays under the limit, with some for the file itself.
 fn rate(job: &Job, about: &About, less: f64) -> Result<Option<f64>, String> {
     let Some(limit) = job.wish.limit else {
         return Ok(None);
@@ -204,7 +183,6 @@ fn video(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
     };
     let mut all = words("-map 0:v:0 -map 0:a:0?");
     if rate.is_none() && !smaller {
-        // Only another box around the same film: done at once, and nothing is lost.
         let plays = moving.codec == "h264" && moving.pixels.trim_end_matches('j') == "yuv420p";
         let same = match ending {
             "mkv" => true,
@@ -245,7 +223,6 @@ fn video(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
         if left < 40e3 {
             return Err("It is too long to be that small.".into());
         }
-        // Few bits look better on fewer points.
         let wide = f64::from(moving.width) / f64::from(moving.height.max(1));
         let enough = |high: &u32| {
             let points = f64::from(*high).powi(2) * wide * moving.per_second.min(30.);
@@ -266,7 +243,6 @@ fn video(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
         )));
     } else {
         if smaller {
-            // The short side counts for a film that stands.
             height = height.min(1080);
         }
         all.extend(words(&match (web, smaller) {
@@ -280,7 +256,6 @@ fn video(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
             (false, true) => "-c:v libx264 -preset medium -crf 27".to_string(),
         }));
     }
-    // The coders want even sides.
     let scale = if height < moving.height {
         format!("scale=-2:{height}")
     } else {
@@ -301,7 +276,6 @@ fn sound(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
     let own = about.sound.as_deref();
     let own = own.ok_or("There is no sound in it.")?;
     let rate = rate(job, about, less)?;
-    // The first sound only, with the name of the song but not its cover.
     let mut all = words("-vn -map 0:a:0");
     if let Some(rate) = rate {
         if ["wav", "flac"].contains(&ending) {
@@ -318,7 +292,6 @@ fn sound(ending: &str, job: &Job, about: &About, less: f64) -> Result<Vec<OsStri
             .find(|step| f64::from(step * 1000) <= rate);
         let codec = coder(ending);
         let few = if rate < 48e3 { " -ac 1" } else { "" };
-        // Few bits don't reach the highest tones.
         let low = if rate < 32e3 && ending != "opus" {
             " -ar 22050"
         } else {
@@ -355,7 +328,6 @@ fn coder(ending: &str) -> &'static str {
     }
 }
 
-/// With the colours that fit it best, not the same few for every film.
 fn gif(job: &Job, about: &About, less: f64) -> Vec<OsString> {
     let own = about.picture.as_ref();
     let (wide, high) = own.map_or((640, 480), |own| (own.width, own.height));
@@ -384,7 +356,6 @@ fn gif(job: &Job, about: &About, less: f64) -> Vec<OsString> {
 fn picture(ending: &str, job: &Job, about: &About, less: f64) -> Vec<OsString> {
     let smaller = job.wish.target == Target::Smaller;
     let good = if smaller { 65. } else { 82. };
-    // Under a size: first fewer details, then fewer points too.
     let good = (good * less).max(12.);
     let side = match about.picture.as_ref() {
         Some(own) if less < 0.5 => f64::from(own.width.max(own.height)) * (less * 2.).max(0.1),
@@ -394,7 +365,6 @@ fn picture(ending: &str, job: &Job, about: &About, less: f64) -> Vec<OsString> {
     all.extend(match ending {
         "webp" => words(&format!("-c:v libwebp -quality {good:.0}")),
         "avif" => {
-            // From 0, the best, to 63.
             let worse = 63. - good * 0.45;
             words(&format!(
                 "-c:v libsvtav1 -preset 6 -crf {worse:.0} -pix_fmt yuv420p10le"
@@ -410,12 +380,10 @@ fn picture(ending: &str, job: &Job, about: &About, less: f64) -> Vec<OsString> {
     all
 }
 
-/// How much less to say next time for a copy of `made` bytes to come under `limit`.
 pub fn less(before: f64, made: u64, limit: u64) -> f64 {
     before * (limit as f64 / made.max(1) as f64).min(0.95) * 0.95
 }
 
-/// What went wrong, for people.
 pub fn problem(told: &str) -> String {
     let has = |what: &str| told.contains(what);
     if has("No space left") {
@@ -512,7 +480,6 @@ At least one output file must be specified";
     #[test]
     fn a_size_decides_how_much_is_kept() {
         let film = about(FILM);
-        // 100 seconds in 10 MB: 760 kilobits each, which are too few for all the points.
         let small = told("a.mov", Target::Mp4, Some(10_000_000), &film);
         assert!(
             small.contains("scale=-2:720") || small.contains("scale=-2:540"),

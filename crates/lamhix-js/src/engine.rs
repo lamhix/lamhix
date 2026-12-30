@@ -1,5 +1,3 @@
-//! The JavaScript side: one engine, one extension, one thread.
-
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -21,32 +19,25 @@ use crate::{Event, read_lines, write_line};
 
 const MEMORY: usize = 64 * 1024 * 1024;
 const STACK: usize = 512 * 1024;
-/// The longest an extension may work without a pause. Waiting for an answer is no work.
 const TURN: Duration = Duration::from_secs(3);
-/// Requests to the internet at the same time; more wait for these.
 const AT_ONCE: usize = 6;
 
 pub struct Engine {
-    /// The file's name, for messages.
     pub name: String,
     pub source: String,
-    /// How long typing must pause before a search is asked.
     pub delay: Duration,
     pub fetcher: Fetcher,
     pub store: Store,
 }
 
-/// What the extension asked for and Rust still has to do.
 #[derive(Default)]
 struct Work {
     fetches: VecDeque<(u32, String)>,
     timers: Vec<(Instant, u32)>,
-    /// The latest request that has its answer.
     answered: u64,
 }
 
 impl Engine {
-    /// Answer the requests on `input` until it ends.
     pub fn serve(
         self,
         input: impl Read + Send + 'static,
@@ -79,7 +70,6 @@ impl Engine {
             .catch(ctx)
             .map_err(|err| describe(&err))?;
         let call = |name: &str| glue.get::<_, Function>(name);
-        // Run `start` and all that follows from it at once.
         let turn = |start: &dyn Fn() -> rquickjs::Result<()>| -> anyhow::Result<()> {
             deadline.set(Instant::now() + TURN);
             let started = start().catch(ctx).map_err(|err| describe(&err));
@@ -97,7 +87,6 @@ impl Engine {
         read_lines(input, events.clone());
         let mut search: Option<(Instant, u64, String)> = None;
         let mut fetching = 0;
-        // The request asked last.
         let mut asked = 0;
         loop {
             while fetching < AT_ONCE {
@@ -123,7 +112,6 @@ impl Engine {
                 let timers = work.timers.iter().map(|(at, _)| *at);
                 timers.chain(search.iter().map(|(at, ..)| *at)).min()
             };
-            // What has already come goes first: of several searches only the last counts.
             let event = match wake {
                 Some(at) => happened.recv_timeout(at.saturating_duration_since(Instant::now())),
                 None => happened
@@ -181,8 +169,6 @@ impl Engine {
     }
 }
 
-/// Run the next step of what waits for a promise; false when there is none. rquickjs runs
-/// them all at once, which never ends for steps that make new ones.
 fn run_job(ctx: &Ctx<'_>) -> bool {
     use rquickjs::qjs;
     let mut of = std::ptr::null_mut();
@@ -193,13 +179,11 @@ fn run_job(ctx: &Ctx<'_>) -> bool {
         qjs::JS_ExecutePendingJob(runtime, &mut of)
     };
     if ran < 0 {
-        // One that throws doesn't keep the others from running.
         drop(ctx.catch());
     }
     ran != 0
 }
 
-/// The functions glue.js works with.
 fn lend<'js>(
     ctx: &Ctx<'js>,
     store: Store,
@@ -267,7 +251,6 @@ fn lend<'js>(
 
 type Turn<'a> = &'a dyn Fn(&dyn Fn() -> rquickjs::Result<()>) -> anyhow::Result<()>;
 
-/// Run the extension's file, and take the functions it exports.
 fn load<'js>(
     ctx: &Ctx<'js>,
     name: &str,
@@ -300,7 +283,6 @@ fn load<'js>(
     Ok((search, action))
 }
 
-/// What went wrong, and where.
 fn describe(err: &CaughtError) -> anyhow::Error {
     match err {
         CaughtError::Exception(exception) => {
@@ -321,7 +303,6 @@ mod tests {
     use crate::fetch::tests::{page, server};
     use crate::store::FILE;
 
-    /// An extension that runs, and both ends of the talk with it.
     struct Talk {
         ask: Option<mpsc::Sender<Vec<u8>>>,
         answers: mpsc::Receiver<String>,
@@ -401,7 +382,6 @@ mod tests {
             serde_json::from_str(&line).unwrap()
         }
 
-        /// The titles of the rows for `query`, or what went wrong.
         fn titles(&self, query: &str) -> Result<Vec<String>, String> {
             self.search(1, query);
             match self.answer() {
@@ -411,14 +391,12 @@ mod tests {
             }
         }
 
-        /// Stop asking; how it ended.
         fn end(mut self) -> Result<(), String> {
             self.ask = None;
             self.ended.join().unwrap().map_err(|err| format!("{err:#}"))
         }
     }
 
-    /// `search` that shows one row with what `expression` is.
     fn show(expression: &str) -> String {
         format!("export const search = async (q) => [{{ title: String({expression}) }}];")
     }
@@ -465,7 +443,6 @@ mod tests {
         let message = talk.titles("a").unwrap_err();
         assert!(message.ends_with("(main.js, line 2)"), "{message}");
         assert!(talk.logged.recv().unwrap().contains("TypeError"));
-        // And goes on.
         assert!(talk.titles("b").is_err());
 
         let talk = Talk::new("export const search = () => 'text'");
@@ -514,7 +491,6 @@ mod tests {
             let talk = Talk::new(&show(&format!("(await import('{module}')).default")));
             assert!(talk.titles("a").is_err(), "{module}");
         }
-        // What it lends stays inside glue.js, whatever is changed around it.
         let talk = Talk::new(
             "let seen = [];
              for (const type of [Object, Array, Map, Promise, Function, String]) {
@@ -549,8 +525,6 @@ mod tests {
                 "try { while (true) {} } catch {} finally { while (true) {} }",
                 pause,
             ),
-            // Each waits for the next, and all of them are kept: the memory or the time runs
-            // out, whichever is first on this computer.
             ("const f = () => Promise.resolve().then(f); await f();", ""),
             ("await new Promise(() => {});", "no answer"),
         ];
@@ -576,7 +550,6 @@ mod tests {
         );
         assert!(talk.titles("deep").is_err());
         assert_eq!(talk.titles("ok").unwrap(), ["fine"]);
-        // It ends, and the next search starts it afresh.
         talk.search(1, "big");
         let message = talk.ended.join().unwrap().unwrap_err().to_string();
         assert!(message.contains("out of memory"), "{message}");
@@ -665,7 +638,6 @@ mod tests {
              });",
         );
         talk.search(1, "slow");
-        // Not before it began, or only the second would count.
         talk.logged.recv_timeout(Duration::from_secs(20)).unwrap();
         talk.search(2, "quick");
         assert_eq!([talk.answer().id(), talk.answer().id()], [2, 1]);

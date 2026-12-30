@@ -1,18 +1,8 @@
-//! How large Lamhix is on X11.
-//!
-//! Programs go by `Xft.dpi`, which desktops set and people with a bare window manager set
-//! themselves. Where nobody did, GPUI makes things as large as on any other screen: on a
-//! laptop with small pixels Lamhix was half as large again as all else. At the usual size it
-//! was too small there. So it goes half the way.
-
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::resource_manager;
 
-/// What GPUI reads the size from, before anything else.
 const SCALE: &str = "GPUI_X11_SCALE_FACTOR";
 
-/// Tell GPUI the size, where it would measure the screen. Returns whether it did: then
-/// [`forget`] takes it back once GPUI has started, or every program opened from here gets it.
 pub fn tell() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     if set(SCALE) || set("WAYLAND_DISPLAY") || !set("DISPLAY") {
@@ -29,13 +19,11 @@ pub fn tell() -> bool {
     true
 }
 
-/// Take back what [`tell`] set.
 pub fn forget() {
     // SAFETY: nothing runs yet beside GPUI's own threads, which wait for work.
     unsafe { std::env::remove_var(SCALE) };
 }
 
-/// The main monitor: how many pixels it is wide, and how many millimetres.
 #[derive(Clone, Copy, Debug, Default)]
 struct Screen {
     pixels: u32,
@@ -43,7 +31,6 @@ struct Screen {
     millimetres_high: u32,
 }
 
-/// `None` where the desktop, or the person, says how large things are.
 fn screen_without_dpi() -> Option<Screen> {
     let (x, screen) = x11rb::connect(None).ok()?;
     let known = resource_manager::new_from_default(&x).ok()?;
@@ -63,17 +50,13 @@ fn screen_without_dpi() -> Option<Screen> {
     Some(screen.unwrap_or_default())
 }
 
-/// What those who set `GDK_SCALE` want: whole steps.
 fn chosen(gdk_scale: &str) -> Option<f32> {
     let scale = gdk_scale.parse::<u8>().ok()?;
     (1..=8).contains(&scale).then_some(scale.into())
 }
 
-/// Half the way from the usual size to what the pixels of this screen ask for, in quarters
-/// as on Windows.
 fn fitting(screen: Screen) -> f32 {
     let size = (screen.millimetres, screen.millimetres_high);
-    // Some monitors give their shape in place of their size.
     let is_shape = [(160, 90), (160, 100), (16, 9), (16, 10)].contains(&size);
     if screen.millimetres == 0 || is_shape {
         return 1.;
@@ -96,14 +79,11 @@ mod tests {
                 millimetres_high,
             })
         };
-        // Monitors of 24 and 27 inches.
         assert_eq!(scale(1920, 531, 299), 1.);
         assert_eq!(scale(2560, 597, 336), 1.);
-        // Laptops of 16 and 14 inches, and one with twice the pixels.
         assert_eq!(scale(1920, 344, 215), 1.25);
         assert_eq!(scale(1920, 309, 174), 1.25);
         assert_eq!(scale(2880, 286, 179), 1.75);
-        // Those that don't tell.
         assert_eq!(scale(1920, 0, 0), 1.);
         assert_eq!(scale(1920, 160, 90), 1.);
     }

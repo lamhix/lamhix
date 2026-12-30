@@ -1,5 +1,3 @@
-//! Whole releases on a GitHub made of maps.
-
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
@@ -10,19 +8,14 @@ use super::*;
 
 #[derive(Default)]
 struct Fake {
-    /// The files of every commit, and what branches and tags point to, as "repo name".
     commits: RefCell<Vec<BTreeMap<String, String>>>,
     refs: RefCell<BTreeMap<String, usize>>,
-    /// Draft or not, signed or not.
     releases: RefCell<BTreeMap<String, (bool, bool)>>,
     notes: RefCell<String>,
-    /// Pull requests: repository, branch, title, state.
     pulls: RefCell<Vec<[String; 4]>>,
-    /// How the next runs end, before all others succeed.
     ends: RefCell<Vec<&'static str>>,
     yes: Cell<bool>,
     no_key: Cell<bool>,
-    /// The files of the package in the AUR.
     aur: RefCell<Vec<File>>,
     bad_signature: Cell<bool>,
     log: RefCell<Vec<String>>,
@@ -37,7 +30,6 @@ impl Fake {
             (path.to_owned(), text.replace("\r\n", "\n"))
         };
         let mut files: BTreeMap<_, _> = files::PACKAGES.into_iter().map(here).collect();
-        // Whatever is out by now, here it is 0.2.0.
         let out = files[files::CASK].split("version \"").nth(1).unwrap();
         let out = out.split('"').next().unwrap().to_owned();
         for text in files.values_mut() {
@@ -80,7 +72,6 @@ impl Fake {
         log.iter().filter(|line| line.contains(what)).count()
     }
 
-    /// Everything that changes something at GitHub.
     fn changes(&self) -> usize {
         self.did("-X") + self.did("pr create") + self.did("pr merge") + self.did("release edit")
     }
@@ -173,7 +164,6 @@ impl Fake {
                     "name": if rest.contains("event=push") { "Release" } else { "CI" },
                     "html_url": "https://example.org/run", "run_attempt": 1,
                 });
-                // The build makes the draft.
                 if rest.contains("event=push") && end == "success" {
                     self.releases
                         .borrow_mut()
@@ -323,7 +313,6 @@ fn a_release_goes_everywhere_and_only_once() {
     assert!(main["Cargo.lock"].contains("0.3.0"));
     assert_eq!(*hub.notes.borrow(), "## What's new\n\n- Faster\n");
     assert_eq!(hub.releases.borrow()["v0.3.0"], (false, true));
-    // The tag has the version in it, but not yet the sums, which come from the build.
     let tag = hub.files(&format!("{REPO} v0.3.0"));
     assert_eq!(tag["Cargo.toml"], main["Cargo.toml"]);
     assert!(!tag[files::CASK].contains("0.3.0") && main[files::CASK].contains("0.3.0"));
@@ -362,7 +351,6 @@ fn nothing_is_published_without_a_yes() {
     assert_eq!(hub.pulls.borrow().len(), 1);
     assert!(hub.aur.borrow().is_empty());
 
-    // Later, with a yes: it isn't built or signed again.
     hub.yes.set(true);
     release(&hub, "0.3.0").unwrap();
     assert_eq!(hub.did("sign"), 1);
@@ -390,7 +378,6 @@ fn what_was_cancelled_starts_again_and_what_failed_stops() {
     let err = release(&hub, "0.3.0").unwrap_err().to_string();
     assert!(err.contains("https://example.org/run"), "{err}");
     assert!(!hub.refs.borrow().contains_key(&format!("{REPO} v0.3.0")));
-    // The pull request is still open: the next try takes it.
     hub.log.borrow_mut().clear();
     release(&hub, "0.3.0").unwrap();
     assert_eq!(hub.pulls.borrow().len(), 3);

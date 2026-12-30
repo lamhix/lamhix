@@ -1,6 +1,3 @@
-//! The files that go with a question: read when it is asked, and the pictures that Lamhix
-//! itself makes for one kept as long as their conversation.
-
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -9,14 +6,12 @@ use image::{DynamicImage, ImageFormat, ImageReader};
 use lamhix_core::ai::Turn;
 use lamhix_core::ai::files::{self, Content, Files};
 
-/// Larger pictures are made smaller: no AI looks at more, and it takes longer to send.
 const LONGEST_SIDE: u32 = 2000;
 
 fn folder() -> Option<PathBuf> {
     lamhix_core::data_dir().map(|dir| dir.join("chat-files"))
 }
 
-/// Read the files of `turns`. One that is gone is left out; the AI is told so.
 pub fn read(turns: &[Turn]) -> Result<Files, String> {
     let paths = turns.iter().flat_map(|turn| &turn.files);
     let mut read = Files::new();
@@ -28,7 +23,6 @@ pub fn read(turns: &[Turn]) -> Result<Files, String> {
     Ok(read)
 }
 
-/// Whether a file can go with a question, before anything is asked about it.
 pub fn problem(path: &Path) -> Option<String> {
     let name = files::name(path);
     let Ok(about) = path.metadata() else {
@@ -43,11 +37,9 @@ pub fn problem(path: &Path) -> Option<String> {
     if files::is_picture(path) || files::is_pdf(path) {
         return None;
     }
-    // The start of it says whether it is text.
     use std::io::Read as _;
     let mut start = Vec::new();
     let read = std::fs::File::open(path).and_then(|file| file.take(4096).read_to_end(&mut start));
-    // It may end inside a letter.
     let is_text = !start.contains(&0)
         && match std::str::from_utf8(&start) {
             Ok(_) => true,
@@ -79,7 +71,6 @@ fn one(path: &Path) -> Result<Content, String> {
         .ok_or_else(|| format!("{name} can't be read. Pictures, PDFs and text files can."))
 }
 
-/// A picture as every AI takes it: as it is where it can be.
 fn picture(bytes: Vec<u8>) -> anyhow::Result<(&'static str, Vec<u8>)> {
     let reader = || ImageReader::new(Cursor::new(&bytes)).with_guessed_format();
     let format = reader()?.format().context("not a picture")?;
@@ -114,7 +105,6 @@ fn picture(bytes: Vec<u8>) -> anyhow::Result<(&'static str, Vec<u8>)> {
     Ok(("image/png", out.into_inner()))
 }
 
-/// Keep a picture that is in no file: a part of the screen, or a copied one.
 pub fn keep(png: &[u8], what: &str) -> anyhow::Result<PathBuf> {
     let folder = folder().context("no data folder")?;
     std::fs::create_dir_all(&folder)?;
@@ -125,7 +115,6 @@ pub fn keep(png: &[u8], what: &str) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
-/// Delete the kept pictures of `turns`. Files of the user stay, of course.
 pub fn forget(turns: &[Turn]) {
     let Some(folder) = folder() else { return };
     for path in turns.iter().flat_map(|turn| &turn.files) {
@@ -135,7 +124,6 @@ pub fn forget(turns: &[Turn]) {
     }
 }
 
-/// Delete the kept pictures that no conversation has any more.
 pub fn tidy(kept: &[lamhix_core::ai::chats::Saved]) {
     let Some(files) = folder().and_then(|folder| folder.read_dir().ok()) else {
         return;
@@ -166,7 +154,6 @@ mod tests {
         std::fs::write(path("notes.txt"), "hello").unwrap();
         std::fs::write(path("a.pdf"), "%PDF-1.4").unwrap();
         std::fs::write(path("a.zip"), b"PK\x03\x04\x00\x00").unwrap();
-        // Three letters of two bytes each, cut in the middle by the first look.
         std::fs::write(path("long.txt"), format!("a{}", "é".repeat(4000))).unwrap();
 
         let names = ["wide.png", "small.bmp", "notes.txt", "a.pdf", "gone.txt"];

@@ -1,8 +1,3 @@
-//! What was changed last, to take it back: something deleted, a setting, a text that was
-//! replaced, a window that was moved. `undo ` lists it.
-//!
-//! It is kept in memory only: what someone deletes must not stay on the disk.
-
 use crate::ai::chats::Saved;
 use crate::clipboard::Clip;
 use crate::frecency::Usage;
@@ -13,52 +8,31 @@ use crate::search::Searcher;
 use crate::timers::Timer;
 
 pub const PREFIX: &str = "undo ";
-/// Older changes are let go.
 const MOST: usize = 50;
-/// Windows are moved often, and would leave no place for the rest.
 const MOST_WINDOWS: usize = 10;
-/// Seconds after which a change is let go.
 const KEPT: u64 = 24 * 60 * 60;
-/// Changes of one setting within so many seconds are one.
 const ONE_CHANGE: u64 = 60;
 
-/// What it takes to take a change back.
 #[derive(Debug, Clone)]
 pub enum Kind {
-    /// Deleted from the clipboard history.
     Clips(Vec<Clip>),
-    /// A deleted conversation, and which one it was.
     Chat(Box<Saved>, usize),
-    /// Text that was replaced in another app.
-    Text {
-        before: String,
-        after: String,
-    },
-    /// Where a window was.
-    Window {
-        id: u64,
-        at: Rect,
-        maximized: bool,
-    },
+    Text { before: String, after: String },
+    Window { id: u64, at: Rect, maximized: bool },
     Settings(Vec<Difference>),
-    /// How often something was used, before that was forgotten.
     Ranking(String, Usage),
-    /// The id of an extension that was removed.
     Extension(String),
-    /// A timer that was cancelled.
     Timer(Timer),
 }
 
 #[derive(Debug, Clone)]
 pub struct Change {
     pub id: u64,
-    /// Seconds since the Unix epoch.
     pub at: u64,
     pub title: String,
     pub kind: Kind,
 }
 
-/// The changes, newest first.
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     list: Vec<Change>,
@@ -70,11 +44,9 @@ impl Changes {
         &self.list
     }
 
-    /// Remember a change. Returns those that are let go for it.
     pub fn push(&mut self, title: String, kind: Kind, now: u64) -> Vec<Change> {
         let (kind, title) = match (kind, self.list.first()) {
             (Kind::Settings(new), Some(last)) => match last.with(&new, now) {
-                // Picked one after the other: back to the one before the first.
                 Some(both) => {
                     self.list.remove(0);
                     if both.is_empty() {
@@ -100,7 +72,6 @@ impl Changes {
         self.let_go(now)
     }
 
-    /// Remove those that are too old or too many.
     pub fn let_go(&mut self, now: u64) -> Vec<Change> {
         let (mut all, mut windows) = (0, 0);
         let mut gone = Vec::new();
@@ -120,7 +91,6 @@ impl Changes {
         gone
     }
 
-    /// Take a change out, to take it back: the one with this id, or the last one.
     pub fn take(&mut self, id: Option<u64>) -> Option<Change> {
         let at = match id {
             Some(id) => self.list.iter().position(|change| change.id == id)?,
@@ -129,7 +99,6 @@ impl Changes {
         (at < self.list.len()).then(|| self.list.remove(at))
     }
 
-    /// It couldn't be taken back: it stays where it was.
     pub fn put_back(&mut self, change: Change) {
         let newer = self.list.iter().take_while(|one| one.id > change.id);
         let place = newer.count();
@@ -142,7 +111,6 @@ impl Changes {
 }
 
 impl Change {
-    /// This change of settings and `new` as one, when they are of the same setting.
     fn with(&self, new: &[Difference], now: u64) -> Option<Vec<Difference>> {
         let Kind::Settings(old) = &self.kind else {
             return None;
@@ -151,7 +119,6 @@ impl Change {
             return None;
         };
         let same = old.path == new.path && old.after == new.before;
-        // Something added and removed again are two.
         let changed = old.before.is_some() || prefs::is_field(&old.path);
         if !same || !changed || now.saturating_sub(self.at) > ONE_CHANGE {
             return None;
@@ -168,7 +135,6 @@ impl Change {
         })
     }
 
-    /// The names of the pictures it needs, in the folder of the clipboard history.
     pub fn images(&self) -> impl Iterator<Item = &crate::clipboard::ClipImage> {
         let clips = match &self.kind {
             Kind::Clips(clips) => &clips[..],
@@ -206,7 +172,6 @@ impl Change {
     }
 }
 
-/// The changes, for "undo" and what is typed after it.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -215,7 +180,6 @@ pub fn search(
 ) -> Option<Vec<Item>> {
     let rest = query.trim_start().to_lowercase();
     let rest = rest.strip_prefix(PREFIX)?.trim().to_string();
-    // On the way to typing the name of the command.
     let command = (!rest.is_empty() && "last change".starts_with(&rest)).then(|| {
         let mut all = crate::commands::all();
         let spec = all.find(|spec| spec.id == crate::commands::UNDO);
@@ -246,13 +210,11 @@ pub fn search(
 
 pub const NOTHING: &str = "Nothing to undo";
 
-/// What would be taken back now.
 pub fn last(changes: &[Change]) -> String {
     let last = changes.first();
     last.map_or(NOTHING, |change| &change.title).into()
 }
 
-/// The start of a text, on one line.
 pub fn short(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= 40 {
@@ -262,7 +224,6 @@ pub fn short(text: &str) -> String {
     format!("{}…", start.trim_end())
 }
 
-/// What deleting `clips` is called.
 pub fn deleted(clips: &[Clip]) -> String {
     match clips {
         [one] if one.image.is_some() => "Deleted a copied image".into(),
@@ -275,18 +236,13 @@ pub fn deleted(clips: &[Clip]) -> String {
     }
 }
 
-// ---- settings ----------------------------------------------------------------------------
-
-/// One thing in settings.toml that isn't what it was; `None`: it wasn't there.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     pub path: Vec<String>,
-    /// As written in the file.
     pub before: Option<String>,
     pub after: Option<String>,
 }
 
-/// What a difference in one of the lists of settings.toml is about.
 const LISTS: &[(&str, &str)] = &[
     ("workspaces", "workspace"),
     ("snippets", "snippet"),
@@ -297,12 +253,10 @@ const LISTS: &[(&str, &str)] = &[
     ("short_names", "short name of"),
 ];
 
-/// What a change of the settings is called. `name` gives the title of a result by its id.
 pub fn settings_title(differences: &[Difference], name: impl Fn(&str) -> String) -> String {
     if let Some(title) = one_change(differences) {
         return title;
     }
-    // A workspace goes with its hotkey: that is what it is about.
     for (list, called) in LISTS {
         let mut of_list = differences.iter().filter(|one| one.path[0] == *list);
         let Some(first) = of_list.next() else {
@@ -320,7 +274,6 @@ pub fn settings_title(differences: &[Difference], name: impl Fn(&str) -> String)
             _ => format!("“{key}”"),
         };
         let done = match (&first.before, &first.after) {
-            // Under another name: one goes, one comes.
             _ if count > 1 => "Renamed",
             (None, _) => "Added",
             (_, None) => "Removed",
@@ -334,7 +287,6 @@ pub fn settings_title(differences: &[Difference], name: impl Fn(&str) -> String)
     }
 }
 
-/// "Theme: Dark → Light", for one option of the settings screen.
 fn one_change(differences: &[Difference]) -> Option<String> {
     let [one] = differences else { return None };
     let field = prefs::field(&one.path)?;
@@ -391,7 +343,6 @@ mod tests {
         );
         let workspace = "[workspaces]\nwork = []\n[hotkeys]\n\"workspace:work\" = \"alt+w\"\n";
         assert_eq!(title(workspace, ""), "Removed the workspace “work”");
-        // Only the layout of the file.
         assert_eq!(changed("theme='dark' # mine", "\ntheme = \"dark\""), []);
     }
 
@@ -405,7 +356,6 @@ mod tests {
         let text = now.to_string();
         assert!(text.contains("# my file\ntheme = \"light\""), "{text}");
         assert!(text.contains("sig = \"Best\"") && text.contains("bye = \"Bye now\""));
-        // Something that wasn't there goes again, with nothing left of it.
         let differences = changed("", "[places]\nmine = \"left\"\n");
         let mut now = doc("theme = \"dark\"\n[places]\nmine = \"left\"\n");
         prefs::take_back(&mut now, &differences);
@@ -431,7 +381,6 @@ mod tests {
         };
         set("system", "dark", 10);
         assert_eq!(set("dark", "light", 20), ["Theme: System → Light"]);
-        // Back to where it was: nothing to take back.
         assert_eq!(set("light", "system", 30), Vec::<String>::new());
         set("system", "dark", 40);
         assert_eq!(set("dark", "light", 500).len(), 2);
@@ -456,7 +405,6 @@ mod tests {
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].title, "first");
         assert_eq!(changes.take(None).unwrap().title, "last");
-        // One that couldn't be taken back is where it was.
         let second = changes.list()[1].id;
         let taken = changes.take(Some(second)).unwrap();
         changes.put_back(taken);

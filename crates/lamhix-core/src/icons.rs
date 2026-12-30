@@ -1,35 +1,23 @@
-//! App icons, loaded after the app list so the launcher never waits on them.
-//!
-//! Pixel icons (Windows) are cached on disk: extracting one through the shell can take tens
-//! of milliseconds, reading it back takes microseconds.
-
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use crate::apps::AppEntry;
 
-/// An app icon, ready to hand to a renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Icon {
-    /// Raw pixels, rows top to bottom, BGRA byte order.
     Bgra {
         width: u32,
         height: u32,
         pixels: Vec<u8>,
         premultiplied: bool,
     },
-    /// An image file (PNG or SVG) the renderer can load itself.
     File(PathBuf),
 }
 
-/// Where cached icons live.
 pub fn default_cache_dir() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("lamhix").join("icons"))
 }
 
-/// Icons for `apps`, same order, `None` where none was found. Reads `cache_dir` first and
-/// fills it with anything it had to extract. Slow on a cold cache: run it off the UI thread.
-/// `size` is the wanted edge in pixels.
 pub fn load_icons(apps: &[AppEntry], size: u32, cache_dir: Option<&Path>) -> Vec<Option<Icon>> {
     let mut icons: Vec<Option<Icon>> = apps
         .iter()
@@ -58,7 +46,6 @@ fn cache_file(dir: &Path, app: &AppEntry, size: u32) -> PathBuf {
     dir.join(format!("{:016x}-{size}.bgra", hasher.finish()))
 }
 
-/// Format: width u32 LE, height u32 LE, premultiplied u8, then pixels.
 fn write_cached(path: &Path, icon: &Icon) -> std::io::Result<()> {
     let Icon::Bgra {
         width,
@@ -94,7 +81,6 @@ fn read_cached(path: &Path) -> Option<Icon> {
     })
 }
 
-/// Shell icon extraction is slow per call but scales across threads (one COM apartment each).
 #[cfg(target_os = "windows")]
 fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
     let threads = std::thread::available_parallelism()
@@ -118,7 +104,6 @@ fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
     apps.iter()
         .map(|app| {
             let name = app.icon.as_deref()?;
-            // `Icon=` may be an absolute path instead of a theme name.
             let path = Path::new(name);
             if path.is_absolute() {
                 return path.exists().then(|| Icon::File(path.to_path_buf()));
@@ -132,7 +117,6 @@ fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
         .collect()
 }
 
-/// macOS: the bundle's `.icns` (named in `Info.plist`), decoded in pure Rust.
 #[cfg(target_os = "macos")]
 fn platform_load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
     apps.iter()
@@ -158,7 +142,6 @@ fn mac_bundle_icon(bundle: &Path, size: u32) -> Option<Icon> {
     }
     let reader = std::io::BufReader::new(std::fs::File::open(file).ok()?);
     let family = icns::IconFamily::read(reader).ok()?;
-    // Smallest icon at least `size` wide, else the largest there is.
     let mut types = family.available_icons();
     types.sort_by_key(|t| t.pixel_width());
     let chosen = types
@@ -184,8 +167,6 @@ fn mac_bundle_icon(bundle: &Path, size: u32) -> Option<Icon> {
     })
 }
 
-/// Box-filter `rgba` down by a whole factor until it is no wider than about `size`,
-/// so a 1024px icon doesn't sit in memory to be drawn at 28px.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn downscale(width: u32, height: u32, rgba: Vec<u8>, size: u32) -> (u32, u32, Vec<u8>) {
     let factor = (width / size.max(1)).max(1);
@@ -235,7 +216,6 @@ mod tests {
 
     #[test]
     fn downscales_by_whole_factors() {
-        // 4x2 image: left half white, right half black -> 2x1 at factor 2.
         let mut rgba = Vec::new();
         for _ in 0..2 {
             rgba.extend_from_slice(&[255, 255, 255, 255, 255, 255, 255, 255]);
@@ -244,7 +224,6 @@ mod tests {
         let (w, h, out) = downscale(4, 2, rgba, 2);
         assert_eq!((w, h), (2, 1));
         assert_eq!(out, vec![255, 255, 255, 255, 0, 0, 0, 255]);
-        // Already small enough: untouched.
         assert_eq!(downscale(2, 2, vec![0; 16], 64).0, 2);
     }
 

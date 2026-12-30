@@ -1,6 +1,3 @@
-//! OpenDocument texts as a web page, for [`super::page`]. Their styles are named almost as
-//! those of web pages are.
-
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -11,7 +8,6 @@ const DEEP: usize = 40;
 
 struct Document<'a, 'b> {
     parts: &'a Parts<'b>,
-    /// By family and name.
     styles: HashMap<(String, String), Node>,
     lists: HashMap<String, bool>,
     notes: String,
@@ -59,7 +55,6 @@ pub(super) fn page(parts: &Parts) -> Option<String> {
     ))
 }
 
-/// Whether a value can go into a style as it is.
 fn is_plain(value: &str) -> bool {
     let is = |letter: char| letter.is_alphanumeric() || " .#%-".contains(letter);
     !value.is_empty() && value.chars().all(is)
@@ -90,7 +85,6 @@ impl Document<'_, '_> {
         });
     }
 
-    /// The style of something, and whether it goes from right to left.
     fn style(&self, family: &str, name: Option<&str>) -> (String, bool) {
         let mut chain = Vec::new();
         let mut next = name;
@@ -307,7 +301,6 @@ impl Document<'_, '_> {
             };
             match kid.name.as_str() {
                 "text:span" => {
-                    // Only what it says itself: the rest is that of the paragraph.
                     let name = kid.attr("text:style-name").map(str::to_string);
                     let (style, _) = self.style("text", name.as_deref());
                     let _ = write!(html, "<span style=\"{style}\">");

@@ -1,7 +1,3 @@
-//! Browser bookmarks: Chrome, Brave, Edge, Vivaldi and Chromium (every profile). The best
-//! few show with other results; `b ` searches bookmarks only.
-//! Firefox keeps bookmarks in SQLite and is not read yet.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -12,9 +8,7 @@ use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
 pub const PREFIX: &str = "b ";
-/// How many bookmarks may join the normal results.
 const IN_RESULTS: usize = 5;
-/// Bookmarks rank a little below apps and commands that match as well.
 const PENALTY: f32 = 20.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +18,6 @@ pub struct Bookmark {
     pub browser: &'static str,
 }
 
-/// (name, folder under the platform's base folder) for Chromium-family browsers.
 fn browsers() -> (Option<PathBuf>, &'static [(&'static str, &'static str)]) {
     if cfg!(target_os = "windows") {
         (
@@ -62,7 +55,6 @@ fn browsers() -> (Option<PathBuf>, &'static [(&'static str, &'static str)]) {
     }
 }
 
-/// Every bookmark of every installed Chromium-family browser and profile.
 pub fn load_all() -> Vec<Bookmark> {
     let (Some(base), list) = browsers() else {
         return Vec::new();
@@ -79,7 +71,6 @@ pub fn load_all() -> Vec<Bookmark> {
             }
         }
     }
-    // The same page bookmarked in two browsers shows once.
     let mut seen = std::collections::HashSet::new();
     all.retain(|b| seen.insert(b.url.clone()));
     all
@@ -145,7 +136,6 @@ pub fn item(bookmark: &Bookmark) -> Item {
     .highlighted()
 }
 
-/// Score bookmarks by title or address.
 fn scored(
     searcher: &mut Searcher,
     query: &str,
@@ -181,7 +171,6 @@ fn scored(
     scored
 }
 
-/// All matching bookmarks for a `b ` query; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -199,7 +188,6 @@ pub fn search(
     )
 }
 
-/// The few best bookmarks for the normal results, with scores to merge by.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -210,7 +198,6 @@ pub fn matching(
     if query.trim().chars().count() < 2 {
         return Vec::new();
     }
-    // Fuzzy matches in long titles are noise among other results: every word must appear.
     let words: Vec<String> = query
         .split_whitespace()
         .map(|w| crate::layouts::normalize_arabic(&w.to_lowercase()))

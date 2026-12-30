@@ -1,8 +1,3 @@
-//! Text recognition with what the system has: Windows.Media.Ocr, and Vision on macOS. On
-//! Linux it is Tesseract's, in [`linux_screen`](crate::linux_screen).
-//! Nothing leaves the computer. Slow (tens to hundreds of milliseconds): off the UI thread.
-
-/// The text in a picture of `width` x `height` BGRA pixels from a display with this `scale`.
 #[cfg(target_os = "windows")]
 pub fn read(pixels: &[u8], width: u32, height: u32, scale: f32) -> anyhow::Result<String> {
     use windows::Media::Ocr::OcrEngine;
@@ -15,7 +10,6 @@ pub fn read(pixels: &[u8], width: u32, height: u32, scale: f32) -> anyhow::Resul
     let tags: Vec<&str> = available.iter().map(|(tag, _)| tag.as_str()).collect();
     log::debug!("text recognition for: {}", tags.join(", "));
     let is_arabic = |tag: &str| tag == "ar" || tag.starts_with("ar-");
-    // The other language: the user's own, then English, then whatever there is.
     let users = OcrEngine::TryCreateFromUserProfileLanguages()
         .ok()
         .filter(|engine| !engine.as_raw().is_null())
@@ -55,13 +49,9 @@ pub fn read(pixels: &[u8], width: u32, height: u32, scale: f32) -> anyhow::Resul
     Ok(lamhix_core::screen_text::compose(arabic?, other?))
 }
 
-/// An empty edge around the picture: letters that touch its side are read badly.
 #[cfg(target_os = "windows")]
 const BORDER: u32 = 16;
 
-/// How much to enlarge the picture. Text on a screen is small for recognition made for
-/// photos and scans: at three times the size, a ninth as many letters of 9 to 14 point text
-/// were wrong. A large part of the screen gets less, to not take seconds.
 #[cfg(not(target_os = "macos"))]
 pub fn zoom(width: u32, height: u32, scale: f32, limit: u32, border: u32) -> f32 {
     const MOST_PIXELS: f32 = 9_000_000.;
@@ -82,7 +72,6 @@ fn enlarged(
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Security::Cryptography::CryptographicBuffer;
 
-    // The channels stay in BGRA order; for resizing it makes no difference.
     let picture = RgbaImage::from_raw(width, height, pixels.to_vec())
         .ok_or_else(|| anyhow::anyhow!("no picture"))?;
     let size = |side: u32| ((side as f32 * zoom) as u32).max(1);
@@ -130,7 +119,6 @@ fn recognize(
     Ok(lines)
 }
 
-/// The text in an image file, as Vision reads it (it knows about Arabic's direction itself).
 #[cfg(target_os = "macos")]
 pub fn read_file(path: &std::path::Path) -> anyhow::Result<String> {
     mac::read_file(path)
@@ -174,7 +162,6 @@ mod mac {
                 !handler.is_null() && !request.is_null(),
                 "no text recognition on this version of macOS"
             );
-            // VNRequestTextRecognitionLevelAccurate.
             send(request, c"setRecognitionLevel:", 0);
             choose_languages(request);
             let requests = send(class(c"NSArray"), c"arrayWithObject:", request as usize);
@@ -192,8 +179,6 @@ mod mac {
         }
     }
 
-    /// The user's languages that Vision reads, then English and Arabic. Newer systems also
-    /// work out which one a text is in.
     unsafe fn choose_languages(request: Id) {
         // SAFETY: as in `recognize`; the array holds NSStrings.
         unsafe {
@@ -250,7 +235,6 @@ mod tests {
         assert!((2. ..2.2).contains(&whole), "{whole}");
         let whole = zoom(3840, 2160, 2., 10_000);
         assert!((1. ..1.1).contains(&whole), "{whole}");
-        // Older Windows takes 2600 pixels at most.
         assert!(zoom(3840, 2160, 2., 2600) * 3840. < 2600.);
     }
 }

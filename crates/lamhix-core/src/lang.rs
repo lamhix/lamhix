@@ -1,16 +1,9 @@
-//! Words in other languages: the files in `languages/` (built in) and any in the
-//! `languages` folder beside settings.toml. All of them are on at once, next to the
-//! English words in the code: nobody types another language's words by accident, so
-//! there is nothing to choose. How to add one: docs/languages.md.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-/// Apps of Windows, and what macOS and Linux have in their place: a word for the first finds
-/// the second too.
 const ELSEWHERE: &[(&str, &str)] = &[
     ("notepad", "textedit"),
     ("notepad", "text editor"),
@@ -18,7 +11,6 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("task manager", "system monitor"),
 ];
 
-/// The languages Lamhix comes with, by file name.
 const BUILT_IN: &[(&str, &str)] = &[
     ("ar.toml", include_str!("../languages/ar.toml")),
     ("de.toml", include_str!("../languages/de.toml")),
@@ -41,7 +33,6 @@ const BUILT_IN: &[(&str, &str)] = &[
 ];
 const KEYBOARDS: &str = include_str!("../languages/keyboards.toml");
 
-/// One language file, as written.
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct File {
@@ -57,35 +48,23 @@ struct File {
     words: Words,
 }
 
-/// Words of the query grammar, besides the English ones in the code. Folded (see [`fold`]).
 #[derive(Deserialize, Default, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Words {
-    /// "5 km to mi", "100 usd to eur".
     pub to: Vec<String>,
-    /// Glued to the currency to convert into: "50 دينار بالدولار".
     pub to_prefix: Vec<String>,
-    /// The current time and date: "now".
     pub now: Vec<String>,
-    /// Before a city: "time in tokyo".
     pub time_in: Vec<String>,
-    /// "timer 25m".
     pub timer: Vec<String>,
     pub seconds: Vec<String>,
     pub minutes: Vec<String>,
     pub hours: Vec<String>,
-    /// Then a space: clipboard history ("clip ").
     pub clipboard: Vec<String>,
-    /// After it: only images, or only files ("clip images").
     pub image: Vec<String>,
     pub file: Vec<String>,
-    /// Then a space: folders only ("fo ").
     pub folder: Vec<String>,
-    /// Then a space: workspaces ("ws ").
     pub workspace: Vec<String>,
-    /// "tr hello".
     pub translate: Vec<String>,
-    /// "password 24".
     pub password: Vec<String>,
 }
 
@@ -122,26 +101,18 @@ impl Words {
     }
 }
 
-/// What each key of a keyboard layout types, as the US QWERTY key in the same place.
 pub struct Keyboard {
     pub language: String,
-    /// What it types (lowercase) and the US key: a capital or "?" where Shift is held.
-    /// Longest first: on the Arabic keyboard one key types "لا".
     pub keys: Vec<(String, char)>,
-    /// Other names the system may call it by.
     also: Vec<String>,
-    /// What Linux calls it.
     xkb: Vec<String>,
-    /// One of the many in keyboards.toml: for searches only if you have it.
     pub rare: bool,
 }
 
 impl Keyboard {
-    /// Where `installed` (see [`crate::layouts::fix`]) names this keyboard.
     pub fn place_in(&self, installed: &str) -> Option<usize> {
         let installed = installed.to_lowercase();
         let place = |name: &String| {
-            // Whole names: "Byelorussian" isn't Russian.
             let starts = |at: &usize| !installed[..*at].ends_with(char::is_alphabetic);
             let name = name.to_lowercase();
             let mut found = installed.match_indices(&name).map(|(at, _)| at);
@@ -152,7 +123,6 @@ impl Keyboard {
     }
 }
 
-/// A keyboard in keyboards.toml.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rare {
@@ -162,45 +132,32 @@ struct Rare {
     keys: String,
 }
 
-/// Longest first, so that a key which types two characters is found before one with the first.
 fn sorted(mut keys: Vec<(String, char)>) -> Vec<(String, char)> {
     keys.sort_by(|(a, _), (b, _)| b.chars().count().cmp(&a.chars().count()).then(a.cmp(b)));
     keys
 }
 
-/// Every language file, merged.
 #[derive(Default)]
 pub struct Languages {
-    /// The languages read, by name.
     pub names: Vec<String>,
     pub keyboards: Vec<Keyboard>,
-    /// (word, the English word app names contain), shortest word first.
     pub apps: Vec<(String, String)>,
     commands: HashMap<String, Vec<String>>,
     settings: HashMap<String, Vec<String>>,
-    /// Those of both that are several words.
     phrases: HashSet<String>,
-    /// Word to the English words of emoji names.
     emoji: HashMap<String, String>,
-    /// Word to ISO code.
     currencies: HashMap<String, String>,
-    /// Word to time zone.
     cities: HashMap<String, String>,
-    /// Name of a language to its code.
     languages: HashMap<String, String>,
     pub words: Words,
-    /// Files that couldn't be used, with why.
     pub problems: Vec<String>,
 }
 
-/// Text as queries are compared: trimmed, lowercase, without accents, Arabic spellings
-/// unified. "Écran" and "ecran" are the same.
 pub fn fold(text: &str) -> String {
     let lower = text.trim().to_lowercase();
     crate::layouts::normalize_arabic(&lower.chars().filter_map(plain).collect::<String>())
 }
 
-/// A lowercase letter as people type it in a hurry.
 fn plain(c: char) -> Option<char> {
     Some(match c {
         'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
@@ -226,11 +183,9 @@ fn plain(c: char) -> Option<char> {
         'ό' => 'ο',
         'ύ' | 'ϋ' | 'ΰ' => 'υ',
         'ώ' => 'ω',
-        // Persian letters, as Arabic writes them.
         'ی' => 'ي',
         'ک' => 'ك',
         '\u{200C}' | '\u{3000}' => ' ',
-        // Hindi's letters with a dot, in one piece.
         '\u{0958}' => 'क',
         '\u{0959}' => 'ख',
         '\u{095A}' => 'ग',
@@ -238,15 +193,11 @@ fn plain(c: char) -> Option<char> {
         '\u{095C}' => 'ड',
         '\u{095D}' => 'ढ',
         '\u{095E}' => 'फ',
-        // Accents on their own.
         '\u{0300}'..='\u{036F}' | '\u{093C}' => return None,
         _ => c,
     })
 }
 
-/// Whether `query` (folded) is on its way to `word`. One in the letters of English has to
-/// be typed in full, or four letters from its start: shorter ones are parts of English
-/// words and of the names of apps.
 pub fn begins(word: &str, query: &str) -> bool {
     if !word.is_ascii() {
         return !query.is_ascii();
@@ -262,7 +213,6 @@ pub fn begins(word: &str, query: &str) -> bool {
                 .any(|(at, _)| starts(&word[at + 1..])))
 }
 
-/// The languages: the built-in files, then the user's folder. Read once.
 pub fn get() -> &'static Languages {
     static LANGUAGES: OnceLock<Languages> = OnceLock::new();
     LANGUAGES.get_or_init(|| {
@@ -270,7 +220,6 @@ pub fn get() -> &'static Languages {
             .iter()
             .map(|(name, text)| (name.to_string(), text.to_string()))
             .collect();
-        // Tests see only the built-in files, whatever is on the machine.
         if !cfg!(test) {
             files.extend(folder().map(read_folder).unwrap_or_default());
         }
@@ -287,7 +236,6 @@ pub fn get() -> &'static Languages {
     })
 }
 
-/// `languages` beside settings.toml, for words of your own or a language in the works.
 pub fn folder() -> Option<PathBuf> {
     let settings = crate::settings::Settings::default_path()?;
     Some(settings.parent()?.join("languages"))
@@ -310,7 +258,6 @@ fn read_folder(dir: PathBuf) -> Vec<(String, String)> {
     files
 }
 
-/// Add a folded word under `key`, once.
 fn push(map: &mut HashMap<String, Vec<String>>, key: String, word: String) {
     let words = map.entry(key).or_default();
     if !word.is_empty() && !words.contains(&word) {
@@ -319,8 +266,6 @@ fn push(map: &mut HashMap<String, Vec<String>>, key: String, word: String) {
 }
 
 impl Languages {
-    /// Merge language files, given as (name, text). A file with a mistake is left out
-    /// whole, and the mistake kept in [`Self::problems`].
     pub fn parse(files: &[(String, String)]) -> Self {
         let mut languages = Self::default();
         for (name, text) in files {
@@ -337,7 +282,6 @@ impl Languages {
         if file.name.trim().is_empty() {
             return Err("name = \"…\" is missing".into());
         }
-        // Check the keyboard before taking anything from the file.
         let mut keys = Vec::new();
         for (typed, key) in &file.keyboard {
             let mut chars = key.chars();
@@ -419,7 +363,6 @@ impl Languages {
         Ok(())
     }
 
-    /// The keyboards that no language file has.
     fn add_keyboards(&mut self, text: &str) -> Result<(), String> {
         let all: std::collections::BTreeMap<String, Rare> =
             toml::from_str(text).map_err(|e| e.message().to_string())?;
@@ -444,13 +387,10 @@ impl Languages {
         Ok(())
     }
 
-    /// The languages of the keyboards that Linux lists as `layouts`: xkb's codes, among
-    /// whatever else the program that was asked says.
     pub fn names_of(&self, layouts: &str) -> String {
         let mut codes: Vec<&str> = layouts
             .split(|c: char| !c.is_ascii_alphanumeric())
             .collect();
-        // "in" is India, and which of its keyboards comes after it.
         codes.sort_by_key(|code| *code == "in");
         let names = codes.into_iter().filter_map(|code| match code {
             "ara" | "ar" | "iq" | "sy" | "ma" | "eg" | "dz" => Some("Arabic"),
@@ -485,48 +425,38 @@ impl Languages {
         names.collect::<Vec<_>>().join(" ")
     }
 
-    /// More words for one of Lamhix's commands, by its id ("cmd:lock").
     pub fn command(&self, id: &str) -> &[String] {
         self.commands.get(id).map_or(&[], Vec::as_slice)
     }
 
-    /// More words for a page of the system's settings, by its title ("Wi-Fi").
     pub fn settings_page(&self, title: &str) -> &[String] {
         self.settings.get(title).map_or(&[], Vec::as_slice)
     }
 
-    /// The English words of emoji names that `word` means ("قلب" → "heart").
     pub fn emoji(&self, word: &str) -> Option<&str> {
         self.emoji.get(&fold(word)).map(String::as_str)
     }
 
-    /// The ISO code of a currency name ("دينار" → "JOD").
     pub fn currency(&self, word: &str) -> Option<&str> {
         self.currencies.get(&fold(word)).map(String::as_str)
     }
 
-    /// The code of a language's name ("إسباني" → "es").
     pub fn language(&self, word: &str) -> Option<&str> {
         self.languages.get(&fold(word)).map(String::as_str)
     }
 
-    /// The time zone of a city name ("دبي" → "Asia/Dubai").
     pub fn city(&self, word: &str) -> Option<&str> {
         self.cities.get(&fold(word)).map(String::as_str)
     }
 }
 
-/// Whether `word` is one of `words` (folded), or of `english`.
 pub fn is_word(word: &str, english: &[&str], words: &[String]) -> bool {
     let word = fold(word);
     english.contains(&word.as_str()) || words.contains(&word)
 }
 
-/// What follows a first word that is one of `english` or `words`, and the space after it:
-/// "clip cargo" → "cargo". `None` if the first word is another, or nothing follows it.
 pub fn after_word<'a>(text: &'a str, english: &[&str], words: &[String]) -> Option<&'a str> {
     let (first, rest) = text.trim_start().split_once(char::is_whitespace)?;
-    // "Ordner suchen" is the name of a command, not a search for a folder called "suchen".
     let found = is_word(first, english, words) && !get().phrases.contains(&fold(text));
     found.then_some(rest.trim_start())
 }
@@ -566,14 +496,12 @@ mod tests {
                 key(*letter) || key(letter.to_ascii_uppercase())
             };
             let missing: String = ('a'..='z').filter(|letter| !has(letter)).collect();
-            // Some have a key or two without one.
             assert!(missing.len() < 3, "{}: {missing}", keyboard.language);
         }
     }
 
     #[test]
     fn reads_what_each_system_calls_a_keyboard() {
-        // GNOME's settings, then `setxkbmap -query`.
         let names = |layouts: &str| get().names_of(layouts);
         assert_eq!(names("[('xkb', 'us'), ('xkb', 'ua')]"), "Ukrainian");
         assert_eq!(
@@ -584,7 +512,6 @@ mod tests {
             names("rules: evdev\nmodel: pc105\nlayout: us,ara,ir"),
             "Arabic Persian"
         );
-        // macOS lists them with their names, Windows by their languages.
         let mac =
             "{ InputSourceKind = \"Keyboard Layout\"; \"KeyboardLayout Name\" = Byelorussian; }";
         let find = |installed: &str| {
@@ -601,7 +528,6 @@ mod tests {
     #[test]
     fn words_are_folded_so_any_spelling_matches() {
         let languages = get();
-        // Written "إعادة تشغيل" in the file; typed with or without hamza and taa marbuta.
         assert!(
             languages
                 .command("cmd:restart")
@@ -676,7 +602,6 @@ mod tests {
         assert!(languages.problems[0].starts_with("typo.toml"));
     }
 
-    /// A typo in a language file would quietly do nothing: every key must name something.
     #[test]
     fn every_word_points_at_something_real() {
         let languages = get();
@@ -707,8 +632,6 @@ mod tests {
                 "[currencies] {code}"
             );
         }
-        // Search looks at names and shortcodes ("coffee" is ☕'s shortcode), one word at a
-        // time ("flag palestinian" is "flag: Palestinian Territories").
         for english in languages.emoji.values() {
             assert!(
                 emojis::iter().any(|e| {

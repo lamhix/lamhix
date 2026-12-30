@@ -1,15 +1,3 @@
-//! Makes a release of Lamhix, all of it:
-//!
-//! ```sh
-//! cargo run -p release -- 0.3.0 --check    # what is ready and what isn't; changes nothing
-//! cargo run -p release -- 0.3.0
-//! ```
-//!
-//! It asks for two things: the password of the key that signs releases, and whether to
-//! publish. When it stops before the end, for whatever reason, run the same line again: it
-//! looks at GitHub for what is done and goes on from there. It works on GitHub only and
-//! leaves the files of this folder as they are.
-
 mod files;
 mod steps;
 
@@ -44,7 +32,6 @@ fn main() {
     }
 }
 
-/// GitHub and the person, as they are.
 struct Real;
 
 impl steps::World for Real {
@@ -56,7 +43,6 @@ impl steps::World for Real {
             .stderr(Stdio::piped())
             .spawn()
             .context("could not run gh, the GitHub CLI")?;
-        // Everything given here is short enough for gh to read it before it answers.
         let mut stdin = gh.stdin.take().context("gh takes no input")?;
         if let Some(input) = input {
             stdin.write_all(input.as_bytes())?;
@@ -83,12 +69,10 @@ impl steps::World for Real {
         let dir = tempfile::tempdir()?;
         let git = |args: &[&str]| {
             let mut git = Command::new("git");
-            // The files as they are, on Windows too.
             git.args(["-c", "core.autocrlf=false"]).args(args);
             git.current_dir(dir.path());
             git
         };
-        // Reading needs no key.
         let from = format!("https://aur.archlinux.org/{AUR}.git");
         let cloned = git(&["clone", "--quiet", &from, "."]).status()?;
         ensure!(cloned.success(), "could not read {from}");
@@ -120,7 +104,6 @@ impl steps::World for Real {
     }
 
     fn has_key(&self) -> bool {
-        // Where tools/sign-release looks for it.
         std::env::var_os("LAMHIX_SIGNING_KEY")
             .map(Into::into)
             .or_else(|| Some(dirs::home_dir()?.join(".lamhix-signing/lamhix.key")))

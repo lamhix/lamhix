@@ -1,6 +1,3 @@
-//! `kill chrome` ends a running program; `port 3000` shows what listens on a port and
-//! ends it. The list is taken once each time one of these modes is entered.
-
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
@@ -10,16 +7,12 @@ pub const PORT_PREFIX: &str = "port ";
 #[derive(Debug, Clone, PartialEq)]
 pub struct Process {
     pub pid: u32,
-    /// The program's file name, e.g. `chrome.exe` or `node`.
     pub name: String,
-    /// Resident memory in bytes, 0 when unknown.
     pub memory: u64,
 }
 
-/// The name of one that isn't in the list, such as another user's.
 const UNKNOWN: &str = "unknown program";
 
-/// A TCP port something is listening on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listener {
     pub port: u16,
@@ -41,13 +34,11 @@ impl Snapshot {
     }
 }
 
-/// Whether `query` asks for processes or ports, so the app takes a [`snapshot`].
 pub fn is_mode(query: &str) -> bool {
     let query = query.trim_start();
     query.starts_with(KILL_PREFIX) || query.starts_with(PORT_PREFIX)
 }
 
-/// The running programs and listening ports, without Lamhix itself.
 pub fn snapshot() -> Snapshot {
     let own = std::process::id();
     let mut snapshot = platform::snapshot();
@@ -57,19 +48,14 @@ pub fn snapshot() -> Snapshot {
     snapshot
 }
 
-/// This process's resident memory in bytes (the working set on Windows), which counts
-/// shared libraries such as the graphics driver too.
 pub fn own_memory() -> Option<u64> {
     platform::own_memory()
 }
 
-/// Memory only this process uses, in bytes: private bytes on Windows (near Task
-/// Manager's figure), anonymous resident memory on Linux. `None` on macOS.
 pub fn own_private_memory() -> Option<u64> {
     platform::own_private_memory()
 }
 
-/// Rows for a `kill …` or `port …` query; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -83,7 +69,6 @@ pub fn search(
     Some(port_rows(rest.trim(), snapshot?))
 }
 
-/// One program, all its processes: "chrome.exe" with 30 processes is ended as one.
 struct Group<'a> {
     name: &'a str,
     pids: Vec<u32>,
@@ -118,7 +103,6 @@ fn kill_rows(searcher: &mut Searcher, rest: &str, snapshot: &Snapshot) -> Vec<It
     } else {
         searcher.score_batch(rest, groups.iter().enumerate().map(|(i, g)| (i, g.name)))
     };
-    // Best match first, then the biggest.
     order.sort_by(|(a, sa), (b, sb)| sb.cmp(sa).then(groups[*b].memory.cmp(&groups[*a].memory)));
     order
         .into_iter()
@@ -198,8 +182,6 @@ fn size(bytes: u64) -> String {
     }
 }
 
-/// Those of `pids` that are still the program `name`. The list may have been on screen for a
-/// while, and the system gives the numbers of programs that ended to new ones.
 fn still(pids: &[u32], name: &str, now: &[Process]) -> Vec<u32> {
     let is_it = |pid: &u32| match now.iter().find(|p| p.pid == *pid) {
         Some(process) => process.name == name,
@@ -208,13 +190,10 @@ fn still(pids: &[u32], name: &str, now: &[Process]) -> Vec<u32> {
     pids.iter().copied().filter(is_it).collect()
 }
 
-/// End the processes of the program `name` that were in a [`snapshot`]. Ones that are
-/// already gone are not an error.
 pub fn kill_listed(pids: &[u32], name: &str) -> anyhow::Result<()> {
     kill(&still(pids, name, &platform::processes()))
 }
 
-/// End the processes.
 pub fn kill(pids: &[u32]) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     for &pid in pids {
@@ -274,7 +253,6 @@ mod platform {
         let mut next = unsafe { Process32FirstW(snap, &mut entry) };
         while next.is_ok() {
             let pid = entry.th32ProcessID;
-            // 0 and 4 are the idle process and the kernel.
             if pid > 4 {
                 let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
                 out.push(Process {
@@ -331,7 +309,6 @@ mod platform {
         }
     }
 
-    /// The raw table for one address family, grown until it fits.
     fn table(family: u32) -> Vec<u32> {
         let mut size = 0u32;
         let mut buf: Vec<u32> = Vec::new();
@@ -363,7 +340,6 @@ mod platform {
             return Vec::new();
         };
         let count = count as usize;
-        // Rows follow the count, aligned to 4 bytes.
         let start = unsafe { buf.as_ptr().add(1).cast::<T>() };
         let room = (buf.len() - 1) * 4 / size_of::<T>();
         (0..count.min(room))
@@ -422,7 +398,6 @@ mod platform {
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    /// A `/proc/self/status` field in bytes (Linux).
     fn status_field(name: &str) -> Option<u64> {
         let status = std::fs::read_to_string("/proc/self/status").ok()?;
         let kb = status
@@ -441,7 +416,6 @@ mod platform {
     }
 
     pub fn own_memory() -> Option<u64> {
-        // Linux: VmRSS in /proc; macOS has no /proc, so ask ps.
         if let Some(bytes) = status_field("VmRSS:") {
             return Some(bytes);
         }
@@ -454,7 +428,6 @@ mod platform {
     }
 
     pub fn processes() -> Vec<Process> {
-        // `comm` is the full path on macOS, the short name on Linux.
         let text = output("ps", &["-A", "-o", "pid=,rss=,comm="]).unwrap_or_default();
         super::parse_ps(&text)
     }
@@ -478,7 +451,6 @@ mod platform {
     }
 }
 
-/// `ps -A -o pid=,rss=,comm=` lines: pid, resident KB, program.
 #[cfg_attr(windows, allow(dead_code))]
 fn parse_ps(text: &str) -> Vec<Process> {
     text.lines()
@@ -497,7 +469,6 @@ fn parse_ps(text: &str) -> Vec<Process> {
         .collect()
 }
 
-/// `lsof -Fpn` output: `p<pid>` starts a process, `n<addr>:<port>` lines follow.
 #[cfg_attr(windows, allow(dead_code))]
 fn parse_lsof(text: &str) -> Vec<Listener> {
     let mut pid = None;
@@ -515,7 +486,6 @@ fn parse_lsof(text: &str) -> Vec<Listener> {
     out
 }
 
-/// `ss -ltnpH` lines: `LISTEN 0 4096 0.0.0.0:3000 0.0.0.0:* users:(("node",pid=12,fd=20))`.
 #[cfg_attr(windows, allow(dead_code))]
 fn parse_ss(text: &str) -> Vec<Listener> {
     text.lines()
@@ -593,14 +563,12 @@ mod tests {
             Action::Kill(vec![10, 11], "chrome.exe".into())
         );
         assert!(rows[0].confirm);
-        // Browsing lists the biggest first.
         assert_eq!(titles("kill ")[0], "chrome.exe");
     }
 
     #[test]
     fn a_number_that_is_another_program_now_is_left_alone() {
         let now = snapshot().processes;
-        // 11 is Chrome's, 20 went to Node, and 77 is gone.
         assert_eq!(still(&[11, 20, 77], "chrome.exe", &now), [11]);
         assert_eq!(still(&[20, 99], UNKNOWN, &now), [99]);
     }

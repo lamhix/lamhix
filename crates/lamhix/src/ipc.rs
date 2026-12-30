@@ -1,9 +1,3 @@
-//! Talking to the running Lamhix: `lamhix toggle`, `lamhix show`, `lamhix hide`.
-//!
-//! A local socket (a named pipe on Windows, a Unix socket elsewhere). It makes Lamhix
-//! single-instance and lets anything trigger it: a Wayland desktop that has a hotkey for
-//! it, a Stream Deck button, a script.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Instant;
 
@@ -14,27 +8,20 @@ use interprocess::local_socket::{
 
 use crate::launcher;
 
-/// Longer than any search somebody types or pastes.
 const MAX_LINE: u64 = 1 << 20;
 
-/// What a client can ask for. One per line on the socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Toggle,
     Show,
     Hide,
-    /// Show the launcher with this text already typed.
     Search(String),
-    /// Check for a new release now and install it (`lamhix update`).
     Update,
-    /// A Wayland desktop says that this hotkey was pressed (`desktop_keys`).
     Hotkey(u32),
 }
 
 impl Command {
-    /// Parse one line from the socket, or the words after `lamhix` on the command line.
     pub fn parse(text: &str) -> Option<Self> {
-        // Keep trailing spaces of a search: "clip " and "w " are modes.
         let text = text.trim_start().trim_end_matches(['\n', '\r']);
         let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
         match word.trim_end() {
@@ -53,7 +40,6 @@ impl Command {
             Self::Toggle => "toggle".into(),
             Self::Show => "show".into(),
             Self::Hide => "hide".into(),
-            // One command per line: keep the text on it.
             Self::Search(text) => format!("search {}", text.replace(['\n', '\r'], " ")),
             Self::Update => "update".into(),
             Self::Hotkey(id) => format!("hotkey {id}"),
@@ -62,12 +48,9 @@ impl Command {
 }
 
 fn socket_name() -> std::io::Result<Name<'static>> {
-    // Per user, so two people on one machine each get their own Lamhix.
     let user = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_default();
-    // LAMHIX_INSTANCE gives a separate Lamhix (the test runs) its own socket, so it runs
-    // beside the one you use instead of handing over to it.
     match std::env::var("LAMHIX_INSTANCE") {
         Ok(instance) if !instance.is_empty() => format!("lamhix-{user}-{instance}.sock"),
         _ => format!("lamhix-{user}.sock"),
@@ -75,12 +58,10 @@ fn socket_name() -> std::io::Result<Name<'static>> {
     .to_ns_name::<GenericNamespaced>()
 }
 
-/// Whether another Lamhix is already listening.
 pub fn is_running() -> bool {
     socket_name().is_ok_and(|name| Stream::connect(name).is_ok())
 }
 
-/// Ask a running Lamhix to do `command`. `false` if none is running.
 pub fn send(command: Command) -> bool {
     let Ok(name) = socket_name() else {
         return false;
@@ -88,8 +69,6 @@ pub fn send(command: Command) -> bool {
     let Ok(mut stream) = Stream::connect(name) else {
         return false;
     };
-    // The one that runs may put its window in front only if this one, which the user has
-    // just started, lets it.
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
@@ -101,15 +80,11 @@ pub fn send(command: Command) -> bool {
         .is_ok()
 }
 
-/// Listen for commands on a background thread and run them on the UI thread.
 pub fn serve(cx: &mut App) {
     let listener = match socket_name().and_then(|name| {
         ListenerOptions::new()
             .name(name)
             .reclaim_name(true)
-            // A Unix socket file outlives a Lamhix that was killed or crashed, and binding
-            // then fails with "address in use". main() has already checked that nothing
-            // answers on it, so it is a leftover: take its place.
             .try_overwrite(true)
             .create_sync()
     }) {
@@ -125,7 +100,6 @@ pub fn serve(cx: &mut App) {
         .spawn(move || {
             for connection in listener.incoming().flatten() {
                 let tx = tx.clone();
-                // Each on its own: one that connects and says nothing keeps nobody waiting.
                 let _ = std::thread::Builder::new().spawn(move || {
                     let mut line = String::new();
                     let mut connection = BufReader::new(connection.take(MAX_LINE));

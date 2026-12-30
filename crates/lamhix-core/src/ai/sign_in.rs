@@ -1,8 +1,3 @@
-//! Signing in with ChatGPT, the way OpenAI has it for open-source apps: the browser asks
-//! the user and comes back to a port of this computer with a code, which is exchanged for
-//! tokens. There is no key and no secret of ours in it.
-//! <https://developers.openai.com/siwc/token-sharing-open-source/sign-in>
-
 use anyhow::{Context as _, bail, ensure};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -15,38 +10,29 @@ use crate::web::encode;
 const ISSUER: &str = "https://auth.openai.com";
 const AUTHORIZE: &str = "https://auth.openai.com/api/accounts/authorize";
 pub const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
-/// Says where [`Account::matches`] finds the keys and where a sign-in is ended.
 pub const DISCOVERY_URL: &str = "https://auth.openai.com/.well-known/openid-configuration";
-/// Where the user sees and limits what Lamhix takes of the plan.
 pub const USAGE_URL: &str = "https://chatgpt.com/settings/usage";
 const RESOURCE: &str = "https://api.openai.com/v1";
 const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-/// Without it the plan can't be used, only the name is known.
 const PLAN: &str = "chatgpt.tokens.use.direct";
-/// Who asks, until the first sign-in gives this copy an id of its own.
 const NEW_CLIENT: &str = "dynamic_agent_client";
 pub const CALLBACK: &str = "/auth/callback";
 
-/// A ChatGPT account, as it is kept in the system's store.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Account {
     pub email: String,
     pub subject: String,
     pub client_id: String,
-    /// This computer, the same for every sign-in.
     pub host_id: String,
     pub refresh_token: String,
-    /// Lasts an hour, so it isn't kept; the refresh token gets another.
     #[serde(skip)]
     pub access_token: String,
-    /// When the access token ends, in seconds since 1970.
     #[serde(skip)]
     pub expires: u64,
 }
 
-// The tokens stay out of logs.
 impl std::fmt::Debug for Account {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.debug_struct("Account").finish_non_exhaustive()
@@ -54,7 +40,6 @@ impl std::fmt::Debug for Account {
 }
 
 impl Account {
-    /// The account from what [`Self::to_text`] made of it.
     pub fn from_text(text: &str) -> Option<Self> {
         serde_json::from_str(text).ok()
     }
@@ -67,12 +52,10 @@ impl Account {
         !self.refresh_token.is_empty()
     }
 
-    /// Whether the access token ends within five minutes.
     pub fn is_stale(&self, now: u64) -> bool {
         self.expires < now + 300
     }
 
-    /// Without its tokens; what is left makes the next sign-in the same client again.
     pub fn signed_out(self) -> Self {
         Self {
             client_id: self.client_id,
@@ -90,7 +73,6 @@ fn random<const N: usize>() -> anyhow::Result<[u8; N]> {
     Ok(bytes)
 }
 
-/// A new id for this computer.
 pub fn host_id() -> anyhow::Result<String> {
     let mut bytes = random::<16>()?;
     bytes[6] = bytes[6] & 0x0f | 0x40;
@@ -107,9 +89,7 @@ pub fn host_id() -> anyhow::Result<String> {
     ))
 }
 
-/// One sign-in on its way.
 pub struct Attempt {
-    /// The account as it was: empty but for `host_id` the first time.
     before: Account,
     state: String,
     nonce: String,
@@ -118,7 +98,6 @@ pub struct Attempt {
 }
 
 impl Attempt {
-    /// `port` is where this computer listens for the browser.
     pub fn new(before: Account, port: u16) -> anyhow::Result<Self> {
         let secret = || random::<32>().map(|bytes| URL_SAFE_NO_PAD.encode(bytes));
         Ok(Self {
@@ -130,7 +109,6 @@ impl Attempt {
         })
     }
 
-    /// The page to open in the browser.
     pub fn url(&self) -> String {
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&self.verifier));
         let mut query = vec![
@@ -155,19 +133,15 @@ impl Attempt {
         format!("{AUTHORIZE}?{}", form(&query))
     }
 
-    /// Whether the browser came back from this very sign-in, also when it went wrong.
     pub fn is_ours(&self, target: &str) -> bool {
         parameter(target, "state").as_ref() == Some(&self.state)
     }
 
-    /// Read what the browser came back with (`/auth/callback?code=…`): the id of this copy
-    /// and the form that exchanges the code.
     pub fn callback(&self, target: &str) -> anyhow::Result<(String, String)> {
         ensure!(
             target.starts_with(CALLBACK),
             "not the page that was expected"
         );
-        // Another page of the browser could have sent it.
         ensure!(self.is_ours(target), "not our sign-in");
         let get = |name: &str| parameter(target, name);
         match get("error").as_deref() {
@@ -197,8 +171,6 @@ impl Attempt {
         Ok((client, form))
     }
 
-    /// The account, from the reply to the exchange. `keys` is what the `jwks_uri` of
-    /// [`DISCOVERY_URL`] has.
     pub fn finish(
         &self,
         client: &str,
@@ -250,7 +222,6 @@ struct Tokens {
 impl Tokens {
     fn into_account(self, mut account: Account, now: u64) -> anyhow::Result<Account> {
         account.access_token = self.access_token;
-        // Each refresh token works once.
         if let Some(token) = self.refresh_token {
             account.refresh_token = token;
         }
@@ -260,7 +231,6 @@ impl Tokens {
     }
 }
 
-/// Where the keys are and where a sign-in is ended, from the page at [`DISCOVERY_URL`].
 pub fn endpoints(page: &str) -> anyhow::Result<(String, String)> {
     let page: Value = serde_json::from_str(page).context("a page we can't read")?;
     let get = |name: &str| {
@@ -272,7 +242,6 @@ pub fn endpoints(page: &str) -> anyhow::Result<(String, String)> {
     Ok((get("jwks_uri")?, get("revocation_endpoint")?))
 }
 
-/// The form that asks for a new access token.
 pub fn refresh_form(account: &Account) -> String {
     form(&[
         ("grant_type", "refresh_token"),
@@ -287,7 +256,6 @@ pub fn refreshed(account: Account, reply: &str, now: u64) -> anyhow::Result<Acco
     tokens.into_account(account, now)
 }
 
-/// The form that ends the sign-in, for the `revocation_endpoint` of [`DISCOVERY_URL`].
 pub fn revoke_form(account: &Account) -> String {
     form(&[
         ("token", &account.refresh_token),
@@ -296,7 +264,6 @@ pub fn revoke_form(account: &Account) -> String {
     ])
 }
 
-/// Whether the refusal of a refresh means that only signing in again helps.
 pub fn is_over(reply: &str) -> bool {
     let reply: Value = serde_json::from_str(reply).unwrap_or_default();
     let code = reply["error"].as_str().or(reply["error"]["code"].as_str());
@@ -305,7 +272,6 @@ pub fn is_over(reply: &str) -> bool {
     })
 }
 
-/// The claims of a token, once its signature is right.
 fn verified(token: &str, keys: &str) -> anyhow::Result<Value> {
     let (signed, signature) = token.rsplit_once('.').context("not a token")?;
     let (header, claims) = signed.split_once('.').context("not a token")?;
@@ -345,7 +311,6 @@ fn form(fields: &[(&str, &str)]) -> String {
     fields.join("&")
 }
 
-/// One of the values after the "?" of an address.
 fn parameter(target: &str, name: &str) -> Option<String> {
     let pairs = target.split_once('?')?.1.split('&');
     pairs
@@ -354,7 +319,6 @@ fn parameter(target: &str, name: &str) -> Option<String> {
         .map(|(_, value)| decode(value))
 }
 
-/// Undo [`encode`], and "+" for a space.
 fn decode(text: &str) -> String {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
@@ -377,7 +341,6 @@ fn decode(text: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Signed once with a key that is gone; its public part is in [`keys`].
     const TOKEN: &str = "eyJhbGciOiJSUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2F1dGgub3BlbmFpLmNvbSIsImF1ZCI6WyJvYWlhcHBfMSJdLCJzdWIiOiJ1c2VyLTEiLCJlbWFpbCI6InNhbUBleGFtcGxlLmNvbSIsIm5vbmNlIjoiYSBub25jZSIsImV4cCI6NDAwMDAwMDAwMH0.fsUxTkIslMuNDhZp1oKS-hOTzw20P83db66AmI5myLD-g7c7EV7cqgrURpMiVx2WMYYmo6wX6Yw-elhoYXeIh7I1mGU4Gt9jr3zBwJ3-huVgn0g1c8HBEN683dZUHDMGBZXPwwcYsSq0vEjWOwrDFm3GdecGwRO0Tbier68VZASpfSEH9mhF1uBshEY1nxEcEL-Orz9nJrdKvpXU4gMK5Bw0jUAbirWyd_mUkNdWJF6AtQFUpi5QR3tXz2C16nML7yfYpPx_nf8UduKAnBqBxzwUMpSXbG6oqwRmezIvSYWlFAjoMO7mY7hZKkP5DFF2gc485FpABHVWuhpWAcWKrg";
 
     fn keys() -> String {
@@ -435,7 +398,6 @@ mod tests {
         assert!(account.signed_in() && !account.is_stale(1000) && account.is_stale(4400));
         assert_eq!(format!("{account:?}"), "Account { .. }");
 
-        // Without the plan, or for another copy, nothing is kept.
         assert!(
             attempt
                 .finish(&client, &reply("openid email"), &keys(), 1000)
@@ -486,7 +448,6 @@ mod tests {
         ] {
             assert!(attempt.callback(target).is_err(), "{target}");
         }
-        // One letter of the claims changed.
         let mut forged = TOKEN.to_string();
         let at = forged.find('.').unwrap() + 5;
         let letter = if &forged[at..=at] == "A" { "B" } else { "A" };
@@ -508,7 +469,6 @@ mod tests {
         let new = refreshed(old, reply, 100).unwrap();
         assert_eq!((new.access_token.as_str(), new.expires), ("new", 160));
         assert_eq!(new.refresh_token, "second");
-        // What is kept has no access token in it.
         let kept = Account::from_text(&new.to_text()).unwrap();
         assert_eq!(
             (kept.refresh_token.as_str(), kept.access_token.as_str()),

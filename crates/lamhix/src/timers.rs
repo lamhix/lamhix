@@ -1,5 +1,3 @@
-//! Running timers (started from the launcher), with a system notification when one ends.
-
 use std::time::Duration;
 
 use gpui::{App, Global};
@@ -35,7 +33,6 @@ pub fn start(seconds: u64, label: String, cx: &mut App) {
     );
 }
 
-/// Run a timer until it ends, a cancelled one too. One that is over by now ends at once.
 pub fn go_on(timer: Timer, cx: &mut App) {
     let (id, left) = (timer.id, timer.ends_at.saturating_sub(now_secs()));
     cx.default_global::<Timers>().running.push(timer);
@@ -65,7 +62,7 @@ pub fn cancel(id: u64, cx: &mut App) {
 fn finish(id: u64, cx: &mut App) {
     let timers = cx.default_global::<Timers>();
     let Some(index) = timers.running.iter().position(|t| t.id == id) else {
-        return; // cancelled
+        return;
     };
     let timer = timers.running.remove(index);
     let title = if timer.label.is_empty() {

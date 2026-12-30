@@ -1,9 +1,3 @@
-//! The encrypted connection: Noise XX over TCP. Both sides prove their key while it opens,
-//! and everything after is encrypted for this connection only.
-//!
-//! On the wire each part is a length (two bytes) and that many encrypted bytes. A message
-//! starts with its whole length and may take several parts.
-
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -17,23 +11,15 @@ use crate::files::Entry;
 use crate::keys::Key;
 
 const PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
-/// Both sides must agree on it, so an incompatible version doesn't connect at all.
 const PROLOGUE: &[u8] = b"lamhix link 1";
 const HANDSHAKE: Duration = Duration::from_secs(8);
-/// And for all of it, pairing too: a stranger who sends a byte now and then would hold a
-/// place forever.
 const OPEN_BY: Duration = Duration::from_secs(30);
-/// Noise's limit for one part, and the bytes its proof takes of it.
 const PART: usize = 65535;
 const TAG: usize = 16;
-/// The longest message taken: the longest text, written as JSON.
 const MAX: usize = 1 << 20;
-/// Images and files go in pieces of this many bytes, which aren't JSON: they start with a
-/// zero, then the token, the file, and where in it.
 pub const PIECE: usize = 256 << 10;
 const PIECE_START: usize = 1 + 8 + 4 + 8;
 
-/// What a connection is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     Talk,
@@ -46,34 +32,27 @@ pub enum Message {
     Hello {
         name: String,
         os: String,
-        /// Where it listens, to be called back.
         port: u16,
     },
-    /// Copied text, and how many seconds ago (the clocks may differ).
     Text {
         id: u64,
         age: u64,
         text: String,
     },
-    /// A copied image of this many bytes (PNG), to be asked for.
     Image {
         id: u64,
         age: u64,
         token: u64,
         bytes: u64,
     },
-    /// Copied files, to be asked for when they are pasted.
     Files {
         id: u64,
         age: u64,
         token: u64,
-        /// Of the first few.
         names: Vec<String>,
         count: usize,
-        /// Not known when there is a folder among them.
         bytes: Option<u64>,
     },
-    /// What is in the files with this token, from the one with this number on?
     List {
         token: u64,
         from: usize,
@@ -84,7 +63,6 @@ pub enum Message {
         entries: Vec<Entry>,
         last: bool,
     },
-    /// A piece of a file, please; the answer is a `Piece`.
     Ask {
         token: u64,
         file: u32,
@@ -97,24 +75,19 @@ pub enum Message {
         at: u64,
         data: Vec<u8>,
     },
-    /// It can't be had.
     Gone {
         token: u64,
         why: String,
     },
-    /// Part of a longer text between the apps, which the link doesn't look into.
     Note {
         text: String,
         last: bool,
     },
-    /// The copy with this id arrived.
     Got {
         id: u64,
     },
     Ping,
-    /// "We aren't paired": forget me.
     Forget,
-    /// Pairing: see `pair`.
     Start {
         share: String,
     },
@@ -126,7 +99,6 @@ pub enum Message {
     },
     WrongCode,
     Paired,
-    /// From a newer version.
     #[serde(other)]
     Other,
 }
@@ -141,16 +113,13 @@ pub struct Receiver {
     stream: Arc<TcpStream>,
     noise: Arc<StatelessTransportState>,
     nonce: u64,
-    /// While it is not known whether to talk to the other side at all.
     until: Option<Instant>,
 }
 
-/// An open connection; `remote` has proven to hold that key, nothing more.
 pub struct Channel {
     pub sender: Sender,
     pub receiver: Receiver,
     pub remote: Key,
-    /// Differs for every connection and pair of keys, and is the same on both ends.
     pub hash: Vec<u8>,
     pub purpose: Purpose,
 }
@@ -163,7 +132,6 @@ fn write_part(mut stream: &TcpStream, part: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Fill `buffer`, by `until` if there is such a time.
 fn read_all(mut stream: &TcpStream, mut buffer: &mut [u8], until: Option<Instant>) -> Result<()> {
     while !buffer.is_empty() {
         if let Some(until) = until {
@@ -189,8 +157,6 @@ fn read_part(stream: &TcpStream, until: Option<Instant>) -> Result<Vec<u8>> {
     Ok(part)
 }
 
-/// Open a connection as the one who called. With `expected`, only that device will do, and
-/// anyone else doesn't learn who called.
 pub fn connect(
     stream: TcpStream,
     private: &Key,
@@ -221,7 +187,6 @@ pub fn connect(
     finish(stream, noise, purpose, until)
 }
 
-/// Open a connection someone else made.
 pub fn accept(stream: TcpStream, private: &Key) -> Result<Channel> {
     accept_by(stream, private, Instant::now() + OPEN_BY)
 }
@@ -258,8 +223,6 @@ fn finish(
         .context("no key")?;
     let hash = noise.get_handshake_hash().to_vec();
     let noise = Arc::new(noise.into_stateless_transport_mode()?);
-    // One for both, not `try_clone`: on Windows a clone sometimes doesn't know that it is
-    // connected, and then can't end the connection.
     let stream = Arc::new(stream);
     Ok(Channel {
         sender: Sender {
@@ -310,20 +273,16 @@ impl Sender {
         Ok(())
     }
 
-    /// Nothing more is sent. The receiver goes on: ending a connection while the other side
-    /// is still sending takes from it what it has not read yet.
     pub fn finish(&self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Write);
     }
 
-    /// End the connection, for the receiver too.
     pub fn close(&self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
 }
 
 impl Receiver {
-    /// From now on it may take as long as it likes, but not be quiet for longer than this.
     pub fn set_timeout(&mut self, timeout: Duration) -> Result<()> {
         self.until = None;
         self.stream.set_read_timeout(Some(timeout))?;
@@ -340,7 +299,6 @@ impl Receiver {
         Ok(buffer)
     }
 
-    /// Wait for the next message.
     pub fn receive(&mut self) -> Result<Message> {
         let mut data = self.part()?;
         ensure!(data.len() > 4, "a message without a start");
@@ -383,7 +341,6 @@ pub(crate) mod tests {
         (there, listener.accept().unwrap().0)
     }
 
-    /// Both ends of a connection, and the keys they opened it with.
     pub fn pair(purpose: Purpose) -> (Channel, Channel) {
         let ((a, _), (b, _)) = (keypair(), keypair());
         let (there, here) = streams();
@@ -397,7 +354,6 @@ pub(crate) mod tests {
         let (mut a, mut b) = pair(Purpose::Talk);
         assert_eq!(a.hash, b.hash);
         assert_eq!(b.purpose, Purpose::Talk);
-        // Longer than one part, and not only Latin.
         let text = "مرحبا \u{1} 😀\n".repeat(12_000);
         for id in 0..3 {
             let sent = Message::Text {
@@ -436,7 +392,6 @@ pub(crate) mod tests {
     fn a_stranger_cannot_hold_a_place_by_being_slow() {
         let (b, _) = keypair();
         let (mut there, here) = streams();
-        // A long part, a byte at a time: never quiet, never done.
         std::thread::spawn(move || {
             while there.write_all(&[1]).is_ok() {
                 std::thread::sleep(Duration::from_millis(20));
@@ -453,7 +408,6 @@ pub(crate) mod tests {
         let ((a, _), (b, _)) = (keypair(), keypair());
         let (there, mut middle_a) = streams();
         let (mut middle_b, here) = streams();
-        // Someone in the middle who passes the opening on, then changes a byte.
         std::thread::spawn({
             let (mut from, mut to) = (middle_b.try_clone().unwrap(), middle_a.try_clone().unwrap());
             move || std::io::copy(&mut from, &mut to)
@@ -468,7 +422,6 @@ pub(crate) mod tests {
                 let mut data = vec![0; u16::from_be_bytes(length) as usize];
                 middle_a.read_exact(&mut data).unwrap();
                 part += 1;
-                // The opening's first and third part, then the message.
                 if part == 3 {
                     data[5] ^= 1;
                 }

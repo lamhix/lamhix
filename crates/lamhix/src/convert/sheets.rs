@@ -1,5 +1,3 @@
-//! The pages of a PDF as pictures.
-
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,9 +12,7 @@ use lamhix_core::convert::Target;
 
 use super::pictures;
 
-/// Points to the inch: sharp on a screen and good on paper.
 const SHARP: f32 = 200.;
-/// A page that says it is gigantic isn't drawn larger.
 const LARGEST: f32 = 6000.;
 
 fn open(path: &Path) -> Result<Pdf, String> {
@@ -32,7 +28,6 @@ fn open(path: &Path) -> Result<Pdf, String> {
     })
 }
 
-/// One page, `scale` times as large as it is on paper with 72 points to the inch.
 fn drawn<'a>(page: &'a Page<'a>, cache: &RenderCache<'a>, scale: f32) -> Option<DynamicImage> {
     let scale = PixmapSettings {
         x_scale: scale,
@@ -54,8 +49,6 @@ fn longest(page: &Page) -> f32 {
     width.max(height).max(1.)
 }
 
-/// Make a picture of each page: `copy` itself for one, else a folder with that name.
-/// `told` hears how far it is.
 pub fn convert(
     source: &Path,
     target: Target,
@@ -73,7 +66,6 @@ pub fn convert(
     if !alone {
         std::fs::create_dir(copy).map_err(|err| format!("The copies can't be written: {err}"))?;
     }
-    // "01", so that they stay in order.
     let digits = count.to_string().len();
     let (next, over) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let problem: Mutex<Option<String>> = Mutex::new(None);
@@ -112,7 +104,6 @@ pub fn convert(
     }
 }
 
-/// How the first page looks, no larger than this.
 pub fn first(source: &Path, copy: &Path, width: f32, height: f32) -> Result<(), String> {
     let pdf = open(source)?;
     let page = pdf.pages().first().ok_or("There are no pages in it.")?;

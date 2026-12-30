@@ -1,6 +1,3 @@
-//! Word documents as a web page that prints like them: a browser makes the PDF of it. All
-//! that belongs to it is in the page itself, and nothing in it is ever fetched.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -12,12 +9,9 @@ use super::markup::{Node, parse};
 
 type Archive<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
 
-/// No part of a document is larger; a file that unpacks to more is made to fill the memory.
 const MOST: u64 = 100_000_000;
-/// Styles built on others, and tables in tables: more than this is a mistake in the file.
 const DEEP: usize = 20;
 
-/// Of all pages, before what the document says.
 pub(super) const BASE: &str = "*{box-sizing:border-box}body{margin:0}\
 p{margin:0;white-space:pre-wrap;tab-size:36pt;overflow-wrap:break-word}\
 table{border-collapse:collapse;table-layout:fixed;margin:0}td{vertical-align:top;padding:0 5.4pt}\
@@ -25,16 +19,12 @@ img{max-width:100%}a{color:inherit;text-decoration:none}.n{display:inline-block;
 .b{display:block;break-before:page}.f{float:inline-end;text-indent:0}\
 hr{width:33%;margin:12pt auto 4pt 0;border:0;border-top:.5pt solid #000}";
 
-/// Goes on to the next sheet.
 const SHEET: &str = "<span class=\"b\"></span>";
-/// Where a note has its number, which is known later.
 const NOTE: &str = "<sup>\u{2020}</sup>";
 
-/// Nothing outside of the page may be fetched, and no script run.
 pub(super) const HEAD: &str = "<!doctype html><html><head><meta charset=\"utf-8\">\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">";
 
-/// The page for a document with this `ending`.
 pub fn page(bytes: &[u8], ending: &str) -> Result<String, String> {
     let unreadable = "It can't be read. It may be damaged, or closed with a password.";
     let archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|err| {
@@ -48,7 +38,6 @@ pub fn page(bytes: &[u8], ending: &str) -> Result<String, String> {
     page.ok_or_else(|| unreadable.to_string())
 }
 
-/// The files in a document.
 pub(super) struct Parts<'a>(RefCell<Archive<'a>>);
 
 impl<'a> Parts<'a> {
@@ -71,7 +60,6 @@ impl<'a> Parts<'a> {
             .ok()
     }
 
-    /// A picture as an address that has all of it, if browsers show its kind.
     pub(super) fn picture(&self, name: &str) -> Option<String> {
         let ending = name.rsplit('.').next().unwrap_or_default().to_lowercase();
         let kind = match ending.as_str() {
@@ -102,7 +90,6 @@ pub(super) fn escaped(text: &str) -> String {
     out
 }
 
-/// Text between quotes in a style sheet.
 fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for letter in text.chars() {
@@ -117,7 +104,6 @@ fn quoted(text: &str) -> String {
     out + "\""
 }
 
-/// Twentieths of a point, as most lengths in Word are.
 fn twips(node: &Node, name: &str) -> Option<f32> {
     let text = node.attr(name)?;
     match text.strip_suffix("pt") {
@@ -126,7 +112,6 @@ fn twips(node: &Node, name: &str) -> Option<f32> {
     }
 }
 
-/// Whether something that is only there or not is on.
 fn on(node: &Node) -> bool {
     !matches!(node.attr("w:val"), Some("0" | "false" | "off" | "none"))
 }
@@ -158,7 +143,6 @@ fn marker(name: &str) -> Option<&'static str> {
     })
 }
 
-/// The shade behind something.
 fn shade(node: &Node) -> Option<String> {
     colour(node.kid("w:shd")?.attr("w:fill"))
 }
@@ -180,7 +164,6 @@ fn border(node: &Node) -> String {
     format!("{points}pt {kind} {colour}")
 }
 
-/// Letters that Word sets with the font and size for scripts like Arabic.
 fn is_complex(text: &str) -> bool {
     let is =
         |letter: char| matches!(letter as u32, 0x600..=0x8ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff);
@@ -189,7 +172,6 @@ fn is_complex(text: &str) -> bool {
 
 #[derive(Default, Clone)]
 struct Fonts {
-    /// Of headings and of the rest: for Latin letters, and for Arabic ones.
     major: (Option<String>, Option<String>),
     minor: (Option<String>, Option<String>),
 }
@@ -232,10 +214,8 @@ impl Fonts {
     }
 }
 
-/// How letters look.
 #[derive(Default, Clone)]
 struct Letters {
-    /// For Latin letters, and for Arabic ones.
     bold: [Option<bool>; 2],
     italic: [Option<bool>; 2],
     size: [Option<f32>; 2],
@@ -307,7 +287,6 @@ impl Letters {
         let Some(font) = &self.font[complex as usize] else {
             return String::new();
         };
-        // The free ones have letters as wide as those of Word.
         let like = match font.as_str() {
             "Calibri" => "Carlito,",
             "Cambria" => "Caladea,",
@@ -365,7 +344,6 @@ impl Letters {
     }
 }
 
-/// How a paragraph is set.
 #[derive(Default, Clone)]
 struct Setting {
     align: Option<&'static str>,
@@ -375,7 +353,6 @@ struct Setting {
     line: Option<String>,
     start: Option<f32>,
     end: Option<f32>,
-    /// Of the first line; less than nothing where it hangs out.
     first: Option<f32>,
     list: Option<String>,
     level: Option<usize>,
@@ -384,9 +361,7 @@ struct Setting {
     new_page: Option<bool>,
     with_next: Option<bool>,
     in_one: Option<bool>,
-    /// No room between paragraphs of the same style.
     close: Option<bool>,
-    /// The last place that Tab goes to is at the end of the line.
     tab_to_end: bool,
 }
 
@@ -394,7 +369,6 @@ impl Setting {
     fn read(&mut self, node: &Node) {
         for kid in node.nodes() {
             match kid.name.as_str() {
-                // "Left" is where lines start, also where that is at the right.
                 "w:jc" => {
                     self.align = Some(match kid.attr("w:val").unwrap_or_default() {
                         "center" => "center",
@@ -413,7 +387,6 @@ impl Setting {
                         self.line = match kid.attr("w:lineRule") {
                             Some("exact") => Some(format!("{line}pt")),
                             Some("atLeast") => None,
-                            // In twelfths of a line; one is what the font says.
                             _ if (line - 12.).abs() < 0.1 => None,
                             _ => Some(format!("{:.3}", line / 12. * 1.2)),
                         };
@@ -466,7 +439,6 @@ impl Setting {
             }
         };
         let close = self.close == Some(true);
-        // As padding: margins that meet would become one.
         points("padding-top", self.before.filter(|_| !(close && hugs_last)));
         points(
             "margin-bottom",
@@ -512,7 +484,6 @@ struct Style {
     node: Option<Node>,
 }
 
-/// One level of a list.
 #[derive(Default, Clone)]
 struct Level {
     starts: u32,
@@ -520,18 +491,15 @@ struct Level {
     text: String,
     setting: Option<Node>,
     letters: Option<Node>,
-    /// What comes after the number.
     after: String,
 }
 
 #[derive(Default, Clone)]
 struct List {
-    /// Lists that go on counting together have the same.
     counter: String,
     levels: HashMap<usize, Level>,
 }
 
-/// What is said of a table besides its own cells.
 #[derive(Default, Clone)]
 struct Sheet {
     borders: HashMap<String, String>,
@@ -540,13 +508,10 @@ struct Sheet {
     look: Look,
 }
 
-/// A paragraph on its way.
 #[derive(Default)]
 struct Line {
     html: String,
-    /// What Tab moved to the end of the line.
     at_end: Option<String>,
-    /// Boxes that are held by it, and come after it.
     boxes: String,
 }
 
@@ -562,13 +527,11 @@ impl Line {
 struct Document<'a> {
     parts: Parts<'a>,
     styles: HashMap<String, Style>,
-    /// The styles of paragraphs and of tables that say none.
     usual: (Option<String>, Option<String>),
     defaults: Look,
     fonts: Fonts,
     lists: HashMap<String, List>,
     counted: HashMap<String, Vec<u32>>,
-    /// Where the pictures and links of a part lead.
     links: HashMap<String, String>,
     notes: HashMap<String, Node>,
     noted: Vec<String>,
@@ -656,7 +619,6 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The style `id` and those it is built on, those first.
     fn chain(&self, id: Option<&str>) -> Vec<&Node> {
         let mut chain = Vec::new();
         let mut next = id;
@@ -715,7 +677,6 @@ impl<'a> Document<'a> {
             let mut levels = kinds.get(&kind).cloned().unwrap_or_default();
             let mut counter = kind;
             for other in list.all("w:lvlOverride") {
-                // It counts for itself.
                 counter = format!("of {id}");
                 let at = other.attr("w:ilvl").and_then(|at| at.parse::<usize>().ok());
                 if let Some(own) = other.kid("w:lvl").and_then(level) {
@@ -730,7 +691,6 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The number of the next paragraph of a list.
     fn count(&mut self, list: &List, at: usize) -> Option<String> {
         let level = list.levels.get(&at)?;
         let starts = |at: usize| list.levels.get(&at).map_or(1, |level| level.starts);
@@ -780,7 +740,6 @@ impl<'a> Document<'a> {
             sections.push((self.blocks(&blocks, &usual, 0), None));
         }
         let notes = self.written_notes();
-        // They are on the sheets of the last one.
         if let Some((blocks, _)) = sections.last_mut() {
             *blocks += &notes;
         }
@@ -810,7 +769,6 @@ impl<'a> Document<'a> {
         ))
     }
 
-    /// The size of the sheets of a section, and what is at the top and bottom of each.
     fn paper(&mut self, at: usize, node: Option<&Node>) {
         let length = |part: &str, name: &str, usual: f32| {
             let part = node.and_then(|node| node.kid(part));
@@ -859,14 +817,12 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// What is at the top or the bottom of each sheet. Browsers have three boxes there.
     fn edge(&mut self, part: &str, edge: &str) -> String {
         let Some(node) = self.parts.xml(part) else {
             return String::new();
         };
         let own = links(&self.parts, part);
         let body = std::mem::replace(&mut self.links, own);
-        // At the left, in the middle, at the right.
         let mut boxes: [Vec<String>; 3] = Default::default();
         let mut style = String::new();
         let mut rows: Vec<(Vec<&Node>, bool)> = Vec::new();
@@ -979,7 +935,6 @@ impl<'a> Document<'a> {
                 "w:drawing" => {
                     let picture = kid.find("a:blip").and_then(|blip| self.picture(blip));
                     if let (Some(picture), Some((width, height))) = (picture, extent(kid)) {
-                        // Browsers show it here as large as it says it is.
                         let drawing = format!(
                             "<svg xmlns='http://www.w3.org/2000/svg' width='{width}pt' height='{height}pt'>\
                              <image href='{picture}' width='100%' height='100%' preserveAspectRatio='none'/></svg>"
@@ -1005,7 +960,6 @@ impl<'a> Document<'a> {
         let own = links(&self.parts, "word/footnotes.xml");
         let body = std::mem::replace(&mut self.links, own);
         let mut html = String::from("<hr>");
-        // One note may have another.
         let mut at = 0;
         while let Some(note) = self
             .noted
@@ -1023,13 +977,11 @@ impl<'a> Document<'a> {
         html
     }
 
-    /// Paragraphs and tables, one below the other.
     fn blocks(&mut self, nodes: &[&Node], base: &Look, depth: usize) -> String {
         let mut html = String::new();
         if depth > DEEP {
             return html;
         }
-        // What only holds others is opened.
         let mut all = Vec::new();
         fn open<'n>(node: &'n Node, all: &mut Vec<&'n Node>, depth: usize) {
             match node.name.as_str() {
@@ -1061,7 +1013,6 @@ impl<'a> Document<'a> {
 
     fn look_of(&self, node: &Node, base: &Look) -> Look {
         let mut look = self.defaults.clone();
-        // What the style of a table says of what is in it.
         look.setting.after = base.setting.after.or(look.setting.after);
         look.setting.before = base.setting.before.or(look.setting.before);
         if base.setting.after.is_some() {
@@ -1082,7 +1033,6 @@ impl<'a> Document<'a> {
         if let Some(own) = own {
             told.read(own);
         }
-        // The list says where its lines start, unless the paragraph itself does.
         if let Some(node) = list(&told).and_then(|level| level.setting) {
             look.setting.read(&node);
         }
@@ -1112,7 +1062,6 @@ impl<'a> Document<'a> {
                 for node in own.into_iter().chain(&level.letters) {
                     letters.read(node, &self.fonts);
                 }
-                // Its font may be one of signs, which are letters here.
                 letters.font = look.letters.font.clone();
                 let mut style = letters.style(setting.right_to_left == Some(true));
                 let hangs = -setting.first.unwrap_or(0.);
@@ -1138,7 +1087,6 @@ impl<'a> Document<'a> {
             html = format!("<span class=\"f\">{at_end}</span>{html}");
         }
         let complex = setting.right_to_left == Some(true);
-        // With nothing after it, what goes on to the next sheet is the next paragraph.
         let mut boxes = line.boxes;
         if let Some(before) = html.strip_suffix(SHEET) {
             boxes += "<div class=\"b\"></div>";
@@ -1148,7 +1096,6 @@ impl<'a> Document<'a> {
             html.truncate(before.len());
         }
         if html.is_empty() {
-            // It is as high as a line.
             let mut letters = look.letters.clone();
             let own = node.kid("w:pPr").and_then(|own| own.kid("w:rPr"));
             if let Some(own) = own {
@@ -1157,13 +1104,11 @@ impl<'a> Document<'a> {
             html = format!("<span style=\"{}\">&#8203;</span>", letters.style(complex));
         }
         let turned = if complex { " dir=\"rtl\"" } else { "" };
-        // The size is that of the room around its letters.
         let size = look.letters.size[complex as usize].unwrap_or(10.);
         let style = look.letters.family(complex) + &setting.style(hugs_last, hugs_next);
         format!("<p{turned} style=\"font-size:{size}pt;{style}\">{html}</p>{boxes}")
     }
 
-    /// What is in a paragraph, or in a part of it.
     fn inline(&mut self, node: &Node, look: &Look, line: &mut Line, depth: usize) {
         if depth > DEEP * 2 {
             return;
@@ -1294,7 +1239,6 @@ impl<'a> Document<'a> {
             return;
         };
         let mut style = format!("width:{width}pt;height:{height}pt;");
-        // One that text flows around.
         if let Some(anchor) = node.kid("wp:anchor") {
             let place = anchor.kid("wp:positionH");
             let align = place.and_then(|place| Some(place.kid("wp:align")?.text()));
@@ -1334,7 +1278,6 @@ impl<'a> Document<'a> {
         ));
     }
 
-    /// Text in a box of its own.
     fn boxed(&mut self, node: &Node, line: &mut Line, depth: usize) {
         let Some(content) = node.find("w:txbxContent") else {
             return;
@@ -1374,7 +1317,6 @@ impl<'a> Document<'a> {
             }
         }
         borders(node.and_then(|node| node.kid("w:tblBorders")));
-        // Which of these are wanted here.
         if let Some(wanted) = node.and_then(|node| node.kid("w:tblLook")) {
             let bits = wanted.attr("w:val");
             let bits = bits.and_then(|bits| u32::from_str_radix(bits, 16).ok());
@@ -1403,7 +1345,6 @@ impl<'a> Document<'a> {
             .map(|column| twips(column, "w:w").unwrap_or(0.))
             .collect();
         let rows = rows(node);
-        // How many rows below go on with a cell, by its row and column.
         let mut spans: HashMap<(usize, usize), usize> = HashMap::new();
         let mut open: HashMap<usize, (usize, usize)> = HashMap::new();
         for (at, row) in rows.iter().enumerate() {
@@ -1530,7 +1471,6 @@ impl<'a> Document<'a> {
                     let usual = sheet.borders.get(if outer { side } else { inner }).cloned();
                     let border = own.and_then(said).or(theirs.and_then(said)).or(usual);
                     if let Some(border) = border.filter(|border| border != "none") {
-                        // Left is where lines start.
                         let side = match side {
                             "left" => "inline-start",
                             "right" => "inline-end",
@@ -1559,7 +1499,6 @@ impl<'a> Document<'a> {
     }
 }
 
-/// The rows of a table, also those in something that only holds them.
 fn rows(node: &Node) -> Vec<&Node> {
     let mut rows = Vec::new();
     for kid in node.nodes() {
@@ -1572,7 +1511,6 @@ fn rows(node: &Node) -> Vec<&Node> {
     rows
 }
 
-/// The cells of a row: the column each starts at, how many it is wide, and itself.
 fn cells(row: &Node) -> Vec<(usize, usize, &Node)> {
     fn open<'n>(node: &'n Node, all: &mut Vec<&'n Node>) {
         for kid in node.nodes() {
@@ -1600,20 +1538,17 @@ fn cells(row: &Node) -> Vec<(usize, usize, &Node)> {
     placed
 }
 
-/// How large a drawing is, in points.
 fn extent(node: &Node) -> Option<(f32, f32)> {
     let extent = node.find("wp:extent")?;
     let side = |name| Some(extent.attr(name)?.parse::<f32>().ok()? / 12700.);
     Some((side("cx")?, side("cy")?))
 }
 
-/// Something in a text that Word works out, like the number of the page.
 #[derive(Default)]
 enum Field {
     #[default]
     Out,
     Says(String),
-    /// The browser counts, so what Word had there is left out.
     Counts,
 }
 
@@ -1625,7 +1560,6 @@ fn counter(says: &str) -> Option<&'static str> {
     }
 }
 
-/// The letters that fonts of signs have in places of their own.
 fn sign(letter: char) -> char {
     match letter as u32 {
         0xf0b7 | 0xf09f | 0xf06c => '•',

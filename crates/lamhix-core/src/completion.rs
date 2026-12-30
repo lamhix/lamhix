@@ -1,11 +1,6 @@
-//! What is left of a result's name after what you typed, offered in the search field.
-
 use crate::items::Item;
 use crate::results::highlight_query;
 
-/// The rest of `item`'s name when `query` is how it begins: "een" for "lock scr" and Lock
-/// Screen. `None` where there is nothing to complete, or the row is no name but an answer,
-/// a copy or a web search.
 pub fn rest<'a>(query: &str, item: &'a Item) -> Option<&'a str> {
     if item.large
         || item.id.starts_with("web:")
@@ -23,8 +18,6 @@ pub fn rest<'a>(query: &str, item: &'a Item) -> Option<&'a str> {
         }
     }
     let rest = rest.as_str();
-    // The field is drawn from left to right, so the rest of an Arabic name would stand on
-    // the wrong side of it.
     let shown = !typed.is_empty() && !rest.is_empty() && !rest.ends_with('…');
     (shown && !rest.chars().any(right_to_left)).then_some(rest)
 }

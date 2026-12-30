@@ -1,6 +1,3 @@
-//! Loads the code editors' recent folders in the background at startup and every few
-//! minutes, so a folder opened a moment ago is there the next time the launcher opens.
-
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global};

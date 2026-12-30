@@ -1,13 +1,9 @@
-//! Small answers developers reach for a browser tab to get: colours, UUIDs, passwords,
-//! base64, URL encoding, timestamps, the time elsewhere, your IP. Each row copies.
-
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 use crate::items::{Action, Glyph, Item};
 
-/// Every tool row for `query`, best first.
 pub fn answers(query: &str) -> Vec<Item> {
     let query = query.trim();
     if query.is_empty() {
@@ -32,8 +28,6 @@ fn text(glyph: &str) -> Glyph {
     Glyph::Text(glyph.into())
 }
 
-// ---- colours -------------------------------------------------------------------------
-
 fn color(query: &str) -> Vec<Item> {
     let Some(rgb) = parse_color(query) else {
         return Vec::new();
@@ -53,7 +47,6 @@ fn color(query: &str) -> Vec<Item> {
     ]
 }
 
-/// `#rgb`, `#rrggbb`, `rgb(r, g, b)` or `hsl(h, s%, l%)` as 0xRRGGBB.
 fn parse_color(text: &str) -> Option<u32> {
     let text = text.trim().to_lowercase();
     if let Some(hex) = text.strip_prefix('#') {
@@ -137,8 +130,6 @@ fn from_hsl(h: f64, s: f64, l: f64) -> u32 {
     (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
-// ---- generators ----------------------------------------------------------------------
-
 fn generate(query: &str) -> Vec<Item> {
     let lower = crate::layouts::normalize_arabic(&query.to_lowercase());
     let mut words = lower.split_whitespace();
@@ -199,12 +190,10 @@ pub(crate) fn uuid_v4() -> String {
 }
 
 fn password(length: usize) -> String {
-    // No look-alikes (0/O, 1/l/I) so it can be read out or typed.
     const CHARS: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789-_.!@#%+=";
     let mut out = String::with_capacity(length);
     while out.len() < length {
         for byte in random_bytes::<64>() {
-            // Reject the top of the range so every character is equally likely.
             let limit = 256 - 256 % CHARS.len();
             if (byte as usize) < limit && out.len() < length {
                 out.push(CHARS[byte as usize % CHARS.len()] as char);
@@ -214,15 +203,11 @@ fn password(length: usize) -> String {
     out
 }
 
-/// The address this machine uses to reach the internet. Nothing is sent: connecting a
-/// UDP socket only picks the route.
 fn local_ip() -> Option<String> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("1.1.1.1:80").ok()?;
     Some(socket.local_addr().ok()?.ip().to_string())
 }
-
-// ---- encodings -----------------------------------------------------------------------
 
 fn encoding(query: &str) -> Vec<Item> {
     let Some((command, rest)) = query.split_once(' ') else {
@@ -330,8 +315,6 @@ fn url_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-// ---- time ----------------------------------------------------------------------------
-
 const CITIES: &[(&str, &str)] = &[
     ("tokyo", "Asia/Tokyo"),
     ("london", "Europe/London"),
@@ -406,7 +389,6 @@ fn time(query: &str) -> Vec<Item> {
         ];
     }
 
-    // A Unix timestamp in seconds (9-10 digits) or milliseconds (13).
     if lower.bytes().all(|b| b.is_ascii_digit()) && matches!(lower.len(), 9 | 10 | 13) {
         let n: i64 = lower.parse().unwrap_or_default();
         let stamp = if lower.len() == 13 {
@@ -428,7 +410,6 @@ fn time(query: &str) -> Vec<Item> {
         }
     }
 
-    // "time in tokyo", "tokyo time", "الوقت في دبي": the first reading that is a city.
     let zone_of = |city: &str| {
         let city = city.trim();
         CITIES
@@ -441,7 +422,6 @@ fn time(query: &str) -> Vec<Item> {
         .chain(words.time_in.iter().map(String::as_str))
         .filter_map(|prefix| lower.strip_prefix(prefix))
         .chain(lower.strip_suffix(" time"))
-        // Others say it after the city: "東京の時間".
         .chain(
             words
                 .time_in
@@ -462,7 +442,6 @@ fn time(query: &str) -> Vec<Item> {
         )];
     }
 
-    // "days until 2027-01-01", "days since 2020-03-01"
     for (prefix, until) in [
         ("days until ", true),
         ("days to ", true),

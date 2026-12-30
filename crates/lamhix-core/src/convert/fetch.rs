@@ -1,6 +1,3 @@
-//! FFmpeg for those who don't have it: which file it is for this computer, and taking the
-//! program out of it. Jellyfin builds it, with all the coders used here, for each system.
-
 use std::io::Read;
 use std::path::Path;
 
@@ -12,14 +9,12 @@ pub struct Build {
 }
 
 const VERSION: &str = "8.1.3-2";
-/// The program in the archive.
 pub const PROGRAM: &str = if cfg!(windows) {
     "ffmpeg.exe"
 } else {
     "ffmpeg"
 };
 
-/// The build for this computer; `None` where there is none.
 pub fn build() -> Option<Build> {
     let (name, sha256) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => (
@@ -55,7 +50,6 @@ pub fn build() -> Option<Build> {
     Some(Build { url, sha256 })
 }
 
-/// Take the program out of `archive` and write it to `to`.
 pub fn unpack(archive: &Path, to: &Path) -> anyhow::Result<()> {
     let file = std::io::BufReader::new(std::fs::File::open(archive)?);
     let mut out = std::fs::File::create(to)?;
@@ -78,7 +72,6 @@ pub fn unpack(archive: &Path, to: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Copy the file called `name` out of a tar archive, whatever folder it is in there.
 fn untar(tar: &mut impl Read, name: &str, out: &mut impl std::io::Write) -> anyhow::Result<bool> {
     let mut head = [0; 512];
     loop {

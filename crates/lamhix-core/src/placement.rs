@@ -1,13 +1,7 @@
-//! Where windows go: "Left Half", "Center Third" and the rest, each a part of a screen's work
-//! area. Pure geometry; the app moves the window.
-
 use crate::items::{Action, Glyph, Item};
 
-/// The sides of an [`Area`] count from 0 to this: halves, thirds, quarters and hundredths are
-/// all whole numbers of it.
 pub const WHOLE: i32 = 1200;
 
-/// A part of the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Area {
     pub left: i32,
@@ -16,7 +10,6 @@ pub struct Area {
     pub bottom: i32,
 }
 
-/// The part from one side to another, in 24ths.
 const fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {
     const STEP: i32 = WHOLE / 24;
     Area {
@@ -30,7 +23,6 @@ const fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {
 impl Area {
     pub const ALL: Self = area(0, 0, 24, 24);
 
-    /// Read "x y width height" in percent, as in the settings; nothing outside the screen.
     pub fn parse(text: &str) -> Option<Self> {
         let words = text.split([' ', ',', '%']).filter(|word| !word.is_empty());
         let numbers: Option<Vec<f64>> = words.map(|word| word.parse().ok()).collect();
@@ -48,17 +40,14 @@ impl Area {
     }
 
     fn is_on_screen(self) -> bool {
-        // A tenth of the screen is about the least that shows anything.
         let fits = |from: i32, to: i32| from >= 0 && to <= WHOLE && to - from >= WHOLE / 10;
         fits(self.left, self.right) && fits(self.top, self.bottom)
     }
 
-    /// The part a window at `window` takes of `work`, for a place of the user's own.
     pub fn of(window: Rect, work: Rect) -> Option<Self> {
         if work.width <= 0 || work.height <= 0 {
             return None;
         }
-        // In whole percents, which is what the settings show.
         let part = |at: i32, from: i32, size: i32| {
             let percent = (f64::from(at - from) * 100. / f64::from(size)).round();
             (percent as i32).clamp(0, 100) * WHOLE / 100
@@ -72,7 +61,6 @@ impl Area {
         area.is_on_screen().then_some(area)
     }
 
-    /// As in the settings: "x y width height" in percent.
     pub fn to_text(self) -> String {
         let percent = |part: i32| {
             let hundredths = part * 10_000 / WHOLE;
@@ -86,20 +74,15 @@ impl Area {
     }
 }
 
-/// What can be done with a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Placement {
-    /// It takes this part of the screen.
     Area(Area),
-    /// In the middle, as large as it is.
     Center,
-    /// In the middle, in a size that is good to read in.
     Reasonable,
     AlmostMaximize,
     Maximize,
     Minimize,
     FullScreen,
-    /// Back to where it was before Lamhix moved it.
     Restore,
     NextDisplay,
     PreviousDisplay,
@@ -107,7 +90,6 @@ pub enum Placement {
     PreviousDesktop,
 }
 
-/// Screen pixels: position and size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -130,7 +112,6 @@ impl Rect {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
 
-    /// Without `by` pixels on each side.
     fn inset(self, by: i32) -> Self {
         let by_x = by.clamp(0, self.width / 4);
         let by_y = by.clamp(0, self.height / 4);
@@ -143,17 +124,13 @@ impl Rect {
     }
 }
 
-/// Room to leave, in pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gaps {
-    /// Between two windows.
     pub windows: i32,
-    /// Between a window and the edge of the screen.
     pub screen: i32,
 }
 
 impl Gaps {
-    /// For a screen whose pixels are this much smaller than usual ones.
     pub fn scaled(self, by: f32) -> Self {
         let scale = |gap: i32| (gap as f32 * by).round() as i32;
         Self {
@@ -163,9 +140,6 @@ impl Gaps {
     }
 }
 
-/// Where a window at `current` goes in `work` (the screen minus taskbar or dock). What isn't
-/// about its place, such as minimizing, leaves it where it is; for another display, `current`
-/// is where it would be on it, see [`carried`].
 pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rect {
     use Placement::*;
     let room = work.inset(gaps.screen);
@@ -179,8 +153,6 @@ pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rec
     let middle = |nw: i32, nh: i32| Rect::new(x + (w - nw) / 2, y + (h - nh) / 2, nw, nh);
     match placement {
         Area(area) => {
-            // As if there were one more gap after the last window: then all parts of one
-            // size are equally large.
             let side = |part: i32, from: i32, size: i32| {
                 let whole = i64::from(size + gaps.windows);
                 from + (whole * i64::from(part) / i64::from(WHOLE)) as i32
@@ -192,15 +164,12 @@ pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rec
         }
         Center => middle(wide, high),
         Reasonable => {
-            // About as wide as a page with a list beside it, and never most of a large screen.
             let height = (h * 4 / 5).min(w * 3 / 5);
             middle((height * 7 / 5).min(w * 4 / 5), height)
         }
         AlmostMaximize => middle(w * 9 / 10, h * 9 / 10),
-        // Without a gap it is maximized as by its own button.
         Maximize => room,
         NextDisplay | PreviousDisplay => {
-            // Where it is now, but not over the edges.
             let left = current.x.clamp(x, x + w - wide);
             let top = current.y.clamp(y, y + h - high);
             Rect::new(left, top, wide, high)
@@ -209,8 +178,6 @@ pub fn place(placement: Placement, work: Rect, current: Rect, gaps: Gaps) -> Rec
     }
 }
 
-/// A window of one display on another: at the same part of it, and of the same part of its
-/// size where it filled much of the first one.
 pub fn carried(window: Rect, from: Rect, to: Rect) -> Rect {
     let size = |size: i32, from: i32, to: i32| {
         let filled = i64::from(size) * 10 >= i64::from(from) * 9;
@@ -220,7 +187,6 @@ pub fn carried(window: Rect, from: Rect, to: Rect) -> Rect {
         size(window.width, from.width, to.width),
         size(window.height, from.height, to.height),
     );
-    // The room that is left on each side, shared as it was.
     let at = |at: i32, free: i32, to: i32, to_free: i32| {
         let part = if free > 0 {
             (f64::from(at) / f64::from(free)).clamp(0., 1.)
@@ -247,8 +213,6 @@ pub fn carried(window: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
-/// What the same hotkey does when it is pressed again, `times` times: a half becomes two
-/// thirds, then a third, then a half again. Others stay what they are.
 pub fn again(placement: Placement, times: usize) -> Placement {
     let turns: &[Area] = match placement {
         Placement::Area(LEFT_HALF) => &[LEFT_HALF, area(0, 0, 16, 24), area(0, 0, 8, 24)],
@@ -265,24 +229,19 @@ const RIGHT_HALF: Area = area(12, 0, 24, 24);
 const TOP_HALF: Area = area(0, 0, 24, 12);
 const BOTTOM_HALF: Area = area(0, 12, 24, 24);
 
-/// A command that does something with the window you were in.
 pub struct Position {
     pub id: &'static str,
-    /// The id of its command.
     pub command: &'static str,
     pub title: &'static str,
-    /// Other words that find it.
     pub keywords: &'static [&'static str],
     pub placement: Placement,
 }
 
-/// Positions under one heading in the settings.
 pub struct Group {
     pub title: &'static str,
     pub positions: &'static [Position],
 }
 
-/// The id of a command that places windows.
 macro_rules! id {
     ($id:literal) => {
         [$id, concat!("layout:", $id)]
@@ -318,7 +277,6 @@ const fn part(
     )
 }
 
-/// All of them, as the settings list them.
 pub const GROUPS: &[Group] = &[
     Group {
         title: "Halves",
@@ -481,19 +439,16 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
-/// The one with this id, without `layout:`.
 pub fn find(id: &str) -> Option<&'static Position> {
     all().find(|position| position.id == id)
 }
 
-/// What a placement is called.
 pub fn title(placement: Placement) -> &'static str {
     all()
         .find(|position| position.placement == placement)
         .map_or("", |position| position.title)
 }
 
-/// What it does with the window, in the line under its name.
 pub fn subtitle(placement: Placement) -> &'static str {
     use Placement::*;
     match placement {
@@ -514,12 +469,9 @@ pub fn all() -> impl Iterator<Item = &'static Position> {
     GROUPS.iter().flat_map(|group| group.positions)
 }
 
-/// Screen, window and lighter parts of the drawings, on dark and on light.
 const INK: &str = "#7d8f3f";
 
-/// A drawing of what it does: the screen, and in it the place the window takes.
 pub fn icon(placement: Placement) -> Glyph {
-    // The screen's inside is 24 wide and 18 high, from 4, 7.
     let window = |area: Area| {
         let across = |part: i32| f64::from(part) * 24. / f64::from(WHOLE);
         let down = |part: i32| f64::from(part) * 18. / f64::from(WHOLE);
@@ -538,7 +490,6 @@ pub fn icon(placement: Placement) -> Glyph {
         )
     };
     let ink = |path: &str| lines(path, INK);
-    // On top of a window.
     let light = |path: &str| lines(path, "#fbfbf3");
     let inside = match placement {
         Placement::Area(area) => window(area),
@@ -588,18 +539,13 @@ fn framed(inside: &str, below: &str) -> Glyph {
     )
 }
 
-/// What this system lets a program do with windows of others.
 pub fn is_possible(placement: Placement) -> bool {
-    // Windows and macOS keep moving a window between desktops to themselves.
     !matches!(
         placement,
         Placement::NextDesktop | Placement::PreviousDesktop
     ) || cfg!(all(unix, not(target_os = "macos")))
 }
 
-/// The hotkeys that one button in the settings gives to those without one: by id, and as in
-/// the settings. On Linux the desktops have the arrows with two keys for themselves, so there
-/// all of them are pressed in two steps.
 pub fn ready_hotkeys() -> Vec<(&'static str, String)> {
     let (keys, first) = if cfg!(target_os = "macos") {
         ("Ctrl+Option", "Ctrl+Option+W")
@@ -614,7 +560,6 @@ pub fn ready_hotkeys() -> Vec<(&'static str, String)> {
         ("max", "Enter"),
         ("restore", "Backspace"),
     ];
-    // The corners are where they are on the keyboard, and the thirds between them.
     let letters = [
         ("topleft", "Q"),
         ("topright", "E"),
@@ -646,10 +591,8 @@ pub fn ready_hotkeys() -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// Ids of the user's own places start with this.
 pub const OWN: &str = "place:";
 
-/// A place of the user's own, `text` as in the settings.
 pub fn own(name: &str, text: &str) -> Option<Item> {
     let placement = Placement::Area(Area::parse(text)?);
     let action = Action::Run(crate::commands::Command::Place(placement));
@@ -662,7 +605,6 @@ pub fn own(name: &str, text: &str) -> Option<Item> {
     )
 }
 
-/// The user's own places that `query` finds, with how well.
 pub fn matching(
     searcher: &mut crate::search::Searcher,
     query: &str,
@@ -678,32 +620,22 @@ pub fn matching(
     found.collect()
 }
 
-/// A window as it is before something is done with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Now {
     pub window: u64,
-    /// Where it is on the screen.
     pub seen: Rect,
-    /// Where it is once it isn't maximized any more; the same for one that isn't.
     pub frame: Rect,
     pub maximized: bool,
-    /// How many of its pixels are one in the settings.
     pub scale: f32,
 }
 
-/// What to do with a window, and with what in mind.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Order {
     pub placement: Placement,
     pub gaps: Gaps,
-    /// The same one again takes the next size, see [`again`].
     pub cycles: bool,
-    /// This window; the one you were in otherwise.
     pub window: Option<u64>,
-    /// On the display with this point; the one it is on otherwise.
     pub on: Option<(i32, i32)>,
-    /// With [`Placement::Restore`]: to this place, maximized or not, rather than to where
-    /// it was before all of the moves.
     pub back: Option<(Rect, bool)>,
 }
 
@@ -720,17 +652,11 @@ impl Order {
     }
 }
 
-/// What the system is told to do.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Step {
-    /// Move it there; `maximized` as by its own button, once it is on that display.
-    Put {
-        to: Rect,
-        maximized: bool,
-    },
+    Put { to: Rect, maximized: bool },
     Minimize,
     FullScreen,
-    /// So many desktops on.
     Desktop(i32),
 }
 
@@ -738,21 +664,17 @@ pub enum Step {
 struct Moved {
     before: Rect,
     maximized: bool,
-    /// Where it was put, and by what.
     after: Rect,
     by: Placement,
     times: usize,
 }
 
-/// Remembers the windows that were moved, to put them back.
 #[derive(Clone, Default)]
 pub struct Memory(Vec<(u64, Moved)>);
 
-/// No more than so many windows are remembered.
 const MOST: usize = 200;
 
 impl Memory {
-    /// What `order` comes to for a window. The reason, where nothing can be done.
     pub fn decide(
         &mut self,
         order: &Order,
@@ -838,7 +760,6 @@ impl Memory {
         let Step::Put { to, .. } = step else {
             return Ok(step);
         };
-        // Moved by Lamhix before and not by the user since: it goes back to the start.
         let (before, maximized) = match known.map(|at| self.0.remove(at).1) {
             Some(moved) if near(moved.after, now.seen) => (moved.before, moved.maximized),
             _ => (now.frame, now.maximized),
@@ -857,14 +778,12 @@ impl Memory {
         Ok(step)
     }
 
-    /// Where a window really came to be: some keep to steps of their own, as terminals do.
     pub fn came_to(&mut self, window: u64, frame: Rect) {
         if let Some((_, moved)) = self.0.iter_mut().find(|(known, _)| *known == window) {
             moved.after = frame;
         }
     }
 
-    /// Where `order` would put a window, without doing it.
     pub fn preview(
         &self,
         order: &Order,
@@ -878,16 +797,12 @@ impl Memory {
         }
     }
 
-    /// Whether there is something to put back.
     pub fn knows(&self, window: u64) -> bool {
         self.0.iter().any(|(known, _)| *known == window)
     }
 }
 
-/// Where a window goes that came out as `is` in `place`, as it can't be that small: to the
-/// side of the screen that the place is nearer to, and all of it on the screen.
 pub fn kept_on(is: Rect, place: Rect, work: Rect) -> Rect {
-    // Along one side: the window's length, then where place and screen begin and how long.
     let along = |long: i32, (from, size): (i32, i32), (start, whole): (i32, i32)| {
         if long <= size {
             return from;
@@ -913,10 +828,7 @@ pub fn near(a: Rect, b: Rect) -> bool {
     near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
 }
 
-/// Which of `displays` a window is on: the one with most of it, or the nearest where it is
-/// on none.
 pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
-    // How far two ranges overlap; below zero, how far apart they are.
     let shared = |a: i32, a_len: i32, b: i32, b_len: i32| -> i64 {
         i64::from((a + a_len).min(b + b_len)) - i64::from(a.max(b))
     };
@@ -932,7 +844,6 @@ pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
     (0..displays.len()).max_by_key(|i| fit(&displays[*i]))
 }
 
-/// Where the top edge of the launcher can rest on a screen, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LauncherTop {
     usual: f32,
@@ -941,13 +852,8 @@ pub struct LauncherTop {
 }
 
 impl LauncherTop {
-    /// How far one press of an arrow key goes, in percent.
     pub const STEP: u32 = 5;
 
-    /// Usually it is on the screen's middle line, so the search field sits where the eye
-    /// already is and the results open downwards. Pulled up only as far as needed to keep
-    /// `margin` between the window and the dock or taskbar (the bottom of the visible part,
-    /// the screen minus those), and never above its top (the menu bar).
     pub fn new(
         (screen_top, screen_height): (f32, f32),
         (visible_top, visible_height): (f32, f32),
@@ -963,7 +869,6 @@ impl LauncherTop {
         }
     }
 
-    /// `level`: in percent from the lowest place to the highest, or the usual place.
     pub fn at(&self, level: Option<u32>) -> f32 {
         let Some(level) = level else {
             return self.usual;
@@ -972,7 +877,6 @@ impl LauncherTop {
         (self.lowest - (self.lowest - self.highest) * up).round()
     }
 
-    /// The level that is closest to the usual place.
     pub fn usual_level(&self) -> u32 {
         let room = self.lowest - self.highest;
         match room > 0. {
@@ -986,7 +890,6 @@ impl LauncherTop {
 mod tests {
     use super::*;
 
-    /// The place of the command with this id.
     fn at(id: &str) -> Placement {
         all().find(|position| position.id == id).unwrap().placement
     }
@@ -1002,13 +905,10 @@ mod tests {
             assert_eq!((kept.width, kept.height), (width, height));
             (kept.x, kept.y)
         };
-        // The last square of the first row: at the right edge.
         assert_eq!(kept(Rect::new(1760, 0, 160, 173), 500, 600), (1420, 0));
         assert_eq!(kept(Rect::new(0, 867, 160, 173), 500, 600), (0, 440));
-        // With a gap around it, the gap stays.
         assert_eq!(kept(Rect::new(1752, 8, 160, 165), 500, 600), (1412, 8));
         assert_eq!(kept(Rect::new(640, 0, 640, 1040), 800, 1040), (560, 0));
-        // A little smaller, as a terminal: it begins where the place does.
         assert_eq!(kept(Rect::new(960, 0, 960, 1040), 951, 1030), (960, 0));
         assert_eq!(kept(Rect::new(1760, 0, 160, 173), 2400, 600), (0, 0));
     }
@@ -1080,28 +980,21 @@ mod tests {
         let at = [0, 50, 100, 300].map(|level| top.at(Some(level)));
         assert_eq!(at, [534., 284., 33., 33.]);
         assert_eq!(top.usual_level(), 0);
-        // On a high screen the usual place isn't the lowest.
         let top = LauncherTop::new((0., 2160.), (0., 2112.), 468., 8.);
         assert_eq!(top.usual_level(), 34);
         assert!((top.at(Some(34)) - top.at(None)).abs() < 10.);
-        // No room to move.
         let top = LauncherTop::new((0., 480.), (0., 440.), 468., 8.);
         assert_eq!((top.at(Some(70)), top.usual_level()), (0., 0));
     }
 
     #[test]
     fn launcher_top_sits_on_the_middle_line() {
-        // Windows, 1920 x 1080 with a 48 px taskbar.
         assert_eq!(launcher_top(0., 1080., 0., 1032.), 540.);
-        // macOS, 1920 x 1080 with a 25 px menu bar and a 70 px dock: 6 px short of the
-        // middle, so the window stays clear of the dock.
         assert_eq!(launcher_top(0., 1080., 25., 985.), 534.);
     }
 
     #[test]
     fn launcher_top_keeps_clear_of_the_dock() {
-        // A 14-inch MacBook: 982 points high, menu bar 38, dock 75. The middle (491) would
-        // put the bottom under the dock, so it moves up just enough.
         assert_eq!(launcher_top(0., 982., 38., 869.), 431.);
     }
 
@@ -1113,7 +1006,6 @@ mod tests {
 
     #[test]
     fn launcher_top_follows_a_screen_that_does_not_start_at_zero() {
-        // A second screen above the main one.
         assert_eq!(launcher_top(-1080., 1080., -1080., 1080.), -540.);
     }
 
@@ -1217,7 +1109,6 @@ mod tests {
             frame = decide(&mut memory, &left, frame).unwrap();
             assert_eq!(frame.width, width);
         }
-        // Moved by hand in between, it starts over.
         frame.x += 50;
         assert_eq!(decide(&mut memory, &left, frame).unwrap().width, 960);
         let once = Order::new(at("left"));
@@ -1231,7 +1122,6 @@ mod tests {
         let back = Order::new(Placement::Restore);
         assert!(decide(&mut memory, &back, WINDOW).is_err());
         let left = decide(&mut memory, &Order::new(at("left")), WINDOW).unwrap();
-        // It keeps to a size of its own, a little smaller.
         let left = Rect {
             width: left.width - 9,
             ..left
@@ -1249,12 +1139,10 @@ mod tests {
         let there = decide(&mut memory, &next, WINDOW).unwrap();
         assert_eq!((there.width, there.height), (800, 600));
         assert!(there.x >= 1920 && there.x + there.width <= 2920);
-        // One that fills its screen fills the other.
         assert_eq!(
             decide(&mut memory, &next, WORK),
             Ok(Rect::new(1920, 0, 1000, 800))
         );
-        // To a part of the display with the pointer.
         let order = Order {
             on: Some((2000, 100)),
             ..Order::new(at("left"))

@@ -1,6 +1,3 @@
-//! Built-in commands: system actions (lock, sleep, restart…) and Lamhix's own.
-//! Found by name or keyword, in English or Arabic.
-
 use std::sync::LazyLock;
 
 use crate::items::{Action, Glyph, Item};
@@ -17,58 +14,35 @@ pub enum Command {
     VolumeUp,
     VolumeDown,
     ToggleMute,
-    /// Switch the system between light and dark appearance.
     ToggleDarkMode,
-    /// Handled by the app, not [`run_system`].
     Quit,
     Rescan,
     ToggleAutostart,
-    /// Open the scripts folder (made with examples the first time).
     OpenScriptsFolder,
-    /// Open the extensions folder (made with an example the first time).
     OpenExtensionsFolder,
-    /// Open the settings screen, at this extension when given.
     OpenSettings(Option<&'static str>),
     ClearClipboard,
-    /// Take back the last change (see [`crate::undo`]).
     UndoLast,
-    /// Paste what was copied last on another computer.
     PasteFromDevice,
-    /// Stop or go on sending what is copied here to the other computers.
     ToggleSharing,
-    /// Save everything you set up in one file, for another computer.
     ExportSettings,
-    /// Pick such a file and show what is in it.
     ImportSettings,
-    /// Bring in the file shown last.
     ApplyImport,
-    /// Fix the text selected in the app in front, typed with the wrong keyboard layout on.
     FixLayout,
-    /// The AI commands, on the text selected in the app in front.
     SelectedText,
     ScreenText,
-    /// Pick a part of the screen and ask the AI about it.
     AskScreen,
-    /// Have the AI write something where the cursor is.
     AiWrite,
-    /// Turn files into another kind.
     ConvertFiles,
-    /// Look for a newer release and install it.
     CheckForUpdates,
-    /// Have the desktop let Lamhix see windows.
     AllowWindows,
-    /// The welcome tour, again.
     WelcomeTour,
-    /// Move the window that was in front before Lamhix opened.
     Place(crate::placement::Placement),
-    /// Keep the place of the window that was in front, under a name.
     SavePlace,
-    /// Choose a part of the screen for that window on a grid.
     PlaceOnGrid,
 }
 
 impl Command {
-    /// Whether [`run_system`] carries it out (the rest are the app's own).
     pub fn is_system(self) -> bool {
         matches!(
             self,
@@ -86,24 +60,17 @@ impl Command {
     }
 }
 
-/// What a row in the command list does.
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
     Run(Command),
-    /// Switch to a mode by typing its prefix.
     Mode(&'static str),
 }
 
-/// Id of [`Command::UndoLast`].
 pub const UNDO: &str = "cmd:undo";
-/// Id of [`Command::SelectedText`].
 pub const SELECTED_TEXT: &str = "cmd:aitext";
-/// Id of [`Command::AskScreen`].
 pub const ASK_SCREEN: &str = "cmd:aiscreen";
-/// Id of [`Command::AiWrite`].
 pub const AI_WRITE: &str = "cmd:aiwrite";
 
-/// Whether it is only of use with an AI chosen.
 pub fn needs_ai(spec: &Spec) -> bool {
     [ASK_SCREEN, AI_WRITE].contains(&spec.id)
 }
@@ -112,7 +79,6 @@ pub struct Spec {
     pub id: &'static str,
     pub title: &'static str,
     pub subtitle: &'static str,
-    /// Other words that find it. Arabic is written normalized (see `layouts::normalize_arabic`).
     pub keywords: &'static [&'static str],
     pub glyph: &'static str,
     pub target: Target,
@@ -130,7 +96,6 @@ const SIGN_OUT: &str = if cfg!(target_os = "macos") {
     "Sign Out"
 };
 
-/// Those that place windows.
 static PLACES: LazyLock<Vec<Spec>> = LazyLock::new(|| {
     let possible = |position: &&Position| placement::is_possible(position.placement);
     let positions = placement::all().filter(possible);
@@ -147,12 +112,10 @@ static PLACES: LazyLock<Vec<Spec>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Every command: those that place windows, then [`COMMANDS`].
 pub fn all() -> impl Iterator<Item = &'static Spec> {
     PLACES.iter().chain(COMMANDS)
 }
 
-/// Whether it is only of use with another computer paired.
 pub fn needs_device(spec: &Spec) -> bool {
     matches!(
         spec.target,
@@ -536,7 +499,6 @@ pub const COMMANDS: &[Spec] = &[
         target: Target::Run(Command::OpenSettings(None)),
         confirm: false,
     },
-    // After Lamhix's own settings: that word alone finds these as well.
     Spec {
         id: "cmd:connectdevice",
         title: "Connect Another Computer",
@@ -638,7 +600,6 @@ pub const COMMANDS: &[Spec] = &[
     },
 ];
 
-/// Command rows whose title or keywords match `query`, with their match score.
 pub fn matching(
     searcher: &mut crate::search::Searcher,
     query: &str,
@@ -690,7 +651,6 @@ pub fn item(spec: &Spec) -> Item {
     item
 }
 
-/// Carry out a system command. Lamhix's own commands are the app's to run.
 pub fn run_system(command: Command) -> anyhow::Result<()> {
     anyhow::ensure!(command.is_system(), "{command:?} is not a system command");
     platform::run(command)
@@ -738,7 +698,6 @@ mod platform {
         match command {
             Command::Lock => unsafe { LockWorkStation() }.context("locking"),
             Command::Sleep => {
-                // Not hibernate, keep wake events.
                 let ok = unsafe { SetSuspendState(false, false, false) };
                 anyhow::ensure!(ok, "the system refused to sleep");
                 Ok(())
@@ -755,13 +714,11 @@ mod platform {
             }
             Command::EmptyTrash => {
                 let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
-                // Fails when the bin is already empty; that is fine.
                 if let Err(err) = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), flags) } {
                     log::info!("recycle bin: {err}");
                 }
                 Ok(())
             }
-            // The media keys: Windows shows its own volume overlay. Each press is 2%.
             Command::VolumeUp => press(VK_VOLUME_UP, 5),
             Command::VolumeDown => press(VK_VOLUME_DOWN, 5),
             Command::ToggleMute => press(VK_VOLUME_MUTE, 1),
@@ -794,7 +751,6 @@ mod platform {
 
     const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 
-    /// Flip apps and the system (taskbar, Start) together, following the apps setting.
     fn toggle_dark_mode() -> anyhow::Result<()> {
         let mut light: u32 = 1;
         let mut size = size_of::<u32>() as u32;
@@ -827,7 +783,6 @@ mod platform {
             .ok()
             .context("changing the theme setting")?;
         }
-        // Tell open windows (Explorer, the taskbar) to repaint.
         unsafe {
             SendMessageTimeoutW(
                 HWND_BROADCAST,
@@ -860,7 +815,6 @@ mod platform {
 
     pub fn run(command: Command) -> anyhow::Result<()> {
         match command {
-            // Locks when "require password after sleep" is immediate, the default.
             Command::Lock => {
                 std::process::Command::new("pmset")
                     .arg("displaysleepnow")
@@ -920,7 +874,6 @@ mod platform {
                 spawn("loginctl", &["terminate-session", &session])
             }
             Command::EmptyTrash => spawn("gio", &["trash", "--empty"]),
-            // PipeWire's wpctl, else PulseAudio's pactl.
             Command::VolumeUp => shell(
                 "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 10%+ || pactl set-sink-volume @DEFAULT_SINK@ +10%",
             ),
@@ -930,7 +883,6 @@ mod platform {
             Command::ToggleMute => shell(
                 "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle",
             ),
-            // GNOME and the desktops that follow its color-scheme key.
             Command::ToggleDarkMode => shell(
                 "k=org.gnome.desktop.interface; if [ \"$(gsettings get $k color-scheme)\" = \"'prefer-dark'\" ]; \
                  then gsettings set $k color-scheme default; else gsettings set $k color-scheme prefer-dark; fi",
@@ -951,11 +903,9 @@ mod tests {
         assert_eq!(titles("reboot", &apps)[0], "Restart");
         assert_eq!(titles("إطفاء", &apps)[0], "Shut Down");
         assert_eq!(titles("قفل", &apps)[0], "Lock Screen");
-        // Typed on the wrong layout: "lock" on Arabic keys.
         assert_eq!(titles("مخؤن", &apps)[0], "Lock Screen");
         assert_eq!(titles("mute", &apps)[0], "Toggle Mute");
         assert_eq!(titles("الوضع الليلي", &apps)[0], "Toggle Dark Mode");
-        // Words come from languages/ar.toml, written with hamza and taa marbuta.
         assert_eq!(titles("اعاده تشغيل", &apps)[0], "Restart");
         assert_eq!(titles("إعادة تشغيل", &apps)[0], "Restart");
         assert_eq!(titles("volume up", &apps)[0], "Volume Up");

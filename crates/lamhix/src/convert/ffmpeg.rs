@@ -1,6 +1,3 @@
-//! FFmpeg: the one on the computer where it can do what is asked, or one that Lamhix gets
-//! at the press of a button and keeps to itself.
-
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -12,20 +9,16 @@ use lamhix_core::update;
 
 use super::work::{Stop, quietly};
 
-/// Where Lamhix keeps its own.
 fn folder() -> Option<PathBuf> {
     Some(lamhix_core::data_dir()?.join("ffmpeg"))
 }
 
-/// Lamhix's own, if it was got.
 pub fn own() -> Option<PathBuf> {
     folder()
         .map(|folder| folder.join(fetch::PROGRAM))
         .filter(|program| program.is_file())
 }
 
-/// The one of the computer, wherever the usual ways to install it put it. An app that was
-/// started at login may have a short PATH.
 fn installed() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let more = [
@@ -41,7 +34,6 @@ fn installed() -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
-/// One that can do all of `jobs`.
 pub fn find(jobs: &[&Job]) -> Option<PathBuf> {
     if let Some(own) = own() {
         return Some(own);
@@ -52,7 +44,6 @@ pub fn find(jobs: &[&Job]) -> Option<PathBuf> {
         let text = asked.ok().map(|told| told.stdout).unwrap_or_default();
         String::from_utf8_lossy(&text).into_owned()
     };
-    // `-hide_banner` hides what `-version` says too.
     let version = quietly(&program).arg("-version").output().ok()?.stdout;
     let version = String::from_utf8_lossy(&version).into_owned();
     let encoders = ask("-encoders");
@@ -65,17 +56,14 @@ pub fn find(jobs: &[&Job]) -> Option<PathBuf> {
     can.then_some(program)
 }
 
-/// The first that is there, whatever it can do.
 pub fn any() -> Option<PathBuf> {
     own().or_else(installed)
 }
 
-/// One picture of a video, or a kind of picture that only FFmpeg reads.
 pub fn frame(program: &Path, source: &Path, seconds: f64, width: u32) -> Option<Vec<u8>> {
     let mut command = quietly(program);
     command.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
     if seconds > 0. {
-        // Films begin in the dark.
         command.args(["-ss", &format!("{:.2}", (seconds / 10.).min(5.))]);
     }
     command.arg("-i").arg(source);
@@ -90,9 +78,7 @@ pub fn frame(program: &Path, source: &Path, seconds: f64, width: u32) -> Option<
     (!made.stdout.is_empty()).then_some(made.stdout)
 }
 
-/// Get Lamhix's own. `told` hears how far it is.
 pub fn get(stop: &Stop, mut told: impl FnMut(f32)) -> anyhow::Result<PathBuf> {
-    // Two conversions may want it at the same time: the second finds it there.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(own) = own() {
@@ -119,10 +105,8 @@ pub fn get(stop: &Stop, mut told: impl FnMut(f32)) -> anyhow::Result<PathBuf> {
             anyhow::ensure!(!stop.is_stopped(), "stopped");
             file.write_all(&part[..count])?;
             done += count as u64;
-            // A hundredth at a time is often enough.
             if done * 100 / length > said {
                 said = done * 100 / length;
-                // Unpacking it is the rest.
                 told(said as f32 / 100. * 0.95);
             }
         }
@@ -144,7 +128,6 @@ pub fn get(stop: &Stop, mut told: impl FnMut(f32)) -> anyhow::Result<PathBuf> {
     made
 }
 
-/// Take Lamhix's own away again.
 pub fn remove() -> std::io::Result<()> {
     match folder() {
         Some(folder) => std::fs::remove_dir_all(folder),
@@ -152,7 +135,6 @@ pub fn remove() -> std::io::Result<()> {
     }
 }
 
-/// What is in `source`.
 pub fn about(program: &Path, source: &Path) -> ffmpeg::About {
     let asked = quietly(program)
         .args(ffmpeg::ask_about(source))

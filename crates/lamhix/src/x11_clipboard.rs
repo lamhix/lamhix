@@ -1,8 +1,3 @@
-//! What other apps copy on X11, and on GNOME's Wayland, for the clipboard history. X11 says
-//! when something is copied and lets any app ask for it. GNOME keeps that from Wayland apps
-//! (see `wayland_clipboard`), but shares every copy with the X11 apps it still runs, so
-//! Lamhix listens as one of those.
-
 use std::sync::{Arc, Mutex};
 
 use gpui::{ClipboardItem, Image, ImageFormat};
@@ -35,7 +30,6 @@ struct Watcher {
 pub fn watch() -> anyhow::Result<Arc<Mutex<Copied>>> {
     let (x, screen) = x11rb::connect(None)?;
     let atoms = Atoms::new(&x)?.reply()?;
-    // Never shown: answers come to a window.
     let window = x.generate_id()?;
     x.create_window(
         0,
@@ -71,14 +65,10 @@ pub fn watch() -> anyhow::Result<Arc<Mutex<Copied>>> {
     Ok(copied)
 }
 
-/// How far the question to the app that copied has come. One that never answers is
-/// forgotten with the next copy.
 enum Asked {
     Nothing,
     Kinds,
-    /// The first of these, and then the others: some apps name kinds they then refuse.
     For(Vec<(&'static str, Atom)>),
-    /// Large things come in pieces.
     Pieces(&'static str, Vec<u8>),
 }
 
@@ -91,7 +81,6 @@ impl Watcher {
                     self.ask(self.atoms.TARGETS)?;
                     asked = Asked::Kinds;
                 }
-                // The app does not have it in the kind it was asked for.
                 Event::SelectionNotify(event) if event.property == x11rb::NONE => {
                     asked = match asked {
                         Asked::For(mut kinds) => {
@@ -165,7 +154,6 @@ impl Watcher {
         Ok(Asked::For(kinds))
     }
 
-    /// The answer and what kind it is, off the window. That also asks for the next piece.
     fn take(&self) -> anyhow::Result<(Atom, Vec<u8>)> {
         let answer = self
             .x
@@ -181,7 +169,6 @@ impl Watcher {
         Ok((answer.type_, answer.value))
     }
 
-    /// The kinds it can be had in have come: ask for the best.
     fn kinds(&self, copied: &Mutex<Copied>) -> anyhow::Result<Asked> {
         let answer = self
             .x
@@ -197,7 +184,6 @@ impl Watcher {
         let atoms: Vec<Atom> = answer.value32().into_iter().flatten().collect();
         let mut names = Vec::new();
         for name in atoms.iter().map(|atom| self.x.get_atom_name(*atom)) {
-            // An app may name kinds that don't exist.
             let name = name?.reply().map(|answer| answer.name).unwrap_or_default();
             names.push(String::from_utf8_lossy(&name).into_owned());
         }
@@ -205,7 +191,6 @@ impl Watcher {
             copied.lock().unwrap().put_secret();
             return Ok(Asked::Nothing);
         }
-        // Text before a picture of it, and the best kind of text first.
         let kinds = TEXT.iter().chain([&PICTURE]).filter_map(|kind| {
             let at = names
                 .iter()
@@ -224,7 +209,6 @@ fn item(kind: &str, bytes: Vec<u8>) -> Option<ClipboardItem> {
     Some(if kind == PICTURE {
         ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, bytes))
     } else {
-        // X11's oldest kind of text is Latin-1.
         ClipboardItem::new_string(match String::from_utf8(bytes) {
             Ok(text) => text,
             Err(text) => text.as_bytes().iter().map(|&byte| byte as char).collect(),

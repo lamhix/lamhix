@@ -1,7 +1,3 @@
-//! Keeping the paired computers that have it on set up alike (see `lamhix_core::sync`,
-//! which decides). This looks when something may have changed, passes the notes on and makes
-//! the changes that come of them, one after the other.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,19 +9,13 @@ use lamhix_core::transfer::Computer;
 use crate::{catalog, config, devices};
 
 enum Job {
-    /// Something may have changed here.
     Look,
-    /// This computer is connected now.
     Met(String),
-    Note {
-        device: String,
-        text: String,
-    },
+    Note { device: String, text: String },
 }
 
 struct Jobs {
     send: async_channel::Sender<Job>,
-    /// A look is due already.
     looking: bool,
     connected: HashSet<String>,
 }
@@ -64,14 +54,12 @@ fn add(job: Job, cx: &App) {
     }
 }
 
-/// See whether something changed here that the other computers should have.
 pub fn look(cx: &mut App) {
     if cx.has_global::<Jobs>() && !std::mem::replace(&mut cx.global_mut::<Jobs>().looking, true) {
         add(Job::Look, cx);
     }
 }
 
-/// A computer came or went: tell a new one what there is here.
 pub fn meet(cx: &mut App) {
     if !cx.has_global::<Jobs>() {
         return;
@@ -156,7 +144,6 @@ async fn work(mut state: Sync, job: Job, file: &Path, cx: &mut AsyncApp) -> anyh
     Ok(state)
 }
 
-/// Make the changes other computers brought.
 fn apply(
     turn: &Turn,
     settings: PathBuf,

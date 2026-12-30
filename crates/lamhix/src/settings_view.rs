@@ -1,9 +1,3 @@
-//! The settings screen, inside the launcher window: sections on the left, their options
-//! on the right. Every change is saved to settings.toml at once (comments and order kept)
-//! and applied without a restart.
-//!
-//! What it shows comes from `lamhix_core::preferences`: add a field there and it appears.
-
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -69,52 +63,33 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Asks the launcher to go back to searching.
 pub struct Close(pub Option<&'static str>);
 
 #[derive(Clone)]
 enum Row {
     Field(&'static Field),
-    /// "Add a snippet / alias" at the top of a list.
     Add,
-    /// A snippet or alias: name and text.
     Entry(String, String),
-    /// Something with a hotkey or a short name of its own.
     Shortcut(Shortcut),
-    /// The name of the rows below it. Not for choosing.
     Heading(&'static str),
-    /// Hotkeys for the usual places of windows, or taking them away where all are there.
     ReadyHotkeys(bool),
     OpenFile,
     ClearClipboard,
-    /// The FFmpeg that Lamhix got to convert files with.
     RemoveFfmpeg,
-    /// A paired computer.
     Device(crate::devices::Paired),
-    /// Show a code for another computer, and the code while it is shown.
     ShowCode(Option<crate::devices::Code>),
-    /// Type the code another computer shows.
     TypeCode,
-    /// The apps whose copies stay here.
     NotFrom(String),
-    /// The scripts folder: how many commands it has, and a way to open it.
     Scripts,
-    /// The way to the store.
     Store,
-    /// The extensions folder: what is installed, and a way to open it.
     Installed,
-    /// The key, sign-in or program of the AI; `None` while that is looked up.
     AiAccess(Provider, Option<Ready>),
-    /// Which of its models answers.
     AiModel(Provider),
-    /// How hard it thinks.
     AiEffort(Provider),
-    /// What Lamhix takes of a ChatGPT plan.
     AiUsage,
 }
 
 impl Row {
-    /// Whether this is `other`, though what it shows may have changed since.
     fn is(&self, other: &Row) -> bool {
         match (self, other) {
             (Row::Field(a), Row::Field(b)) => a.key == b.key,
@@ -127,7 +102,6 @@ impl Row {
     }
 }
 
-/// A setting that has what is searched for.
 struct Found {
     section: Section,
     row: Row,
@@ -138,80 +112,58 @@ struct Found {
 struct Shortcut {
     id: String,
     title: String,
-    /// What it was for no longer exists.
     gone: bool,
     hotkey: Option<String>,
     name: Option<String>,
-    /// For an AI command: who answers it, as shown.
     who: Option<String>,
-    /// For a place of windows: its drawing.
     place: Option<Glyph>,
 }
 
-/// The title of the choice of who answers an AI command, and the answer that leaves it open.
 const WHO: &str = "Who answers it";
 const USUAL: &str = "Usual model";
 
-/// The place on the screen, while it is being chosen.
 struct Raising {
     level: u32,
-    /// The mouse holds it, until it lets go. Otherwise the arrow keys move it until Enter.
     by_mouse: bool,
 }
 
-/// Waiting for the keys of a new hotkey.
 struct Recording {
-    /// The result it is for; `None` for the launcher's own.
     id: Option<String>,
-    /// The first step, when the second is next.
     first: Option<String>,
     _keys: Subscription,
 }
 
-/// A choice being picked.
 struct Picker {
     key: &'static str,
-    /// The entry it is for, when `key` is a table.
     entry: Option<String>,
     label: &'static str,
     options: Vec<(String, String)>,
-    /// Each is turned on and off by itself. The first one stands for all of them.
     several: bool,
     selected: usize,
     scroll: ScrollHandle,
 }
 
-/// Adding or changing a snippet or alias.
 struct Editor {
     table: &'static str,
-    /// The name being changed; `None` while adding.
     old: Option<String>,
     name: Entity<TextInput>,
     text: Entity<TextInput>,
-    /// For a place of windows: where it is on the screen.
     grid: Option<(Entity<GridView>, Subscription)>,
     error: Option<String>,
 }
 
-/// What a single line is typed for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LineFor {
-    /// The code another computer shows.
     Code,
-    /// The apps whose copies stay here.
     NotFrom,
-    /// The key of an AI.
     AiKey(Provider),
-    /// The short name of the result with this id, which has this title.
     ShortName(String, String),
 }
 
-/// Typing one line under its section's title.
 struct LineEditor {
     what: LineFor,
     input: Entity<TextInput>,
     error: Option<String>,
-    /// Looking for the computer that shows the code, or trying the key.
     busy: Option<(Option<crate::devices::Joining>, Task<()>)>,
 }
 
@@ -219,42 +171,29 @@ pub struct SettingsView {
     focus: FocusHandle,
     section: Section,
     selected: usize,
-    /// When, in seconds since the Unix epoch.
     opened: u64,
     path: Option<PathBuf>,
-    /// The file, or why it can't be changed here.
     doc: Result<Document, String>,
     picker: Option<Picker>,
     recording: Option<Recording>,
     raising: Option<Raising>,
-    /// Where the line for it was drawn.
     line_at: Rc<Cell<Bounds<Pixels>>>,
     editor: Option<Editor>,
     line: Option<LineEditor>,
-    /// Entry waiting for a second Delete.
     armed: Option<String>,
     notice: Option<SharedString>,
     scroll: ScrollHandle,
-    /// Finds a setting in any section: while it has text, what it finds shows instead of the
-    /// section.
     search: Entity<TextInput>,
-    /// Whether it had text before the last change.
     searched: bool,
-    /// Which of those found is selected.
     found: usize,
     found_scroll: ScrollHandle,
     _search: [Subscription; 2],
-    /// Whether the AI last looked up is ready.
     ai: Option<(Provider, Ready)>,
     ai_lookup: Option<Task<()>>,
-    /// The browser is open to sign in to ChatGPT.
     signing_in: Option<(crate::ai::SigningIn, Task<()>)>,
-    /// Those of the chosen AI, once it told them.
     ai_models: Vec<Model>,
-    /// How many pixels one of ours is on this screen.
     scale: f32,
     _installing: Subscription,
-    /// Paired computers come and go while they are shown.
     _devices: Subscription,
     _config: Subscription,
 }
@@ -267,7 +206,6 @@ impl Focusable for SettingsView {
     }
 }
 
-/// Snippets are typed on one line; `\n` stands for a line break.
 fn to_one_line(text: &str) -> String {
     text.replace('\n', "\\n")
 }
@@ -316,9 +254,6 @@ fn check_box(on: bool) -> impl IntoElement {
 }
 
 impl SettingsView {
-    /// `at`: "snippets" for the snippets (from the welcome tour), "devices" for the
-    /// paired computers, "ai", "windows", or "place" to keep the place of the window you
-    /// were in.
     pub fn new(at: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::hotkey::look_for_spotlight(cx);
         let path = crate::config::path(cx);
@@ -332,7 +267,6 @@ impl SettingsView {
         let edited = cx.subscribe(&search, |this, _, _: &InputEdited, cx| {
             this.search_edited(cx);
         });
-        // What was open would take the keys that are for the search now.
         let entered = cx.on_focus(&search.focus_handle(cx), window, |this, window, cx| {
             this.close_open(window, cx);
         });
@@ -401,7 +335,6 @@ impl SettingsView {
         this
     }
 
-    /// Those of the section that is open.
     fn rows(&self, cx: &App) -> Vec<Row> {
         self.rows_of(self.section, cx)
     }
@@ -450,7 +383,6 @@ impl SettingsView {
                 .collect(),
             Section::Snippets | Section::Aliases => {
                 let table = section.table().expect("a list section");
-                // The section's options (expanding snippets in any app), then the list.
                 prefs::fields(section)
                     .map(Row::Field)
                     .chain([Row::Add])
@@ -464,11 +396,9 @@ impl SettingsView {
             Section::Ai => {
                 let mut rows = Vec::new();
                 if self.provider().is_some() {
-                    // What is used most, each with its hotkey.
                     let most = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
                     rows.extend(most.map(|id| Row::Shortcut(self.shortcut(id, cx))));
                 }
-                // Who answers with all that is about it, then the rest.
                 let mut fields = prefs::fields(Section::Ai).map(Row::Field);
                 rows.extend(fields.next());
                 if let Some(provider) = self.provider() {
@@ -486,7 +416,6 @@ impl SettingsView {
                 }
                 rows.extend(fields);
                 if self.provider().is_some() {
-                    // The commands on a text: a hotkey for each, and a model of its own.
                     let theirs = &crate::config::get(cx).ai_commands;
                     let ours = commands::all(&Default::default()).into_iter();
                     let ours = ours.filter(|one| !theirs.contains_key(&one.name));
@@ -507,7 +436,6 @@ impl SettingsView {
                 let devices = crate::devices::paired(cx);
                 let paired = !devices.is_empty();
                 let mut rows: Vec<Row> = devices.into_iter().map(Row::Device).collect();
-                // There is nothing to share before there is another computer.
                 for field in prefs::fields(Section::Computers).filter(|_| paired) {
                     rows.push(Row::Field(field));
                     if field.key == "share_copies" {
@@ -522,18 +450,15 @@ impl SettingsView {
         }
     }
 
-    /// The AI chosen in the file.
     fn provider(&self) -> Option<Provider> {
         Provider::by_id(&prefs::get_str(self.doc.as_ref().ok()?, "ai")?)
     }
 
-    /// Look up whether the chosen AI can answer, while its section shows or is searched.
     fn look_up_ai(&mut self, cx: &mut Context<Self>) {
         let shows = self.section == Section::Ai || self.is_searching(cx);
         let Some(provider) = self.provider().filter(|_| shows) else {
             return;
         };
-        // A sign-in under way is for the one chosen before.
         if self.ai.as_ref().is_some_and(|(of, _)| *of != provider) {
             self.signing_in = None;
             self.ai_models.clear();
@@ -548,7 +473,6 @@ impl SettingsView {
                 usable.then(|| crate::ai::models(provider, cx))
             });
             let Ok(Some(models)) = models else { return };
-            // Without them the names stay as they are in the file.
             let models = models.await.unwrap_or_default();
             this.update(cx, |this, cx| {
                 this.keep_selected(cx, |this| this.ai_models = models);
@@ -558,7 +482,6 @@ impl SettingsView {
         }));
     }
 
-    /// Open the browser to sign in to `provider`, or stop waiting for it.
     fn sign_in(&mut self, provider: Provider, cx: &mut Context<Self>) {
         self.notice = None;
         if self.signing_in.take().is_none() {
@@ -592,7 +515,6 @@ impl SettingsView {
         .detach();
     }
 
-    /// Forget the key, or sign out.
     fn remove_ai_access(&mut self, provider: Provider, cx: &mut Context<Self>) {
         let gone = match provider.access() {
             Access::SignIn => crate::ai::sign_out(cx),
@@ -607,7 +529,6 @@ impl SettingsView {
         }));
     }
 
-    /// Get the models and let the user pick one.
     fn pick_model(&mut self, provider: Provider, cx: &mut Context<Self>) {
         let models = crate::ai::models(provider, cx);
         self.notice = None;
@@ -642,14 +563,12 @@ impl SettingsView {
         }));
     }
 
-    /// Who answers the AI command `name`, where that isn't left to the usual one.
     fn command_ai(&self, name: &str) -> Option<Choice> {
         let entries = prefs::entries(self.doc.as_ref().ok()?, "ai_command_models").into_iter();
         let mut entries = entries.filter(|(command, _)| command == name);
         entries.next().and_then(|(_, text)| Choice::parse(&text))
     }
 
-    /// Choose who answers the AI command `name`, from the models of all that are set up.
     fn pick_command_ai(&mut self, name: String, cx: &mut Context<Self>) {
         let models = crate::ai::all_models(cx);
         self.notice = Some("Looking for models…".into());
@@ -698,7 +617,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The model picked for `provider`, or the one used until then.
     fn efforts(&self, provider: Provider) -> Vec<String> {
         let id = match self.model(provider) {
             id if id.is_empty() => provider.default_model().unwrap_or_default().into(),
@@ -706,7 +624,6 @@ impl SettingsView {
         };
         let models = &self.ai_models;
         let model = models.iter().find(|model| model.id == id);
-        // Where the maker names none, the first is taken.
         let first = models.first().filter(|_| id.is_empty());
         model
             .or(first)
@@ -714,7 +631,6 @@ impl SettingsView {
             .unwrap_or_default()
     }
 
-    /// The effort picked in the file, where the model has it.
     fn effort(&self, provider: Provider) -> String {
         let doc = self.doc.as_ref().ok();
         let picked = doc.and_then(|doc| prefs::get_str(doc, effort_key(provider)));
@@ -749,14 +665,12 @@ impl SettingsView {
             .unwrap_or_else(|| provider.default_model().unwrap_or_default().into())
     }
 
-    /// The file may have been changed elsewhere: by hand, or by another computer.
     fn read_again(&mut self) {
         if let Some(path) = &self.path {
             self.doc = prefs::load(path);
         }
     }
 
-    /// Change the document, save it and apply it.
     fn write(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Document)) {
         self.read_again();
         let (Ok(doc), Some(path)) = (&mut self.doc, &self.path) else {
@@ -779,7 +693,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The place on the screen that is chosen, or being chosen.
     fn level(&self) -> Option<u32> {
         match &self.raising {
             Some(raising) => Some(raising.level),
@@ -796,7 +709,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// One step up or down with the arrow keys, if that is what they are for now.
     fn raise_by(&mut self, steps: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(raising) = &self.raising else {
             return false;
@@ -807,21 +719,18 @@ impl SettingsView {
         true
     }
 
-    /// Where on the line the mouse is.
     fn raise_to(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
         let line = self.line_at.get();
         let along = ((x - line.origin.x) / line.size.width).clamp(0., 1.);
         self.raise((along * 100.).round() as u32, true, window, cx);
     }
 
-    /// Lamhix stays at this level from now on; at its usual place for `None`.
     fn keep_level(&mut self, level: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
         self.raising = None;
         self.write(cx, |doc| prefs::set_level(doc, "open_at", level));
         crate::launcher::preview_level(self.level(), window, cx);
     }
 
-    /// Take back what was last changed since the settings are open.
     fn undo_here(&mut self, _: &UndoHere, window: &mut Window, cx: &mut Context<Self>) {
         let level = self.level();
         self.raising = None;
@@ -844,7 +753,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Make a change that may add rows above the selected one, and stay on that one.
     fn keep_selected(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self)) {
         let selected = self.rows(cx).get(self.selected).cloned();
         change(self);
@@ -869,17 +777,13 @@ impl SettingsView {
         cx.notify();
     }
 
-    // ---- searching ---------------------------------------------------------------------------
-
     fn is_searching(&self, cx: &App) -> bool {
         !self.search.read(cx).text().trim().is_empty()
     }
 
-    /// The settings of every section that have what is typed, best first.
     fn find(&self, cx: &App) -> Vec<Found> {
         let mut all: Vec<Found> = Vec::new();
         for section in Section::ALL {
-            // A file with a mistake has one row, whatever the section.
             if self.doc.is_err() && section != Section::General {
                 break;
             }
@@ -898,7 +802,6 @@ impl SettingsView {
                 });
             }
         }
-        // What has a hotkey is in Hotkeys, and may be in a section of its own: once is enough.
         let elsewhere: Vec<String> = all
             .iter()
             .filter(|found| found.section != Section::Hotkeys)
@@ -916,7 +819,6 @@ impl SettingsView {
             }
             _ => true,
         });
-        // "Clipboard history" is the setting before it is something to give a hotkey.
         all.sort_by_key(|found| found.section == Section::Hotkeys);
         let texts: Vec<Texts> = all.iter().map(|found| found.texts.clone()).collect();
         let mut all: Vec<Option<Found>> = all.into_iter().map(Some).collect();
@@ -924,7 +826,6 @@ impl SettingsView {
         best.filter_map(|ix| all[ix].take()).collect()
     }
 
-    /// What a search finds `row` by. What it is called there is also what the row shows.
     fn texts(&self, section: Section, row: &Row, cx: &App) -> Texts {
         let (title, help, words): (&str, &str, &str) = match row {
             Row::Field(field) => return field.texts(),
@@ -1017,13 +918,11 @@ impl SettingsView {
         }
     }
 
-    /// Ctrl+F / Cmd+F: type what to look for.
     fn search(&mut self, _: &Search, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.search.focus_handle(cx), cx);
         cx.notify();
     }
 
-    /// Typing anywhere on the screen searches too, where nothing else waits for the keys.
     fn type_to_search(
         &mut self,
         event: &KeyDownEvent,
@@ -1033,7 +932,6 @@ impl SettingsView {
         let keys = &event.keystroke;
         let held = &keys.modifiers;
         let busy = self.picker.is_some() || self.raising.is_some() || self.recording.is_some();
-        // AltGr is Ctrl and Alt on Windows, and types.
         let command = held.platform || held.control != held.alt || held.function;
         let option = cfg!(target_os = "macos") && held.alt && !held.control && !held.platform;
         if !self.focus.is_focused(window) || busy || (command && !option) {
@@ -1042,7 +940,6 @@ impl SettingsView {
         let Some(typed) = keys.key_char.as_deref() else {
             return;
         };
-        // A space only between words.
         let space = typed.trim().is_empty() && !self.is_searching(cx);
         if space || typed.chars().any(char::is_control) {
             return;
@@ -1063,13 +960,11 @@ impl SettingsView {
         }
         self.searched = searching;
         if searching {
-            // The test runners in scripts/test read this line.
             log::debug!("{} settings found", self.find(cx).len());
         }
         cx.notify();
     }
 
-    /// Leave what was being changed, as another section does.
     fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_recording(cx);
         if self.raising.take().is_some() {
@@ -1082,14 +977,12 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Give the keys back to the rows when the search has nothing typed.
     fn leave_empty_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_searching(cx) && self.search.focus_handle(cx).is_focused(window) {
             window.focus(&self.focus, cx);
         }
     }
 
-    /// To the next one found, or the one before; false when nothing is searched for.
     fn step_found(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         if !self.is_searching(cx) {
             return false;
@@ -1101,7 +994,6 @@ impl SettingsView {
         true
     }
 
-    /// Open the section of the one found at `ix`, with that setting selected.
     fn open_found(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.find(cx).into_iter().nth(ix) else {
             return;
@@ -1115,7 +1007,6 @@ impl SettingsView {
         log::info!("found {:?} in {}", found.texts.title, found.section.title());
     }
 
-    /// To the next row that can be chosen, or the one before.
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let rows = self.rows(cx);
         let count = rows.len().max(1) as isize;
@@ -1160,7 +1051,6 @@ impl SettingsView {
             return;
         }
         if let Some(editor) = &self.editor {
-            // Tab moves between the two fields.
             let name_focused = editor.name.focus_handle(cx).is_focused(window);
             let next = if name_focused {
                 editor.text.focus_handle(cx)
@@ -1228,7 +1118,6 @@ impl SettingsView {
             return;
         }
         if let Some(picker) = self.picker.take_if(|picker| picker.several) {
-            // It stays open for the next one.
             if let Some((value, _)) = picker.options.get(picker.selected) {
                 self.notice = is_held(picker.key)
                     .then(crate::move_windows::not_allowed)
@@ -1428,7 +1317,6 @@ impl SettingsView {
 
     fn remove(&mut self, _: &Remove, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_searching(cx) {
-            // It was for the text.
             window.focus(&self.search.focus_handle(cx), cx);
             return;
         }
@@ -1717,8 +1605,6 @@ impl SettingsView {
         matches!(&self.recording, Some(recording) if recording.id.as_deref() == id)
     }
 
-    /// Take the next key press as the hotkey of `id` (`None`: the launcher's own), or as the
-    /// second step after `first`.
     fn record(&mut self, id: Option<String>, first: Option<String>, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let keys = crate::hotkey::record(id.clone(), first.clone(), cx, move |pressed, cx| {
@@ -1734,7 +1620,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Stop listening for a new hotkey and take the current ones back.
     pub fn stop_recording(&mut self, cx: &mut Context<Self>) {
         if self.recording.take().is_some() {
             crate::hotkey::apply(cx);
@@ -1771,11 +1656,9 @@ impl SettingsView {
                 None => prefs::set_str(doc, "hotkey", &spec),
             });
         }
-        // The same hotkey again changes no settings, so it is taken back here.
         self.stop_recording(cx);
     }
 
-    /// Everything with a hotkey or a short name, by title, then what is worth giving one.
     fn shortcuts(&self, cx: &App) -> Vec<Row> {
         let Ok(doc) = &self.doc else {
             return Vec::new();
@@ -1808,7 +1691,6 @@ impl SettingsView {
         set.into_iter().map(Row::Shortcut).collect()
     }
 
-    /// The result `id` with the hotkey and short name it has.
     fn shortcut(&self, id: &str, cx: &App) -> Shortcut {
         let get = |table: &str| {
             let entries = prefs::entries(self.doc.as_ref().ok()?, table).into_iter();
@@ -1842,19 +1724,16 @@ impl SettingsView {
     }
 }
 
-/// Whether the setting `key` is a number in the file.
 fn is_number(key: &str) -> bool {
     let mut fields = prefs::FIELDS.iter();
     fields.any(|field| field.key == key && matches!(field.kind, Kind::Number { .. }))
 }
 
-/// Whether the setting `key` is keys to hold.
 fn is_held(key: &str) -> bool {
     let mut fields = prefs::FIELDS.iter();
     fields.any(|field| field.key == key && matches!(field.kind, Kind::Held))
 }
 
-/// Have the hotkey and the short name of a place go with its new name, or be gone with it.
 fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
     if new == Some(old) {
         return;
@@ -1873,15 +1752,12 @@ fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
     }
 }
 
-/// Stands for the key or sign-in where an entry's name does.
 const AI_ACCESS: &str = "@ai";
 
-/// Whether there is a key or a sign-in of Lamhix's to remove.
 fn removable(provider: Provider) -> bool {
     !matches!(provider.access(), Access::Program(_))
 }
 
-/// Where the model picked for `provider` is in settings.toml.
 fn model_key(provider: Provider) -> &'static str {
     match provider {
         Provider::ChatGpt => "ai_models.chatgpt",
@@ -1893,7 +1769,6 @@ fn model_key(provider: Provider) -> &'static str {
     }
 }
 
-/// Where the effort picked for `provider` is in settings.toml.
 fn effort_key(provider: Provider) -> &'static str {
     match provider {
         Provider::ChatGpt => "ai_efforts.chatgpt",
@@ -1907,11 +1782,9 @@ fn effort_key(provider: Provider) -> &'static str {
 
 const OWN_EFFORT: &str = "Set by the model";
 
-// What rows say, there and where they are found: the title, and mostly the help under it.
 const SCRIPTS: &str = "Script commands";
 const STORE: &str = "Extension store";
 const INSTALLED: &str = "Installed extensions";
-/// Before they are set, and after.
 const READY: (&str, &str) = ("Set ready hotkeys", "Ready hotkeys are set");
 const OPEN_FILE: (&str, &str) = (
     "Edit settings.toml",
@@ -1948,7 +1821,6 @@ const REMOVE_FFMPEG: (&str, &str) = (
     "Lamhix got it to convert files, and gets it again when that needs it.",
 );
 
-/// The row that adds one to the list of `section`.
 fn add_label(section: Section) -> &'static str {
     match section {
         Section::Snippets => "Add a snippet",
@@ -1957,8 +1829,6 @@ fn add_label(section: Section) -> &'static str {
         _ => "Add an alias",
     }
 }
-
-// ---- drawing -----------------------------------------------------------------------------
 
 pub fn switch(on: bool) -> impl IntoElement {
     div()
@@ -1982,7 +1852,6 @@ pub fn switch(on: bool) -> impl IntoElement {
         })))
 }
 
-/// Makes a hotkey one of two steps ("Alt+O then W").
 fn second_key_button(ix: usize) -> gpui::Stateful<gpui::Div> {
     div()
         .id(("second-key", ix))
@@ -2015,11 +1884,9 @@ fn remove_button(ix: usize) -> gpui::Stateful<gpui::Div> {
         .child("Remove")
 }
 
-/// Shown after the first step of a hotkey while recording.
 pub(crate) const SECOND_STEP_HELP: &str =
     "Now press the key that comes after it: a plain letter will do. Esc cancels.";
 
-/// "Alt O then…"
 pub(crate) fn first_step(spec: &str) -> impl IntoElement {
     div()
         .flex()
@@ -2086,8 +1953,6 @@ pub(crate) fn hotkey_caps(spec: &str) -> impl IntoElement {
         })
 }
 
-/// A key of a hotkey as this keyboard labels it: on a Mac "Alt" is ⌥ Option and the
-/// Command key ⌘ Cmd, whichever way settings.toml spells them.
 fn key_name(part: &str) -> String {
     if let Some(way) = part.strip_prefix("Arrow") {
         let arrows = [("Left", "←"), ("Right", "→"), ("Up", "↑"), ("Down", "↓")];
@@ -2106,7 +1971,6 @@ fn key_name(part: &str) -> String {
     }
 }
 
-/// A labelled text field.
 fn input_field(label: &'static str, input: &Entity<TextInput>) -> impl IntoElement {
     div()
         .flex()
@@ -2149,14 +2013,12 @@ fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) ->
 }
 
 impl SettingsView {
-    /// The line from the bottom of the screen to the top, and where on it Lamhix is.
     fn render_level(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::get();
         let chosen = self.level();
         let level = chosen.unwrap_or_else(|| crate::launcher::usual_level(window, cx));
         let (line_at, this) = (self.line_at.clone(), cx.entity());
         let held = matches!(&self.raising, Some(raising) if raising.by_mouse);
-        // The mouse leaves the line, and Lamhix moves away under it.
         let follow = canvas(
             move |bounds, _, _| line_at.set(bounds),
             move |_, _, window, _| {
@@ -2297,7 +2159,6 @@ impl SettingsView {
                     (Kind::Level, Some(_)) => self.render_level(window, cx).into_any_element(),
                     _ => div().into_any_element(),
                 };
-                // While a hotkey is being recorded: why a press might not arrive.
                 let help = if self.recording_for(None) && matches!(field.kind, Kind::Hotkey { .. })
                 {
                     "Press the new combination. If nothing happens, another app already \
@@ -2631,7 +2492,6 @@ impl SettingsView {
                 let shown = match crate::ai::model_shown(*provider, cx) {
                     model if picked => model,
                     model if provider != &Provider::ClaudeCode => match model.is_empty() {
-                        // The first it has is taken.
                         true => match self.ai_models.first() {
                             Some(first) => first.title.clone(),
                             None => "Choose…".into(),
@@ -2756,8 +2616,6 @@ impl SettingsView {
         }
     }
 
-    /// What the row for the key, sign-in or program of `provider` says: its title, the help
-    /// under it and what Enter does.
     fn ai_access(
         &self,
         provider: Provider,
@@ -2835,7 +2693,6 @@ impl SettingsView {
         }
     }
 
-    /// The short name and the hotkey of a place of windows, each a button to change it.
     fn keys_and_name(
         &self,
         ix: usize,
@@ -2890,7 +2747,6 @@ impl SettingsView {
         vec![named.into_any_element(), keys.into_any_element()]
     }
 
-    /// A place of windows: its drawing, its name, and what opens it.
     fn render_place(
         &self,
         ix: usize,
@@ -3025,7 +2881,6 @@ impl SettingsView {
         )
     }
 
-    /// Cancel and `save`, under what is being typed.
     fn render_buttons(&self, save: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -3203,7 +3058,6 @@ impl SettingsView {
             Ok(doc) if picker.several => prefs::get_list(doc, picker.key),
             _ => Vec::new(),
         };
-        // The first one: everything, or of keys to hold none.
         let all = match is_held(picker.key) {
             true => on.is_empty(),
             false => picker.options.iter().skip(1).all(|(v, _)| on.contains(v)),
@@ -3259,8 +3113,6 @@ impl SettingsView {
                 .items_center()
                 .justify_center()
                 .bg(rgba(theme::get().scrim))
-                // Rows under the list neither light up nor take the click, and a click
-                // beside the list closes it, as Esc does.
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -3307,7 +3159,6 @@ impl SettingsView {
 }
 
 impl SettingsView {
-    /// The field at the top that finds a setting.
     fn render_search(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::get();
         let focused = self.search.focus_handle(cx).is_focused(window);
@@ -3333,7 +3184,6 @@ impl SettingsView {
             .when(empty && !focused, |field| field.child(keycap(SEARCH_KEY)))
     }
 
-    /// One of those found: what it is called, its help, and the section it is in.
     fn render_found(&self, ix: usize, found: &Found, cx: &mut Context<Self>) -> AnyElement {
         let t = theme::get();
         div()
@@ -3559,7 +3409,6 @@ impl Render for SettingsView {
                         true => &self.found_scroll,
                         false => &self.scroll,
                     })
-                    // Only one of the two has any.
                     .children(
                         found
                             .iter()

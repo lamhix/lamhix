@@ -1,5 +1,3 @@
-//! Tables: Excel and OpenDocument files, CSV and lists of records in JSON.
-
 use std::fmt::Write as _;
 use std::io::Cursor;
 
@@ -10,14 +8,11 @@ use super::Target;
 
 type Row = Vec<Value>;
 
-/// A sheet and its name; a file that is one has none.
 struct Sheet {
     name: Option<String>,
     rows: Vec<Row>,
 }
 
-/// Turn a table with this `ending` into `target`: the text of a file, or for a CSV of a
-/// workbook the name and the text of one for each sheet.
 pub fn convert(
     bytes: &[u8],
     ending: &str,
@@ -31,7 +26,6 @@ pub fn convert(
     let alone = sheets.len() == 1;
     if target == Target::Csv {
         let one = |sheet: Sheet| {
-            // Excel takes it for an old encoding without the mark at the start.
             let text = format!("\u{feff}{}", to_csv(&sheet.rows));
             (sheet.name.filter(|_| !alone), text)
         };
@@ -65,7 +59,6 @@ fn workbook(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
     let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(failed)?;
     let mut sheets = Vec::new();
     for name in book.sheet_names() {
-        // A sheet of charts has no cells.
         let Ok(range) = book.worksheet_range(&name) else {
             continue;
         };
@@ -78,7 +71,6 @@ fn workbook(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
     Ok(sheets)
 }
 
-/// Without the empty rows at the end.
 fn trimmed(mut rows: Vec<Row>) -> Vec<Row> {
     let filled = |row: &Row| row.iter().any(|cell| !cell.is_null());
     let end = rows.iter().rposition(filled).map_or(0, |last| last + 1);
@@ -91,7 +83,6 @@ fn cell(cell: &Data) -> Value {
         Data::Empty => Value::Null,
         Data::String(text) if text.is_empty() => Value::Null,
         Data::Int(number) => (*number).into(),
-        // A whole number is one, not 3.0.
         Data::Float(number) if number.fract() == 0. && number.abs() < 1e15 => {
             (*number as i64).into()
         }
@@ -107,7 +98,6 @@ fn cell(cell: &Data) -> Value {
             let time = format!("{hour:02}:{minute:02}:{second:02}");
             let date = format!("{year:04}-{month:02}-{day:02}");
             match at.as_f64() {
-                // Only a time of the day.
                 days if days < 1. => time.into(),
                 days if days.fract() == 0. => date.into(),
                 _ => format!("{date} {time}").into(),
@@ -117,7 +107,6 @@ fn cell(cell: &Data) -> Value {
     }
 }
 
-/// How a cell stands in a CSV.
 fn text(cell: &Value) -> String {
     match cell {
         Value::Null => String::new(),
@@ -148,11 +137,9 @@ fn to_csv(rows: &[Row]) -> String {
     out
 }
 
-/// The sign between the cells: the one that is in the first row most often.
 fn separator(text: &str) -> char {
     let first = text.lines().next().unwrap_or_default();
     let count = |c: char| first.matches(c).count();
-    // Of equally many the first: `max_by_key` takes the last.
     let signs = [';', '\t', ','].into_iter();
     signs.max_by_key(|sign| count(*sign)).unwrap_or(',')
 }
@@ -169,7 +156,6 @@ fn from_csv(text: &str) -> Vec<Row> {
         let text = std::mem::take(cell);
         match text.is_empty() {
             true => Value::Null,
-            // In quotes it was meant as a text.
             false if quoted => text.into(),
             false => number(&text).unwrap_or(text.into()),
         }
@@ -203,8 +189,6 @@ fn from_csv(text: &str) -> Vec<Row> {
     trimmed(rows)
 }
 
-/// A number that is written back as it stands: a phone number that starts with 0 or a long
-/// account number is a text.
 fn number(text: &str) -> Option<Value> {
     if let Ok(whole) = text.parse::<i64>() {
         return (whole.to_string() == text && text.len() < 16).then(|| whole.into());
@@ -216,7 +200,6 @@ fn number(text: &str) -> Option<Value> {
     (number.to_string() == text).then(|| number.into())
 }
 
-/// Rows under a first one with the names, as a list of records.
 fn records(rows: Vec<Row>) -> Value {
     let mut rows = rows.into_iter();
     let first = rows.next().unwrap_or_default();
@@ -227,7 +210,6 @@ fn records(rows: Vec<Row>) -> Value {
             true => format!("column {}", at + 1),
             false => name,
         };
-        // Two of one name would be one.
         let same = |name: &str| names.iter().any(|other| other == name);
         let name = match same(&name) {
             true => format!("{name} {}", at + 1),
@@ -250,7 +232,6 @@ fn records(rows: Vec<Row>) -> Value {
 fn from_json(text: &str) -> Result<Vec<Row>, String> {
     const NONE: &str = "It has no list of records, which a table can be made of.";
     let value: Value = serde_json::from_str(text).map_err(|err| format!("It isn't JSON: {err}"))?;
-    // Often the list is in an object that says something about it.
     let list = match value {
         Value::Array(list) => list,
         Value::Object(object) => {
@@ -288,7 +269,6 @@ fn from_json(text: &str) -> Result<Vec<Row>, String> {
     Ok(rows)
 }
 
-/// The text in a file: UTF-8, UTF-16 with its mark, or the old encoding it looks like.
 pub fn decode(bytes: &[u8]) -> String {
     let (text, _, wrong) = encoding_rs::UTF_8.decode(bytes);
     if !wrong {
@@ -303,10 +283,8 @@ pub fn decode(bytes: &[u8]) -> String {
     let encoding = if mostly_latin {
         encoding_rs::WINDOWS_1252
     } else if share(&|byte| byte == 0xC7) > 0.05 {
-        // The alif, the most frequent letter of Arabic, and a rare one elsewhere.
         encoding_rs::WINDOWS_1256
     } else if share(&|byte| byte >= 0xE0) > 0.7 {
-        // Small Cyrillic letters.
         encoding_rs::WINDOWS_1251
     } else {
         encoding_rs::WINDOWS_1252
@@ -340,7 +318,6 @@ mod tests {
         let mut lines = back.lines();
         assert_eq!(lines.next().unwrap().split(',').count(), 4);
         assert!(lines.next().unwrap().contains("\"says \"\"hi\"\"; often\""));
-        // Columns stay in their order.
         assert!(back.starts_with("name,age,phone,note"), "{back}");
     }
 

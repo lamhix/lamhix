@@ -1,5 +1,3 @@
-//! What an AI command changed in a text, word by word.
-
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,18 +6,14 @@ pub enum Change {
     Added,
 }
 
-/// Both texts in one, with the parts that only one of them has.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Changes {
     pub text: String,
-    /// Parts of `text`, in bytes, in order.
     pub marks: Vec<(Range<usize>, Change)>,
 }
 
-/// More words than this on both sides, multiplied, take too long to compare.
 const MOST: usize = 4_000_000;
 
-/// Words, the blanks between them, and each other sign by itself.
 fn pieces(text: &str) -> Vec<&str> {
     #[derive(PartialEq, Clone, Copy)]
     enum Kind {
@@ -29,7 +23,6 @@ fn pieces(text: &str) -> Vec<&str> {
     }
     let kind = |c: char| match c {
         _ if c.is_whitespace() => Kind::Blank,
-        // Marks over letters belong to the word: it's, سلامٌ.
         _ if c.is_alphanumeric() || "'’_".contains(c) || ('\u{64b}'..='\u{65f}').contains(&c) => {
             Kind::Word
         }
@@ -52,8 +45,6 @@ fn pieces(text: &str) -> Vec<&str> {
     pieces
 }
 
-/// What became of `old` in `new`; `None` when they are the same, or have so little in
-/// common that showing both would only be hard to read.
 pub fn between(old: &str, new: &str) -> Option<Changes> {
     let (old, new) = (old.trim(), new.trim());
     if old == new || old.is_empty() || new.is_empty() {
@@ -72,8 +63,6 @@ pub fn between(old: &str, new: &str) -> Option<Changes> {
     if rows * columns > MOST {
         return None;
     }
-    // The most that both have in the same order, from each place to the end. A word that
-    // stays says more than a blank that does.
     let worth = |piece: &str| if piece.trim().is_empty() { 1 } else { 3 };
     let width = columns + 1;
     let mut longest = vec![0u32; (rows + 1) * width];
@@ -118,8 +107,6 @@ pub fn between(old: &str, new: &str) -> Option<Changes> {
     Some(put_together(&steps))
 }
 
-/// Neighbours that changed the same way become one mark, and what was removed comes before
-/// what took its place: "[teh cat][the dog]", not word by word.
 fn put_together(steps: &[(Option<Change>, &str)]) -> Changes {
     let mut changes = Changes {
         text: String::new(),
@@ -141,7 +128,6 @@ fn put_together(steps: &[(Option<Change>, &str)]) -> Changes {
             Some(Change::Removed) => removed.push_str(piece),
             Some(Change::Added) => added.push_str(piece),
             None => {
-                // A blank between two changed words doesn't tear them apart.
                 let blank = piece.chars().all(|c| c == ' ');
                 let goes_on = steps.get(at + 1).is_some_and(|(next, _)| next.is_some());
                 if blank && goes_on && !removed.is_empty() && !added.is_empty() {
@@ -162,7 +148,6 @@ fn put_together(steps: &[(Option<Change>, &str)]) -> Changes {
 mod tests {
     use super::*;
 
-    /// "[-removed-]" and "[+added+]" in the text.
     fn shown(old: &str, new: &str) -> Option<String> {
         let changes = between(old, new)?;
         let mut out = String::new();
@@ -204,7 +189,6 @@ mod tests {
         assert_eq!(between(&old, &new), None);
     }
 
-    /// The parts without a mark, with one kind of the others, are each of the texts.
     #[test]
     fn both_texts_are_in_it() {
         for (old, new) in [

@@ -1,47 +1,27 @@
-//! Finding installed applications on each platform.
-//!
-//! - Windows: `shell:AppsFolder` (what the Start menu lists, Store apps included), falling
-//!   back to `.lnk` shortcuts in the Start Menu folders.
-//! - macOS: `.app` bundles in the standard Applications folders.
-//! - Linux/BSD: freedesktop `.desktop` entries in the XDG data dirs, and what was unpacked
-//!   into `/opt` without one (see `unpacked_apps`).
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// One launchable application.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppEntry {
-    /// Stable key used for frecency (the file the entry came from).
     pub id: String,
-    /// Display name, also what we fuzzy-match against.
     pub name: String,
     pub launch: Launch,
-    /// Icon theme name or path from a `.desktop` file (Linux); other platforms find icons
-    /// from `launch`.
     pub icon: Option<String>,
-    /// A packaged (Store/MSIX) app on Windows.
     pub packaged: bool,
-    /// The program's file on Windows, to know its windows by; `None` where it isn't told.
     #[serde(default)]
     pub program: Option<String>,
-    /// What its windows call themselves on Linux (`StartupWMClass`), where the entry tells.
     #[serde(default)]
     pub window_class: Option<String>,
 }
 
-/// How to start an [`AppEntry`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Launch {
-    /// Hand the path to the OS (a `.lnk` on Windows, an `.app` bundle on macOS).
     Open(PathBuf),
-    /// A freedesktop `Exec=` command line with field codes already removed.
     Exec { command: String, terminal: bool },
 }
 
-/// Scan the platform's usual locations. Never fails: unreadable folders are skipped.
 pub fn discover() -> Vec<AppEntry> {
     let mut apps = platform_discover();
     dedupe_by_name(&mut apps);
@@ -49,17 +29,14 @@ pub fn discover() -> Vec<AppEntry> {
     apps
 }
 
-/// Where the last scan is kept, so the next start can show apps before scanning.
 pub fn default_cache_path() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("lamhix").join("apps.json"))
 }
 
-/// The app list saved by [`save_cache`], or `None` if missing or unreadable.
 pub fn load_cache(path: &Path) -> Option<Vec<AppEntry>> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// Save the app list atomically (write a temp file, then rename).
 pub fn save_cache(path: &Path, apps: &[AppEntry]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -70,8 +47,6 @@ pub fn save_cache(path: &Path, apps: &[AppEntry]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Keep the first entry for each case-insensitive name (user entries are scanned first,
-/// so they win over system-wide ones).
 fn dedupe_by_name(apps: &mut Vec<AppEntry>) {
     let mut seen = HashSet::new();
     apps.retain(|a| seen.insert(a.name.to_lowercase()));
@@ -132,8 +107,6 @@ fn platform_discover() -> Vec<AppEntry> {
     let mut apps = Vec::new();
     for root in roots {
         walk(&root, 2, &mut |path| {
-            // Finder hides names that start with a dot, such as Karabiner's
-            // ".Karabiner-VirtualHIDDevice-Manager.app" helper: so does Lamhix.
             if path
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with('.'))
@@ -152,7 +125,7 @@ fn platform_discover() -> Vec<AppEntry> {
                         window_class: None,
                     });
                 }
-                return true; // don't descend into the bundle
+                return true;
             }
             false
         });
@@ -189,9 +162,6 @@ fn xdg_application_dirs() -> Vec<PathBuf> {
     application_dirs(data_home.as_deref(), &data_dirs)
 }
 
-/// Where the entries of apps are, the first ones counting most. What `XDG_DATA_DIRS` says,
-/// and then the usual places: a bare window manager often starts without the login scripts
-/// that would add those of Flatpak and Snap to it.
 #[allow(dead_code)]
 fn application_dirs(data_home: Option<&Path>, data_dirs: &str) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = Vec::new();
@@ -215,8 +185,6 @@ fn application_dirs(data_home: Option<&Path>, data_dirs: &str) -> Vec<PathBuf> {
     all
 }
 
-/// Parse the `[Desktop Entry]` group of a freedesktop `.desktop` file.
-/// Returns `None` for entries that should not be shown (hidden, NoDisplay, not an app).
 pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
     let mut in_main_group = false;
     let mut name = None;
@@ -268,7 +236,6 @@ pub fn parse_desktop_entry(text: &str, source: &Path) -> Option<AppEntry> {
     })
 }
 
-/// Remove `%f %F %u %U %i %c %k` style field codes from an `Exec=` value. `%%` becomes `%`.
 pub fn strip_field_codes(exec: &str) -> String {
     let mut out = String::with_capacity(exec.len());
     let mut chars = exec.chars().peekable();
@@ -284,7 +251,6 @@ pub fn strip_field_codes(exec: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Uninstallers and docs clutter Windows Start Menu folders.
 pub fn is_noise_shortcut(name: &str) -> bool {
     let lower = name.to_lowercase();
     ["uninstall", "readme", "release notes", "documentation"]
@@ -292,7 +258,6 @@ pub fn is_noise_shortcut(name: &str) -> bool {
         .any(|w| lower.contains(w))
 }
 
-/// Depth-limited directory walk. `visit` returns `true` to skip descending into a directory.
 #[allow(dead_code)]
 fn walk(dir: &Path, depth: usize, visit: &mut dyn FnMut(&Path) -> bool) {
     let Ok(read) = std::fs::read_dir(dir) else {

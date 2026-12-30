@@ -1,15 +1,3 @@
-//! Pairs computers on the same network and passes what you copy between them: straight
-//! from one to the other, encrypted, with no server or account.
-//!
-//! - [`keys`]: this computer's key and the devices it is paired with.
-//! - [`channel`]: the encrypted connection and the messages on it.
-//! - [`pair`]: getting to know a device by a six-digit code.
-//! - [`find`]: finding devices on the network.
-//! - [`files`]: which files are offered, and how they are named on the other side.
-//! - [`transfer`]: images and files, piece by piece.
-//! - [`Link`]: all of it running. Nothing listens on the network until a device is paired
-//!   or a code is shown.
-
 pub mod channel;
 pub mod files;
 pub mod find;
@@ -35,99 +23,70 @@ use pair::About;
 pub use pair::WrongCode;
 pub use transfer::Stopped;
 
-/// Where Lamhix listens (TCP for connections, UDP for being found), unless it is taken.
 pub const PORT: u16 = 25816;
-/// Longer texts stay where they were copied.
 pub const MAX_CHARS: usize = 100_000;
-/// Larger images stay where they were copied; copied as a file they can still go.
 pub const MAX_IMAGE: usize = 40 << 20;
-/// The longest note between the apps, in bytes, and what goes in one message.
 pub const MAX_NOTE: usize = 64 << 20;
 const NOTE_PART: usize = 100_000;
-/// Names sent with copied files, to show before they are asked for.
 const NAMES: usize = 50;
-/// How long to look for the device whose code was typed.
 const LOOK_FOR: Duration = Duration::from_secs(20);
-/// A code is good for this long, and this many tries. The same where it is typed: everyone
-/// who says they show one gets a guess at what was typed.
 pub const CODE_LASTS: Duration = Duration::from_secs(5 * 60);
 const CODE_TRIES: u32 = 5;
-/// Copies kept for a device that isn't there, and for how long.
 const WAITING: usize = 20;
-/// And of the images among them, at most this many bytes.
 const WAITING_BYTES: usize = 100 << 20;
 const WAITING_LASTS: Duration = Duration::from_secs(24 * 60 * 60);
-/// A quiet connection says something this often, and is given up after the longer time.
 const PING: Duration = Duration::from_secs(15);
 const SILENCE: Duration = Duration::from_secs(40);
-/// How long the other side has to end a connection that is over here.
 const GOODBYE: Duration = Duration::from_secs(3);
-/// Connections being opened at once: strangers can't take more than this.
 const OPENING: usize = 16;
-/// Questions a device may have open.
 const ASKS: usize = 1024;
 
 pub struct Config {
-    /// The key and the paired devices.
     pub file: PathBuf,
-    /// What other devices call this one.
     pub name: String,
-    /// "windows", "macos" or "linux".
     pub os: String,
-    /// All networks, or only this computer in tests.
     pub bind: Ipv4Addr,
     pub port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
-    /// A device came, went or changed, or the code did: look at them again.
     Changed,
-    /// Text copied on a device, `age` seconds ago.
     Text {
         device: String,
         text: String,
         age: u64,
     },
-    /// An image copied on a device, as PNG.
     Image {
         device: String,
         png: Vec<u8>,
         age: u64,
     },
-    /// Files copied on a device: [`Link::fetch`] gets them.
     Files {
         device: String,
         token: u64,
-        /// Of the first few of `count`.
         names: Vec<String>,
         count: usize,
         bytes: Option<u64>,
         age: u64,
     },
-    /// What [`Link::send_note`] sent there.
     Note {
         device: String,
         text: String,
     },
     Paired(Device),
-    /// The device removed this one, so it is no longer paired here either.
     Removed(Device),
 }
 
-/// The code this computer shows, and what to add where it isn't found by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
     pub digits: String,
     pub address: Option<String>,
 }
 
-/// Why typing a code didn't work.
 #[derive(Debug)]
 pub enum JoinError {
-    /// Not six digits, or not an address after them.
     NotACode,
-    /// No device on the network shows a code.
     NobodyThere,
     WrongCode,
     Other(anyhow::Error),
@@ -150,7 +109,6 @@ impl std::fmt::Display for JoinError {
 struct Connection {
     device: String,
     serial: u64,
-    /// Dropping it ends the connection once everything is sent.
     messages: mpsc::Sender<Message>,
 }
 
@@ -160,7 +118,6 @@ struct Shown {
     tries: u32,
 }
 
-/// Something copied, on its way to a device.
 struct Waiting {
     id: u64,
     copy: Copied,
@@ -213,7 +170,6 @@ impl Waiting {
         }
     }
 
-    /// What it takes in memory, where that is much.
     fn bytes(&self) -> usize {
         match &self.copy {
             Copied::Image { png, .. } => png.len(),
@@ -229,26 +185,18 @@ struct Listening {
 
 struct State {
     store: Store,
-    /// Newest last. Two devices may call each other at once; both connections then work.
     connections: Vec<Connection>,
     waiting: HashMap<String, VecDeque<Waiting>>,
-    /// Files copied here that devices may ask for.
     offers: Offers,
     listed: transfer::Listed,
-    /// What is being got from devices, by token.
     fetches: HashMap<u64, transfer::Fetch>,
-    /// Images that arrived, as one may be offered twice.
     taken: VecDeque<u64>,
-    /// Images on their way here.
     arriving: HashSet<u64>,
     code: Option<Shown>,
     listening: Option<Listening>,
     opening: usize,
-    /// Goes up with everything that gets a number: connections and texts.
     serial: u64,
-    /// Devices just paired, until the connection that was made over is among the others.
     pairing: HashSet<String>,
-    /// Goes up when missing devices should be looked for at once.
     wakes: u64,
 }
 
@@ -259,11 +207,9 @@ struct Inner {
     woken: Condvar,
 }
 
-/// The running service, until the app quits. Clones are the same one.
 #[derive(Clone)]
 pub struct Link(Arc<Inner>);
 
-/// Names come from other computers: one short line.
 fn clean(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
     match name.trim() {
@@ -272,12 +218,10 @@ fn clean(name: &str) -> String {
     }
 }
 
-/// The name of a file on another computer, to show: one line, as long as a name can be.
 fn shown_name(name: &str) -> String {
     name.chars().filter(|c| !c.is_control()).take(255).collect()
 }
 
-/// "482 913 192.168.1.20" → the digits and the address. The port may be left out.
 fn read_code(typed: &str) -> Option<(String, Option<SocketAddr>)> {
     let mut digits = String::new();
     let mut rest = typed.trim();
@@ -287,7 +231,6 @@ fn read_code(typed: &str) -> Option<(String, Option<SocketAddr>)> {
         match next.to_digit(10) {
             Some(_) => digits.push(next),
             None if next == ' ' || next == '-' => {}
-            // The digits of an Arabic keyboard are digits too.
             None => {
                 let value = match next {
                     '٠'..='٩' => next as u32 - '٠' as u32,
@@ -318,7 +261,6 @@ fn read_code(typed: &str) -> Option<(String, Option<SocketAddr>)> {
 }
 
 impl Link {
-    /// Start with the devices in `config.file`. `on_event` is called on other threads.
     pub fn start(config: Config, on_event: impl Fn(Event) + Send + Sync + 'static) -> Result<Self> {
         let store = Store::load(config.file.clone())?;
         let offers = Offers::load(config.file.with_file_name("shared-files.json"));
@@ -361,7 +303,6 @@ impl Link {
         (self.0.on_event)(event);
     }
 
-    /// The paired devices, and whether each is connected.
     pub fn devices(&self) -> Vec<(Device, bool)> {
         let state = self.state();
         state
@@ -375,15 +316,11 @@ impl Link {
             .collect()
     }
 
-    /// Look for missing devices now: something happened that makes it worth a try.
     pub fn wake(&self) {
         self.state().wakes += 1;
         self.0.woken.notify_all();
     }
 
-    // ---- pairing -----------------------------------------------------------------------
-
-    /// Show a new code: other devices can pair with this one until it runs out.
     pub fn show_code(&self) -> Result<Code> {
         let digits = pair::new_code()?;
         self.state().code = Some(Shown {
@@ -396,7 +333,6 @@ impl Link {
             self.hide_code();
             bail!("the network can't be used");
         };
-        // Taken back when its time is up, if it is still the one shown.
         let link = Arc::downgrade(&self.0);
         std::thread::spawn(move || {
             std::thread::sleep(CODE_LASTS);
@@ -411,7 +347,6 @@ impl Link {
         Ok(code)
     }
 
-    /// The code shown now.
     pub fn code(&self) -> Option<Code> {
         let state = self.state();
         let port = state.listening.as_ref()?.port;
@@ -440,17 +375,12 @@ impl Link {
         }
     }
 
-    /// Pair with the device that shows the code in `typed`. Looks for it for up to
-    /// [`LOOK_FOR`], or until `stop` is set.
     pub fn join(&self, typed: &str, stop: &AtomicBool) -> Result<Device, JoinError> {
         let (digits, address) = read_code(typed).ok_or(JoinError::NotACode)?;
-        // Listening first, so the other device can call back from the start.
         let port = self.listen().map_err(JoinError::Other)?;
         let until = Instant::now() + LOOK_FOR;
         let result = loop {
             let result = self.join_at(&digits, address, port, stop);
-            // The code may not be shown yet, or the system still asks the user whether this
-            // app may use the network.
             let again = matches!(result, Err(JoinError::NobodyThere));
             if !again || stop.load(Ordering::Relaxed) || Instant::now() >= until {
                 break result;
@@ -527,7 +457,6 @@ impl Link {
         }
     }
 
-    /// Save a device that has just proven itself.
     fn take_in(&self, channel: &Channel, about: About, ip: IpAddr) -> Result<Device> {
         let mut state = self.state();
         if channel.remote == state.store.public {
@@ -546,20 +475,16 @@ impl Link {
             state.store.devices = before;
             return Err(err.context("could not save the device"));
         }
-        // Not one to call yet: it may not know this computer before it has heard from it,
-        // and would have it forget.
         state.pairing.insert(device.id.clone());
         Ok(device)
     }
 
-    /// From now on a device just paired is called when it is missing.
     fn look_for(&self, id: &str) {
         if self.state().pairing.remove(id) {
             self.wake();
         }
     }
 
-    /// Stop being paired with a device, here and there.
     pub fn remove(&self, id: &str) {
         {
             let state = self.state();
@@ -570,7 +495,6 @@ impl Link {
         self.drop_device(id);
     }
 
-    /// Forget a device; its connections end once what is under way is sent.
     fn drop_device(&self, id: &str) -> Option<Device> {
         let device = {
             let mut state = self.state();
@@ -593,16 +517,12 @@ impl Link {
         Some(device)
     }
 
-    // ---- copies ------------------------------------------------------------------------
-
-    /// Send copied text to every paired device; one that is away gets it when it is back.
     pub fn send(&self, text: &str) {
         if text.chars().count() <= MAX_CHARS {
             self.send_copy(&Copied::Text(text.into()));
         }
     }
 
-    /// Send a copied image, as PNG.
     pub fn send_image(&self, png: Vec<u8>) -> Result<()> {
         ensure!(png.len() <= MAX_IMAGE, "too large to send");
         self.send_copy(&Copied::Image {
@@ -612,7 +532,6 @@ impl Link {
         Ok(())
     }
 
-    /// Offer copied files: their names go now, they themselves when they are asked for.
     pub fn send_files(&self, paths: Vec<PathBuf>) -> Result<()> {
         ensure!(!paths.is_empty(), "no files");
         let about: Vec<_> = paths.iter().map(std::fs::metadata).collect();
@@ -666,10 +585,8 @@ impl Link {
         }
     }
 
-    /// Send a text for the app on a device, if it is connected: nothing is kept for later.
     pub fn send_note(&self, device: &str, text: &str) -> Result<()> {
         ensure!(text.len() <= MAX_NOTE, "too large to send");
-        // The parts stay together, as nothing else is sent while the state is held.
         let state = self.state();
         let Some(connection) = state.connections.iter().rfind(|c| c.device == device) else {
             return Ok(());
@@ -692,7 +609,6 @@ impl Link {
         }
     }
 
-    /// The image with this token, while it waits for `device`.
     fn image(&self, device: &str, token: u64) -> Option<Arc<Vec<u8>>> {
         let state = self.state();
         state
@@ -705,14 +621,11 @@ impl Link {
             })
     }
 
-    /// Send on the connection with this number; `false` when it has ended.
     fn answer(&self, serial: u64, message: Message) -> bool {
         let state = self.state();
         let connection = state.connections.iter().find(|c| c.serial == serial);
         connection.is_some_and(|c| c.messages.send(message).is_ok())
     }
-
-    // ---- connections -------------------------------------------------------------------
 
     fn listen_if_needed(&self) {
         let needed = {
@@ -726,7 +639,6 @@ impl Link {
                     bind if bind.is_unspecified() => Ipv4Addr::LOCALHOST,
                     bind => bind,
                 };
-                // Both wait for something to arrive: give them that.
                 let _ = TcpStream::connect_timeout(
                     &(ip, listening.port).into(),
                     Duration::from_millis(500),
@@ -741,7 +653,6 @@ impl Link {
         }
     }
 
-    /// Listen for devices, if it isn't already; returns the port.
     fn listen(&self) -> Result<u16> {
         let mut state = self.state();
         if let Some(listening) = &state.listening {
@@ -759,7 +670,6 @@ impl Link {
                 let (link, stop) = (self.clone(), stop.clone());
                 move || link.take_calls(&listener, &stop)
             })?;
-        // Another Lamhix on this computer may have it. Devices then know the address.
         match UdpSocket::bind((bind, self.0.config.port)) {
             Ok(socket) => {
                 let (link, stop) = (self.clone(), stop.clone());
@@ -780,7 +690,6 @@ impl Link {
                 return;
             }
             let Ok(stream) = stream else {
-                // Out of handles, say: not again at once.
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             };
@@ -804,7 +713,6 @@ impl Link {
         }
     }
 
-    /// Find out who calls. `None` if it isn't to be talked to.
     fn take_call(&self, stream: TcpStream) -> Result<Option<(Channel, String, IpAddr)>> {
         let ip = stream.peer_addr()?.ip();
         let private = self.state().store.private;
@@ -815,9 +723,7 @@ impl Link {
                 if self.state().store.device(&id).is_some() {
                     return Ok(Some((channel, id, ip)));
                 }
-                // It was removed here while it was away.
                 channel.sender.send(&Message::Forget)?;
-                // Until it has read that: closing at once could lose it.
                 let _ = channel.receiver.receive();
                 Ok(None)
             }
@@ -837,7 +743,6 @@ impl Link {
         }
     }
 
-    /// The code, for one try. Counted before the try, so many at once don't get more.
     fn use_code(&self) -> Option<(String, u16)> {
         let mut state = self.state();
         let port = state.listening.as_ref()?.port;
@@ -856,7 +761,6 @@ impl Link {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            // Windows reports an answer nobody waited for as an error here.
             let Ok((n, from)) = read else {
                 std::thread::sleep(Duration::from_millis(20));
                 continue;
@@ -877,7 +781,6 @@ impl Link {
         std::thread::spawn(move || link.talk(channel, device, ip));
     }
 
-    /// Everything a connection does until it ends.
     fn talk(&self, channel: Channel, device: String, ip: IpAddr) {
         let Channel {
             mut sender,
@@ -887,7 +790,6 @@ impl Link {
         let (messages, to_send) = mpsc::channel::<Message>();
         let serial = {
             let state = &mut *self.state();
-            // Removed in the meantime.
             if state.store.device(&device).is_none() {
                 sender.close();
                 return;
@@ -949,13 +851,11 @@ impl Link {
             state.fetches.retain(|_, fetch| !fetch.is_on(serial));
         }
         self.tell(Event::Changed);
-        // Not when it ended at once, or two that don't get along would keep at it.
         if began.elapsed() > Duration::from_secs(10) {
             self.wake();
         }
     }
 
-    /// Take what a device sends until the connection ends; returns why it did.
     fn listen_to(
         &self,
         receiver: &mut channel::Receiver,
@@ -974,7 +874,6 @@ impl Link {
                 Ok(message) => message,
                 Err(err) => return err,
             };
-            // What it sent before it knew that it was removed here no longer counts.
             removed |= self.state().store.device(device).is_none();
             if removed {
                 continue;
@@ -1000,7 +899,6 @@ impl Link {
                     let (taken, start) = {
                         let mut state = self.state();
                         let taken = state.taken.contains(&token) || bytes > MAX_IMAGE as u64;
-                        // No device has more to offer than this.
                         let start = !taken
                             && state.arriving.len() < WAITING
                             && state.arriving.insert(token);
@@ -1039,7 +937,6 @@ impl Link {
                     self.answer(serial, Message::Got { id });
                 }
                 ask @ (Message::List { .. } | Message::Ask { .. }) => {
-                    // Nobody asks for more at once.
                     if asks.try_send(ask).is_err() {
                         return anyhow!("it asked for too much at once");
                     }
@@ -1076,7 +973,6 @@ impl Link {
         }
     }
 
-    /// Keep what a device says of itself now.
     fn met(&self, id: &str, name: &str, os: &str, ip: IpAddr, port: u16) {
         {
             let mut state = self.state();
@@ -1099,7 +995,6 @@ impl Link {
         self.tell(Event::Changed);
     }
 
-    /// Call a device; returns once it is connected.
     fn call(&self, device: &Device) -> Result<()> {
         let key = key_of(&device.id).context("no key")?;
         let private = self.state().store.private;
@@ -1115,7 +1010,6 @@ impl Link {
         {
             return Ok(());
         }
-        // It has another address now.
         let found = find::find(
             Wanted::Device(&key),
             self.0.config.bind,
@@ -1126,8 +1020,6 @@ impl Link {
         call(*at)
     }
 
-    /// Keep calling paired devices that aren't connected: soon at first, then every minute.
-    /// They call too when they start, so a minute is how long it takes at worst.
     fn call_missing(&self) {
         const PAUSES: [u64; 5] = [2, 5, 15, 30, 60];
         let mut tries = 0;
@@ -1247,17 +1139,13 @@ mod tests {
             Event::Paired(device) => Some(device),
             _ => None,
         });
-        // One line, whatever it calls itself.
         assert_eq!(device.name, "Bx");
-        // A code is for one device.
         assert_eq!(a.link.code(), None);
         a.connected();
         b.connected();
         (a, b)
     }
 
-    /// The connection they paired over is the only one: nobody calls the other meanwhile,
-    /// who may not know the caller yet and would have it forget.
     #[test]
     fn pairing_makes_one_connection() {
         let pairs: Vec<_> = (0..24).map(|_| std::thread::spawn(paired)).collect();
@@ -1266,7 +1154,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             for side in [&a, &b] {
                 assert_eq!(side.link.devices().len(), 1);
-                // The number of a connection is that of the last thing sent or opened.
                 assert_eq!(side.link.state().serial, 1);
             }
         }
@@ -1306,7 +1193,6 @@ mod tests {
         assert_eq!(b.text(), "from a");
         b.link.send("من ب");
         assert_eq!(a.text(), "من ب");
-        // Taken: nothing left to send again.
         a.until("taken", |link| {
             link.state().waiting.values().all(VecDeque::is_empty)
         });
@@ -1332,7 +1218,6 @@ mod tests {
         assert!(a.link.send_image(vec![0; MAX_IMAGE + 1]).is_err());
     }
 
-    /// Files copied on `a`, as `b` hears of them: the device, the token and the names.
     fn offered(a: &Side, b: &Side, paths: Vec<PathBuf>) -> (String, u64, Vec<String>) {
         a.link.send_files(paths).unwrap();
         b.wait("files", |event| match event {
@@ -1398,7 +1283,6 @@ mod tests {
         let (device, token, _) = offered(&a, &b, paths.clone());
         let go = AtomicBool::new(false);
         let mut folders: Vec<PathBuf> = Vec::new();
-        // Whether it came over, rather than being used again.
         let mut comes = || {
             let into = b.dir.path().join(format!("got {}", folders.len()));
             let got = b
@@ -1419,7 +1303,6 @@ mod tests {
         assert!(comes().0);
         let (new, got) = comes();
         assert!(!new);
-        // Changed there: copied again, the same files keep their number.
         std::fs::write(&note, "a longer note").unwrap();
         a.link.send_files(paths).unwrap();
         assert!(comes().0);
@@ -1429,7 +1312,6 @@ mod tests {
         std::fs::remove_file(folder.join("a.txt")).unwrap();
         let (new, latest) = comes();
         assert!(new && latest[0] != got[0]);
-        // Changed here.
         std::fs::write(latest[0].join("mine.txt"), "").unwrap();
         assert!(comes().0);
         assert!(!comes().0);
@@ -1447,11 +1329,9 @@ mod tests {
         let fetch = |token| b.link.fetch(&device, token, &into, &[], &go, |_, _| {});
         assert!(fetch(token ^ 1).is_err());
         assert!(!into.exists());
-        // Deleted since.
         std::fs::remove_file(&file).unwrap();
         let err = fetch(token).unwrap_err().to_string();
         assert!(err.contains("a.txt is no longer there"), "{err}");
-        // Stopped by the user.
         std::fs::write(&file, "secret").unwrap();
         go.store(true, Ordering::Relaxed);
         assert!(fetch(token).unwrap_err().is::<Stopped>());
@@ -1512,8 +1392,6 @@ mod tests {
     fn a_device_that_was_away_gets_what_it_missed() {
         let (a, b) = paired();
         let id = b.link.devices()[0].0.id.clone();
-        // B goes: nothing answers where it was, and its connections end. In this order, or
-        // it would still tell A that it no longer knows it.
         let Side { link, dir, .. } = b;
         if let Some(listening) = &link.state().listening {
             listening.stop.store(true, Ordering::Relaxed);
@@ -1531,7 +1409,6 @@ mod tests {
         a.until("alone", |link| link.devices().iter().all(|(_, here)| !here));
         a.link.send("one");
         a.link.send("two");
-        // Back, with another port.
         let b = start_in(dir, "B");
         assert_eq!(b.link.devices()[0].0.id, id);
         assert_eq!(b.text(), "one");
@@ -1553,7 +1430,6 @@ mod tests {
                 .join(&format!("{wrong} {address}"), &AtomicBool::new(false));
             assert!(matches!(result, Err(JoinError::WrongCode)), "{result:?}");
         }
-        // Now not even the right one.
         let result = b.link.join(&typed(&code), &AtomicBool::new(false));
         assert!(matches!(result, Err(JoinError::WrongCode)), "{result:?}");
         assert!(a.link.devices().is_empty() && b.link.devices().is_empty());
@@ -1562,7 +1438,6 @@ mod tests {
 
     #[test]
     fn not_everyone_who_answers_gets_a_guess_at_a_typed_code() {
-        // Someone on the network who answers from many ports, with another guess on each.
         let calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let mut found = Vec::new();
         for _ in 0..CODE_TRIES * 2 {
@@ -1603,7 +1478,6 @@ mod tests {
             _ => None,
         });
         assert!(a.link.devices().is_empty() && b.link.devices().is_empty());
-        // With no devices nothing listens.
         assert!(a.link.state().listening.is_none());
         assert!(b.link.state().listening.is_none());
     }
@@ -1620,7 +1494,6 @@ mod tests {
 
         let id = a.link.devices()[0].0.id.clone();
         a.link.remove(&id);
-        // It is busy, and reads only then.
         for _ in 0..20 {
             device.sender.send(&Message::Ping).unwrap();
             std::thread::sleep(Duration::from_millis(5));
@@ -1631,7 +1504,6 @@ mod tests {
     #[test]
     fn a_device_removed_while_away_finds_out_when_it_calls() {
         let (a, b) = paired();
-        // A forgets B without a word.
         a.link.state().store.devices.clear();
         b.link.state().connections.clear();
         b.link.wake();

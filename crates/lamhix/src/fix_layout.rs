@@ -1,14 +1,7 @@
-//! "Fix Wrong Keyboard Layout": the text selected in the app in front was typed with the
-//! other keyboard on; replace it with what it should have been (`layouts::fix`).
-//!
-//! No system lets another app read a selection directly, so it is copied, converted and
-//! pasted over itself, and what was on the clipboard is put back.
-
 use gpui::{App, AsyncApp};
 
 use crate::{native, selection};
 
-/// Fix the selection in the app in front (Lamhix has just hidden, or was never shown).
 pub fn run(cx: &mut App) {
     if !selection::begin(cx) {
         return;

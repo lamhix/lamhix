@@ -1,9 +1,6 @@
-//! XML as a tree, for documents whose parts refer to each other.
-
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-/// More in each other than this is no document, but made to bring a reader down.
 const DEEP: usize = 256;
 
 #[derive(Debug, Default, Clone)]
@@ -66,7 +63,6 @@ impl Node {
         self.all(name).next()
     }
 
-    /// The first with this name, however deep in it.
     pub fn find(&self, name: &str) -> Option<&Node> {
         self.nodes().find_map(|node| match node.name == name {
             true => Some(node),
@@ -74,7 +70,6 @@ impl Node {
         })
     }
 
-    /// Each with this name, however deep in it.
     pub fn each<'a>(&'a self, name: &str, f: &mut impl FnMut(&'a Node)) {
         for node in self.nodes() {
             if node.name == name {
@@ -84,7 +79,6 @@ impl Node {
         }
     }
 
-    /// The text that is directly in it.
     pub fn text(&self) -> String {
         let texts = self.kids.iter().filter_map(|kid| match kid {
             Kid::Text(text) => Some(text.as_str()),

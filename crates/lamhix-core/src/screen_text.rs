@@ -1,11 +1,3 @@
-//! Text read from a picture of the screen, put together from the words a system's text
-//! recognition found and where it found them.
-//!
-//! One language's recognition reads others badly, and Windows returns the words of Arabic
-//! lines from left to right. So the app reads the picture once for Arabic and once for the
-//! user's other language, and [`compose`] takes each word from the one that can read it.
-
-/// A word and its place in the picture, in pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub text: String,
@@ -32,7 +24,6 @@ impl Word {
             .chars()
             .any(|c| c.is_alphabetic() && !is_arabic(c))
     }
-    /// Most of the narrower one is beside the other, not under or above it.
     fn covers(&self, other: &Self) -> bool {
         overlap(self.left, self.right(), other.left, other.right()) > 0.4
     }
@@ -44,13 +35,11 @@ fn is_arabic(c: char) -> bool {
             | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
-/// How much of the shorter of two ranges is in the other, 0 to 1.
 fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     let shorter = (a1 - a0).min(b1 - b0).max(1.);
     ((a1.min(b1) - a0.max(b0)) / shorter).max(0.)
 }
 
-/// Left, top, right and bottom of a line.
 fn bounds(line: &[Word]) -> [f32; 4] {
     line.iter().fold([f32::MAX, f32::MAX, 0., 0.], |b, word| {
         [
@@ -66,22 +55,18 @@ fn same_row(a: [f32; 4], b: [f32; 4]) -> bool {
     overlap(a[1], a[3], b[1], b[3]) > 0.5
 }
 
-/// The text of a picture. `arabic` are the lines Arabic recognition found, `other` those of
-/// the user's other language; either can be empty.
 pub fn compose(arabic: Vec<Line>, other: Vec<Line>) -> String {
     let mut other = other;
     let mut lines: Vec<Line> = Vec::new();
     for line in arabic {
         let (own, foreign): (Line, Line) = line.into_iter().partition(Word::is_arabic);
         if own.is_empty() {
-            // Not Arabic; without another language it is still better than nothing.
             if other.is_empty() {
                 lines.push(foreign);
             }
             continue;
         }
         let all = bounds(&[own.clone(), foreign.clone()].concat());
-        // The other language's words between the Arabic ones, not what it made of those.
         let mut mixed = own;
         for line in &mut other {
             if !same_row(all, bounds(line)) {
@@ -107,8 +92,6 @@ pub fn compose(arabic: Vec<Line>, other: Vec<Line>) -> String {
     rows(lines)
 }
 
-/// The lines from top to bottom. Lines side by side, like the cells of a table, become one
-/// with tabs between them.
 fn rows(mut lines: Vec<Line>) -> String {
     lines.sort_by(|a, b| bounds(a)[1].total_cmp(&bounds(b)[1]));
     let mut rows: Vec<Vec<Line>> = Vec::new();
@@ -132,17 +115,13 @@ fn rows(mut lines: Vec<Line>) -> String {
     rows.join("\n")
 }
 
-/// A few Latin names don't turn an Arabic sentence around.
 fn reads_from_right(line: &[Word]) -> bool {
     line.iter().filter(|word| word.is_arabic()).count() * 3 >= line.len()
 }
 
-/// The words of a line in the order they are read.
 fn in_order(mut line: Line) -> String {
     let from_right = reads_from_right(&line);
     line.sort_by(|a, b| a.left.total_cmp(&b.left));
-    // Words of the direction the line doesn't have keep their own order: find each run of
-    // them (a number after a Latin word belongs to it) and turn it around in place.
     let mut turned: Vec<bool> = Vec::new();
     for word in &line {
         let after_run = turned.last() == Some(&true);
@@ -174,7 +153,6 @@ fn in_order(mut line: Line) -> String {
 mod tests {
     use super::*;
 
-    /// Words side by side from `left`, 10 pixels a character, on the line at `top`.
     fn line(left: f32, top: f32, words: &[&str]) -> Line {
         let mut left = left;
         words
@@ -196,7 +174,6 @@ mod tests {
 
     #[test]
     fn arabic_words_are_put_in_order() {
-        // As Windows returns them: from left to right.
         let arabic = vec![
             line(0., 0., &["للتجربة", "عربي", "نص", "هذا", "مرحبا،"]),
             line(0., 30., &["١٠", "الساعة", "الاجتماع"]),
@@ -222,11 +199,9 @@ mod tests {
 
     #[test]
     fn latin_names_inside_an_arabic_line() {
-        // On screen: افتح VS Code 2022 الآن
         let seen = |name: &str| line(0., 0., &["الآن", name, "Code", "2022", "افتح"]);
         let other = vec![line(50., 0., &["VS", "Code", "2022"])];
         assert_eq!(compose(vec![seen("V5")], other), "افتح VS Code 2022 الآن");
-        // Without the other language, as Arabic recognition read it.
         assert_eq!(compose(vec![seen("V5")], vec![]), "افتح V5 Code 2022 الآن");
     }
 

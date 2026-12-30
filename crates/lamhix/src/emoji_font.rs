@@ -1,7 +1,3 @@
-//! The icons in the list are emoji, and Linux may have no font that shows them: Arch installs
-//! none, and Fedora's is of a kind (COLR version 1) that GPUI draws as nothing. Lamhix brings
-//! a small one for these systems.
-
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -9,13 +5,9 @@ use std::sync::OnceLock;
 
 use gpui::{App, FontFallbacks, SharedString, TextStyleRefinement};
 
-/// Twemoji (see `resources/twemoji.md`).
 static FONT: &[u8] = include_bytes!("../resources/twemoji.ttf");
 const FAMILY: &str = "Twemoji Mozilla";
 
-/// The fonts GPUI takes for the interface, in its order. When the first is missing it takes
-/// another but forgets the fallbacks and that the text is bold or italic, so the one it
-/// would end with has to be asked for.
 const INTERFACE: [&str; 9] = [
     "IBM Plex Sans",
     "Lilex",
@@ -28,10 +20,8 @@ const INTERFACE: [&str; 9] = [
     "DejaVu Sans",
 ];
 
-/// The font of the interface, and whether it needs Lamhix's emoji next to it.
 static USED: OnceLock<(SharedString, bool)> = OnceLock::new();
 
-/// Finds the font of the interface, and adds the emoji if the system has none that work.
 pub fn init(cx: &App) {
     let fonts = installed();
     let mut added = false;
@@ -51,7 +41,6 @@ pub fn init(cx: &App) {
     }
 }
 
-/// Makes text take that font, and its emoji from the one that was added.
 pub fn apply(text: &mut TextStyleRefinement) {
     if let Some((family, emoji)) = USED.get() {
         text.font_family = Some(family.clone());
@@ -61,7 +50,6 @@ pub fn apply(text: &mut TextStyleRefinement) {
     }
 }
 
-/// The color emoji fonts of this computer: whether GPUI can draw each.
 fn installed() -> Vec<bool> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut folders: Vec<PathBuf> = [
@@ -79,7 +67,6 @@ fn installed() -> Vec<bool> {
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            // Not through links to folders, which could go round in circles.
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 folders.push(path);
             } else if is_emoji_font(&path) {
@@ -93,11 +80,9 @@ fn installed() -> Vec<bool> {
 fn is_emoji_font(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_lowercase();
-    // Fedora's is called Noto-COLRv1.ttf.
     name.ends_with(".ttf") && (name.contains("emoji") || name.contains("colr"))
 }
 
-/// Whether GPUI draws the colors of this font; `None` for a font without any.
 fn drawable(mut font: impl Read + Seek) -> Option<bool> {
     let mut header = [0; 12];
     font.read_exact(&mut header).ok()?;

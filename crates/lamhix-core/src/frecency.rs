@@ -1,5 +1,3 @@
-//! Frecency: rank what you use often and recently higher. Stored as a small JSON file.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -12,26 +10,21 @@ const DAY: u64 = 24 * 60 * 60;
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Usage {
     pub count: u32,
-    /// Seconds since the Unix epoch.
     pub last_used: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Frecency {
     entries: HashMap<String, Usage>,
-    /// Ids the user pinned to the top, in pin order.
     #[serde(default)]
     pinned: Vec<String>,
 }
 
 impl Frecency {
-    /// `<data dir>/lamhix/frecency.json`, e.g. `%APPDATA%\lamhix\frecency.json` on Windows.
     pub fn default_path() -> Option<PathBuf> {
         crate::data_dir().map(|d| d.join("frecency.json"))
     }
 
-    /// Load from `path`. A missing or corrupt file gives an empty store rather than an error,
-    /// so a bad file can never stop the launcher from opening.
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|err| {
@@ -70,7 +63,6 @@ impl Frecency {
         &self.pinned
     }
 
-    /// Pin or unpin; returns whether it is now pinned.
     pub fn toggle_pin(&mut self, id: &str) -> bool {
         if self.is_pinned(id) {
             self.pinned.retain(|p| p != id);
@@ -81,17 +73,14 @@ impl Frecency {
         }
     }
 
-    /// Have exactly these pinned, in this order.
     pub fn set_pinned(&mut self, ids: Vec<String>) {
         self.pinned = ids;
     }
 
-    /// Forget how often `id` was used (its pin stays).
     pub fn forget(&mut self, id: &str) {
         self.entries.remove(id);
     }
 
-    /// Take back [`forget`](Self::forget), unless it was used again since.
     pub fn remember(&mut self, id: &str, usage: Usage) {
         self.entries.entry(id.to_string()).or_insert(usage);
     }
@@ -100,7 +89,6 @@ impl Frecency {
         self.entries.get(id).copied()
     }
 
-    /// A score that grows with use and fades with time since last use.
     pub fn score(&self, id: &str, now: u64) -> f32 {
         let Some(usage) = self.entries.get(id) else {
             return 0.0;
@@ -164,7 +152,6 @@ mod tests {
         assert!(f.toggle_pin("zed"));
         assert!(f.is_pinned("zed"));
         assert!(!f.toggle_pin("zed"));
-        // Files written before pins existed still load.
         let old: Frecency = serde_json::from_str(r#"{"entries":{}}"#).unwrap();
         assert!(!old.is_pinned("zed"));
     }

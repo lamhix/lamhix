@@ -1,26 +1,19 @@
-//! AI commands: something to do with the text selected in the app in front.
-
 use std::collections::BTreeMap;
 
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// Ids of AI commands start with this.
 pub const ID: &str = "ai:";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AiCommand {
-    /// Its id without [`ID`]: a word of ours, or the name the user gave it.
     pub name: String,
     pub title: String,
-    /// What the AI is told to do with the text.
     pub prompt: String,
-    /// Whether the answer takes the place of the text; else it is there to be read.
     pub replaces: bool,
 }
 
-/// Name, title, what to do, whether the answer replaces the text, words that find it.
 type Own = (
     &'static str,
     &'static str,
@@ -86,10 +79,8 @@ const OWN: &[Own] = &[
     ),
 ];
 
-/// Writes something new where the cursor is: there is no text to begin with.
 const WRITE: &str = "write";
 
-/// The command that writes what the user asks for, to go where the cursor is.
 pub fn writing() -> AiCommand {
     AiCommand {
         name: WRITE.into(),
@@ -105,7 +96,6 @@ impl AiCommand {
     }
 }
 
-/// The user's own command `name`; a prompt that starts with "show:" is only to be read.
 fn own(name: &str, prompt: &str) -> AiCommand {
     let shown = prompt.trim_start().strip_prefix("show:");
     AiCommand {
@@ -116,7 +106,6 @@ fn own(name: &str, prompt: &str) -> AiCommand {
     }
 }
 
-/// All commands: the user's first, and without ours that they replaced by name.
 pub fn all(theirs: &BTreeMap<String, String>) -> Vec<AiCommand> {
     let ours = OWN
         .iter()
@@ -138,14 +127,12 @@ pub fn find(name: &str, theirs: &BTreeMap<String, String>) -> Option<AiCommand> 
     all(theirs).into_iter().find(|command| command.name == name)
 }
 
-/// Other words that find the command.
 pub fn keywords(name: &str) -> &'static [&'static str] {
     OWN.iter()
         .find(|(own, ..)| *own == name)
         .map_or(&[], |(.., words)| words)
 }
 
-/// The icon of a command; one for all that are not ours.
 pub fn icon(name: &str) -> Glyph {
     Glyph::Svg(
         match name {
@@ -165,7 +152,6 @@ pub fn icon(name: &str) -> Glyph {
     )
 }
 
-/// What the user typed to have done with the text. A question is only answered.
 pub fn typed(wish: &str) -> AiCommand {
     AiCommand {
         name: String::new(),
@@ -175,8 +161,6 @@ pub fn typed(wish: &str) -> AiCommand {
     }
 }
 
-/// The rows while a text is selected to do something with: the commands, those used most
-/// first, or what `query` finds of them and `query` itself as something to do.
 pub fn for_text(
     searcher: &mut Searcher,
     query: &str,
@@ -223,7 +207,6 @@ pub fn item(command: &AiCommand) -> Item {
     .highlighted()
 }
 
-/// Id of the row that opens the conversations.
 pub const CHATS: &str = "ai:chats";
 
 fn of_ours(id: &str) -> Item {
@@ -232,17 +215,14 @@ fn of_ours(id: &str) -> Item {
     crate::commands::item(spec.expect("a command of ours"))
 }
 
-/// Shows the commands for the text that is selected.
 pub fn on_selected() -> Item {
     of_ours(crate::commands::SELECTED_TEXT)
 }
 
-/// Asks about a part of the screen.
 pub fn on_screen() -> Item {
     of_ours(crate::commands::ASK_SCREEN)
 }
 
-/// Opens the conversations at the latest one.
 pub fn chats() -> Item {
     Item::new(CHATS, "AI", Action::Ask(String::new()))
         .subtitle("Your conversations, and a new one")
@@ -251,7 +231,6 @@ pub fn chats() -> Item {
         .highlighted()
 }
 
-/// The commands that `query` finds, and the conversations.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -280,7 +259,6 @@ pub fn matching(
     commands.chain(chats).collect()
 }
 
-/// What the AI can do with a row, for its actions: files, pictures and AI commands.
 pub fn action_for(item: &Item) -> Option<(String, Action)> {
     let files = match &item.action {
         Action::AskAbout(name) => {
@@ -298,7 +276,6 @@ pub fn action_for(item: &Item) -> Option<(String, Action)> {
         .then(|| ("Ask AI about it".into(), Action::AskFiles(files)))
 }
 
-/// What the AI is told. The text is something to work on, whatever it says.
 pub fn instructions(command: &AiCommand, language: &str) -> String {
     if command.is_writing() {
         return "Write what the user asks for. Your reply is put where their cursor is, in an \
@@ -325,15 +302,12 @@ pub fn question(text: &str) -> String {
     format!("<text>\n{text}\n</text>")
 }
 
-/// The answer without the marks around the text, which small models say after us.
 pub fn bare(answer: &str) -> &str {
     let answer = answer.trim();
     let answer = answer.strip_prefix("<text>").unwrap_or(answer);
     answer.strip_suffix("</text>").unwrap_or(answer).trim()
 }
 
-/// The answer as it goes in the place of `text`: with the blank space around it that the
-/// text had.
 pub fn replacement(text: &str, answer: &str) -> String {
     let answer = bare(answer);
     let before = &text[..text.len() - text.trim_start().len()];
@@ -421,7 +395,6 @@ mod tests {
         let told = instructions(&writing(), "English");
         assert!(told.contains("where their cursor is") && !told.contains("<text>"));
         assert_eq!(replacement("", " Dear Sam,\n"), "Dear Sam,");
-        // A command of the user's with that name is an ordinary one.
         assert!(!own("write", "Write it again.").is_writing());
     }
 

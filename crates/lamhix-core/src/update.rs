@@ -1,31 +1,18 @@
-//! Updates from GitHub releases: which release is newer, which of its files fits this
-//! system, its checksum and signature, and whether this copy of Lamhix can replace itself. No network or
-//! files here; the app fetches, downloads and installs.
-
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// The repository whose releases Lamhix updates from.
 pub const REPO: &str = "lamhix/lamhix";
 
-/// The release file with the checksum of every other one, and the signature of that file.
 pub const SUMS: &str = "SHA256SUMS";
 pub const SIGNATURE: &str = "SHA256SUMS.minisig";
 
-/// The public key of releases, as `tools/sign-release` writes it. More than one may be
-/// there, to move from one key to the next.
 const KEYS: &str = include_str!("update.pub");
 
-/// Whether the checksums `sums` are signed with the key of Lamhix's releases. GitHub alone
-/// is not enough: whoever gets into the account could change the files and their checksums.
-/// The names of the files have the version in them, so an old release can't pass for a new
-/// one either.
 pub fn verify(sums: &str, signature: &str) -> anyhow::Result<()> {
     verify_with(KEYS, sums, signature)
 }
 
-/// [`verify`] with other keys, for tests.
 pub fn verify_with(keys: &str, sums: &str, signature: &str) -> anyhow::Result<()> {
     let keys = self::keys(keys);
     anyhow::ensure!(!keys.is_empty(), "this copy was built without a key");
@@ -39,14 +26,12 @@ pub fn verify_with(keys: &str, sums: &str, signature: &str) -> anyhow::Result<()
     Ok(())
 }
 
-/// The keys in a public key file.
 pub fn keys(text: &str) -> Vec<minisign_verify::PublicKey> {
     text.lines()
         .filter_map(|line| minisign_verify::PublicKey::from_base64(line.trim()).ok())
         .collect()
 }
 
-/// `https://api.github.com`, or `LAMHIX_UPDATE_API` (a test server standing in for it).
 pub fn api_base() -> String {
     std::env::var("LAMHIX_UPDATE_API")
         .ok()
@@ -56,12 +41,10 @@ pub fn api_base() -> String {
         .to_string()
 }
 
-/// The latest published release (drafts and pre-releases are skipped by GitHub).
 pub fn latest_url() -> String {
     format!("{}/repos/{REPO}/releases/latest", api_base())
 }
 
-/// One release by its version, for its notes ("What's new" after an update).
 pub fn release_url(version: &str) -> String {
     format!(
         "{}/repos/{REPO}/releases/tags/v{}",
@@ -70,7 +53,6 @@ pub fn release_url(version: &str) -> String {
     )
 }
 
-/// The release's page on GitHub.
 pub fn page_url(version: &str) -> String {
     format!(
         "https://github.com/{REPO}/releases/tag/v{}",
@@ -78,13 +60,10 @@ pub fn page_url(version: &str) -> String {
     )
 }
 
-/// The release, as GitHub's API describes it (only what Lamhix uses).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Release {
     pub tag_name: String,
-    /// The release's page, for a copy that can't update itself.
     pub html_url: String,
-    /// The release notes (Markdown).
     #[serde(default)]
     pub body: Option<String>,
     #[serde(default)]
@@ -94,8 +73,6 @@ pub struct Release {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Asset {
     pub name: String,
-    /// The API address: with `Accept: application/octet-stream` it serves the file, from
-    /// private repositories too when a token is sent.
     pub url: String,
     #[serde(default)]
     pub size: u64,
@@ -106,7 +83,6 @@ impl Release {
         Ok(serde_json::from_str(json)?)
     }
 
-    /// The version without the leading "v".
     pub fn version(&self) -> &str {
         self.tag_name.trim_start_matches('v')
     }
@@ -116,7 +92,6 @@ impl Release {
     }
 }
 
-/// "1.2.3" or "v1.2.3" as numbers; a pre-release ("1.2.3-beta") is not a version to move to.
 pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let mut parts = text.trim().trim_start_matches('v').split('.');
     let version = (
@@ -127,7 +102,6 @@ pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-/// Whether `latest` is a newer version than `current`.
 pub fn is_newer(latest: &str, current: &str) -> bool {
     match (parse_version(latest), parse_version(current)) {
         (Some(latest), Some(current)) => latest > current,
@@ -154,7 +128,6 @@ impl Os {
     }
 }
 
-/// The release file for `os`, as `.github/workflows/release.yml` names it.
 pub fn asset_name(os: Os, version: &str) -> String {
     match os {
         Os::Windows => format!("lamhix-{version}-windows-x64-setup.exe"),
@@ -163,8 +136,6 @@ pub fn asset_name(os: Os, version: &str) -> String {
     }
 }
 
-/// The SHA-256 of `name` in a `SHA256SUMS` file (`sha256sum` output: hash, two spaces or
-/// " *", name), lower case.
 pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|line| {
         let (hash, file) = line.split_once(char::is_whitespace)?;
@@ -174,7 +145,6 @@ pub fn checksum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-/// The SHA-256 of a file, lower case hex, read in chunks (release files are megabytes).
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
@@ -195,20 +165,12 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
         .collect())
 }
 
-/// How this copy of Lamhix was installed, which decides whether it can update itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Install {
-    /// macOS: the `Lamhix.app` bundle (from the disk image), replaced as a whole.
     MacBundle(PathBuf),
-    /// Windows: the per-user installer's folder; a newer installer runs over it.
     WindowsInstaller(PathBuf),
-    /// Linux: `install.sh`'s copy in `~/.local/bin`; the new binary replaces it.
     LinuxLocal(PathBuf),
-    /// Linux: a package of the distribution. Its package manager brings the new version, so
-    /// Lamhix only says that there is one.
     LinuxPackage,
-    /// Built from source (`cargo install`, `target/release`) or unpacked by hand: it tells
-    /// you about new versions but never replaces itself.
     Other,
 }
 
@@ -218,9 +180,6 @@ impl Install {
     }
 }
 
-/// Work out [`Install`] from the running program's path. `has_uninstaller` says whether
-/// the Inno Setup uninstaller (`unins000.exe`) sits beside it, and `local_bin` is
-/// `install.sh`'s target folder (`$XDG_BIN_HOME` or `~/.local/bin`).
 pub fn install_kind(
     os: Os,
     exe: &Path,
@@ -229,7 +188,6 @@ pub fn install_kind(
 ) -> Install {
     match os {
         Os::MacOs => {
-            // .../Lamhix.app/Contents/MacOS/lamhix
             let macos = exe.parent();
             let contents = macos.and_then(Path::parent);
             let bundle = contents.and_then(Path::parent);
@@ -250,7 +208,6 @@ pub fn install_kind(
         },
         Os::Linux => match local_bin {
             Some(bin) if exe.parent() == Some(bin) => Install::LinuxLocal(exe.to_path_buf()),
-            // Not /usr/local: what is there was put there by hand.
             _ if ["/usr/bin", "/usr/lib", "/opt", "/nix/store"]
                 .iter()
                 .any(|dir| exe.starts_with(dir)) =>
@@ -273,7 +230,6 @@ mod tests {
         assert!(is_newer("1.0.0", "0.99.99"));
         assert!(!is_newer("v0.1.0", "0.1.0"));
         assert!(!is_newer("0.1.0", "0.2.0"));
-        // Not a plain version: never offered.
         assert!(!is_newer("v0.2.0-beta", "0.1.0"));
         assert!(!is_newer("nightly", "0.1.0"));
         assert_eq!(parse_version("v1.2.3"), Some((1, 2, 3)));
@@ -283,7 +239,6 @@ mod tests {
 
     #[test]
     fn takes_only_what_is_signed() {
-        // The example of minisign-verify.
         let key = "untrusted comment: a key\n\
                    RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n";
         let signature = "untrusted comment: signature from minisign secret key\n\
@@ -293,13 +248,11 @@ mod tests {
         assert!(verify_with(key, "test", signature).is_ok());
         assert!(verify_with(key, "Test", signature).is_err());
         assert!(verify_with(key, "test", "").is_err());
-        // No key: nothing is taken, rather than everything.
         assert!(verify_with("untrusted comment: none\n", "test", signature).is_err());
     }
 
     #[test]
     fn the_key_file_can_be_read() {
-        // Each line is a comment or a key: a damaged key must not go unnoticed.
         let comments = |line: &&str| !line.starts_with("untrusted comment:");
         assert_eq!(KEYS.lines().filter(comments).count(), keys(KEYS).len());
     }
@@ -355,7 +308,6 @@ mod tests {
     #[test]
     fn package_managers_ask_for_files_the_release_has() {
         let packaging = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
-        // The version of the last release: theirs may be older than this one, never newer.
         let version_in = |file: &str, before: &str| {
             let text = std::fs::read_to_string(packaging.join(file)).unwrap();
             let line = text.lines().find_map(|line| line.strip_prefix(before));
@@ -444,7 +396,6 @@ mod tests {
             install_kind(Os::Linux, built, false, Some(bin)),
             Install::Other
         );
-        // From a package, also for somebody who has ~/.local/bin too.
         let packaged = install_kind(Os::Linux, Path::new("/usr/bin/lamhix"), false, Some(bin));
         assert_eq!(packaged, Install::LinuxPackage);
         assert!(!packaged.can_update());

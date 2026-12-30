@@ -1,5 +1,3 @@
-//! PDF files: their text, several made into one, one for each page, and pictures as pages.
-
 use std::collections::BTreeMap;
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
@@ -20,7 +18,6 @@ fn load(bytes: &[u8]) -> Result<Document, String> {
     }
 }
 
-/// The text of all pages, with an empty line between them.
 pub fn text(bytes: &[u8]) -> Result<String, String> {
     let pages = super::reading::pages(bytes)?;
     let mut out = String::new();
@@ -42,14 +39,12 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
     Ok(format!("{text}\n"))
 }
 
-/// A document that is put together from pages of others.
 struct Book {
     document: Document,
     pages: ObjectId,
     list: Vec<Object>,
 }
 
-/// What of a source is in the new document already, under which number.
 type Taken = BTreeMap<ObjectId, ObjectId>;
 
 impl Book {
@@ -63,8 +58,6 @@ impl Book {
         }
     }
 
-    /// Add these pages of `source`. Links between them stay; one to a page that isn't there
-    /// goes nowhere.
     fn add(&mut self, source: &Document, pages: &[ObjectId]) -> Result<(), String> {
         let mut taken = Taken::new();
         for page in pages {
@@ -72,7 +65,6 @@ impl Book {
         }
         for page in pages {
             let mut found = source.get_dictionary(*page).map_err(broken)?.clone();
-            // These may stand once above all pages.
             for key in [&b"Resources"[..], b"MediaBox", b"CropBox", b"Rotate"] {
                 if !found.has(key)
                     && let Some(value) = inherited(source, &found, key)
@@ -108,7 +100,6 @@ impl Book {
                     return Object::Null;
                 }
                 let new = self.document.new_object_id();
-                // Before it is copied: it may lead back to itself.
                 taken.insert(*id, new);
                 let object = self.copied(source, object, taken);
                 self.document.objects.insert(new, object);
@@ -163,10 +154,8 @@ fn broken(err: impl std::fmt::Display) -> String {
     "It can't be read. It may be damaged.".into()
 }
 
-/// What a page has from one of the lists it is in.
 fn inherited(source: &Document, page: &Dictionary, key: &[u8]) -> Option<Object> {
     let mut above = page.get(b"Parent").ok()?.as_reference().ok()?;
-    // A damaged file may lead in a circle.
     for _ in 0..50 {
         let list = source.get_dictionary(above).ok()?;
         if let Ok(value) = list.get(key) {
@@ -177,7 +166,6 @@ fn inherited(source: &Document, page: &Dictionary, key: &[u8]) -> Option<Object>
     None
 }
 
-/// Several documents as one, in this order.
 pub fn merge(files: &[Vec<u8>]) -> Result<Vec<u8>, (usize, String)> {
     let mut book = Book::new();
     for (at, bytes) in files.iter().enumerate() {
@@ -191,7 +179,6 @@ pub fn merge(files: &[Vec<u8>]) -> Result<Vec<u8>, (usize, String)> {
     book.finish().map_err(|problem| (0, problem))
 }
 
-/// A document for each page.
 pub fn split(bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     let source = load(bytes)?;
     let one = |page: ObjectId| {
@@ -202,7 +189,6 @@ pub fn split(bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     source.get_pages().into_values().map(one).collect()
 }
 
-/// A picture for a page.
 pub struct Picture {
     pub width: u32,
     pub height: u32,
@@ -210,13 +196,10 @@ pub struct Picture {
 }
 
 pub enum Pixels {
-    /// A whole JPEG file of this many colours, 1 or 3, taken as it is.
     Jpeg(Vec<u8>, u8),
-    /// Three bytes for each point.
     Rgb(Vec<u8>),
 }
 
-/// Pictures as pages as wide as a sheet of paper, or as high where they lie on their side.
 pub fn pictures(
     pictures: impl Iterator<Item = Result<Picture, String>>,
 ) -> Result<Vec<u8>, String> {
@@ -228,7 +211,6 @@ pub fn pictures(
             pixels,
         } = picture?;
         let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
-        // A4, in seventy-seconds of an inch.
         let page_width = if w > h { 842. } else { 595. };
         let (page_width, page_height) = (page_width as f32, (page_width * h / w) as f32);
         let mut about = dictionary! {
@@ -273,7 +255,6 @@ pub fn pictures(
 mod tests {
     use super::*;
 
-    /// A page for each text, with the size and the font above all of them.
     fn written(texts: &[&str]) -> Vec<u8> {
         let mut document = Document::with_version("1.5");
         let pages = document.new_object_id();
@@ -311,7 +292,6 @@ mod tests {
         let pages = split(&all).unwrap();
         assert_eq!(pages.len(), 3);
         assert_eq!(text(&pages[1]).unwrap(), "Second\n");
-        // Nothing of the other pages goes along.
         let page = Document::load_mem(&pages[1]).unwrap();
         assert!(page.objects.len() <= 6, "{}", page.objects.len());
         let (at, problem) = merge(&[two, b"no document".to_vec()]).unwrap_err();
