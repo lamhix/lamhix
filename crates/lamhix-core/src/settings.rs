@@ -316,7 +316,7 @@ fn alias_row(name: &str, target: &str) -> Item {
             name,
             Action::Open(expand_home(target)),
         )
-        .kind("Alias")
+        .kind("Quicklink")
     };
     item.subtitle(target).glyph(Glyph::Text("↗".into()))
 }

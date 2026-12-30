@@ -15,7 +15,7 @@ const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 const PINNED: &str = "pinned";
 pub const PARTS: [(&str, &str); 10] = [
     ("snippets", "Snippets"),
-    ("aliases", "Aliases and quicklinks"),
+    ("aliases", "Quicklinks"),
     ("hotkeys", "Hotkeys"),
     ("short_names", "Short names"),
     ("places", "Your own places for windows"),

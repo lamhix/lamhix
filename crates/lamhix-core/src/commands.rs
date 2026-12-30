@@ -485,7 +485,7 @@ pub const COMMANDS: &[Spec] = &[
     Spec {
         id: "cmd:settings",
         title: "Lamhix Settings",
-        subtitle: "Hotkey, search engine, clipboard, snippets, aliases and extensions",
+        subtitle: "Hotkeys, AI, appearance, clipboard, snippets and the rest",
         keywords: &[
             "settings",
             "preferences",

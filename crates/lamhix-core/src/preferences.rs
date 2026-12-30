@@ -9,77 +9,96 @@ pub type Document = DocumentMut;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
     General,
+    Appearance,
     Hotkeys,
-    Windows,
+    Computers,
+    Ai,
     Clipboard,
+    Windows,
     Snippets,
     Aliases,
-    Ai,
     Extensions,
-    Computers,
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [
-        Section::General,
-        Section::Hotkeys,
-        Section::Windows,
-        Section::Clipboard,
-        Section::Snippets,
-        Section::Aliases,
-        Section::Ai,
-        Section::Extensions,
-        Section::Computers,
+    pub const GROUPS: [(&'static str, &'static [Section]); 2] = [
+        (
+            "Lamhix",
+            &[
+                Section::General,
+                Section::Appearance,
+                Section::Hotkeys,
+                Section::Computers,
+            ],
+        ),
+        (
+            "Features",
+            &[
+                Section::Ai,
+                Section::Clipboard,
+                Section::Windows,
+                Section::Snippets,
+                Section::Aliases,
+                Section::Extensions,
+            ],
+        ),
     ];
+
+    pub fn all() -> impl DoubleEndedIterator<Item = Section> + Clone {
+        Self::GROUPS
+            .iter()
+            .flat_map(|(_, sections)| *sections)
+            .copied()
+    }
 
     pub fn title(self) -> &'static str {
         match self {
             Section::General => "General",
+            Section::Appearance => "Appearance",
             Section::Hotkeys => "Hotkeys",
-            Section::Windows => "Window Places",
-            Section::Clipboard => "Clipboard",
-            Section::Snippets => "Snippets",
-            Section::Aliases => "Aliases",
-            Section::Ai => "AI",
-            Section::Extensions => "Extensions",
             Section::Computers => "My Computers",
+            Section::Ai => "AI",
+            Section::Clipboard => "Clipboard",
+            Section::Windows => "Windows",
+            Section::Snippets => "Snippets",
+            Section::Aliases => "Quicklinks",
+            Section::Extensions => "Extensions",
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
-            Section::General => "How Lamhix opens and searches.",
+            Section::General => "How Lamhix starts, updates and searches.",
+            Section::Appearance => "How Lamhix looks, and where it opens.",
             Section::Hotkeys => {
-                "Keys that open or run one thing from any app, and short names that put it \
-                 first when typed. Add one to anything: find it in Lamhix, then Actions."
+                "Every hotkey and short name is here. A hotkey works in any app; a short name puts \
+                 one thing first when you type it. For anything not listed, find it in Lamhix and \
+                 open Actions."
             }
-            Section::Windows => {
-                "Put the window you are in where you want it: type the name of a place in \
-                 Lamhix, or give it a hotkey here."
-            }
-            Section::Clipboard => {
-                "The text, images and files you copy. Type clip and a space to search them; pin what \
-                 you want to keep from there (Actions). Tab shows what you copied on your other \
-                 computers."
-            }
-            Section::Snippets => {
-                "Text you paste often. Type its name, or ; to list them, and Enter pastes it; in \
-                 other apps type ; and its name. \
-                 Placeholders: {date} {time} {datetime} {clipboard} {uuid}."
-            }
-            Section::Aliases => {
-                "Type the name, press Enter, and the target opens: a web address, a file or a folder."
+            Section::Computers => {
+                "Share your clipboard and your settings between your computers, straight from one \
+                 to the other and encrypted."
             }
             Section::Ai => {
-                "Ask in Lamhix, and have the text you select in any app corrected, shortened or \
-                 explained. Only what you ask, or the text you select for it, goes to the one \
-                 you choose here."
+                "Ask questions and change the text you select. Only what you send goes to the AI you \
+                 choose here."
+            }
+            Section::Clipboard => {
+                "The text, images and files you copy. Type clip and a space to search them."
+            }
+            Section::Windows => {
+                "Put the window you are in where you want it: type the name of a place, press its \
+                 hotkey, or use the mouse."
+            }
+            Section::Snippets => {
+                "Text you paste often. Type its name and Enter pastes it. {date} {time} {datetime} \
+                 {clipboard} {uuid} are filled in."
+            }
+            Section::Aliases => {
+                "Type a name and Enter opens its web address, file or folder. {query} is what you \
+                 type after the name."
             }
             Section::Extensions => "Add only what you use.",
-            Section::Computers => {
-                "Share your clipboard and your settings between your computers. It goes straight \
-                 from one to the other over your network, encrypted."
-            }
         }
     }
 
@@ -219,11 +238,11 @@ pub const ACCENTS: &[(&str, &str)] = &[
 
 pub const FIELDS: &[Field] = &[
     Field {
-        section: Section::General,
+        section: Section::Hotkeys,
         key: "hotkey",
-        label: "Hotkey",
+        label: "Open Lamhix",
         help: "Shows and hides Lamhix from anywhere.",
-        words: "shortcut keyboard keys open launcher",
+        words: "hotkey shortcut keyboard keys launcher",
         kind: Kind::Hotkey {
             default: crate::settings::HOTKEY,
         },
@@ -260,7 +279,7 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
-        section: Section::General,
+        section: Section::Appearance,
         key: "theme",
         label: "Theme",
         help: "Light or dark. System follows the system's setting as it changes.",
@@ -271,7 +290,7 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
-        section: Section::General,
+        section: Section::Appearance,
         key: "accent",
         label: "Accent colour",
         help: "The colour of the selected row, the cursor and the logo.",
@@ -282,7 +301,7 @@ pub const FIELDS: &[Field] = &[
         },
     },
     Field {
-        section: Section::General,
+        section: Section::Appearance,
         key: "open_at",
         label: "Place on the screen",
         help: "How high Lamhix opens, from the bottom of the screen to the top.",
@@ -318,17 +337,17 @@ pub const FIELDS: &[Field] = &[
     Field {
         section: Section::Windows,
         key: "cycle_sizes",
-        label: "Same hotkey again, next size",
-        help: "A half becomes two thirds, then a third, then a half again.",
+        label: "Press again for the next size",
+        help: "The same hotkey again makes a half two thirds, then a third, then a half.",
         words: "cycle resize repeat",
         kind: Kind::Toggle { default: true },
     },
     Field {
         section: Section::Ai,
         key: "ai",
-        label: "Who answers",
-        help: "Questions you ask in Lamhix, and commands on the text you select.",
-        words: "assistant model provider chat",
+        label: "Your AI",
+        help: "Answers questions and changes the text you select.",
+        words: "assistant model provider chat who answers",
         kind: Kind::Choice {
             options: ais,
             default: "",
