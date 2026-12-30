@@ -1,6 +1,3 @@
-// Runs before the extension and makes what it can use: fetch, setTimeout, console and
-// lamhix.storage. `native` is what Rust lends it (engine.rs). It stays in here, and every
-// limit is checked in Rust, so an extension gains nothing by changing what it finds.
 ((native, file) => {
   const { parse, stringify } = JSON;
   const { entries, freeze } = Object;
@@ -53,8 +50,6 @@
     };
   };
 
-  // Each value as the JSON text of it, so what an extension does to one it was given
-  // changes nothing until it is set.
   let kept = new Map(entries(parse(native.load())).map(([key, value]) => [key, stringify(value)]));
   const keep = (key, value) => {
     const next = new Map(kept);
@@ -78,7 +73,6 @@
       native.reply(id, stringify(value === undefined || value === null ? done : { type: "items", id, items: value }));
     } catch (error) {
       if (error instanceof Error) log(error);
-      // Where in the extension it happened, for whoever writes it.
       const at = String(error?.stack ?? "").split("\n").map((line) => line.split(`${file}:`)[1]);
       const line = parseInt(at.find((rest) => rest), 10);
       const message = error === null ? "it ran out of memory" : String(error?.message ?? error);
