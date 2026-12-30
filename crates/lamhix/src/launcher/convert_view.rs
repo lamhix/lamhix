@@ -275,7 +275,8 @@ impl Launcher {
     }
 
     fn pick_files_to_convert(&mut self, cx: &mut Context<Self>) {
-        let wish = self.conversion.as_ref().map(|(it, _)| it.read(cx).wish);
+        let before = self.conversion.as_ref().map(|(it, _)| it.clone());
+        let wish = before.as_ref().map(|it| it.read(cx).wish);
         // Something was typed before the files were there.
         let wish = wish.filter(|_| convert::understood(self.input.read(cx).text()).is_some());
         let options = PathPromptOptions {
@@ -290,10 +291,17 @@ impl Launcher {
         app.spawn(async move |cx| {
             let picked = picked.await;
             cx.update(|cx| {
-                let Some(files) = picked else {
-                    return super::show(std::time::Instant::now(), cx);
-                };
-                Self::show_conversion(files, wish, cx);
+                if let Some(files) = picked {
+                    return Self::show_conversion(files, wish, cx);
+                }
+                // As it was, with the files from before.
+                super::show(std::time::Instant::now(), cx);
+                if let Some(before) = before {
+                    super::with_launcher(cx, |launcher, window, cx| {
+                        launcher.uncover_search(window, cx);
+                        launcher.open_conversion(before, cx);
+                    });
+                }
             });
         })
         .detach();
