@@ -37,7 +37,6 @@ fn id(window: HWND) -> u64 {
 }
 
 fn scale(window: HWND) -> f32 {
-    // SAFETY: 0 for a window that is gone.
     let dpi = unsafe { GetDpiForWindow(window) };
     if dpi == 0 { 1. } else { dpi as f32 / 96. }
 }
@@ -48,14 +47,12 @@ fn look(window: HWND) -> Option<Now> {
         window: id(window),
         seen: frame,
         frame,
-        // SAFETY: a plain question about a window.
         maximized: unsafe { IsZoomed(window) }.as_bool(),
         scale: scale(window),
     })
 }
 
 pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
-    // SAFETY: plain questions; the buffer is as long as said.
     unsafe {
         let window = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
         let mut pid = 0u32;
@@ -85,7 +82,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         Some(window) => hwnd(window),
         None => crate::native::previous_window(),
     };
-    // SAFETY: plain calls on a window, which fail once it is gone.
     unsafe {
         anyhow::ensure!(
             !window.0.is_null() && IsWindow(Some(window)).as_bool(),
@@ -159,7 +155,6 @@ fn on_it(window: HWND, place: Rect, displays: &[Display]) -> bool {
 }
 
 fn put(window: HWND, place: Rect, displays: &[Display]) -> anyhow::Result<Rect> {
-    // SAFETY: plain calls on a window.
     let fixed = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_THICKFRAME.0 == 0;
     let mut to = place;
     for time in 0..4 {
@@ -209,7 +204,6 @@ fn press(key: VIRTUAL_KEY) {
         },
     };
     let keys = [input(KEYBD_EVENT_FLAGS(0)), input(KEYEVENTF_KEYUP)];
-    // SAFETY: a list of inputs, each as long as said.
     unsafe { SendInput(&keys, size_of::<INPUT>() as i32) };
 }
 
@@ -249,7 +243,6 @@ pub fn watch() {
     }
     let (tell, told) = mpsc::channel();
     let hook = move || unsafe {
-        // SAFETY: the hook runs inside this loop, which WM_QUIT from `stop` ends.
         let module = GetModuleHandleW(None).ok().map(Into::into);
         let hook = match SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), module, 0) {
             Ok(hook) => hook,
@@ -276,7 +269,6 @@ pub fn watch() {
 pub fn stop() {
     let thread = HOOK.swap(0, Ordering::Relaxed);
     if thread != 0 {
-        // SAFETY: a message without pointers.
         let _ = unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
     }
 }
@@ -287,7 +279,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         && down
         && let Some(tell) = KEY_DOWN.get()
     {
-        // SAFETY: what this hook is given with HC_ACTION.
         let key = unsafe { *(lparam.0 as *const KBDLLHOOKSTRUCT) }.vkCode as u16;
         if matches!(key, 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C) {
             let _ = tell.send(());
@@ -299,7 +290,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
 }
 
 fn look_at_keys(others: u32) -> Look {
-    // SAFETY: plain questions about the keys and the pointer.
     let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0 as i32) } < 0;
     let mut at = POINT::default();
     let _ = unsafe { GetCursorPos(&mut at) };

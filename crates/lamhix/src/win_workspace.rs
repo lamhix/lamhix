@@ -38,7 +38,6 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
         .filter_map(|window| {
             let handle = hwnd(window.id);
             let mut pid = 0u32;
-            // SAFETY: a window that is gone has no process, which is 0.
             unsafe { GetWindowThreadProcessId(handle, Some(&mut pid)) };
             let program = crate::native::program_of(pid);
             let explorer = program
@@ -64,7 +63,6 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                 workspaces::project_in(&name, &window.title, projects).map(|p| p.path.clone())
             };
             let (_, frame) = frames(handle)?;
-            // SAFETY: plain questions about a window.
             let (minimized, maximized) =
                 unsafe { (IsIconic(handle).as_bool(), IsZoomed(handle).as_bool()) };
             Some(Seen {
@@ -87,7 +85,6 @@ pub fn window_app_id(window: HWND) -> Option<String> {
         fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
         pid: 5,
     };
-    // SAFETY: the store and the value free themselves.
     unsafe {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
         let value = store.GetValue(&APP_ID).ok()?.to_string();
@@ -96,7 +93,6 @@ pub fn window_app_id(window: HWND) -> Option<String> {
 }
 
 pub fn process_app_id(pid: u32) -> Option<String> {
-    // SAFETY: the buffer is as long as said, and the handle is closed.
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buffer = [0u16; 256];
@@ -111,7 +107,6 @@ pub fn process_app_id(pid: u32) -> Option<String> {
 
 fn explorer_folders() -> Vec<(u64, String)> {
     let mut folders = Vec::new();
-    // SAFETY: COM is set up on this thread by GPUI; everything frees itself.
     unsafe {
         let Ok(windows) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL)
         else {
@@ -141,12 +136,10 @@ pub fn displays() -> Vec<Display> {
         _: *mut RECT,
         data: LPARAM,
     ) -> BOOL {
-        // SAFETY: `data` is the list below, which outlives the call.
         unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) }.push(monitor);
         true.into()
     }
     let mut monitors: Vec<HMONITOR> = Vec::new();
-    // SAFETY: as said above.
     let _ = unsafe {
         EnumDisplayMonitors(
             None,
@@ -162,7 +155,6 @@ pub fn displays() -> Vec<Display> {
                 cbSize: size_of::<MONITORINFO>() as u32,
                 ..Default::default()
             };
-            // SAFETY: the size is set.
             unsafe { GetMonitorInfoW(monitor, &mut info) }
                 .as_bool()
                 .then(|| Display {
@@ -177,7 +169,6 @@ pub fn displays() -> Vec<Display> {
 
 pub fn frames(window: HWND) -> Option<(Rect, Rect)> {
     let mut outer = RECT::default();
-    // SAFETY: both fill a RECT, or fail for a window that is gone.
     unsafe {
         GetWindowRect(window, &mut outer).ok()?;
         let mut frame = outer;
@@ -196,7 +187,6 @@ pub fn settle(id: u64, goal: &Goal) -> bool {
     let Some((outer, frame)) = frames(window) else {
         return false;
     };
-    // SAFETY: plain calls on a window, which fail once it is gone.
     unsafe {
         let zoomed = IsZoomed(window).as_bool();
         if IsIconic(window).as_bool() || (zoomed && !goal.maximized) {
@@ -243,7 +233,6 @@ pub fn raise(ids: &[u64]) {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
     for id in ids {
         let window = hwnd(*id);
-        // SAFETY: plain calls on a window, which fail once it is gone.
         unsafe {
             if GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
                 continue;
@@ -253,7 +242,6 @@ pub fn raise(ids: &[u64]) {
         }
     }
     if let Some(last) = ids.last() {
-        // SAFETY: as above.
         let _ = unsafe { SetForegroundWindow(hwnd(*last)) };
     }
 }

@@ -80,7 +80,6 @@ pub fn run(purpose: For, cx: &mut App) {
         fn CGPreflightScreenCaptureAccess() -> bool;
         fn CGRequestScreenCaptureAccess() -> bool;
     }
-    // SAFETY: no arguments; the second one has macOS ask the user, once.
     if !unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() } {
         log::warn!("could not read the screen: Screen Recording is not allowed for Lamhix");
         native::notify(

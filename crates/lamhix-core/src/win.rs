@@ -119,7 +119,6 @@ fn program_of(item: &IShellItem) -> Option<String> {
 }
 
 fn property(item: &IShellItem2, key: &PROPERTYKEY) -> Option<String> {
-    // SAFETY: the text it gives is ours to free.
     unsafe {
         let raw = item.GetString(key).ok()?;
         let text = raw.to_string().ok();

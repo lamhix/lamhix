@@ -142,8 +142,6 @@ fn open(on: Option<DisplayId>, cx: &mut App) {
         if let Ok(window) = &opened
             && let Ok(Some(view)) = window.update(cx, |_, window, _| native::mac_view(window))
         {
-            // SAFETY: nothing has closed the window since the line before, and windows are
-            // opened on the main thread.
             unsafe { crate::mac_mouse::cover_display(view) };
         }
         cx.update(|cx| {

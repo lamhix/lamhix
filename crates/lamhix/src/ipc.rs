@@ -72,7 +72,6 @@ pub fn send(command: Command) -> bool {
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
-        // SAFETY: takes a number, and only fails when this one may not either.
         let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     }
     stream
