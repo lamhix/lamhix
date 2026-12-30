@@ -39,7 +39,7 @@ actions!(
 );
 
 const CONTEXT: &str = "Settings";
-const SIDEBAR_WIDTH: f32 = 172.;
+const SIDEBAR_WIDTH: f32 = 196.;
 const SEARCH_KEY: &str = if cfg!(target_os = "macos") {
     "⌘F"
 } else {
@@ -72,6 +72,9 @@ enum Row {
     Entry(String, String),
     Shortcut(Shortcut),
     Heading(&'static str),
+    Fold(&'static str, usize),
+    Label(&'static str),
+    HotkeysFor(&'static str),
     ReadyHotkeys(bool),
     OpenFile,
     ClearClipboard,
@@ -87,6 +90,7 @@ enum Row {
     AiModel(Provider),
     AiEffort(Provider),
     AiUsage,
+    AiCommand(Shortcut),
 }
 
 impl Row {
@@ -95,10 +99,23 @@ impl Row {
             (Row::Field(a), Row::Field(b)) => a.key == b.key,
             (Row::Entry(a, _), Row::Entry(b, _)) => a == b,
             (Row::Shortcut(a), Row::Shortcut(b)) => a.id == b.id,
+            (Row::AiCommand(a), Row::AiCommand(b)) => a.id == b.id,
             (Row::Heading(a), Row::Heading(b)) => a == b,
+            (Row::Fold(a, _), Row::Fold(b, _)) => a == b,
+            (Row::Label(a), Row::Label(b)) => a == b,
             (Row::Device(a), Row::Device(b)) => a.id == b.id,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
+    }
+}
+
+impl Row {
+    fn is_title(&self) -> bool {
+        matches!(self, Row::Heading(_) | Row::Label(_))
+    }
+
+    fn begins_group(&self) -> bool {
+        matches!(self, Row::Heading(_) | Row::Fold(..))
     }
 }
 
@@ -120,7 +137,10 @@ struct Shortcut {
 }
 
 const WHO: &str = "Who answers it";
-const USUAL: &str = "Usual model";
+const USUAL: &str = "Same as for questions";
+const APPS: &str = "Apps and commands";
+const AI: &str = "AI";
+const PLACES: &str = "Window places";
 
 struct Raising {
     level: u32,
@@ -171,6 +191,7 @@ pub struct SettingsView {
     focus: FocusHandle,
     section: Section,
     selected: usize,
+    unfolded: Vec<&'static str>,
     opened: u64,
     path: Option<PathBuf>,
     doc: Result<Document, String>,
@@ -274,6 +295,7 @@ impl SettingsView {
             focus,
             section: Section::General,
             selected: 0,
+            unfolded: vec![APPS],
             path,
             doc,
             picker: None,
@@ -331,123 +353,221 @@ impl SettingsView {
             })
             .detach();
         }
+        this.selected = this.first_row(cx);
         this.look_up_ai(cx);
         this
     }
 
     fn rows(&self, cx: &App) -> Vec<Row> {
-        self.rows_of(self.section, cx)
+        let mut folded = false;
+        let mut rows = self.rows_of(self.section, cx);
+        rows.retain(|row| {
+            if row.begins_group() {
+                folded = matches!(row, Row::Fold(title, _) if !self.unfolded.contains(title));
+                return true;
+            }
+            !folded
+        });
+        rows
+    }
+
+    fn first_row(&self, cx: &App) -> usize {
+        let mut rows = self.rows(cx).into_iter();
+        rows.position(|row| !row.is_title()).unwrap_or(0)
+    }
+
+    fn unfold(&mut self, title: &'static str) {
+        if !self.unfolded.contains(&title) {
+            self.unfolded.push(title);
+        }
     }
 
     fn rows_of(&self, section: Section, cx: &App) -> Vec<Row> {
         let Ok(doc) = &self.doc else {
             return vec![Row::OpenFile];
         };
+        let named = |keys: &[&str]| -> Vec<Row> {
+            let fields = prefs::fields(section).filter(|field| keys.contains(&field.key));
+            fields.map(Row::Field).collect()
+        };
+        let entries = |table: &str| {
+            let entries = prefs::entries(doc, table).into_iter();
+            entries.map(|(name, text)| Row::Entry(name, text))
+        };
         match section {
-            Section::General => prefs::fields(Section::General)
-                .filter(|field| field.key != "open_at" || crate::launcher::can_choose_level())
-                .map(Row::Field)
-                .chain([Row::OpenFile])
-                .chain(crate::convert::ffmpeg::own().map(|_| Row::RemoveFfmpeg))
-                .collect(),
-            Section::Hotkeys => self.shortcuts(cx),
-            Section::Windows => {
-                let field = |field: &&Field| {
-                    field.key != "mouse_keys" || crate::move_windows::mouse_works()
-                };
-                let mut rows: Vec<Row> = prefs::fields(Section::Windows)
-                    .filter(field)
-                    .map(Row::Field)
-                    .collect();
-                let none_left = prefs::add_ready_hotkeys(&mut doc.clone()) == 0;
-                rows.push(Row::ReadyHotkeys(none_left));
-                rows.extend([Row::Heading("Your own"), Row::Add]);
-                let own = prefs::entries(doc, "places").into_iter();
-                rows.extend(own.map(|(name, text)| Row::Entry(name, text)));
-                rows.push(Row::Shortcut(self.shortcut("cmd:gridplace", cx)));
-                for group in placement::GROUPS {
-                    let positions = group.positions.iter();
-                    let mut positions = positions
-                        .filter(|it| placement::is_possible(it.placement))
-                        .peekable();
-                    if positions.peek().is_some() {
-                        rows.push(Row::Heading(group.title));
-                    }
-                    rows.extend(positions.map(|it| Row::Shortcut(self.shortcut(it.command, cx))));
+            Section::General => {
+                let mut rows = vec![Row::Heading("Starting and updating")];
+                rows.extend(named(&["@autostart", "auto_update"]));
+                rows.push(Row::Heading("Searching"));
+                rows.extend(named(&["search_engine", "translate_to"]));
+                rows.extend([Row::Heading("Advanced"), Row::OpenFile]);
+                rows.extend(crate::convert::ffmpeg::own().map(|_| Row::RemoveFfmpeg));
+                rows
+            }
+            Section::Appearance => {
+                let mut rows = vec![Row::Heading("Colours")];
+                rows.extend(named(&["theme", "accent"]));
+                if crate::launcher::can_choose_level() {
+                    rows.push(Row::Heading("Position"));
+                    rows.extend(named(&["open_at"]));
                 }
                 rows
             }
-            Section::Clipboard => prefs::fields(Section::Clipboard)
-                .map(Row::Field)
-                .chain([Row::ClearClipboard])
-                .collect(),
-            Section::Snippets | Section::Aliases => {
-                let table = section.table().expect("a list section");
-                prefs::fields(section)
-                    .map(Row::Field)
-                    .chain([Row::Add])
-                    .chain(
-                        prefs::entries(doc, table)
-                            .into_iter()
-                            .map(|(name, text)| Row::Entry(name, text)),
-                    )
-                    .collect()
+            Section::Hotkeys => self.hotkey_rows(doc, cx),
+            Section::Windows => {
+                let mut rows = vec![Row::Heading("Moving windows")];
+                if crate::move_windows::mouse_works() {
+                    rows.extend(named(&["mouse_keys"]));
+                }
+                rows.extend(named(&["window_gap", "cycle_sizes"]));
+                rows.push(Row::HotkeysFor(PLACES));
+                rows.extend([Row::Heading("Places of your own"), Row::Add]);
+                rows.extend(entries("places"));
+                rows
+            }
+            Section::Clipboard => {
+                let mut rows = vec![Row::Heading("History")];
+                rows.extend(named(&["clipboard_history"]));
+                rows.push(Row::ClearClipboard);
+                rows
+            }
+            Section::Snippets => {
+                let mut rows = vec![Row::Heading("In other apps")];
+                rows.extend(named(&["snippet_expansion"]));
+                rows.extend([Row::Heading("Your snippets"), Row::Add]);
+                rows.extend(entries("snippets"));
+                rows
+            }
+            Section::Aliases => {
+                let mut rows = vec![Row::Heading("Your quicklinks"), Row::Add];
+                rows.extend(entries("aliases"));
+                rows
             }
             Section::Ai => {
-                let mut rows = Vec::new();
-                if self.provider().is_some() {
-                    let most = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
-                    rows.extend(most.map(|id| Row::Shortcut(self.shortcut(id, cx))));
-                }
-                let mut fields = prefs::fields(Section::Ai).map(Row::Field);
-                rows.extend(fields.next());
+                let mut rows = vec![Row::Heading("Connection")];
+                rows.extend(named(&["ai"]));
                 if let Some(provider) = self.provider() {
                     let ready = self.ai.as_ref().filter(|(of, _)| *of == provider);
                     let ready = ready.map(|(_, ready)| ready.clone());
                     let usable = matches!(ready, Some(Ready::Yes(_)));
                     rows.push(Row::AiAccess(provider, ready));
                     if usable {
-                        rows.push(Row::AiModel(provider));
+                        rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
+                        rows.extend([Row::Heading("Models"), Row::AiModel(provider)]);
                         if !self.efforts(provider).is_empty() {
                             rows.push(Row::AiEffort(provider));
                         }
-                        rows.extend((provider == Provider::ChatGpt).then_some(Row::AiUsage));
                     }
                 }
-                rows.extend(fields);
+                rows.push(Row::Heading("Questions"));
+                rows.extend(named(&["ai_web", "keep_chats"]));
                 if self.provider().is_some() {
+                    rows.push(Row::HotkeysFor(AI));
+                    rows.push(Row::Heading("Commands on the text you select"));
                     let theirs = &crate::config::get(cx).ai_commands;
                     let ours = commands::all(&Default::default()).into_iter();
                     let ours = ours.filter(|one| !theirs.contains_key(&one.name));
                     let ours = ours.map(|one| format!("{}{}", commands::ID, one.name));
-                    rows.extend(ours.map(|id| Row::Shortcut(self.shortcut(&id, cx))));
-                }
-                if self.provider().is_some() {
+                    rows.extend(ours.map(|id| Row::AiCommand(self.shortcut(&id, cx))));
                     rows.push(Row::Add);
                 }
-                let commands = prefs::entries(doc, "ai_commands").into_iter();
-                rows.extend(commands.map(|(name, text)| Row::Entry(name, text)));
+                rows.extend(entries("ai_commands"));
                 rows
             }
             Section::Extensions => {
-                vec![Row::Store, Row::Installed, Row::Scripts]
+                vec![
+                    Row::Heading("Get more"),
+                    Row::Store,
+                    Row::Heading("On this computer"),
+                    Row::Installed,
+                    Row::Scripts,
+                ]
             }
             Section::Computers => {
                 let devices = crate::devices::paired(cx);
-                let paired = !devices.is_empty();
-                let mut rows: Vec<Row> = devices.into_iter().map(Row::Device).collect();
-                for field in prefs::fields(Section::Computers).filter(|_| paired) {
-                    rows.push(Row::Field(field));
-                    if field.key == "share_copies" {
-                        let apps = prefs::get_str(doc, "share_not_from").unwrap_or_default();
-                        rows.push(Row::NotFrom(apps));
-                    }
+                let mut rows = Vec::new();
+                if !devices.is_empty() {
+                    rows.push(Row::Heading("Connected with this one"));
+                    rows.extend(devices.into_iter().map(Row::Device));
+                    rows.push(Row::Heading("What they share"));
+                    rows.extend(named(&["share_copies"]));
+                    let apps = prefs::get_str(doc, "share_not_from").unwrap_or_default();
+                    rows.push(Row::NotFrom(apps));
+                    rows.extend(named(&["keep_alike"]));
                 }
+                rows.push(Row::Heading("Connect"));
                 rows.push(Row::ShowCode(crate::devices::code(cx)));
                 rows.push(Row::TypeCode);
                 rows
             }
         }
+    }
+
+    fn hotkey_rows(&self, doc: &Document, cx: &App) -> Vec<Row> {
+        let is_set =
+            |row: &Row| matches!(row, Row::Shortcut(s) if s.hotkey.is_some() || s.name.is_some());
+        let mut rows = vec![Row::Heading("Lamhix itself")];
+        rows.extend(prefs::fields(Section::Hotkeys).map(Row::Field));
+        rows.push(Row::Heading("Everything else"));
+        let mut fold = |title: &'static str, inside: Vec<Row>| {
+            let set = inside.iter().filter(|row| is_set(row)).count();
+            rows.push(Row::Fold(title, set));
+            rows.extend(inside);
+        };
+        fold(APPS, self.shortcuts(cx));
+
+        let theirs = &crate::config::get(cx).ai_commands;
+        let mut ids: Vec<String> = AI_OWN.map(String::from).into();
+        let known = commands::all(theirs).into_iter();
+        ids.extend(known.map(|one| format!("{}{}", commands::ID, one.name)));
+        for (id, _) in self.with_keys(doc) {
+            if id.starts_with(commands::ID) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let ai = ids.iter().map(|id| Row::Shortcut(self.shortcut(id, cx)));
+        let ai: Vec<Row> = ai.collect();
+        if self.provider().is_some() || ai.iter().any(is_set) {
+            fold(AI, ai);
+        }
+
+        let none_left = prefs::add_ready_hotkeys(&mut doc.clone()) == 0;
+        let mut places = vec![
+            Row::ReadyHotkeys(none_left),
+            Row::Shortcut(self.shortcut(GRID, cx)),
+        ];
+        let mut own: Vec<String> = prefs::entries(doc, "places")
+            .into_iter()
+            .map(|(name, _)| format!("{}{name}", placement::OWN))
+            .collect();
+        let kept = self.with_keys(doc).into_iter().map(|(id, _)| id);
+        let gone = kept.filter(|id| id.starts_with(placement::OWN) && !own.contains(id));
+        let gone: Vec<String> = gone.collect();
+        own.extend(gone);
+        if !own.is_empty() {
+            places.push(Row::Label("Your own"));
+            places.extend(own.iter().map(|id| Row::Shortcut(self.shortcut(id, cx))));
+        }
+        for group in placement::GROUPS {
+            let positions = group.positions.iter();
+            let mut positions = positions
+                .filter(|it| placement::is_possible(it.placement))
+                .peekable();
+            if positions.peek().is_some() {
+                places.push(Row::Label(group.title));
+            }
+            places.extend(positions.map(|it| Row::Shortcut(self.shortcut(it.command, cx))));
+        }
+        fold(PLACES, places);
+        rows
+    }
+
+    fn with_keys(&self, doc: &Document) -> Vec<(String, String)> {
+        let mut set = prefs::entries(doc, "hotkeys");
+        set.extend(prefs::entries(doc, "short_names"));
+        set.sort_unstable();
+        set.dedup_by(|a, b| a.0 == b.0);
+        set
     }
 
     fn provider(&self) -> Option<Provider> {
@@ -650,7 +770,7 @@ impl SettingsView {
         self.picker = Some(Picker {
             key: effort_key(provider),
             entry: None,
-            label: "Effort",
+            label: AI_EFFORT.0,
             options,
             several: false,
             selected: selected.unwrap_or(0),
@@ -771,7 +891,7 @@ impl SettingsView {
         self.line = None;
         self.picker = None;
         self.armed = None;
-        self.selected = 0;
+        self.selected = self.first_row(cx);
         self.scroll.scroll_to_item(0);
         self.look_up_ai(cx);
         cx.notify();
@@ -783,18 +903,26 @@ impl SettingsView {
 
     fn find(&self, cx: &App) -> Vec<Found> {
         let mut all: Vec<Found> = Vec::new();
-        for section in Section::ALL {
+        for section in Section::all() {
             if self.doc.is_err() && section != Section::General {
                 break;
             }
-            let mut group = "";
+            let (mut group, mut label) = ("", "");
             for row in self.rows_of(section, cx) {
-                if let Row::Heading(title) = row {
-                    group = title;
-                    continue;
+                match row {
+                    Row::Heading(title) | Row::Fold(title, _) => {
+                        (group, label) = (title, "");
+                        continue;
+                    }
+                    Row::Label(title) => {
+                        label = title;
+                        continue;
+                    }
+                    Row::HotkeysFor(_) => continue,
+                    _ => {}
                 }
                 let mut texts = self.texts(section, &row, cx);
-                texts.section = format!("{} {group}", section.title());
+                texts.section = format!("{} {group} {label}", section.title());
                 all.push(Found {
                     section,
                     row,
@@ -802,23 +930,6 @@ impl SettingsView {
                 });
             }
         }
-        let elsewhere: Vec<String> = all
-            .iter()
-            .filter(|found| found.section != Section::Hotkeys)
-            .filter_map(|found| match &found.row {
-                Row::Shortcut(shortcut) => Some(shortcut.id.clone()),
-                Row::Entry(name, _) if found.section == Section::Windows => {
-                    Some(format!("{}{name}", placement::OWN))
-                }
-                _ => None,
-            })
-            .collect();
-        all.retain(|found| match &found.row {
-            Row::Shortcut(shortcut) if found.section == Section::Hotkeys => {
-                !elsewhere.contains(&shortcut.id)
-            }
-            _ => true,
-        });
         all.sort_by_key(|found| found.section == Section::Hotkeys);
         let texts: Vec<Texts> = all.iter().map(|found| found.texts.clone()).collect();
         let mut all: Vec<Option<Found>> = all.into_iter().map(Some).collect();
@@ -837,7 +948,7 @@ impl SettingsView {
                 };
             }
             Row::Shortcut(shortcut) => {
-                let parts = [&shortcut.hotkey, &shortcut.name, &shortcut.who];
+                let parts = [&shortcut.hotkey, &shortcut.name];
                 let parts: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
                 return Texts {
                     title: shortcut.title.clone(),
@@ -886,7 +997,21 @@ impl SettingsView {
                 "A script in the scripts folder becomes a command.",
                 "shell python powershell",
             ),
-            Row::Heading(title) => (title, "", ""),
+            Row::Heading(title) | Row::Fold(title, _) | Row::Label(title) => (title, "", ""),
+            Row::HotkeysFor(title) => (title, "", ""),
+            Row::AiCommand(command) => {
+                return Texts {
+                    title: command.title.clone(),
+                    help: command.who.clone().unwrap_or_default(),
+                    words: "ai command text model".into(),
+                    ..Texts::default()
+                };
+            }
+            Row::Add if section == Section::Aliases => (
+                add_label(section),
+                "",
+                "new create alias link website folder",
+            ),
             Row::Add => (add_label(section), "", "new create"),
             Row::ReadyHotkeys(false) => {
                 (READY.0, "For halves of the screen and more.", "shortcuts")
@@ -907,7 +1032,7 @@ impl SettingsView {
                 (NOT_FROM.0, help, "exclude ignore private clipboard")
             }
             Row::AiModel(_) => (AI_MODEL.0, AI_MODEL.1, "ai"),
-            Row::AiEffort(_) => (AI_EFFORT.0, AI_EFFORT.1, "ai reasoning thinking"),
+            Row::AiEffort(_) => (AI_EFFORT.0, AI_EFFORT.1, "ai effort reasoning thinking"),
             Row::AiUsage => (AI_USAGE.0, AI_USAGE.1, "limits plan chatgpt"),
         };
         Texts {
@@ -1000,6 +1125,16 @@ impl SettingsView {
         };
         self.notice = None;
         self.set_section(found.section, cx);
+        let mut fold = None;
+        for row in self.rows_of(found.section, cx) {
+            match row {
+                Row::Fold(title, _) => fold = Some(title),
+                Row::Heading(_) => fold = None,
+                row if row.is(&found.row) => break,
+                _ => {}
+            }
+        }
+        fold.into_iter().for_each(|title| self.unfold(title));
         let rows = self.rows(cx);
         let row = rows.iter().position(|row| row.is(&found.row));
         self.select(row.unwrap_or(0), cx);
@@ -1013,7 +1148,7 @@ impl SettingsView {
         let mut ix = self.selected as isize;
         for _ in 0..count {
             ix = (ix + by).rem_euclid(count);
-            if !matches!(rows.get(ix as usize), Some(Row::Heading(_))) {
+            if !rows.get(ix as usize).is_some_and(Row::is_title) {
                 break;
             }
         }
@@ -1063,11 +1198,9 @@ impl SettingsView {
         if self.picker.is_some() || self.line.is_some() || self.raise_by(1, window, cx) {
             return;
         }
-        let ix = Section::ALL
-            .iter()
-            .position(|s| *s == self.section)
-            .unwrap_or(0);
-        self.set_section(Section::ALL[(ix + 1) % Section::ALL.len()], cx);
+        let mut after = Section::all().cycle();
+        after.find(|section| *section == self.section);
+        self.set_section(after.next().unwrap_or(Section::General), cx);
     }
 
     fn prev_section(&mut self, _: &PrevSection, window: &mut Window, cx: &mut Context<Self>) {
@@ -1082,12 +1215,10 @@ impl SettingsView {
         if self.picker.is_some() || self.line.is_some() || self.raise_by(-1, window, cx) {
             return;
         }
-        let ix = Section::ALL
-            .iter()
-            .position(|s| *s == self.section)
-            .unwrap_or(0);
-        let count = Section::ALL.len();
-        self.set_section(Section::ALL[(ix + count - 1) % count], cx);
+        let mut before = Section::all().take_while(|section| *section != self.section);
+        let last = || Section::all().next_back();
+        let before = before.by_ref().last().or_else(last);
+        self.set_section(before.unwrap_or(Section::General), cx);
     }
 
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
@@ -1234,7 +1365,25 @@ impl SettingsView {
                 Kind::Hotkey { .. } => self.record(None, None, cx),
             },
             Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
-            Row::Shortcut(_) | Row::Heading(_) => {}
+            Row::Shortcut(_) | Row::Heading(_) | Row::Label(_) => {}
+            Row::Fold(title, _) => {
+                match self.unfolded.contains(&title) {
+                    true => self.unfolded.retain(|open| *open != title),
+                    false => self.unfolded.push(title),
+                }
+                cx.notify();
+            }
+            Row::HotkeysFor(title) => {
+                self.set_section(Section::Hotkeys, cx);
+                self.unfold(title);
+                let mut rows = self.rows(cx).into_iter();
+                let fold = rows.position(|row| matches!(row, Row::Fold(of, _) if of == title));
+                self.select(fold.unwrap_or(0), cx);
+            }
+            Row::AiCommand(command) => {
+                let name = command.id.strip_prefix(commands::ID).unwrap_or_default();
+                self.pick_command_ai(name.to_string(), cx);
+            }
             Row::ReadyHotkeys(false) => {
                 let mut added = 0;
                 self.write(cx, |doc| added = prefs::add_ready_hotkeys(doc));
@@ -1354,11 +1503,7 @@ impl SettingsView {
             }
         } else if self.section == Section::Computers {
             crate::devices::remove(name, cx);
-        } else if self.section == Section::Hotkeys
-            || [commands::ID, "cmd:", "layout:", placement::OWN]
-                .iter()
-                .any(|kind| name.starts_with(kind))
-        {
+        } else if self.section == Section::Hotkeys {
             self.write(cx, |doc| {
                 prefs::remove_entry(doc, "hotkeys", name);
                 prefs::remove_entry(doc, "short_names", name);
@@ -1663,15 +1808,13 @@ impl SettingsView {
         let Ok(doc) = &self.doc else {
             return Vec::new();
         };
-        let hotkeys = prefs::entries(doc, "hotkeys");
-        let names = prefs::entries(doc, "short_names");
-        let mut ids: Vec<&str> = hotkeys
-            .iter()
-            .chain(&names)
-            .map(|(id, _)| id.as_str())
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
+        let elsewhere = |id: &str| {
+            let kinds = [commands::ID, "layout:", placement::OWN];
+            id == GRID || AI_OWN.contains(&id) || kinds.iter().any(|kind| id.starts_with(kind))
+        };
+        let set = self.with_keys(doc);
+        let mut ids: Vec<&str> = set.iter().map(|(id, _)| id.as_str()).collect();
+        ids.retain(|id| !elsewhere(id));
         let mut set: Vec<Shortcut> = ids
             .iter()
             .copied()
@@ -1679,8 +1822,7 @@ impl SettingsView {
                 shortcuts::READY
                     .iter()
                     .map(|(id, _)| *id)
-                    .chain(self.provider().map(|_| SELECTED_TEXT))
-                    .filter(|id| !ids.contains(id)),
+                    .filter(|id| !ids.contains(id) && !elsewhere(id)),
             )
             .map(|id| self.shortcut(id, cx))
             .collect();
@@ -1703,7 +1845,9 @@ impl SettingsView {
         Shortcut {
             gone: item.is_none(),
             place: match &item {
-                Some(item) if id.starts_with("layout:") => Some(item.glyph.clone()),
+                Some(item) if id.starts_with("layout:") || id.starts_with(placement::OWN) => {
+                    Some(item.glyph.clone())
+                }
                 _ => None,
             },
             title: item.map_or_else(|| id.to_string(), |item| item.title),
@@ -1753,6 +1897,8 @@ fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
 }
 
 const AI_ACCESS: &str = "@ai";
+const AI_OWN: [&str; 4] = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
+const GRID: &str = "cmd:gridplace";
 
 fn removable(provider: Provider) -> bool {
     !matches!(provider.access(), Access::Program(_))
@@ -1790,10 +1936,13 @@ const OPEN_FILE: (&str, &str) = (
     "Edit settings.toml",
     "The same settings as a text file, for editing by hand.",
 );
-const AI_MODEL: (&str, &str) = ("Model", "Larger ones know more, smaller ones are faster.");
+const AI_MODEL: (&str, &str) = (
+    "Model for questions",
+    "Answers you and changes the text you select. Larger ones know more, smaller ones are faster.",
+);
 const AI_EFFORT: (&str, &str) = (
-    "Effort",
-    "Higher thinks longer and is better at hard questions, lower answers sooner.",
+    "How long it thinks",
+    "For questions. Higher is better at hard ones, lower answers sooner.",
 );
 const AI_USAGE: (&str, &str) = (
     "Manage usage",
@@ -1826,7 +1975,7 @@ fn add_label(section: Section) -> &'static str {
         Section::Snippets => "Add a snippet",
         Section::Ai => "Add a command of your own",
         Section::Windows => "Add a place",
-        _ => "Add an alias",
+        _ => "Add a quicklink",
     }
 }
 
@@ -2103,10 +2252,14 @@ impl SettingsView {
     fn render_row(
         &self,
         ix: usize,
-        row: &Row,
+        rows: &[Row],
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let row = &rows[ix];
+        let first = matches!(row, Row::Fold(..))
+            || !matches!(ix.checked_sub(1).map(|before| &rows[before]), Some(row) if !matches!(row, Row::Heading(_)));
+        let last = rows.get(ix + 1).is_none_or(Row::begins_group);
         let selected = ix == self.selected && self.editor.is_none() && self.line.is_none();
         let doc = self.doc.as_ref().ok();
         let base = div()
@@ -2118,14 +2271,29 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap_3()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(gpui::transparent_black())
+            .relative()
+            .border_x_1()
+            .border_b_1()
+            .border_color(rgba(theme::get().divider))
+            .bg(rgba(theme::get().footer))
+            .when(first, |row| row.border_t_1().rounded_t(px(10.)))
+            .when(last, |row| row.rounded_b(px(10.)))
+            .when(matches!(row, Row::Fold(..)) && ix > 0, |row| {
+                row.when(!matches!(rows[ix - 1], Row::Heading(_)), |row| row.mt_2())
+            })
             .cursor_pointer()
             .hover(|row| row.bg(rgba(theme::get().hover)))
             .when(selected, |row| {
-                row.bg(rgba(theme::get().selected))
-                    .border_color(rgba(theme::get().selected_border))
+                row.bg(rgba(theme::get().selected)).child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(10.))
+                        .bottom(px(10.))
+                        .w(px(3.))
+                        .rounded_full()
+                        .bg(rgb(theme::get().accent)),
+                )
             })
             .on_click(cx.listener({
                 let row = row.clone();
@@ -2225,9 +2393,19 @@ impl SettingsView {
                             .child("Press Delete again"),
                     )
                 })
-                .when(!armed && self.section == Section::Windows, |row| {
-                    let id = format!("{}{name}", placement::OWN);
-                    row.children(self.keys_and_name(ix, &self.shortcut(&id, cx), cx))
+                .when(!armed && self.section == Section::Ai, |row| {
+                    let id = format!("{}{name}", commands::ID);
+                    let who = self.shortcut(&id, cx).who.unwrap_or_default();
+                    let name = name.clone();
+                    row.child(
+                        div()
+                            .id(("who", ix))
+                            .child(value_button(who))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.pick_command_ai(name.clone(), cx);
+                            })),
+                    )
                 })
                 .when(!armed, |row| {
                     row.child(
@@ -2240,13 +2418,69 @@ impl SettingsView {
                 .into_any_element()
             }
             Row::Heading(title) => div()
-                .px_3()
-                .pt_4()
-                .pb_1()
+                .px_1()
+                .when(ix > 0, |title| title.pt_5())
+                .pb_1p5()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::get().muted))
+                .child(*title)
+                .into_any_element(),
+            Row::Label(title) => base
+                .min_h(px(30.))
+                .py_1()
+                .cursor_default()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::get().faint))
                 .child(*title)
+                .into_any_element(),
+            Row::Fold(title, set) => {
+                let open = self.unfolded.contains(title);
+                base.min_h(px(46.))
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_none()
+                            .text_color(rgb(theme::get().accent))
+                            .child(if open { "▾" } else { "▸" }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(*title),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(theme::get().faint))
+                            .child(match set {
+                                0 => "None set".to_string(),
+                                set => format!("{set} set"),
+                            }),
+                    )
+                    .into_any_element()
+            }
+            Row::HotkeysFor(title) => {
+                let help = match *title {
+                    AI => "For asking, and for each command below.",
+                    _ => "One for each place, or ready ones for all of them.",
+                };
+                base.child(label_block("Hotkeys", help))
+                    .child(link_text("Go to Hotkeys →", theme::get().muted))
+                    .into_any_element()
+            }
+            Row::AiCommand(command) => base
+                .min_h(px(46.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(command.title.clone()),
+                )
+                .child(value_button(command.who.clone().unwrap_or_default()))
                 .into_any_element(),
             Row::ReadyHotkeys(set) => {
                 let arrows = match cfg!(target_os = "macos") {
@@ -2277,92 +2511,8 @@ impl SettingsView {
                     )
                     .into_any_element()
             }
-            Row::Shortcut(shortcut) if shortcut.place.is_some() => {
-                self.render_place(ix, base.min_h(px(44.)).py_1(), shortcut, cx)
-            }
             Row::Shortcut(shortcut) => {
-                let armed = self.armed.as_deref() == Some(shortcut.id.as_str());
-                let set = shortcut.hotkey.is_some() || shortcut.name.is_some();
-                let recording = self.recording_for(Some(&shortcut.id));
-                let failed = shortcut.hotkey.is_some()
-                    && self.recording.is_none()
-                    && crate::hotkey::failed(&shortcut.id, cx);
-                let first = self.recording.as_ref().and_then(|r| r.first.as_deref());
-                let help = if recording && first.is_some() {
-                    SECOND_STEP_HELP.to_string()
-                } else if recording {
-                    "Press the new combination. If nothing happens, another app already uses \
-                     it. Esc cancels."
-                        .to_string()
-                } else if armed {
-                    "Press Delete again to remove it".to_string()
-                } else if shortcut.gone {
-                    "No longer there. Remove its hotkey.".to_string()
-                } else if failed {
-                    "Another app uses this hotkey. Press Enter to pick another.".to_string()
-                } else if let Some(name) = &shortcut.name {
-                    format!("Short name: {name}")
-                } else if set {
-                    "Works in any app".to_string()
-                } else {
-                    "No hotkey yet. Press Enter to give it one.".to_string()
-                };
-                let id = shortcut.id.clone();
-                let first_id = id.clone();
-                let one_step = (shortcut.hotkey.clone())
-                    .filter(|keys| !keys.contains(crate::hotkey::THEN) && !failed);
-                base.when(armed || failed, |row| {
-                    row.bg(rgba(theme::get().warn_soft))
-                        .border_color(rgba(theme::get().warn_border))
-                })
-                .child(label_block(shortcut.title.clone(), help))
-                .children(shortcut.who.clone().filter(|_| !recording).map(|who| {
-                    let name = shortcut.id.strip_prefix(commands::ID);
-                    let name = name.unwrap_or_default().to_string();
-                    div()
-                        .id(("who", ix))
-                        .flex_none()
-                        .max_w(px(170.))
-                        .truncate()
-                        .px_2()
-                        .py_0p5()
-                        .rounded(px(6.))
-                        .text_xs()
-                        .text_color(rgb(theme::get().faint))
-                        .hover(|b| {
-                            b.bg(rgba(theme::get().hover))
-                                .text_color(rgb(theme::get().text))
-                        })
-                        .child(format!("{who} ▾"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.pick_command_ai(name.clone(), cx);
-                        }))
-                }))
-                .when(recording, |row| row.child(press_the_keys(first)))
-                .when(!recording, |row| {
-                    row.children(
-                        shortcut
-                            .hotkey
-                            .as_deref()
-                            .map(|keys| div().flex_none().child(hotkey_caps(keys))),
-                    )
-                    .children(one_step.map(|keys| {
-                        second_key_button(ix).on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.record(Some(first_id.clone()), Some(keys.clone()), cx);
-                        }))
-                    }))
-                    .when(set, |row| {
-                        row.child(
-                            remove_button(ix).on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.remove_entry(&id, cx);
-                            })),
-                        )
-                    })
-                })
-                .into_any_element()
+                self.render_shortcut(ix, base.min_h(px(44.)).py_1(), shortcut, cx)
             }
             Row::OpenFile => base
                 .child(label_block(OPEN_FILE.0, OPEN_FILE.1))
@@ -2744,10 +2894,24 @@ impl SettingsView {
                     this.record(Some(id.clone()), None, cx);
                 }
             }));
-        vec![named.into_any_element(), keys.into_any_element()]
+        let one_step = shortcut.hotkey.clone().filter(|keys| {
+            !keys.contains(crate::hotkey::THEN) && !crate::hotkey::failed(&shortcut.id, cx)
+        });
+        let second = one_step.map(|keys| {
+            let id = shortcut.id.clone();
+            let button = second_key_button(ix).on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.record(Some(id.clone()), Some(keys.clone()), cx);
+            }));
+            button.into_any_element()
+        });
+        let mut parts = vec![named.into_any_element()];
+        parts.extend(second);
+        parts.push(keys.into_any_element());
+        parts
     }
 
-    fn render_place(
+    fn render_shortcut(
         &self,
         ix: usize,
         base: gpui::Stateful<gpui::Div>,
@@ -2764,8 +2928,15 @@ impl SettingsView {
             _ => None,
         };
         let problem = match (armed, failed) {
-            (true, _) => Some("Press Delete again"),
+            (true, _) => Some("Press Delete again to remove it"),
+            _ if shortcut.gone => Some("No longer there"),
             (_, true) => Some("Another app uses this hotkey"),
+            _ => None,
+        };
+        let first = self.recording.as_ref().and_then(|r| r.first.as_deref());
+        let help = match (self.recording_for(Some(&shortcut.id)), first) {
+            (true, Some(_)) => Some(SECOND_STEP_HELP),
+            (true, None) => Some("If nothing happens, another app already uses it. Esc cancels."),
             _ => None,
         };
         let set = shortcut.hotkey.is_some() || shortcut.name.is_some();
@@ -2778,8 +2949,10 @@ impl SettingsView {
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .child(shortcut.title.clone()),
+                .flex()
+                .flex_col()
+                .child(div().truncate().child(shortcut.title.clone()))
+                .children(help.map(|help| div().text_xs().text_color(rgb(t.muted)).child(help))),
         )
         .children(problem.map(|problem| {
             div()
@@ -2811,9 +2984,9 @@ impl SettingsView {
             (None, _) if ai => "New AI command",
             (Some(_), _) if ai => "Change AI command",
             (None, true) => "New snippet",
-            (None, false) => "New alias",
+            (None, false) => "New quicklink",
             (Some(_), true) => "Change snippet",
-            (Some(_), false) => "Change alias",
+            (Some(_), false) => "Change quicklink",
         };
         let text_label = match editor.table {
             "snippets" => "Text",
@@ -2836,7 +3009,7 @@ impl SettingsView {
         };
         Some(
             div()
-                .mx_2()
+                .mx_5()
                 .mb_2()
                 .p_3()
                 .flex()
@@ -3165,7 +3338,7 @@ impl SettingsView {
         let empty = self.search.read(cx).text().is_empty();
         div()
             .id("search-settings")
-            .w(px(240.))
+            .w(px(280.))
             .h(px(32.))
             .flex_none()
             .px_2p5()
@@ -3276,63 +3449,81 @@ impl Render for SettingsView {
             .child(self.render_search(window, cx));
 
         let computers = crate::devices::paired(cx).len();
-        let counts = |section: Section| -> Option<usize> {
+        let count = |section: Section| -> Option<usize> {
             if section == Section::Computers {
                 return Some(computers);
             }
             let table = match section {
-                Section::Hotkeys => "hotkeys",
-                _ => section.table()?,
+                Section::Snippets | Section::Aliases => section.table()?,
+                _ => return None,
             };
             self.doc
                 .as_ref()
                 .ok()
                 .map(|doc| prefs::entries(doc, table).len())
         };
-        let sidebar = div()
-            .w(px(SIDEBAR_WIDTH))
-            .flex_none()
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .border_r_1()
-            .border_color(rgba(theme::get().divider))
-            .children(Section::ALL.iter().enumerate().map(|(ix, section)| {
-                let section = *section;
-                let current = section == self.section && !searching;
-                div()
-                    .id(("section", ix))
-                    .h(px(34.))
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .text_color(rgb(if current {
-                        theme::get().text
-                    } else {
-                        theme::get().muted
-                    }))
-                    .hover(|row| row.bg(rgba(theme::get().hover)))
-                    .when(current, |row| row.bg(rgba(theme::get().selected)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_section(section, cx);
-                        window.focus(&this.focus, cx);
-                    }))
-                    .child(section.title())
-                    .children(counts(section).filter(|n| *n > 0).map(|n| {
-                        div()
+        let chosen = self.section;
+        let section_row = |section: Section, cx: &mut Context<Self>| {
+            let current = section == chosen && !searching;
+            div()
+                .id(("section", section as usize))
+                .h(px(32.))
+                .px_3()
+                .flex()
+                .items_center()
+                .justify_between()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .text_color(rgb(match current {
+                    true => theme::get().text,
+                    false => theme::get().muted,
+                }))
+                .hover(|row| row.bg(rgba(theme::get().hover)))
+                .when(current, |row| {
+                    row.bg(rgba(theme::get().selected))
+                        .font_weight(FontWeight::SEMIBOLD)
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_section(section, cx);
+                    window.focus(&this.focus, cx);
+                }))
+                .child(section.title())
+                .children(count(section).filter(|n| *n > 0).map(|n| {
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::get().faint))
+                        .child(n.to_string())
+                }))
+                .into_any_element()
+        };
+        let sidebar =
+            div()
+                .w(px(SIDEBAR_WIDTH))
+                .flex_none()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .border_r_1()
+                .border_color(rgba(theme::get().divider))
+                .children(Section::GROUPS.iter().enumerate().flat_map(
+                    |(at, (title, sections))| {
+                        let title = div()
+                            .px_3()
+                            .pb_1()
+                            .when(at > 0, |title| title.pt_4())
                             .text_xs()
                             .text_color(rgb(theme::get().faint))
-                            .child(n.to_string())
-                    }))
-            }));
+                            .child(*title)
+                            .into_any_element();
+                        let sections = sections.iter().map(|section| section_row(*section, cx));
+                        std::iter::once(title).chain(sections).collect::<Vec<_>>()
+                    },
+                ));
 
         let problem = self.doc.as_ref().err().map(|err| {
             div()
-                .mx_2()
+                .mx_5()
                 .mb_2()
                 .p_3()
                 .rounded(px(10.))
@@ -3347,8 +3538,8 @@ impl Render for SettingsView {
         });
         let notice = self.notice.clone().map(|notice| {
             div()
-                .mx_3()
-                .mb_1()
+                .mx_6()
+                .mb_2()
                 .text_xs()
                 .text_color(rgb(theme::get().warn))
                 .child(notice)
@@ -3369,17 +3560,17 @@ impl Render for SettingsView {
             .min_w_0()
             .flex()
             .flex_col()
-            .pt_3()
+            .pt_4()
             .child(
                 div()
-                    .px_4()
-                    .pb_2()
+                    .px_6()
+                    .pb_4()
                     .flex()
                     .flex_col()
                     .gap_0p5()
                     .child(
                         div()
-                            .text_size(px(15.))
+                            .text_size(px(18.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
@@ -3402,8 +3593,8 @@ impl Render for SettingsView {
                     })
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .pb_2()
+                    .px_5()
+                    .pb_4()
                     .overflow_y_scroll()
                     .track_scroll(match searching {
                         true => &self.found_scroll,
@@ -3416,11 +3607,7 @@ impl Render for SettingsView {
                             .map(|(ix, found)| self.render_found(ix, found, cx))
                             .collect::<Vec<_>>(),
                     )
-                    .children(
-                        rows.iter()
-                            .enumerate()
-                            .map(|(ix, row)| self.render_row(ix, row, window, cx)),
-                    ),
+                    .children((0..rows.len()).map(|ix| self.render_row(ix, &rows, window, cx))),
             );
 
         let hint = |label: &'static str, key: &'static str| {
