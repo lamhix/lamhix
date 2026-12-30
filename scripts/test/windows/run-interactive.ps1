@@ -78,6 +78,12 @@ if (-not $StoreOnly) {
     $saved = Select-String -Path $script:TestSettings -Pattern '^theme = "dark"' -Quiet
     Result "find a setting" ([bool]($found -and $saved)) "`"night mode`" goes to the theme, and Enter changes it"
     function Get-Top { $at = Select-String -Path $log -Pattern "window at \S+ (\S+)" | Select-Object -Last 1; [double]$at.Matches[0].Groups[1].Value }
+    Send-Lamhix $Exe "" ""
+    $all = New-Object LamhixTestWin+R; $inside = New-Object LamhixTestWin+R; $front = [LamhixTestWin]::GetForegroundWindow()
+    [LamhixTestWin]::GetWindowRect($front, [ref]$all) | Out-Null; [LamhixTestWin]::GetClientRect($front, [ref]$inside) | Out-Null
+    & $Exe hide
+    $outside = "$($all.Rt - $all.L)x$($all.B - $all.T)"
+    Result "no frame around the window" ($outside -eq "$($inside.Rt)x$($inside.B)") "$outside outside, $($inside.Rt)x$($inside.B) inside"
     Send-Lamhix $Exe "" "^,{DOWN 6}"; $usual = Get-Top
     Send-LamhixKeys "{ENTER}{UP 21}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\interactive-place.png"
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500; & $Exe hide

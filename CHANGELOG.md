@@ -10,6 +10,7 @@ release takes them as its notes.
 - **Files to convert stay.** Closing that dialog without choosing leaves the ones you had.
 - **Quicker on a Mac when nothing is selected.** Converting files and the commands for selected text find that out in about half a second.
 - **Find a setting.** Type in the settings, or press Ctrl+F (Cmd+F on a Mac): it looks in every section, also for other names, such as `dark mode` or `startup`, and for your own snippets, aliases and hotkeys. Enter goes to the setting.
+- **Clean edges on Windows.** The window has no thin frame around it any more, and its corners are round to the end.
 
 ## 0.3.0
 
