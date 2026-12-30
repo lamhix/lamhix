@@ -1,10 +1,5 @@
-//! Keys and sign-ins, kept where the system keeps passwords: the Secret Service on Linux
-//! (GNOME Keyring, KWallet), the Keychain on macOS, the Credential Manager on Windows.
-//! A Linux desktop without one gets a file that only its user can read.
-
 use gpui::{App, Task};
 
-/// The name of an entry. A copy started for tests has its own.
 fn entry(name: &str) -> String {
     let instance = lamhix_core::data_dir()
         .and_then(|dir| Some(dir.file_name()?.to_string_lossy().into_owned()))
@@ -34,13 +29,11 @@ pub fn read(name: &'static str, cx: &App) -> Task<Option<String>> {
     })
 }
 
-/// Keep `text`, in place of what was there.
 pub fn write(name: &'static str, text: String, cx: &App) -> Task<anyhow::Result<()>> {
     let kept = cx.write_credentials(&entry(name), "lamhix", text.as_bytes());
     #[cfg(target_os = "linux")]
     if let Some(file) = file(name) {
         return cx.background_executor().spawn(async move {
-            // One in the file already stays there: it is read first.
             if !file.exists() && kept.await.is_ok() {
                 return Ok(());
             }
@@ -64,7 +57,6 @@ pub fn remove(name: &'static str, cx: &App) -> Task<()> {
     })
 }
 
-/// Nobody else may read it, not even while it is being written.
 #[cfg(target_os = "linux")]
 fn write_file(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
     use std::io::Write as _;

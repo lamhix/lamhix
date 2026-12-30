@@ -1,16 +1,9 @@
-//! What the settings screen shows: every option, where it lives in `settings.toml`, and how
-//! to read and change it there without losing the file's comments or layout.
-//!
-//! To add a setting: add its field to [`crate::settings::Settings`] and a [`Field`] here.
-//! The settings screen draws whatever this list holds.
-
 use std::path::Path;
 
 use crate::find_setting::Texts;
 use crate::undo::Difference;
 use toml_edit::{DocumentMut, Item, Table};
 
-/// The settings file, parsed so it can be changed without losing comments.
 pub type Document = DocumentMut;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,7 +46,6 @@ impl Section {
         }
     }
 
-    /// One-line explanation under the section title.
     pub fn help(self) -> &'static str {
         match self {
             Section::General => "How Lamhix opens and searches.",
@@ -91,7 +83,6 @@ impl Section {
         }
     }
 
-    /// The table of name → text pairs this section edits, if it is a list.
     pub fn table(self) -> Option<&'static str> {
         match self {
             Section::Snippets => Some("snippets"),
@@ -103,8 +94,6 @@ impl Section {
     }
 }
 
-/// Options of a choice: (value written to the file, label shown). An empty value means
-/// "not set" (the key is removed, so the default applies).
 pub type Options = fn() -> Vec<(String, String)>;
 
 #[derive(Clone, Copy)]
@@ -112,24 +101,18 @@ pub enum Kind {
     Toggle {
         default: bool,
     },
-    /// One of a list; `default` is the value that applies while the key is unset.
     Choice {
         options: Options,
         default: &'static str,
     },
-    /// One of a few numbers, 0 while the key is unset.
     Number {
         options: Options,
     },
-    /// Any of these, each turned on by itself; none while the key is unset.
     Several {
         options: Options,
     },
-    /// Keys to hold (see `gesture::KEYS`), one or more; none while the key is unset.
     Held,
-    /// Percent, moved along a line; the usual place while the key is unset.
     Level,
-    /// A key combination, recorded by pressing it.
     Hotkey {
         default: &'static str,
     },
@@ -137,18 +120,14 @@ pub enum Kind {
 
 pub struct Field {
     pub section: Section,
-    /// Dotted path in settings.toml, e.g. "search_engine". Keys starting with "@" are not
-    /// in the file; the app handles them (e.g. "@autostart").
     pub key: &'static str,
     pub label: &'static str,
     pub help: &'static str,
-    /// Other names people look for it by; what can be chosen needs no mention.
     pub words: &'static str,
     pub kind: Kind,
 }
 
 impl Field {
-    /// What a search of the settings finds it by.
     pub fn texts(&self) -> Texts {
         let mut words = self.words.to_string();
         let mut add = |label: &str| {
@@ -227,10 +206,8 @@ fn accents() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Theme choices: (value, label).
 pub const THEMES: &[(&str, &str)] = &[("system", "System"), ("dark", "Dark"), ("light", "Light")];
 
-/// Accent colours: (value, label). The app has a palette for each.
 pub const ACCENTS: &[(&str, &str)] = &[
     ("olive", "Olive"),
     ("blue", "Blue"),
@@ -422,7 +399,6 @@ pub fn fields(section: Section) -> impl Iterator<Item = &'static Field> {
     FIELDS.iter().filter(move |f| f.section == section)
 }
 
-/// The option at this place in the file.
 pub fn field(path: &[String]) -> Option<&'static Field> {
     let key = path.join(".");
     FIELDS.iter().find(|field| field.key == key)
@@ -432,10 +408,6 @@ pub fn is_field(path: &[String]) -> bool {
     field(path).is_some()
 }
 
-// ---- reading and writing settings.toml -------------------------------------------------
-
-/// The settings file as an editable document, the template if it doesn't exist yet. An
-/// error when it doesn't parse: the screen then leaves the file alone until it is fixed.
 pub fn load(path: &Path) -> Result<DocumentMut, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -446,7 +418,6 @@ pub fn load(path: &Path) -> Result<DocumentMut, String> {
         .map_err(|err| err.to_string().trim().to_string())
 }
 
-/// What a field shows now: its value in the file, or its default.
 pub fn current(doc: &DocumentMut, field: &Field) -> String {
     match field.kind {
         Kind::Toggle { default } => get_bool(doc, field.key).unwrap_or(default).to_string(),
@@ -459,7 +430,6 @@ pub fn current(doc: &DocumentMut, field: &Field) -> String {
     }
 }
 
-/// The label of a choice's current value (the value itself if it isn't in the list).
 pub fn current_label(doc: &DocumentMut, field: &Field) -> String {
     let value = current(doc, field);
     match field.kind {
@@ -551,7 +521,6 @@ pub fn get_number(doc: &DocumentMut, key: &str) -> Option<i64> {
     table(doc, &path)?.get(last)?.as_integer()
 }
 
-/// Set a number; 0 removes the key.
 pub fn set_number(doc: &mut DocumentMut, key: &str, number: i64) {
     let (path, last) = split(key);
     let table = table_mut(doc, &path);
@@ -562,12 +531,10 @@ pub fn set_number(doc: &mut DocumentMut, key: &str, number: i64) {
     }
 }
 
-/// The percent of a [`Kind::Level`], if it is set.
 pub fn level(doc: &DocumentMut, key: &str) -> Option<u32> {
     get_number(doc, key).map(|level| level.clamp(0, 100) as u32)
 }
 
-/// Set it, 0 too; `None` goes back to the usual.
 pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<u32>) {
     let (path, last) = split(key);
     let table = table_mut(doc, &path);
@@ -579,14 +546,11 @@ pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<u32>) {
     }
 }
 
-/// Give the positions of windows that have no hotkey the ready ones, except keys that open
-/// something else already. How many got one.
 pub fn add_ready_hotkeys(doc: &mut DocumentMut) -> usize {
     let taken = entries(doc, "hotkeys");
     let main = get_str(doc, "hotkey").unwrap_or_default();
     let mut added = 0;
     for (id, keys) in crate::placement::ready_hotkeys() {
-        // A key can't both do something and be the first of two.
         let first = |keys: &str| {
             let first = keys.split(crate::shortcuts::THEN).next();
             first.unwrap_or_default().to_lowercase()
@@ -608,7 +572,6 @@ pub fn add_ready_hotkeys(doc: &mut DocumentMut) -> usize {
     added
 }
 
-/// Take the ready hotkeys away again, those that are still as they were.
 pub fn remove_ready_hotkeys(doc: &mut DocumentMut) {
     let set = entries(doc, "hotkeys");
     for (id, keys) in crate::placement::ready_hotkeys() {
@@ -633,8 +596,6 @@ pub fn get_list(doc: &DocumentMut, key: &str) -> Vec<String> {
     texts.map(str::to_string).collect()
 }
 
-/// Turn one of `options` on or off in a list; an empty `value` turns on all of them, or none
-/// if they all are.
 pub fn toggle_in_list(doc: &mut DocumentMut, key: &str, options: &[(String, String)], value: &str) {
     let mut on = get_list(doc, key);
     let all = options.iter().all(|(option, _)| on.contains(option));
@@ -656,13 +617,11 @@ pub fn toggle_in_list(doc: &mut DocumentMut, key: &str, options: &[(String, Stri
     }
 }
 
-/// The keys to hold that are chosen, as `gesture::KEYS` writes them.
 pub fn get_held(doc: &DocumentMut, key: &str) -> Vec<&'static str> {
     let keys = get_str(doc, key).and_then(|keys| crate::gesture::Held::parse(&keys));
     keys.map(|keys| keys.names()).unwrap_or_default()
 }
 
-/// Add one of the keys to hold, or take it away; an empty `value` takes them all.
 pub fn toggle_held(doc: &mut DocumentMut, key: &str, value: &str) {
     let on = get_held(doc, key);
     let keys: Vec<&str> = crate::gesture::KEYS
@@ -673,7 +632,6 @@ pub fn toggle_held(doc: &mut DocumentMut, key: &str, value: &str) {
     set_str(doc, key, &keys.join("+"));
 }
 
-/// Put a value in, keeping the comment that was beside the old one.
 pub(crate) fn put(table: &mut Table, key: &str, mut new: toml_edit::Value) {
     if let Some(old) = table.get(key).and_then(Item::as_value) {
         *new.decor_mut() = old.decor().clone();
@@ -686,7 +644,6 @@ pub fn set_bool(doc: &mut DocumentMut, key: &str, on: bool) {
     put(table_mut(doc, &path), last, on.into());
 }
 
-/// Set a text value; an empty one removes the key, so the default applies again.
 pub fn set_str(doc: &mut DocumentMut, key: &str, text: &str) {
     let (path, last) = split(key);
     let table = table_mut(doc, &path);
@@ -697,7 +654,6 @@ pub fn set_str(doc: &mut DocumentMut, key: &str, text: &str) {
     }
 }
 
-/// Name → text pairs of a list table (snippets, aliases), in file order.
 pub fn entries(doc: &DocumentMut, name: &str) -> Vec<(String, String)> {
     table(doc, &[name])
         .map(|t| {
@@ -708,7 +664,6 @@ pub fn entries(doc: &DocumentMut, name: &str) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// Add or replace one pair; `old` renames an existing entry in place.
 pub fn set_entry(doc: &mut DocumentMut, name: &str, old: Option<&str>, key: &str, text: &str) {
     let table = table_mut(doc, &[name]);
     if let Some(old) = old
@@ -719,7 +674,6 @@ pub fn set_entry(doc: &mut DocumentMut, name: &str, old: Option<&str>, key: &str
     put(table, key, text.into());
 }
 
-/// Keep a workspace under `name`, one window on a line.
 pub fn set_workspace(doc: &mut DocumentMut, name: &str, spots: &[crate::workspaces::Spot]) {
     let mut windows = toml_edit::Array::new();
     for spot in spots {
@@ -759,7 +713,6 @@ pub fn set_workspace(doc: &mut DocumentMut, name: &str, spots: &[crate::workspac
     );
 }
 
-/// Call a workspace something else; its hotkey and short name stay with it.
 pub fn rename_workspace(doc: &mut DocumentMut, old: &str, new: &str) {
     let table = table_mut(doc, &["workspaces"]);
     if let Some(windows) = table.remove(old) {
@@ -774,7 +727,6 @@ pub fn rename_workspace(doc: &mut DocumentMut, old: &str, new: &str) {
     }
 }
 
-/// Forget a workspace, with its hotkey and short name.
 pub fn remove_workspace(doc: &mut DocumentMut, name: &str) {
     remove_entry(doc, "workspaces", name);
     let id = format!("workspace:{name}");
@@ -785,8 +737,6 @@ pub fn remove_workspace(doc: &mut DocumentMut, name: &str) {
     }
 }
 
-/// What `after` has that `before` doesn't, and the other way round. Comments and the way
-/// it is written don't count.
 pub fn differences(before: &DocumentMut, after: &DocumentMut) -> Vec<Difference> {
     let mut found = Vec::new();
     compare(
@@ -840,13 +790,11 @@ fn compare(
     }
 }
 
-/// A value however it is written: `'a'` is `"a"`.
 fn plain(text: &Option<String>) -> Option<toml::Value> {
     let text = format!("a = {}", text.as_ref()?);
     toml::from_str::<toml::Table>(&text).ok()?.remove("a")
 }
 
-/// Write a value as it is in a [`Difference`], or remove it.
 pub fn put_text(doc: &mut DocumentMut, path: &[String], text: Option<&str>) {
     let Some((last, tables)) = path.split_last() else {
         return;
@@ -862,7 +810,6 @@ pub fn put_text(doc: &mut DocumentMut, path: &[String], text: Option<&str>) {
     }
 }
 
-/// Make those things again what they were.
 pub fn take_back(doc: &mut DocumentMut, differences: &[Difference]) {
     for one in differences {
         put_text(doc, &one.path, one.before.as_deref());
@@ -983,7 +930,6 @@ sig = "Best,\nSam"
             Some("See you")
         );
         assert_eq!(get_bool(&doc, "clipboard_history"), Some(false));
-        // It is still valid settings.
         let (settings, error) = crate::settings::Settings::parse(&text);
         assert!(error.is_none(), "{error:?}");
         assert_eq!(settings.hotkey, "Ctrl+Shift+K");
@@ -1051,7 +997,6 @@ sig = "Best,\nSam"
             entries(&doc, "hotkeys"),
             [("layout:left".into(), "F7".into())]
         );
-        // One that opens something else stays with it.
         let taken = crate::placement::ready_hotkeys().remove(0);
         let text = format!("[hotkeys]\n\"cmd:lock\" = {:?}\n", taken.1);
         let mut doc: DocumentMut = text.parse().unwrap();

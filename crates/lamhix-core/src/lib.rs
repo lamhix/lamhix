@@ -1,6 +1,3 @@
-//! The UI-free heart of Lamhix: finding apps, ranking them, launching them.
-//! Kept free of GPUI so it builds and tests in seconds.
-
 pub mod actions;
 pub mod ai;
 pub mod apps;
@@ -57,9 +54,6 @@ pub mod workspaces;
 
 pub use apps::{AppEntry, Launch, discover};
 
-/// Where Lamhix keeps what it learns about you (pins, usage, clipboard history):
-/// `<data dir>/lamhix`. A separate copy started with `LAMHIX_INSTANCE` (the test runs) gets
-/// `lamhix-<instance>` instead, so it never touches the data of the Lamhix you use.
 pub fn data_dir() -> Option<std::path::PathBuf> {
     let name = match std::env::var("LAMHIX_INSTANCE") {
         Ok(instance) if !instance.is_empty() => format!("lamhix-{instance}"),
@@ -67,8 +61,6 @@ pub fn data_dir() -> Option<std::path::PathBuf> {
     };
     dirs::data_dir().map(|d| d.join(name))
 }
-/// Keep others who use this computer out of the folder `dir`: what you copied is in it. On
-/// Windows folders in your profile are only yours already.
 pub fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -79,11 +71,8 @@ pub fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Write `path` so that it is never half written, whatever happens meanwhile: the old file
-/// stays until the new one is complete.
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
-    // Of a link (settings kept with other dotfiles) the file it leads to is replaced.
     let path = &path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".new");
@@ -99,20 +88,17 @@ pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
     })();
     written.or_else(|_| {
         let _ = std::fs::remove_file(&new);
-        // A folder that takes no new files, or an editor that has this one open.
         std::fs::write(path, bytes)
     })
 }
 
 pub trait Start {
-    /// Start a program that goes on by itself.
     fn start(&mut self) -> std::io::Result<()>;
 }
 
 impl Start for std::process::Command {
     fn start(&mut self) -> std::io::Result<()> {
         let child = self.spawn()?;
-        // Nobody asks how it ended, but Unix keeps it in the list of processes until then.
         #[cfg(unix)]
         {
             let mut child = child;
@@ -127,7 +113,6 @@ impl Start for std::process::Command {
 }
 
 pub mod app_cache {
-    //! Saving the app list between runs.
     pub use crate::apps::{default_cache_path, load_cache, save_cache};
 }
 pub use frecency::{Frecency, now_secs};

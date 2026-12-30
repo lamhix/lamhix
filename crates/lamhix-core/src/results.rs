@@ -1,8 +1,3 @@
-//! Turn a query into the rows of the launcher, from every source.
-//!
-//! Order: answers (calculator…) first, then apps and commands merged by match quality and
-//! frecency.
-
 use crate::apps::AppEntry;
 use crate::calc;
 use crate::commands;
@@ -11,55 +6,32 @@ use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 use crate::web;
 
-/// Everything results can come from.
 pub struct Sources<'a> {
     pub apps: &'a [AppEntry],
     pub frecency: &'a Frecency,
     pub now: u64,
-    /// Engine for the "Search the web" row, by name or prefix (see [`web::SITES`]).
     pub search_engine: &'a str,
-    /// Language to translate into, by code, or "auto" (see [`crate::translate`]).
     pub translate_to: &'a str,
-    /// Clipboard history, newest first (empty when it is off).
     pub clips: &'a [crate::clipboard::Clip],
-    /// Whether another computer is paired.
     pub paired: bool,
-    /// Open windows, front-most first; listed only when [`crate::open_windows::is_mode`].
     pub windows: &'a [crate::open_windows::OpenWindow],
-    /// Folders recently opened in code editors.
     pub projects: &'a [crate::projects::Project],
-    /// The user's own places for windows, by name.
     pub places: &'a std::collections::BTreeMap<String, String>,
-    /// Saved workspaces, by name.
     pub workspaces: &'a std::collections::BTreeMap<String, Vec<crate::workspaces::Spot>>,
-    /// The windows open now, as a workspace; looked at only when
-    /// [`crate::workspaces::is_mode`].
     pub arrangement: &'a [crate::workspaces::Spot],
-    /// Running programs and ports; taken only when [`crate::processes::is_mode`].
     pub processes: Option<&'a crate::processes::Snapshot>,
-    /// The user's aliases from settings.
     pub aliases: &'a std::collections::BTreeMap<String, String>,
-    /// Short names by result id (see [`crate::shortcuts`]).
     pub names: &'a std::collections::BTreeMap<String, String>,
-    /// Hotkeys by result id, shown on their rows.
     pub hotkeys: &'a std::collections::BTreeMap<String, String>,
     pub snippets: &'a std::collections::BTreeMap<String, String>,
-    /// Exchange rates, once fetched.
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
-    /// What can be taken back, newest first.
     pub changes: &'a [crate::undo::Change],
-    /// The file index, once built.
-    /// The home folder's index first; empty until it is ready.
     pub files: &'a [std::sync::Arc<crate::files::FileIndex>],
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
-    /// Script commands from the scripts folder.
     pub scripts: &'a [crate::script_commands::ScriptCommand],
-    /// Installed extensions, offered by name.
     pub plugins: &'a [crate::plugins::Plugin],
-    /// Whose AI answers, once the user chose one.
     pub ai: Option<crate::ai::Provider>,
-    /// The user's own AI commands.
     pub ai_commands: &'a std::collections::BTreeMap<String, String>,
 }
 
@@ -69,7 +41,6 @@ static NO_WORKSPACES: std::collections::BTreeMap<String, Vec<crate::workspaces::
     std::collections::BTreeMap::new();
 
 impl<'a> Sources<'a> {
-    /// Apps and frecency only; every other source empty, Google for web searches.
     pub fn new(apps: &'a [AppEntry], frecency: &'a Frecency, now: u64) -> Self {
         Self {
             apps,
@@ -101,7 +72,6 @@ impl<'a> Sources<'a> {
         }
     }
 
-    /// The last text copied, for `{clipboard}` and text tools typed alone.
     pub fn latest_text(&self) -> Option<&'a str> {
         self.clips
             .iter()
@@ -110,7 +80,6 @@ impl<'a> Sources<'a> {
     }
 }
 
-/// The part of `query` to highlight in titles: without a mode's prefix.
 pub fn highlight_query(query: &str) -> &str {
     let start = query.trim_start();
     [
@@ -136,14 +105,12 @@ pub fn highlight_query(query: &str) -> &str {
 
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     let mut items = build_rows(searcher, query, sources);
-    // What the user named themselves goes first, once.
     let named = crate::shortcuts::named(query, sources.names, sources);
     if !named.is_empty() {
         items.retain(|item| !named.iter().any(|n| n.id == item.id));
         items.splice(0..0, named);
     }
     for item in &mut items {
-        // A row is one line; what Enter does with the text keeps its lines.
         if item.title.contains('\n') {
             item.title = item.title.replace('\n', " ");
         }
@@ -154,10 +121,7 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
 }
 
 fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<Item> {
-    // Pasted text keeps its lines for what works on it as a text (a translation, a
-    // quicklink, a script, the text tools). For everything else it is one line.
     let query = &typed.replace('\n', " ");
-    // Modes: a prefix that shows one kind of result only.
     if let Some(items) = crate::emoji::search(searcher, query, sources.frecency, sources.now) {
         return items;
     }
@@ -219,7 +183,6 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
 
     let convert = crate::convert::asked(query);
     let (extensions, more_extensions) = crate::plugins::entries(query, sources.plugins);
-    // An explicit site prefix ("yt rust") is what the user asked for: first.
     let mut items: Vec<Item> = web::prefixed(query)
         .into_iter()
         .chain(crate::translate::rows(typed, sources.translate_to))
@@ -238,14 +201,11 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items.extend(crate::currency::answer(query, sources.rates));
     items.extend(crate::timers::answers(query, sources.timers, sources.now));
 
-    // Apps and commands, merged by score. Apps come first on equal scores (stable sort),
-    // and commands only show once something is typed.
     let mut ranked: Vec<(Item, f32)> = searcher
         .rank_scored(query, sources.apps, sources.frecency, sources.now)
         .into_iter()
         .map(|(i, score)| (Item::app(&sources.apps[i]), score))
         .collect();
-    // Commands and the rest only show once something is typed, unless pinned.
     let browsing = query.trim().is_empty();
     let specs: Vec<_> = commands::all()
         .filter(|spec| sources.paired || !commands::needs_device(spec))
@@ -325,22 +285,18 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     if let Some(undo) = items.iter_mut().find(|item| item.id == commands::UNDO) {
         undo.subtitle = Some(crate::undo::last(sources.changes));
     }
-    // In sight, but not before what the letters find among your apps.
     let below = items.len().min(3);
     let hint = crate::store::hint(query, sources.plugins);
     items.splice(below..below, more_extensions.into_iter().chain(hint));
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }
-    // Its whole name: it comes before what only begins with it.
     if sources.ai.is_some() && query.trim().eq_ignore_ascii_case("ai") {
         items.retain(|item| item.id != crate::ai::commands::CHATS);
         items.insert(0, crate::ai::commands::chats());
     }
-    // Nothing else is written like this: "to mp3".
     items.splice(0..0, convert);
     if let Some(ask) = crate::ai::offer(typed, sources.ai) {
-        // A question is asked; anything else is more likely looked for.
         let at = if crate::ai::is_question(query) {
             0
         } else {
@@ -351,7 +307,6 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items
 }
 
-/// Rows that answer the query itself rather than find something.
 fn answers(query: &str) -> Vec<Item> {
     let mut items = Vec::new();
     if let Some(answer) = calc::evaluate(query) {
@@ -406,7 +361,6 @@ pub(crate) mod tests {
         assert_eq!(titles("متجر", &[])[0], "Extension Store");
     }
 
-    /// What the website shows of every language.
     #[test]
     fn every_language_does_the_basics() {
         let wanted = [
@@ -490,7 +444,6 @@ pub(crate) mod tests {
         assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
     }
 
-    /// Every word for a command, in every language, finds it among the first.
     #[test]
     fn every_command_is_found_by_its_words() {
         use crate::commands::needs_device;
@@ -524,11 +477,9 @@ pub(crate) mod tests {
         ] {
             assert_eq!(titles(query, &apps)[0], title, "{query}");
         }
-        // Without an app called Settings, Lamhix's own.
         for query in ["settings", "إعدادات", "einstellungen", "ajustes"] {
             assert_eq!(titles(query, &apps)[0], "Lamhix Settings", "{query}");
         }
-        // Lamhix ends programs too, and the system's own app for it comes right after.
         assert_eq!(titles("task manager", &apps)[1], "Activity Monitor");
     }
 
@@ -559,13 +510,11 @@ pub(crate) mod tests {
             (":corazón", "Red heart"),
             (":feuer", "Fire"),
             (":猫", "Cat"),
-            // English stays as it was.
             ("links", "Links"),
             ("ver", "Vercel"),
         ] {
             assert_eq!(titles(query, &apps)[0], title, "{query}");
         }
-        // Three letters are not a word of another language yet.
         assert!(!titles("ver", &apps).contains(&"Lock Screen".to_string()));
         let time = |query: &str| titles(query, &[])[0].contains(':');
         for query in [
@@ -612,7 +561,6 @@ pub(crate) mod tests {
             first("count one\ntwo").title,
             "7 characters, 2 words, 2 lines"
         );
-        // Elsewhere it is one line.
         assert_eq!(first("yt one\ntwo").title, "Search YouTube for “one two”");
         assert_eq!(first("2 +\n2").title, "4");
     }

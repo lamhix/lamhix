@@ -1,7 +1,3 @@
-//! The shadow of a window that the mouse is placing: where it will be when the keys are let
-//! go of, with the name of the place and how to leave the window alone. One see-through window over the display, which takes
-//! neither the keyboard nor the mouse.
-
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -13,10 +9,8 @@ use lamhix_core::placement::Rect;
 
 use crate::{native, theme};
 
-/// How long it takes to glide from one place to the next.
 const GLIDE: Duration = Duration::from_millis(110);
 
-/// What is shown, in parts of the display.
 #[derive(Clone, Copy, PartialEq)]
 struct Part {
     left: f32,
@@ -51,9 +45,7 @@ impl Part {
 struct Shown {
     display: Option<DisplayId>,
     window: Option<WindowHandle<Shadow>>,
-    /// What to show once the window is there.
     next: Option<(Part, &'static str)>,
-    /// Counts the windows, so that one that opens too late closes again.
     turn: u64,
 }
 impl Global for Shown {}
@@ -63,19 +55,14 @@ struct Shadow {
     to: Part,
     since: Instant,
     name: SharedString,
-    /// Nothing can be seen through here (X11 without a compositor): only a line around the
-    /// place and its name are shown, and the window is cut to those.
     cut: bool,
 }
 
-/// How large the name is where the window is cut to it.
 #[cfg(all(unix, not(target_os = "macos")))]
 const NAME: (f32, f32) = (260., 68.);
 const LINE: f32 = 3.;
-/// A little inside, so that two places side by side are two.
 const EDGE: f32 = 5.;
 
-/// Show that a window goes to `place` on `display`, both in the pixels of the system.
 pub fn show(place: Rect, display: Rect, name: &'static str, cx: &mut App) {
     let part = Part::of(place, display);
     let on = native::display_under_pointer().or_else(|| cx.primary_display().map(|it| it.id()));
@@ -172,7 +159,6 @@ fn open(on: Option<DisplayId>, cx: &mut App) {
                             .ok();
                     }
                 }
-                // The keys were let go of meanwhile.
                 Ok(window) => {
                     window
                         .update(cx, |_, window, _| window.remove_window())
@@ -186,7 +172,6 @@ fn open(on: Option<DisplayId>, cx: &mut App) {
 }
 
 impl Shadow {
-    /// Leave only what is drawn of the window, where the rest would be black.
     fn cut_out(&self, window: &Window) {
         #[cfg(all(unix, not(target_os = "macos")))]
         if self.cut {
@@ -227,13 +212,11 @@ impl Shadow {
         cx.notify();
     }
 
-    /// Where it is on its way, and whether it is there.
     fn now(&self) -> (Part, bool) {
         let done = self.since.elapsed().as_secs_f32() / GLIDE.as_secs_f32();
         if done >= 1. {
             return (self.to, true);
         }
-        // Fast at first, then slower.
         let left = 1. - done;
         (self.from.between(self.to, 1. - left * left * left), false)
     }

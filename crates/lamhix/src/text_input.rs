@@ -1,9 +1,3 @@
-//! A single-line text input with full IME support.
-//!
-//! Adapted from GPUI's `examples/input.rs` (Apache-2.0, Zed Industries). Changes: it emits
-//! [`InputEdited`] when the text changes, takes its colours from the surrounding text style,
-//! exposes `text()`, and can keep the lines of pasted text while showing them as one.
-
 use std::ops::Range;
 
 use gpui::{
@@ -35,8 +29,6 @@ actions!(
 
 const CONTEXT: &str = "TextInput";
 
-/// `primary!("a")` is "cmd-a" on macOS and "ctrl-a" elsewhere.
-/// (GPUI's `secondary-` needs an OS that `KeyBinding::new` doesn't get.)
 macro_rules! primary {
     ($key:literal) => {
         if cfg!(target_os = "macos") {
@@ -48,7 +40,6 @@ macro_rules! primary {
 }
 pub(crate) use primary;
 
-/// Takes back what was last changed in Lamhix, wherever its keys go.
 pub const UNDO_KEY: &str = if cfg!(target_os = "macos") {
     "cmd-z"
 } else {
@@ -72,29 +63,23 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Emitted whenever the text content changes.
 pub struct InputEdited;
 
-/// Placeholder, cursor and selection colours.
 pub type Colors = fn() -> [Hsla; 3];
 
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
-    /// Placeholder, cursor and selection colours, read when drawing so a theme change shows.
     colors: Colors,
-    /// What a line break in pasted text becomes.
     line_break: &'static str,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
-    /// Drawn faintly after the text; Right at its end takes it in.
     completion: SharedString,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
-    /// Whether the last change was typed or pasted, not made by Lamhix.
     typed: bool,
 }
 
@@ -123,8 +108,6 @@ impl TextInput {
         }
     }
 
-    /// Turn the line breaks of pasted text into `with` instead of a space. A real one is
-    /// kept in the text and drawn as a space.
     pub fn set_line_break(&mut self, with: &'static str) {
         self.line_break = with;
     }
@@ -137,7 +120,6 @@ impl TextInput {
         &self.content
     }
 
-    /// Replace the text and put the cursor at its end.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.content = text.to_string().into();
         self.typed = false;
@@ -149,19 +131,15 @@ impl TextInput {
         cx.notify();
     }
 
-    /// Offer `rest` after the text, until it changes. Drawn with the next frame: this is
-    /// for the view around the field to call while it renders.
     pub fn set_completion(&mut self, rest: Option<String>) {
         self.completion = rest.unwrap_or_default().into();
     }
 
-    /// Whether text can be offered after what is typed: the cursor is at its end.
     pub fn at_end(&self) -> bool {
         self.marked_range.is_none()
             && self.selected_range == (self.content.len()..self.content.len())
     }
 
-    /// Whether the text was just typed or pasted at its end.
     pub fn typed_at_end(&self) -> bool {
         self.typed && self.at_end()
     }
@@ -170,7 +148,6 @@ impl TextInput {
         !self.selected_range.is_empty()
     }
 
-    /// Leave only the cursor of what is selected.
     pub fn unselect(&mut self, cx: &mut Context<Self>) {
         let at = self.cursor_offset();
         self.selected_range = at..at;
@@ -178,7 +155,6 @@ impl TextInput {
         cx.notify();
     }
 
-    /// Empty the field (used when the launcher is shown again).
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if self.content.is_empty() {
             return;
@@ -254,7 +230,6 @@ impl TextInput {
         self.replace_text_in_range(None, "", window, cx)
     }
 
-    /// Twice takes the word, three times all of it.
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -266,7 +241,6 @@ impl TextInput {
                 2 => word_at(&self.content, self.index_for_mouse_position(event.position)),
                 _ => 0..self.content.len(),
             };
-            // The pointer may still move a little before the button is up.
             self.is_selecting = false;
             self.move_to(range.start, window, cx);
             return self.select_to(range.end, window, cx);
@@ -589,8 +563,6 @@ impl EntityInputHandler for TextInput {
     }
 }
 
-/// Copied text for a field where a line break is `line_break`. Those around it are left
-/// out: a line copied with its end is still that line.
 fn pasted(text: &str, line_break: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\r', "\n")
@@ -598,7 +570,6 @@ fn pasted(text: &str, line_break: &str) -> String {
         .replace('\n', line_break)
 }
 
-/// The text as it is drawn: every line on one, with each character where it was.
 fn one_line(text: &str) -> String {
     text.replace(['\n', '\r'], " ")
 }
@@ -843,7 +814,6 @@ impl Focusable for TextInput {
     }
 }
 
-/// The word at a byte of `text`, or the one that ends there; between words, what is there.
 pub fn word_at(text: &str, at: usize) -> Range<usize> {
     let is_word = |part: &str| part.chars().any(char::is_alphanumeric);
     let mut before = 0..0;
@@ -868,7 +838,6 @@ mod tests {
         let text = "make it blue, please";
         assert_eq!(word(text, 0), "make");
         assert_eq!(word(text, 9), "blue");
-        // Right of its last letter, too.
         assert_eq!(word(text, 12), "blue");
         assert_eq!(word(text, 4), "make");
         assert_eq!(word(text, 13), " ");

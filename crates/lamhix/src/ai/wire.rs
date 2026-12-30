@@ -1,5 +1,3 @@
-//! Sends a question and hands on the answer as it comes, on a thread of its own.
-
 use std::io::{BufRead, BufReader, Read, Write as _};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,10 +8,8 @@ use lamhix_core::ai::{self, Ask, Event, Model, Provider, Request};
 
 use super::claude_code;
 
-/// An answer on its way; dropping it ends it.
 pub struct Answer {
     pub events: Receiver<Event>,
-    /// How hard the model was told to think.
     pub effort: Option<String>,
     stop: Arc<Stop>,
 }
@@ -29,20 +25,17 @@ impl Drop for Answer {
         self.stop.stopped.store(true, Ordering::Relaxed);
         if let Some(mut program) = self.stop.program.lock().unwrap().take() {
             let _ = program.kill();
-            // On Unix it stays in the list of processes until someone asks.
             std::thread::spawn(move || program.wait());
         }
     }
 }
 
-/// `secret` is a key or an access token; empty where none is needed.
 pub fn send(ask: Ask, secret: String) -> Answer {
     let (sender, events) = async_channel::unbounded();
     let stop = Arc::new(Stop::default());
     let ours = stop.clone();
     let effort = ask.effort.clone();
     std::thread::spawn(move || {
-        // Claude Code says itself which one it takes.
         if ask.provider != Provider::ClaudeCode {
             let _ = sender.send_blocking(Event::Model(ask.model.clone()));
         }
@@ -89,7 +82,6 @@ fn call(provider: Provider, request: &Request) -> Result<(u16, ureq::Body), Stri
     Ok((answer.status().as_u16(), answer.into_body()))
 }
 
-/// What it says when it turns a request down, but not a whole site.
 fn text(body: ureq::Body) -> String {
     let mut text = String::new();
     let _ = body.into_reader().take(1 << 20).read_to_string(&mut text);
@@ -111,7 +103,6 @@ fn over_http(
     hand_on(provider, body.into_reader(), sender, stop)
 }
 
-/// Read the reply line by line until it ends.
 fn hand_on(
     provider: Provider,
     reply: impl Read,
@@ -131,7 +122,6 @@ fn hand_on(
             event,
             Event::Text(_) | Event::Model(_) | Event::Searching | Event::Sources(_)
         );
-        // They come beside something else, the end of the answer too.
         let sources = ai::sources(provider, &line);
         if !sources.is_empty() {
             let _ = sender.send_blocking(Event::Sources(sources));
@@ -150,7 +140,6 @@ fn hand_on(
 fn run_program(ask: &Ask, sender: &Sender<Event>, stop: &Stop) -> Result<(), String> {
     let program = claude_code::find().ok_or("Install Claude Code first, in Settings › AI.")?;
     let (mut args, input) = ai::program(ask);
-    // A batch file takes no line breaks in what it is given.
     if program.extension().is_some_and(|kind| kind == "cmd") {
         for arg in &mut args {
             *arg = arg.replace(['\r', '\n'], " ");
@@ -168,7 +157,6 @@ fn run_program(ask: &Ask, sender: &Sender<Event>, stop: &Stop) -> Result<(), Str
     })?;
     let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
     *stop.program.lock().unwrap() = Some(child);
-    // It may start to answer before it has read everything.
     let writing = std::thread::spawn(move || {
         if let Some(mut stdin) = stdin {
             let _ = stdin.write_all(input.as_bytes());
@@ -186,7 +174,6 @@ fn run_program(ask: &Ask, sender: &Sender<Event>, stop: &Stop) -> Result<(), Str
     read
 }
 
-/// The models to choose from.
 pub fn models(provider: Provider, secret: &str) -> Result<Vec<Model>, String> {
     let Some(request) = ai::models_request(provider, secret) else {
         return Ok(ai::models(provider, ""));
@@ -205,7 +192,6 @@ mod tests {
 
     use super::*;
 
-    /// A server that takes one request and gives `reply`; what it was asked comes back.
     fn serve(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());

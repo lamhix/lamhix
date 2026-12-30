@@ -1,23 +1,14 @@
-//! Pages of the system's settings app: "wifi", "dark mode", "الصوت" open the right page.
-//! Words in other languages come from the language files (see `lang.rs`).
-
 use crate::apps::{AppEntry, Launch};
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// One settings page and how to open it on each system. Empty: not available there.
 pub struct Page {
     pub title: &'static str,
-    /// Other words that find it, in English (other languages: `lang.rs`).
     pub keywords: &'static [&'static str],
-    /// `ms-settings:` page.
     pub windows: &'static str,
-    /// System Settings extension id (macOS 13+).
     pub macos: &'static str,
-    /// `gnome-control-center` panel.
     pub gnome: &'static str,
-    /// KDE `systemsettings` module.
     pub kde: &'static str,
 }
 
@@ -268,9 +259,6 @@ pub const PAGES: &[Page] = &[
     ),
 ];
 
-/// What macOS calls the page under Privacy & Security where an app is allowed to press keys
-/// and move windows, by its version. Its Accessibility page is only for assistive apps since
-/// 27.3.
 pub fn access_page(macos: &str) -> &'static str {
     let mut parts = macos.split('.').map(|part| part.parse().unwrap_or(0));
     let version: (u32, u32) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
@@ -283,7 +271,6 @@ pub fn access_page(macos: &str) -> &'static str {
     }
 }
 
-/// How this platform opens `page`, or `None` if it has no such page.
 fn action(page: &Page) -> Option<Action> {
     if cfg!(target_os = "windows") {
         (!page.windows.is_empty()).then(|| Action::Open(format!("ms-settings:{}", page.windows)))
@@ -327,12 +314,10 @@ fn item(page: &Page) -> Option<Item> {
     )
 }
 
-/// The settings page with this title, if this system has it.
 pub fn find(title: &str) -> Option<Item> {
     item(PAGES.iter().find(|page| page.title == title)?)
 }
 
-/// Settings pages matching `query`, with their scores (to merge with apps).
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -377,7 +362,6 @@ mod tests {
     fn finds_pages_by_name_keyword_and_arabic() {
         let apps = [app("Steam")];
         assert_eq!(titles("wifi", &apps)[0], "Wi-Fi");
-        // The toggle first, the settings page right after it.
         let dark = titles("dark mode", &apps);
         assert_eq!(dark[0], "Toggle Dark Mode");
         assert!(dark.iter().any(|t| t == "Appearance & Dark Mode"));

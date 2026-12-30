@@ -1,6 +1,3 @@
-//! A small screen of squares on which a part of the real one is chosen: by dragging over it,
-//! or with the arrow keys (with Shift they make it larger).
-
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, Window, actions,
     div, prelude::*, px, rgb, rgba,
@@ -37,9 +34,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 pub enum Event {
-    /// Another part is marked.
     Changed(Area),
-    /// This is the one.
     Chosen(Area),
     Back,
 }
@@ -48,11 +43,9 @@ type Square = (i32, i32);
 
 pub struct GridView {
     focus: FocusHandle,
-    /// Two opposite corners of what is marked.
     from: Square,
     to: Square,
     dragging: bool,
-    /// By itself, with a line on how it works; otherwise a part of a form.
     alone: bool,
 }
 
@@ -64,7 +57,6 @@ impl Focusable for GridView {
     }
 }
 
-/// The squares at two corners of `area`, those it covers for the most part.
 fn squares(area: Area) -> (Square, Square) {
     let near = |at: i32, count: i32| (at * count + WHOLE / 2) / WHOLE;
     let sides = |from: i32, to: i32, count: i32| {
@@ -102,7 +94,6 @@ impl GridView {
         between(self.from, self.to)
     }
 
-    /// Mark `area`, for one that was typed.
     pub fn mark(&mut self, area: Area, cx: &mut Context<Self>) {
         (self.from, self.to) = squares(area);
         cx.notify();
@@ -239,7 +230,6 @@ impl Render for GridView {
                 view.size_full()
                     .relative()
                     .gap_4()
-                    // Where it is on every other page.
                     .child(
                         back_arrow("grid-back")
                             .absolute()
@@ -280,7 +270,6 @@ mod tests {
             assert_eq!(between(from, to), area, "{text}");
             assert_eq!(between(to, from), area, "{text}");
         }
-        // One between the squares gets the nearest.
         let (from, to) = squares(Area::parse("20 0 60 100").unwrap());
         assert_eq!((from, to), ((2, 0), (9, 5)));
     }

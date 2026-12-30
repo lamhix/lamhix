@@ -1,6 +1,3 @@
-//! Installed extensions (see `lamhix_core::plugins`): the list from the extensions folder,
-//! read again when it changes, and the one running while its keyword is typed.
-
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -12,12 +9,10 @@ use gpui::{App, Global};
 use lamhix_core::plugins::{self, Plugin, Program, Reply, Request};
 use lamhix_core::store;
 
-/// `lamhix --extension <folder>` runs an extension written in JavaScript (`lamhix_js`).
 pub const EXTENSION: &str = "--extension";
 
 struct Plugins {
     dir: Option<PathBuf>,
-    /// The manifests the list was read from; `None` to read them again.
     signature: Option<Vec<(PathBuf, Option<SystemTime>)>>,
     list: Vec<Plugin>,
     problems: Vec<String>,
@@ -36,8 +31,6 @@ pub fn init(cx: &mut App) {
     update_from_store(cx);
 }
 
-/// Bring the installed extensions that the store has newer versions of up to date, except
-/// those the user has to agree to again.
 pub fn update_from_store(cx: &mut App) {
     for id in store::updates(list(cx)) {
         match install(&id, cx) {
@@ -47,7 +40,6 @@ pub fn update_from_store(cx: &mut App) {
     }
 }
 
-/// Install the store's extension `id`, or its newer version.
 pub fn install(id: &str, cx: &mut App) -> anyhow::Result<()> {
     let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     store::install(id, &dir, list(cx))?;
@@ -56,7 +48,6 @@ pub fn install(id: &str, cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Remove the extension `id`, which came from the store.
 pub fn remove(id: &str, cx: &mut App) -> anyhow::Result<()> {
     let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     store::remove(id, &dir)?;
@@ -65,14 +56,12 @@ pub fn remove(id: &str, cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Read the folder again whatever the times of its files say.
 fn reload(cx: &mut App) {
     cx.global_mut::<Plugins>().signature = None;
     reload_if_changed(cx);
     crate::sync::look(cx);
 }
 
-/// Each extension's manifest and icon and when they changed.
 fn signature(dir: &std::path::Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     let mut found: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
@@ -88,7 +77,6 @@ fn signature(dir: &std::path::Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     found
 }
 
-/// Read the folder again if an extension was added, removed or changed (checked on show).
 pub fn reload_if_changed(cx: &mut App) {
     let state = cx.global::<Plugins>();
     let Some(dir) = state.dir.clone() else {
@@ -116,7 +104,6 @@ pub fn list(cx: &App) -> &[Plugin] {
         .map_or(&[], |state| state.list.as_slice())
 }
 
-/// Folders that couldn't be loaded, and why.
 pub fn problems(cx: &App) -> &[String] {
     cx.try_global::<Plugins>()
         .map_or(&[], |state| state.problems.as_slice())
@@ -127,7 +114,6 @@ pub fn dir(cx: &App) -> Option<PathBuf> {
         .and_then(|state| state.dir.clone())
 }
 
-/// Make the folder (with an example, the first time) and open it.
 pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
     let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     plugins::ensure_dir(&dir)?;
@@ -137,34 +123,26 @@ pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What a running extension sent.
 pub enum Event {
     Reply(Reply),
-    /// It exited; the last thing it wrote to stderr, if anything.
     Ended(String),
 }
 
-/// A running extension. Dropping it ends the program.
 pub struct Session {
     pub plugin: Plugin,
     child: Child,
-    /// Lines for it, written on a thread of their own: one that is slow to read them must
-    /// not hold up the launcher.
     requests: mpsc::Sender<String>,
     next: u64,
-    /// The id of the latest request: older replies are out of date.
     pub latest: u64,
 }
 
 impl Session {
-    /// Start `plugin`'s program in its folder; its replies come on the channel.
     pub fn start(plugin: &Plugin) -> anyhow::Result<(Self, async_channel::Receiver<Event>)> {
         let (program, args): (PathBuf, Vec<OsString>) = match &plugin.run {
             Program::Command(run) => (
                 PathBuf::from(&run[0]),
                 run[1..].iter().map(OsString::from).collect(),
             ),
-            // Lamhix itself, in a process of its own (`main`).
             Program::Script(_) => (
                 std::env::current_exe()?,
                 vec![EXTENSION.into(), plugin.dir.clone().into_os_string()],
@@ -233,7 +211,6 @@ impl Session {
                         None => log::warn!("extension {id} printed: {line}"),
                     }
                 }
-                // Give the stderr reader a moment to catch the last line.
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 let message = last_error.lock().unwrap().clone();
                 sender.send_blocking(Event::Ended(message)).ok();
@@ -251,7 +228,6 @@ impl Session {
         ))
     }
 
-    /// Ask what to show for `query`.
     pub fn search(&mut self, query: &str) -> anyhow::Result<()> {
         let id = self.take_id();
         self.send(&Request::Search {
@@ -260,7 +236,6 @@ impl Session {
         })
     }
 
-    /// Ask it to do one of its actions.
     pub fn act(&mut self, action: &str, query: &str) -> anyhow::Result<()> {
         let id = self.take_id();
         self.send(&Request::Action {

@@ -1,12 +1,8 @@
-//! What a release changes in files: the version, what's new, and the package managers.
-
 use anyhow::{Context as _, ensure};
 use lamhix_core::update::{Os, REPO, asset_name, checksum_for};
 
-/// A path in a repository and what is in it.
 pub type File = (String, String);
 
-/// The version in the root `Cargo.toml`.
 pub fn version(cargo_toml: &str) -> anyhow::Result<&str> {
     cargo_toml
         .lines()
@@ -14,12 +10,10 @@ pub fn version(cargo_toml: &str) -> anyhow::Result<&str> {
         .context("no version in Cargo.toml")
 }
 
-/// The root `Cargo.toml` with another version.
 pub fn set_version(cargo_toml: &str, new: &str) -> anyhow::Result<String> {
     set_line(cargo_toml, "version = ", &format!("\"{new}\""))
 }
 
-/// `Cargo.lock` with another version for what is in the workspace: that has no source.
 pub fn set_lock(lock: &str, old: &str, new: &str) -> anyhow::Result<String> {
     let old = format!("\nversion = \"{old}\"\n");
     let mut found = false;
@@ -37,7 +31,6 @@ pub fn set_lock(lock: &str, old: &str, new: &str) -> anyhow::Result<String> {
     Ok(blocks.join("[[package]]"))
 }
 
-/// What `CHANGELOG.md` says under `heading`.
 pub fn section<'a>(changelog: &'a str, heading: &str) -> Option<&'a str> {
     let heading = format!("\n## {heading}\n");
     let start = changelog.find(&heading)? + heading.len();
@@ -46,7 +39,6 @@ pub fn section<'a>(changelog: &'a str, heading: &str) -> Option<&'a str> {
     (!text.is_empty()).then_some(text)
 }
 
-/// `CHANGELOG.md` with what is under Next under `version` instead.
 pub fn take_next(changelog: &str, version: &str) -> anyhow::Result<String> {
     if section(changelog, version).is_some() {
         return Ok(changelog.into());
@@ -58,7 +50,6 @@ pub fn take_next(changelog: &str, version: &str) -> anyhow::Result<String> {
     Ok(changelog.replacen("\n## Next\n", &format!("\n## Next\n\n## {version}\n"), 1))
 }
 
-/// The files the package managers read, in this repository.
 pub const PACKAGES: [&str; 6] = [
     "packaging/arch/PKGBUILD",
     "packaging/arch/.SRCINFO",
@@ -70,7 +61,6 @@ pub const PACKAGES: [&str; 6] = [
 
 pub const CASK: &str = "packaging/homebrew/Casks/lamhix.rb";
 
-/// One of `PACKAGES` with the version and the sum of a release.
 pub fn set_package(path: &str, text: &str, version: &str, sums: &str) -> anyhow::Result<String> {
     let sum = |os| {
         let name = asset_name(os, version);
@@ -84,7 +74,6 @@ pub fn set_package(path: &str, text: &str, version: &str, sums: &str) -> anyhow:
         let text = set(&text, "pkgrel=", "1".into())?;
         return set(&text, "sha256sums=", format!("(\"{}\")", sum(Os::Linux)?));
     }
-    // What `makepkg --printsrcinfo` says of the one above, which only Arch can ask.
     if path.ends_with(".SRCINFO") {
         let archive = asset_name(Os::Linux, version);
         let source = format!("https://github.com/{REPO}/releases/download/v{version}/{archive}");
@@ -115,14 +104,12 @@ pub fn set_package(path: &str, text: &str, version: &str, sums: &str) -> anyhow:
     Ok(text)
 }
 
-/// Without the comments that are for this repository only.
 pub fn without_notes(text: &str) -> String {
     text.split_inclusive('\n')
         .filter(|line| !line.starts_with('#') || line.starts_with("# yaml-language-server:"))
         .collect()
 }
 
-/// Put `value` behind `start` in the one line that begins with it.
 fn set_line(text: &str, start: &str, value: &str) -> anyhow::Result<String> {
     let found = text.lines().filter(|line| line.starts_with(start)).count();
     ensure!(found == 1, "{found} lines begin with \"{start}\", not one");
@@ -174,10 +161,8 @@ mod tests {
         assert_eq!(section(&new, "0.3.0"), Some("- One\n- Two"));
         assert_eq!(section(&new, "0.2.0"), Some("- Old"));
         assert_eq!(section(&new, "Next"), None);
-        // Again: nothing more to take, and nothing is lost.
         assert_eq!(take_next(&new, "0.3.0").unwrap(), new);
         assert!(take_next(&new, "0.4.0").is_err());
-        // The real one has a place for the next line.
         assert!(here("CHANGELOG.md").contains("\n## Next\n"));
     }
 
@@ -194,7 +179,6 @@ mod tests {
             assert!(new.contains("99.1.2"), "{path}");
             assert!(new.contains(&sum.repeat(64)), "{path}");
             assert_eq!(new.lines().count(), text.lines().count());
-            // Nothing of the release before is left.
             let old = version(&here("Cargo.toml")).unwrap().to_owned();
             assert!(!new.contains(&old), "{path}");
             assert!(!without_notes(&new).contains("tools/release"), "{path}");

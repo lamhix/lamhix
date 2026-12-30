@@ -1,8 +1,3 @@
-//! Turning files into other kinds: pictures, video, sound, subtitles, tables, documents. This
-//! is what a file can become, how people ask for it, and where the copy goes; `ffmpeg` has
-//! what that program is told, and the other modules turn what needs no program. The original
-//! is never written to.
-
 pub mod details;
 pub mod documents;
 pub mod fetch;
@@ -55,19 +50,16 @@ pub fn kind(path: &Path) -> Option<Kind> {
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "csv" | "tsv" => Kind::Table,
         "docx" | "odt" => Kind::Document,
         "pdf" => Kind::Pdf,
-        // A list of records, which may be a table.
         "json" => Kind::Table,
         _ => return None,
     })
 }
 
-/// The ending of a file's name in small letters, without the dot.
 pub fn ending(path: &Path) -> String {
     let ending = path.extension().unwrap_or_default();
     ending.to_string_lossy().to_lowercase()
 }
 
-/// What to make of files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Target {
     Png,
@@ -93,22 +85,16 @@ pub enum Target {
     Txt,
     Csv,
     Json,
-    /// All pictures in one document, a page each.
     Pdf,
-    /// Of the same kind, but smaller.
     Smaller,
-    /// The same without where and with what it was taken.
     NoDetails,
-    /// Several documents one after the other.
     Merged,
-    /// A file for each page.
     Pages,
 }
 
 pub struct Named {
     pub target: Target,
     pub title: &'static str,
-    /// How it is asked for, without "to".
     pub words: &'static [&'static str],
 }
 
@@ -166,7 +152,6 @@ impl Target {
             .map_or("", |named| named.title)
     }
 
-    /// A kind that is seldom wanted for files of `kind`: it has no button, but can be typed.
     pub fn is_rare(self, kind: Option<Kind>) -> bool {
         use Target::*;
         match kind {
@@ -177,7 +162,6 @@ impl Target {
         }
     }
 
-    /// The ending of a copy of `source`.
     pub fn ending(self, source: &Path) -> String {
         let own = ending(source);
         match self {
@@ -206,7 +190,6 @@ impl Target {
             Target::Json => "json",
             Target::Pdf | Target::Merged | Target::Pages => "pdf",
             Target::NoDetails => return own,
-            // What nobody writes any more, or what doesn't get smaller, becomes what does.
             Target::Smaller => match kind(source) {
                 Some(Kind::Video) if !["mp4", "mov", "mkv", "webm"].contains(&own.as_str()) => {
                     "mp4"
@@ -225,13 +208,11 @@ impl Target {
         .into()
     }
 
-    /// Whether all files become one, by the first of them.
     pub fn joins(self, first: &Path) -> bool {
         self == Target::Merged || self == Target::Pdf && kind(first) == Some(Kind::Picture)
     }
 }
 
-/// What a file can become, the likeliest first. Its own kind isn't in it.
 pub fn targets(path: &Path) -> Vec<Target> {
     use Target::*;
     let own = ending(path);
@@ -262,7 +243,6 @@ pub fn targets(path: &Path) -> Vec<Target> {
     all
 }
 
-/// What a file is already.
 fn own(path: &Path) -> Option<Target> {
     let own = ending(path);
     let mut all = TARGETS.iter();
@@ -270,12 +250,10 @@ fn own(path: &Path) -> Option<Target> {
     Some(named.target)
 }
 
-/// What all of `files` can become: only what each of them can.
 pub fn targets_of(files: &[PathBuf]) -> Vec<Target> {
     let Some((first, rest)) = files.split_first() else {
         return Vec::new();
     };
-    // A picture that is a JPG already doesn't keep the others from becoming one.
     let mut all = targets(first);
     for file in rest {
         let theirs = targets(file);
@@ -286,18 +264,15 @@ pub fn targets_of(files: &[PathBuf]) -> Vec<Target> {
     if rest.is_empty() {
         all.retain(|target| *target != Target::Merged);
     }
-    // Pictures become one together, and documents one each.
     if rest.iter().any(|file| kind(file) != kind(first)) {
         all.retain(|target| *target != Target::Pdf);
     }
     all
 }
 
-/// What somebody asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Wish {
     pub target: Target,
-    /// No larger than this many bytes.
     pub limit: Option<u64>,
 }
 
@@ -309,12 +284,10 @@ impl Wish {
         }
     }
 
-    /// Whether each of `files` is that already.
     pub fn is_already(self, files: &[PathBuf]) -> bool {
         !files.is_empty() && files.iter().all(|file| own(file) == Some(self.target))
     }
 
-    /// The same for `files`: "to jpg under 1 mb" makes a JPG smaller.
     pub fn of(self, files: &[PathBuf]) -> Self {
         if self.limit.is_some()
             && self.is_already(files)
@@ -327,7 +300,6 @@ impl Wish {
     }
 }
 
-/// "to mp3", "convert to jpg under 2 mb", "compress", "merge pdf", "remove location".
 pub fn parse(text: &str) -> Option<Wish> {
     let text = text.trim().to_lowercase();
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -379,7 +351,6 @@ pub fn icon() -> Glyph {
 }
 
 impl Wish {
-    /// "Convert to MP3", "Make smaller, under 10 MB".
     pub fn title(self) -> String {
         let what = match self.target {
             Target::Smaller => "Make smaller".into(),
@@ -396,7 +367,6 @@ impl Wish {
     }
 }
 
-/// The row for a query that asks for it: "to mp3".
 pub fn asked(query: &str) -> Option<Item> {
     let wish = parse(query)?;
     let action = Action::ConvertSelected(Some(wish));
@@ -405,7 +375,6 @@ pub fn asked(query: &str) -> Option<Item> {
     Some(item.glyph(icon()))
 }
 
-/// What can be done with a file that was found or copied, for its actions.
 pub fn action_for(item: &Item) -> Option<(String, Action)> {
     let files: Vec<PathBuf> = match &item.action {
         Action::Open(path) if item.id.starts_with("file:") => vec![path.into()],
@@ -419,7 +388,6 @@ pub fn action_for(item: &Item) -> Option<(String, Action)> {
     can.then(|| ("Convert…".into(), Action::Convert(files, None)))
 }
 
-/// The same where nothing but this can be meant: "mp3" and "10 mb" are enough.
 pub fn understood(text: &str) -> Option<Wish> {
     let alone = match text.trim().to_lowercase().as_str() {
         "merge" | "join" | "combine" | "دمج" => Some(Target::Merged),
@@ -442,12 +410,10 @@ pub fn understood(text: &str) -> Option<Wish> {
         .or_else(limit)
 }
 
-/// The files in what a file manager copied: a line for each, as `file://` or a plain path.
 pub fn paths(copied: &str) -> Vec<PathBuf> {
     let path = |line: &str| {
         let line = line.trim();
         let path = match line.strip_prefix("file://") {
-            // A computer may be named before the path.
             Some(rest) => decoded(&rest[rest.find('/')?..])?,
             None => line.to_string(),
         };
@@ -457,7 +423,6 @@ pub fn paths(copied: &str) -> Vec<PathBuf> {
     copied.lines().filter_map(path).collect()
 }
 
-/// `files` as a file manager copies them.
 pub fn uris(files: &[String]) -> String {
     let safe = |byte: &u8| byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte);
     let uri = |file: &String| {
@@ -470,7 +435,6 @@ pub fn uris(files: &[String]) -> String {
     files.iter().map(uri).collect()
 }
 
-/// "a%20b" is "a b".
 fn decoded(text: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
@@ -488,13 +452,11 @@ fn decoded(text: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// The target with this name.
 pub fn find(word: &str) -> Option<Target> {
     let named = TARGETS.iter().find(|named| named.words.contains(&word));
     named.map(|named| named.target)
 }
 
-/// "to mp4 under 10 mb" is "to mp4", and ten million bytes.
 fn split_limit(text: &str) -> (&str, Option<u64>) {
     const WORDS: &[&str] = &[
         "under",
@@ -522,8 +484,6 @@ fn split_limit(text: &str) -> (&str, Option<u64>) {
     (text, None)
 }
 
-/// "10 mb", "500kb", "1.5 GB". A thousand is a thousand here, so that what a website means
-/// is met either way.
 pub fn bytes(text: &str) -> Option<u64> {
     let text = text.trim().to_lowercase();
     let digits = text
@@ -540,7 +500,6 @@ pub fn bytes(text: &str) -> Option<u64> {
     (bytes >= 1e4).then_some(bytes as u64)
 }
 
-/// A size as people read it: "3.4 MB".
 pub fn size(bytes: u64) -> String {
     let bytes = bytes as f64;
     let shown = |number: f64, unit: &str| match number < 10. {
@@ -555,7 +514,6 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-/// How the copy compares: "78% smaller". Nothing where they are nearly the same.
 pub fn compared(before: u64, after: u64) -> Option<String> {
     if before == 0 {
         return None;
@@ -566,7 +524,6 @@ pub fn compared(before: u64, after: u64) -> Option<String> {
             let less = ((1. - part) * 100.).round().clamp(1., 99.);
             Some(format!("{less:.0}% smaller"))
         }
-        // A drawing of a few lines that became a picture, say: nothing to compare.
         _ if part >= 9.5 => None,
         _ if part >= 1.95 => Some(format!("{part:.0} times as large")),
         _ if part >= 1.01 => Some(format!("{:.0}% larger", ((part - 1.) * 100.).max(1.))),
@@ -574,17 +531,13 @@ pub fn compared(before: u64, after: u64) -> Option<String> {
     }
 }
 
-/// One thing to do: one file, or several that become one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     pub sources: Vec<PathBuf>,
     pub wish: Wish,
-    /// The file to make; for [`Target::Pages`] the folder to make them in.
     pub copy: PathBuf,
 }
 
-/// What to do for `wish`: the copies are beside their originals, under names that are free.
-/// `folder`: where they go when that can't be written to.
 pub fn jobs(files: &[PathBuf], wish: Wish, folder: &Path) -> Vec<Job> {
     let mut taken = Vec::new();
     let mut job = |sources: Vec<PathBuf>, name: String, ending: &str| {
@@ -632,14 +585,12 @@ pub fn jobs(files: &[PathBuf], wish: Wish, folder: &Path) -> Vec<Job> {
         .collect()
 }
 
-/// `path`, or one like it that nothing has.
 pub fn free(path: &Path) -> PathBuf {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     let ending = path.extension().unwrap_or_default().to_string_lossy();
     free_in(path.parent().unwrap_or(path), &name, &ending, &[])
 }
 
-/// A name in `folder` that nothing has: "name.mp3", or "name 2.mp3".
 fn free_in(folder: &Path, name: &str, ending: &str, taken: &[PathBuf]) -> PathBuf {
     let dot = if ending.is_empty() { "" } else { "." };
     let names = std::iter::once(format!("{name}{dot}{ending}"))
@@ -649,8 +600,6 @@ fn free_in(folder: &Path, name: &str, ending: &str, taken: &[PathBuf]) -> PathBu
     paths.find(is_free).expect("there is no last number")
 }
 
-/// Whether a file can be made in `folder`. Asking for its permissions doesn't say it on
-/// every system, so one is made.
 fn can_write(folder: &Path) -> bool {
     let probe = folder.join(format!(".lamhix-{}", std::process::id()));
     let made = std::fs::File::create_new(&probe).is_ok();
@@ -660,7 +609,6 @@ fn can_write(folder: &Path) -> bool {
     made
 }
 
-/// Whether this needs FFmpeg. macOS reads the photos of iPhones itself.
 pub fn needs_ffmpeg(source: &Path, wish: Wish) -> bool {
     let own = ending(source);
     match kind(source) {
@@ -780,7 +728,6 @@ mod tests {
         assert!(!of(&["a.mp4"]).contains(&Target::Mp4));
         assert_eq!(of(&["a.heic"])[0], Target::Jpg);
         assert!(!of(&["a.jpeg"]).contains(&Target::Jpg));
-        // One of them is a JPG already: the other can still become one.
         assert!(of(&["a.jpg", "b.png"]).contains(&Target::Jpg));
         assert!(of(&["a.png", "b.jpg"]).contains(&Target::Jpg));
         assert!(!of(&["a.png", "b.mp4"]).contains(&Target::Webp));
@@ -795,7 +742,6 @@ mod tests {
         for named in TARGETS {
             assert_eq!(named.target.title(), named.title);
         }
-        // What has a button is never all or nothing.
         for name in [
             "a.png", "a.heic", "a.gif", "a.svg", "a.mp4", "a.webm", "a.mp3",
         ] {
@@ -853,9 +799,7 @@ mod tests {
             ["one merged.pdf"]
         );
         assert_eq!(names(&["one.pdf"], Target::Pages), ["one pages"]);
-        // Each document is a PDF of its own.
         assert_eq!(names(&["a.docx", "b.odt"], Target::Pdf), ["a.pdf", "b.pdf"]);
-        // Nothing is left of the look whether it can be written to.
         assert_eq!(dir.path().read_dir().unwrap().count(), 5);
     }
 

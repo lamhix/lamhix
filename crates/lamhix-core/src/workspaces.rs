@@ -1,10 +1,3 @@
-//! Workspaces: which windows are open and where, kept under a name and brought back with it.
-//!
-//! `ws ` lists them, and `ws name` saves the windows open now. They are kept in
-//! settings.toml under `[workspaces]`. A window's place is in percent of its display, so a
-//! workspace fits another resolution and another computer. The app sees and moves the
-//! windows; this module decides which window belongs where and what has to be started.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -17,27 +10,19 @@ use crate::placement::{Rect, display_of};
 use crate::projects::{Editor, Project};
 use crate::search::Searcher;
 
-/// Typing this first lists workspaces.
 pub const PREFIX: &str = "ws ";
 
-/// One window of a workspace, as kept in settings.toml.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Spot {
-    /// The app's name.
     pub app: String,
-    /// The folder it shows: a file manager's, or an editor's project. `~/…` in your home.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
-    /// What to start, for a program that isn't among the apps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// Counted from the left, from 1.
     pub display: usize,
-    /// x, y, width and height, in percent of the display without its taskbar or dock.
     pub at: [f64; 4],
     pub maximized: bool,
-    /// Placed by a tiling window manager, which places it again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tiled: bool,
 }
@@ -56,45 +41,32 @@ impl Default for Spot {
     }
 }
 
-/// A window open now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
-    /// Platform handle, passed back to move it.
     pub id: u64,
     pub title: String,
-    /// The app's name, or the program's where it isn't among the apps.
     pub app: String,
-    /// The program's file, where its app isn't among the apps.
     pub program: Option<String>,
-    /// The folder it shows, in full.
     pub folder: Option<String>,
     pub frame: Rect,
     pub maximized: bool,
-    /// Not on the screen: minimised, or on another workspace of the desktop.
     pub minimized: bool,
-    /// A tiling window manager has it in its layout.
     pub tiled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Display {
     pub whole: Rect,
-    /// Without the taskbar, or the menu bar and the dock.
     pub work: Rect,
 }
 
-/// Where a window has to go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Goal {
-    /// On a maximized window: its display's work area.
     pub frame: Rect,
     pub maximized: bool,
-    /// Where there are layouts, it belongs in one instead.
     pub tiled: bool,
 }
 
-/// The app a window belongs to: by the id Windows groups it under in the taskbar, or by
-/// its program's file.
 pub fn owner<'a>(
     app_id: Option<&str>,
     program: Option<&str>,
@@ -107,7 +79,6 @@ pub fn owner<'a>(
         }
     }
     let program = program?.to_lowercase();
-    // Several entries may start the same program; the plain one has the shortest name.
     let shortest = |app: &&AppEntry| app.name.len();
     let own = |app: &&AppEntry| is_program(app, &program);
     if let Some(app) = apps.iter().filter(own).min_by_key(shortest) {
@@ -117,7 +88,6 @@ pub fn owner<'a>(
     apps.iter().filter(helper).min_by_key(shortest)
 }
 
-/// Whether a process is `app`'s, by the id it runs under and its program's file.
 pub fn runs(app: &AppEntry, app_id: Option<&str>, program: Option<&str>) -> bool {
     if app_id
         .is_some_and(|id| format!(r"shell:AppsFolder\{id}").to_lowercase() == app.id.to_lowercase())
@@ -129,7 +99,6 @@ pub fn runs(app: &AppEntry, app_id: Option<&str>, program: Option<&str>) -> bool
         .is_some_and(|program| is_program(app, &program) || is_helper(app, &program))
 }
 
-/// Whether `program` (in lower case) is the file the app starts.
 fn is_program(app: &AppEntry, program: &str) -> bool {
     app.id.to_lowercase() == program
         || app
@@ -138,8 +107,6 @@ fn is_program(app: &AppEntry, program: &str) -> bool {
             .is_some_and(|own| own.to_lowercase() == program)
 }
 
-/// Whether `program` (in lower case) is another one in the app's folder, named after it:
-/// Discord\Discord.exe starts Discord\app-1.0\Discord.exe, steam.exe steamwebhelper.exe.
 fn is_helper(app: &AppEntry, program: &str) -> bool {
     let Some(own) = app.program.as_ref().map(|own| own.to_lowercase()) else {
         return false;
@@ -160,16 +127,12 @@ fn split_path(path: &str) -> Option<(&str, &str)> {
     path.rsplit_once(['/', '\\'])
 }
 
-/// The program a Start menu entry runs, from what its shortcut points at; `None` where the
-/// arguments make it something else than the program itself: a web app in a browser, a
-/// folder in Explorer.
 pub fn started_by(target: &str, arguments: &str) -> Option<String> {
     let (folder, file) = split_path(target)?;
     if !file.to_lowercase().ends_with(".exe") {
         return None;
     }
     let arguments = arguments.trim();
-    // Squirrel, which many apps update with: "Update.exe --processStart Discord.exe".
     if let Some(rest) = arguments.strip_prefix("--processStart") {
         let started = rest.trim_start_matches([' ', '=']);
         let started = match started.strip_prefix('"') {
@@ -184,7 +147,6 @@ pub fn started_by(target: &str, arguments: &str) -> Option<String> {
     plain.then(|| target.to_string())
 }
 
-/// A `file:` URL as a path ("file:///C:/My%20Files" is C:\My Files); `None` for others.
 pub fn path_of_url(url: &str) -> Option<String> {
     let rest = url.strip_prefix("file://")?;
     let mut bytes = Vec::with_capacity(rest.len());
@@ -200,17 +162,13 @@ pub fn path_of_url(url: &str) -> Option<String> {
     }
     let path = String::from_utf8(bytes).ok()?;
     let path = match path.strip_prefix('/') {
-        // "/C:/…"
         Some(drive) if drive.as_bytes().get(1) == Some(&b':') => drive.replace('/', "\\"),
         Some(_) => path,
-        // A computer on the network.
         None => format!(r"\\{}", path.replace('/', "\\")),
     };
     (!path.is_empty()).then_some(path)
 }
 
-/// The project an editor's window shows: the one whose folder is named in its title
-/// ("main.rs - lamhix - Visual Studio Code").
 pub fn project_in<'a>(app: &str, title: &str, projects: &'a [Project]) -> Option<&'a Project> {
     let editor = Editor::of_app(app)?;
     projects
@@ -218,7 +176,6 @@ pub fn project_in<'a>(app: &str, title: &str, projects: &'a [Project]) -> Option
         .find(|project| project.editor == editor && names(title, project.name()))
 }
 
-/// Whether an editor's title names this folder.
 fn names(title: &str, folder: &str) -> bool {
     let title = title.replace(" — ", " - ").replace(" – ", " - ");
     title
@@ -226,7 +183,6 @@ fn names(title: &str, folder: &str) -> bool {
         .any(|part| part.trim().to_lowercase() == folder.to_lowercase())
 }
 
-/// The windows open now as a workspace, front-most first. Minimised ones are left out.
 pub fn capture(seen: &[Seen], displays: &[Display]) -> Vec<Spot> {
     let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
     seen.iter()
@@ -234,7 +190,6 @@ pub fn capture(seen: &[Seen], displays: &[Display]) -> Vec<Spot> {
         .filter_map(|window| {
             let display = display_of(window.frame, &whole)?;
             let work = displays[display].work;
-            // Full screen without being maximized: a game, a browser after F11.
             let maximized = window.maximized || window.frame == displays[display].whole;
             Some(Spot {
                 app: window.app.clone(),
@@ -254,7 +209,6 @@ pub fn capture(seen: &[Seen], displays: &[Display]) -> Vec<Spot> {
 }
 
 fn percent(frame: Rect, work: Rect) -> [f64; 4] {
-    // Two decimals: a third of a pixel on a 4K display.
     let part =
         |length: i32, of: i32| (f64::from(length) * 10_000. / f64::from(of.max(1))).round() / 100.;
     [
@@ -265,8 +219,6 @@ fn percent(frame: Rect, work: Rect) -> [f64; 4] {
     ]
 }
 
-/// Where a spot is on these displays. On fewer displays than it was saved with, a window of
-/// a missing one goes to the main one, which starts at 0, 0.
 pub fn goal(spot: &Spot, displays: &[Display]) -> Option<Goal> {
     let main = || displays.iter().find(|d| (d.whole.x, d.whole.y) == (0, 0));
     let display = displays
@@ -287,7 +239,6 @@ pub fn goal(spot: &Spot, displays: &[Display]) -> Option<Goal> {
         frame: Rect::new(
             work.x + length(x, work.width),
             work.y + length(y, work.height),
-            // Written by hand, a size could be anything.
             length(width.clamp(5., 200.), work.width),
             length(height.clamp(5., 200.), work.height),
         ),
@@ -296,7 +247,6 @@ pub fn goal(spot: &Spot, displays: &[Display]) -> Option<Goal> {
     })
 }
 
-/// How far apart two windows are: nothing where they are in the same place.
 fn distance(a: Rect, b: Rect) -> i64 {
     [
         (a.x, b.x),
@@ -309,7 +259,6 @@ fn distance(a: Rect, b: Rect) -> i64 {
     .sum()
 }
 
-/// Whether a window shows a spot's folder. An editor's window only names it.
 fn shows(spot: &Spot, folder: &str, window: &Seen) -> bool {
     let plain = |path: &str| path.trim_end_matches(['/', '\\']).to_lowercase();
     let folder = plain(&crate::settings::expand_home(folder));
@@ -318,22 +267,16 @@ fn shows(spot: &Spot, folder: &str, window: &Seen) -> bool {
             && split_path(&folder).is_some_and(|(_, name)| names(&window.title, name)))
 }
 
-/// A workspace being opened: which window is which spot's, and what was started so far.
 pub struct Opening {
     pub spots: Vec<Spot>,
     goals: Vec<Goal>,
-    /// The window of each spot, once there is one.
     pub windows: Vec<Option<u64>>,
-    /// How often something was started, and when last.
     started: Vec<(Option<String>, String, usize, Duration)>,
 }
 
-/// An app that is open and still has fewer windows than asked for is started again after
-/// this, which opens another window in most apps.
 const NEXT_WINDOW: Duration = Duration::from_secs(3);
 
 impl Opening {
-    /// `None` where there is no display, or nothing in the workspace.
     pub fn new(spots: Vec<Spot>, displays: &[Display]) -> Option<Self> {
         let goals: Vec<Goal> = spots
             .iter()
@@ -351,10 +294,7 @@ impl Opening {
         self.goals[spot]
     }
 
-    /// Give each spot without a window one that is open, and return the spots whose app has
-    /// to be started now. `now` counts from the beginning.
     pub fn step(&mut self, seen: &[Seen], now: Duration) -> Vec<usize> {
-        // A window can go again: a splash screen, an updater.
         for window in &mut self.windows {
             if window.is_some_and(|id| !seen.iter().any(|w| w.id == id)) {
                 *window = None;
@@ -383,7 +323,6 @@ impl Opening {
                 .iter()
                 .filter(|other| other.app == spot.app && other.folder == spot.folder)
                 .count();
-            // Only once it has a window: until then it is still starting.
             let open = seen.iter().any(|w| w.app.to_lowercase() == app);
             if spot.folder.is_none() && open && *times < wanted && now >= *last + NEXT_WINDOW {
                 *times += 1;
@@ -395,8 +334,6 @@ impl Opening {
     }
 
     fn assign(&mut self, seen: &[Seen]) {
-        // First the ones that show the right folder, then the nearest: a window that is in
-        // its place already stays there.
         let mut pairs: Vec<(bool, bool, i64, usize, u64)> = Vec::new();
         for (ix, spot) in self.spots.iter().enumerate() {
             for window in seen {
@@ -423,7 +360,6 @@ impl Opening {
         }
     }
 
-    /// The spots that have no window.
     pub fn missing(&self) -> Vec<&Spot> {
         let mut missing: Vec<&Spot> = Vec::new();
         for (spot, window) in self.spots.iter().zip(&self.windows) {
@@ -435,15 +371,11 @@ impl Opening {
     }
 }
 
-/// How to start what a spot shows.
 #[derive(Debug, PartialEq)]
 pub enum Start<'a> {
     App(&'a AppEntry),
-    /// An editor on this folder.
     On(&'a AppEntry, String),
-    /// A folder or a program's file.
     Target(String),
-    /// It isn't on this computer.
     Gone,
 }
 
@@ -470,7 +402,6 @@ pub fn start<'a>(spot: &Spot, apps: &'a [AppEntry]) -> Start<'a> {
     }
 }
 
-/// What is in a workspace, in a line: "Brave, Visual Studio Code (lamhix), Discord".
 pub fn summary(spots: &[Spot]) -> String {
     let mut parts: Vec<(String, usize)> = Vec::new();
     for spot in spots {
@@ -514,7 +445,6 @@ pub fn find(name: &str, all: &BTreeMap<String, Vec<Spot>>) -> Option<Item> {
     all.get(name).map(|spots| item(name, spots))
 }
 
-/// The name of the workspace called this, however it is written.
 pub fn called<'a>(name: &str, all: &'a BTreeMap<String, Vec<Spot>>) -> Option<&'a str> {
     let name = crate::lang::fold(name);
     all.keys()
@@ -522,7 +452,6 @@ pub fn called<'a>(name: &str, all: &'a BTreeMap<String, Vec<Spot>>) -> Option<&'
         .map(String::as_str)
 }
 
-/// Workspaces that match `query`, with their match score.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -539,19 +468,15 @@ pub fn matching(
         .collect()
 }
 
-/// What follows [`PREFIX`], or its word in another language ("جلسة ").
 fn rest(query: &str) -> Option<&str> {
     let words = &crate::lang::get().words.workspace;
     crate::lang::after_word(query, &[PREFIX.trim()], words).map(str::trim)
 }
 
-/// Whether `query` is asking for workspaces (so the app should look at the windows).
 pub fn is_mode(query: &str) -> bool {
     rest(query).is_some()
 }
 
-/// Workspace rows for a query that starts with [`PREFIX`], and one that saves `open`, the
-/// windows open now, under the name typed; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -585,7 +510,6 @@ pub fn search(
             Action::SetQuery(query.to_string()),
         ));
     } else if let Some(same) = called(name, all) {
-        // What it is called now goes first, saving over it after it.
         let id = format!("workspace:{same}");
         items.sort_by_key(|item| item.id != id);
         items.insert(
@@ -710,7 +634,6 @@ mod tests {
     #[test]
     fn another_computer_gets_the_same_shares() {
         let spot = &capture(&[window(1, "Brave", RIGHT)], &DISPLAYS)[0];
-        // One display instead of two, and a bigger one.
         let work = Rect::new(0, 40, 3840, 2000);
         let big = Display {
             whole: Rect::new(0, 0, 3840, 2160),
@@ -853,14 +776,12 @@ mod tests {
         let mut opening = Opening::new(spots, &DISPLAYS).unwrap();
         let brave = window(1, "Brave", WORK);
         assert_eq!(opening.step(std::slice::from_ref(&brave), secs(0)), [1]);
-        // Slow to start: not started again.
         assert!(
             opening
                 .step(std::slice::from_ref(&brave), secs(20))
                 .is_empty()
         );
         assert_eq!(opening.missing()[0].app, "Discord");
-        // Its updater's window goes, and the real one comes.
         opening.step(&[brave.clone(), window(7, "Discord", WORK)], secs(21));
         assert_eq!(opening.windows[1], Some(7));
         opening.step(std::slice::from_ref(&brave), secs(22));

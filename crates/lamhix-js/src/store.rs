@@ -1,11 +1,7 @@
-//! What an extension remembers between uses: `lamhix.storage`, one JSON file in its folder.
-
 use std::path::PathBuf;
 
-/// The file, in the extension's folder.
 pub const FILE: &str = "storage.json";
 
-/// Notes and settings, not a database.
 const MOST: usize = 1024 * 1024;
 
 pub struct Store(PathBuf);
@@ -15,8 +11,6 @@ impl Store {
         Self(path)
     }
 
-    /// The JSON object kept, or an empty one. A file that is damaged is set aside, so
-    /// saving doesn't write over what may still be read by hand.
     pub fn load(&self) -> String {
         let Ok(text) = std::fs::read_to_string(&self.0) else {
             return "{}".into();

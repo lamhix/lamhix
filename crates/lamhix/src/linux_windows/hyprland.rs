@@ -1,6 +1,3 @@
-//! Windows on Hyprland. It places windows itself: one that is moved leaves the layout and
-//! floats.
-
 use std::time::Duration;
 
 use lamhix_core::placement::Rect;
@@ -17,7 +14,6 @@ fn number(value: &Value) -> i32 {
 }
 
 impl Windows {
-    /// The dispatcher `old` with `arguments` on a window, which newer versions call `new`.
     fn act(&self, id: u64, old: &str, arguments: &str, new: &str) -> anyhow::Result<()> {
         let window = format!("address:0x{id:x}");
         let comma = if arguments.is_empty() { "" } else { "," };
@@ -30,13 +26,11 @@ impl Windows {
         )
     }
 
-    /// The width of the lines around windows, which their size leaves out.
     fn border(&self) -> i32 {
         let option = self.0.json("getoption general:border_size");
         option.map_or(0, |option| number(&option["int"]))
     }
 
-    /// Whether Lamhix is open, which has the keyboard then.
     fn covered(&self) -> bool {
         let layers = self.0.ask("j/layers").unwrap_or_default();
         layers.contains("\"namespace\": \"lamhix\"")
@@ -108,7 +102,6 @@ impl Desktop for Windows {
                 (width, height) = (height, width);
             }
             let (x, y) = (number(&monitor["x"]), number(&monitor["y"]));
-            // Left, top, right and bottom.
             let bars = [0, 1, 2, 3].map(|side| number(&monitor["reserved"][side]));
             Display {
                 whole: Rect::new(x, y, width, height),
@@ -127,7 +120,6 @@ impl Desktop for Windows {
         if !self.covered() {
             return self.act(id, "focuswindow", "", "focus({ WINDOW })");
         }
-        // Once Lamhix has closed, Hyprland picks a window itself: after that.
         let after = Self(self.0.clone());
         std::thread::spawn(move || {
             for _ in 0..50 {

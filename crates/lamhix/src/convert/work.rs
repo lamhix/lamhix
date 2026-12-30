@@ -1,9 +1,3 @@
-//! Doing one conversion, start to end, on a thread of its own. The copy is written under
-//! another name first, so that nobody finds half of one.
-//!
-//! What Lamhix converts itself is done by a second copy of it, `lamhix convert-one`: a
-//! damaged file may bring a reader down, and stopping is ending it.
-
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,13 +11,10 @@ use lamhix_core::convert::{
 
 use super::{pictures, print, sheets};
 
-/// The first argument of the copy of Lamhix that converts.
 pub const ONE: &str = "convert-one";
 
-/// Before the file and the size, to only see what is on its first page.
 pub const LOOK: &str = "convert-look";
 
-/// Ends what is under way.
 #[derive(Default)]
 pub struct Stop {
     stopped: AtomicBool,
@@ -42,7 +33,6 @@ impl Stop {
         self.stopped.load(Ordering::SeqCst)
     }
 
-    /// The same as [`Self::run`], but it is ended after `longest`.
     pub fn run_for(
         &self,
         command: Command,
@@ -80,7 +70,6 @@ impl Stop {
         })
     }
 
-    /// Run `command` to its end, reading each line it says. Its last words if it failed.
     fn run(&self, command: Command, said: impl FnMut(&str)) -> Result<(), String> {
         self.run_known(command, said, |_| {})
     }
@@ -105,7 +94,6 @@ impl Stop {
         if self.is_stopped() {
             self.stop();
         }
-        // It would wait for somebody to read what it complains about.
         let complaints = std::thread::spawn(move || {
             let mut text = Vec::new();
             let _ = err.map(|err| err.take(1 << 20).read_to_end(&mut text));
@@ -132,7 +120,6 @@ impl Stop {
     }
 }
 
-/// `program` without a window of its own.
 pub fn quietly(program: &Path) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
@@ -145,7 +132,6 @@ pub fn quietly(program: &Path) -> Command {
     command
 }
 
-/// The same after everything else that wants the processor: the computer stays quick.
 fn in_background(program: &Path) -> Command {
     #[cfg(windows)]
     {
@@ -157,15 +143,12 @@ fn in_background(program: &Path) -> Command {
     }
     #[cfg(unix)]
     {
-        // It becomes the program, so stopping it stops that.
         let mut command = quietly(Path::new("nice"));
         command.args(["-n", "10"]).arg(program);
         command
     }
 }
 
-/// Windows keeps what has no window on the slow cores of a processor that has two kinds. With
-/// those busy it would wait there for minutes while the fast ones have nothing to do.
 #[cfg(windows)]
 fn on_any_core(child: &Child) {
     use std::os::windows::io::AsRawHandle as _;
@@ -192,7 +175,6 @@ fn on_any_core(child: &Child) {
     }
 }
 
-/// A name beside `copy` that says whose it is, with the same ending: FFmpeg goes by that.
 fn unfinished(copy: &Path, ending: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -210,7 +192,6 @@ fn remove(path: &Path) {
     };
 }
 
-/// How large a file is, or all in a folder.
 pub fn size(path: &Path) -> u64 {
     match path.read_dir() {
         Ok(files) => files.flatten().map(|file| size(&file.path())).sum(),
@@ -218,10 +199,8 @@ pub fn size(path: &Path) -> u64 {
     }
 }
 
-/// A copy that was made: where it is, and how large.
 pub type Made = (PathBuf, u64);
 
-/// Do `job`. `told` hears how far it is, from 0 to 1.
 pub fn run(
     job: &Job,
     program: Option<&Path>,
@@ -249,8 +228,6 @@ pub fn run(
         if job.wish.limit.is_some_and(|limit| made > limit) {
             return Err("It can't be made that small.".into());
         }
-        // Several files where one was expected (a table for each sheet) are in a folder.
-        // Something may also have taken the name meanwhile.
         let copy = match unfinished.is_dir() {
             true => convert::free(&job.copy.with_extension("")),
             false => convert::free(&job.copy),
@@ -295,7 +272,6 @@ fn make(
     if !in_steps && convert::needs_ffmpeg(&job.sources[0], job.wish) {
         return with_ffmpeg(job, program.ok_or(NO_PROGRAM)?, stop, copy, told);
     }
-    // What Lamhix can't read itself becomes a picture that it can.
     let mut job = job.clone();
     for source in &mut job.sources {
         let foreign = convert::kind(source) == Some(Kind::Picture)
@@ -325,7 +301,6 @@ fn make(
     itself(&job, stop, told)
 }
 
-/// By a second copy of Lamhix.
 fn itself(job: &Job, stop: &Stop, told: &mut impl FnMut(f32)) -> Result<(), String> {
     let failed = |err: &dyn std::fmt::Display| {
         log::warn!("could not convert: {err}");
@@ -353,7 +328,6 @@ fn itself(job: &Job, stop: &Stop, told: &mut impl FnMut(f32)) -> Result<(), Stri
     }
 }
 
-/// A file with `bytes`, gone with the value.
 pub struct Note(pub PathBuf);
 
 impl Drop for Note {
@@ -370,7 +344,6 @@ fn tempfile_with(bytes: &[u8]) -> std::io::Result<Note> {
     Ok(note)
 }
 
-/// A picture of the first page of a PDF that fits into `size`, gone with the value.
 pub fn first_page(source: &Path, size: (u32, u32)) -> Option<Note> {
     let picture = Note(unfinished(&std::env::temp_dir().join("page"), "png"));
     let mut command = in_background(&std::env::current_exe().ok()?);
@@ -380,7 +353,6 @@ pub fn first_page(source: &Path, size: (u32, u32)) -> Option<Note> {
     drawn.is_ok().then_some(picture)
 }
 
-/// `lamhix convert-look FILE PICTURE WIDTH HEIGHT`.
 pub fn look(args: &[std::ffi::OsString]) -> i32 {
     let [source, copy, width, height] = args else {
         return 2;
@@ -398,7 +370,6 @@ pub fn look(args: &[std::ffi::OsString]) -> i32 {
     }
 }
 
-/// `lamhix convert-one FILE`: do the job in the file.
 pub fn one(file: &Path) -> i32 {
     let job = std::fs::read(file)
         .ok()
@@ -445,13 +416,11 @@ fn convert_here(job: &Job) -> Result<(), String> {
             std::fs::create_dir(&job.copy).map_err(failed)?;
             for (at, (name, text)) in sheets.into_iter().enumerate() {
                 let name = name.unwrap_or_else(|| format!("Sheet {}", at + 1));
-                // What some system doesn't take in a name.
                 let name = name.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "-");
                 std::fs::write(job.copy.join(name + ".csv"), text).map_err(failed)?;
             }
             Ok(())
         }
-        // It is printed from this.
         (Some(Kind::Document), Target::Pdf) => {
             write(page::page(&read(source)?, &convert::ending(source))?.as_bytes())
         }
@@ -474,7 +443,6 @@ fn convert_here(job: &Job) -> Result<(), String> {
         (Some(Kind::Pdf), Target::Pages) => {
             let pages = pdf::split(&read(source)?)?;
             std::fs::create_dir(&job.copy).map_err(failed)?;
-            // "01", so that they stay in order.
             let digits = pages.len().to_string().len();
             for (at, page) in pages.iter().enumerate() {
                 let name = format!("Page {:0digits$}.pdf", at + 1);
@@ -501,7 +469,6 @@ fn with_ffmpeg(
         let seconds = about.seconds.unwrap_or(0.);
         let done = stop.run(command, |line| {
             if let Some(part) = ffmpeg::progress(line, seconds) {
-                // Another turn is a little more of the same.
                 told(match turn {
                     0 => part,
                     _ => 0.9 + part * 0.1,
@@ -535,7 +502,6 @@ mod tests {
             PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
             ProcessPowerThrottling,
         };
-        // It waits for a key.
         let mut command = in_background(Path::new("cmd"));
         command.args(["/c", "pause"]).stdin(Stdio::piped());
         let mut child = command.stdout(Stdio::null()).spawn().unwrap();

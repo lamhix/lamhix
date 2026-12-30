@@ -1,6 +1,3 @@
-//! Choosing who answers without leaving the conversation: a model of any AI that is set
-//! up, and how hard it thinks; and the same for one AI command.
-
 use gpui::{Context, Window};
 use lamhix_core::ai::{self, Choice, Model, Provider};
 use lamhix_core::items::ChatDo;
@@ -11,28 +8,22 @@ use super::Launcher;
 use super::panel::{ActionPanel, PanelMode};
 use crate::app_control::failed;
 
-/// Ids of the panels, to know which is open.
 const MODELS: &str = "ai-models";
 const EFFORTS: &str = "ai-efforts";
 
-/// What a model is picked for.
 #[derive(Clone, PartialEq)]
 pub(super) enum For {
-    /// Everything asked from now on.
     Usual,
-    /// Another answer to the last question, and the rest of this conversation.
     Again,
     Command(String),
 }
 
 fn panel(id: &str, title: &str, actions: Vec<(String, Action)>) -> ActionPanel {
-    // The first is not special here: no Enter beside it.
     let item = Item::new(id, title, Action::Copy(String::new()));
     ActionPanel::new(item, actions, PanelMode::Actions)
 }
 
 impl Launcher {
-    /// Who answers next in the open conversation.
     pub(super) fn who_answers(&self, cx: &gpui::App) -> Option<Choice> {
         let chat = self.chat.as_ref().map(|(chat, _)| chat.read(cx));
         chat.and_then(|chat| chat.choice.clone())
@@ -123,7 +114,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// How hard `choice` thinks, where its model can be told.
     pub(super) fn show_efforts(
         &mut self,
         choice: &Choice,
@@ -154,7 +144,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The efforts to choose from in the open conversation. They come with the models.
     pub(super) fn list_efforts(&mut self, cx: &mut Context<Self>) {
         let Some(choice) = self.who_answers(cx) else {
             return;
@@ -170,8 +159,6 @@ impl Launcher {
         .detach();
     }
 
-    /// `choice` answers from now on: in this conversation, where one was picked for it, and
-    /// everywhere otherwise.
     pub(super) fn answer_with(&mut self, choice: Choice, cx: &mut Context<Self>) {
         log::info!("{} answers from now on", choice.to_text());
         let chat = self.chat.as_ref().map(|(chat, _)| chat.clone());
@@ -190,7 +177,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Who answers the AI command `name`.
     pub(super) fn set_command_ai(
         &mut self,
         name: &str,
@@ -212,7 +198,6 @@ impl Launcher {
         self.refresh_behind_panel(cx);
     }
 
-    /// Build the rows again, with the panel over them left open.
     fn refresh_behind_panel(&mut self, cx: &mut Context<Self>) {
         let panel = self.panel.take();
         self.refresh_in_place(cx);

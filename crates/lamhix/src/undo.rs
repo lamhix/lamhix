@@ -1,5 +1,3 @@
-//! Takes back what was changed last (see `lamhix_core::undo`).
-
 use std::sync::Mutex;
 
 use gpui::{App, AppContext as _, Global};
@@ -16,10 +14,8 @@ use crate::{native, plugin_host};
 struct Last(Changes);
 impl Global for Last {}
 
-/// Windows are moved on threads of their own; these wait to be listed.
 static MOVED: Mutex<Vec<(String, Kind)>> = Mutex::new(Vec::new());
 
-/// What can be taken back, newest first, as of the last [`gather`].
 pub fn list(cx: &App) -> &[Change] {
     cx.try_global::<Last>().map_or(&[], |last| last.0.list())
 }
@@ -34,7 +30,6 @@ fn push(title: String, kind: Kind, cx: &mut App) {
     let_go(gone, cx);
 }
 
-/// List the windows moved since, and let go of what is a day old.
 pub fn gather(cx: &mut App) {
     let moved = std::mem::take(&mut *MOVED.lock().unwrap_or_else(|err| err.into_inner()));
     for (title, kind) in moved {
@@ -46,7 +41,6 @@ pub fn gather(cx: &mut App) {
     }
 }
 
-/// Nothing of these is needed any more: their files can go.
 fn let_go(gone: Vec<Change>, cx: &mut App) {
     if gone.is_empty() {
         return;
@@ -75,14 +69,11 @@ fn let_go(gone: Vec<Change>, cx: &mut App) {
     .detach();
 }
 
-/// Let go of all of it.
 pub fn forget(cx: &mut App) {
     let gone = cx.default_global::<Last>().0.clear();
     log::info!("{} changes can't be taken back any more", gone.len());
     let_go(gone, cx);
 }
-
-// ---- remembering ---------------------------------------------------------------------------
 
 pub fn deleted(clips: Vec<Clip>, cx: &mut App) {
     if !clips.is_empty() {
@@ -90,7 +81,6 @@ pub fn deleted(clips: Vec<Clip>, cx: &mut App) {
     }
 }
 
-/// `before` was replaced with `after` in another app.
 pub fn replaced(before: String, after: String, cx: &mut App) {
     if !before.trim().is_empty() && before != after {
         let title = format!("Replaced a text with “{}”", undo::short(&after));
@@ -98,7 +88,6 @@ pub fn replaced(before: String, after: String, cx: &mut App) {
     }
 }
 
-/// A window was at `at` before it was moved. Called on any thread.
 pub fn moved(id: u64, at: Rect, maximized: bool, by: Placement) {
     let title = format!(
         "Moved a window: {}",
@@ -109,7 +98,6 @@ pub fn moved(id: u64, at: Rect, maximized: bool, by: Placement) {
     moved.push((title, kind));
 }
 
-/// The settings were `before` and are `after` now.
 pub fn settings_changed(before: &Document, after: &Document, cx: &mut App) {
     let differences = prefs::differences(before, after);
     if !differences.is_empty() {
@@ -118,9 +106,6 @@ pub fn settings_changed(before: &Document, after: &Document, cx: &mut App) {
     }
 }
 
-// ---- taking back ---------------------------------------------------------------------------
-
-/// Whether the app in front has to have the focus for it.
 pub fn is_elsewhere(id: Option<u64>, cx: &App) -> bool {
     let change = match id {
         Some(id) => list(cx).iter().find(|change| change.id == id),
@@ -133,8 +118,6 @@ fn is_in_an_app(change: &Change) -> bool {
     matches!(change.kind, Kind::Text { .. } | Kind::Window { .. })
 }
 
-/// Ctrl+Z in a window of Lamhix that was opened at `since`: take back what was last changed
-/// in it. What was done in another app is not meant.
 pub fn run_here(since: u64, cx: &mut App) -> Option<String> {
     let id = last_here(since, cx)?.id;
     run(Some(id), cx)
@@ -149,7 +132,6 @@ pub fn last_here(since: u64, cx: &App) -> Option<&Change> {
     (last.at >= since).then_some(last)
 }
 
-/// Take back the change with this id, or the last one, and say which it was.
 pub fn run(id: Option<u64>, cx: &mut App) -> Option<String> {
     gather(cx);
     let change = cx.default_global::<Last>().0.take(id)?;
@@ -202,13 +184,10 @@ pub fn run(id: Option<u64>, cx: &mut App) -> Option<String> {
         cx.default_global::<Last>().0.put_back(change);
         return None;
     }
-    // The test scripts read this line.
     log::info!("undone: {title}");
     Some(title)
 }
 
-/// Where the new text is still selected, the old one takes its place. Otherwise nobody can
-/// know where it is now: the old one goes to the clipboard.
 fn put_text_back(before: String, after: String, cx: &mut App) {
     if !selection::begin(cx) {
         return;
@@ -219,7 +198,6 @@ fn put_text_back(before: String, after: String, cx: &mut App) {
             Some(Selected::Text(text)) => text,
             _ => String::new(),
         };
-        // Apps have line ends of their own.
         let lines = |text: &str| text.trim().replace("\r\n", "\n");
         if lines(&selected) == lines(&after) {
             selection::replace(before, cx).await;

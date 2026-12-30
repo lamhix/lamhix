@@ -1,9 +1,3 @@
-//! Copied files, offered to the other devices: which ones they may ask for, what is in
-//! their folders, and where the other side puts them.
-//!
-//! A device can only ask for what was offered, by a number that can't be guessed. The
-//! names it sends are never trusted as paths.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -11,20 +5,16 @@ use std::time::UNIX_EPOCH;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-/// Copies of files that can still be asked for.
 const OFFERS: usize = 100;
-/// Files and folders in one copy.
 pub const MAX_ENTRIES: usize = 50_000;
 const MAX_DEPTH: usize = 64;
 
-/// The files of one copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offer {
     pub token: u64,
     pub paths: Vec<PathBuf>,
 }
 
-/// What was offered, newest first; kept in a file, as it may be asked for days later.
 pub struct Offers {
     file: PathBuf,
     offers: Vec<Offer>,
@@ -43,7 +33,6 @@ impl Offers {
         self.offers.iter().find(|offer| offer.token == token)
     }
 
-    /// Offer these; the same ones again keep their number.
     pub fn add(&mut self, paths: Vec<PathBuf>) -> Result<u64> {
         let token = match self.offers.iter().position(|offer| offer.paths == paths) {
             Some(ix) => self.offers.remove(ix).token,
@@ -68,30 +57,23 @@ pub fn random() -> Result<u64> {
     Ok(u64::from_le_bytes(bytes))
 }
 
-/// A file or folder of a copy, as the other side is told of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
-    /// From the copied file or folder on, with `/`.
     pub path: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dir: bool,
     #[serde(default)]
     pub size: u64,
-    /// Seconds since 1970.
     #[serde(default)]
     pub modified: u64,
-    /// A program, where files say so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub runs: bool,
 }
 
-/// Everything in the copied files and folders, each folder before what is in it. Links to
-/// elsewhere are left out.
 pub fn walk(paths: &[PathBuf]) -> Result<Vec<(PathBuf, Entry)>> {
     let mut all = Vec::new();
     for path in paths {
         let name = path.file_name().context("a disk can't be sent")?;
-        // The copied one itself may be a link to a file; what is meant is the file.
         let about = std::fs::metadata(path)
             .with_context(|| format!("{} is no longer there", name.to_string_lossy()))?;
         add(
@@ -143,7 +125,6 @@ fn add(
         Ok(inside)
     };
     for file in read().with_context(|| format!("the folder {name} can't be read"))? {
-        // Of the link itself, where it is one.
         let about = file.metadata()?;
         if !about.is_file() && !about.is_dir() {
             continue;
@@ -154,13 +135,10 @@ fn add(
     Ok(())
 }
 
-/// Gives each file of a copy its place here.
 #[derive(Default)]
 pub struct Places(HashSet<String>);
 
 impl Places {
-    /// Where to put `path`, below the folder for this copy. `None` for a path no Lamhix
-    /// sends, such as one that leads out of it.
     pub fn of(&mut self, path: &str, dir: bool) -> Option<PathBuf> {
         let mut parts = Vec::new();
         for part in path.split('/') {
@@ -174,7 +152,6 @@ impl Places {
         }
         let last = parts.pop()?;
         let folder = parts.join("/");
-        // Two names that are one here ("A" and "a", or after changing a character).
         let mut name = last.clone();
         let mut n = 1;
         while !self.0.insert(format!("{folder}/{name}").to_lowercase()) {
@@ -193,8 +170,6 @@ impl Places {
     }
 }
 
-/// The files and folders of a copy that was put into `dir` before, if all in it is still as
-/// `entries` say: a file changed on either side, added or deleted, and it is `None`.
 pub fn still(entries: &[Entry], dir: &Path) -> Option<Vec<PathBuf>> {
     let mut places = Places::default();
     let mut copied = Vec::new();
@@ -210,7 +185,6 @@ pub fn still(entries: &[Entry], dir: &Path) -> Option<Vec<PathBuf>> {
     let same = here.len() == wanted.len()
         && here.iter().all(|(place, is)| {
             wanted.get(place).is_some_and(|was| {
-                // When a folder changed says nothing: its time isn't kept.
                 is.dir == was.dir
                     && (is.dir || (is.size == was.size && is.modified == was.modified))
             })
@@ -218,8 +192,6 @@ pub fn still(entries: &[Entry], dir: &Path) -> Option<Vec<PathBuf>> {
     same.then_some(copied)
 }
 
-/// A file name this system takes. Windows has characters and names it doesn't; elsewhere
-/// only what separates folders matters.
 fn allowed(name: &str) -> String {
     if !cfg!(windows) {
         return name.into();
@@ -236,7 +208,6 @@ fn windows_name(name: &str) -> String {
             c => c,
         })
         .collect();
-    // It drops these from the end, so "a." would be "a".
     let kept = name.trim_end_matches(['.', ' ']).len();
     let dropped = name.len() - kept;
     name.truncate(kept);
@@ -291,7 +262,6 @@ mod tests {
         assert_eq!(of("a.TXT", false), "a (3).TXT");
         assert_eq!(of(".env", false), ".env");
         assert_eq!(of(".ENV", false), ".ENV (2)");
-        // Folders become one.
         assert_eq!(of("d", true), "d");
         assert_eq!(of("D", true), "D");
     }
@@ -342,7 +312,6 @@ mod tests {
         let two = offers.add(vec!["two".into()]).unwrap();
         assert_ne!(one, two);
         assert_eq!(offers.add(vec!["one".into()]).unwrap(), one);
-        // Also after a restart.
         let mut offers = Offers::load(file.clone());
         assert_eq!(offers.get(two).unwrap().paths, [PathBuf::from("two")]);
         assert_eq!(offers.get(1), None);

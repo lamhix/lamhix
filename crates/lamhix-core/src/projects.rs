@@ -1,7 +1,3 @@
-//! Folders recently opened in code editors: VS Code (and Cursor, VSCodium, Windsurf) and
-//! Zed. The best few show with other results; `p ` searches projects only. Enter opens
-//! the folder in the editor it was opened in.
-
 use std::path::{Path, PathBuf};
 
 use crate::frecency::Frecency;
@@ -10,7 +6,6 @@ use crate::search::Searcher;
 
 pub const PREFIX: &str = "p ";
 const IN_RESULTS: usize = 3;
-/// Projects rank a little below apps and commands that match as well.
 const PENALTY: f32 = 15.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +28,6 @@ impl Editor {
         }
     }
 
-    /// The editor whose app is called this.
     pub fn of_app(app: &str) -> Option<Self> {
         Some(match app {
             "Visual Studio Code" => Self::VsCode,
@@ -45,7 +39,6 @@ impl Editor {
         })
     }
 
-    /// The URL scheme each registers: `<scheme>://file/<path>` opens the folder.
     fn scheme(self) -> &'static str {
         match self {
             Self::VsCode => "vscode",
@@ -59,7 +52,6 @@ impl Editor {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
-    /// The folder, with the platform's separators.
     pub path: String,
     pub editor: Editor,
 }
@@ -80,7 +72,6 @@ impl Project {
     }
 }
 
-/// Percent-encode a path for a URL, keeping `/` and the drive's `:`.
 fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for byte in path.bytes() {
@@ -94,8 +85,6 @@ fn encode_path(path: &str) -> String {
     out
 }
 
-/// Every editor's recent folders that still exist, most recent first within an editor.
-/// The same folder in two editors shows once, for the first editor.
 pub fn load_all() -> Vec<Project> {
     let mut all = Vec::new();
     if let Some(config) = dirs::config_dir() {
@@ -136,7 +125,6 @@ const ZED_QUERY: &str = "SELECT paths FROM workspaces \
      WHERE paths IS NOT NULL AND paths != '' AND remote_connection_id IS NULL \
      ORDER BY timestamp DESC";
 
-/// Zed keeps one database per release channel: `<data>/Zed/db/0-stable/db.sqlite`.
 fn zed_dbs() -> Vec<PathBuf> {
     let Some(data) = dirs::data_local_dir() else {
         return Vec::new();
@@ -156,19 +144,15 @@ fn zed_dbs() -> Vec<PathBuf> {
         .map(|e| e.path().join("db.sqlite"))
         .filter(|p| p.is_file())
         .collect();
-    // 0-stable before 0-preview.
     dbs.sort_by_key(|p| !p.to_string_lossy().contains("stable"));
     dbs
 }
 
-/// Run `query` on a copy of `db` (the editor may hold it open) and turn each text value
-/// into paths.
 fn read_db(db: &Path, query: &str, paths: fn(&str) -> Vec<String>) -> Vec<String> {
     let result = (|| -> anyhow::Result<Vec<String>> {
         let dir = tempfile_dir()?;
         let copy = dir.join("lamhix-projects.sqlite");
         std::fs::copy(db, &copy)?;
-        // A write-ahead log holds the newest changes until the editor checkpoints it.
         let wal = db.with_extension(format!(
             "{}-wal",
             db.extension().and_then(|e| e.to_str()).unwrap_or_default()
@@ -181,7 +165,6 @@ fn read_db(db: &Path, query: &str, paths: fn(&str) -> Vec<String>) -> Vec<String
         let out = {
             let conn = rusqlite::Connection::open(&copy)?;
             let mut statement = conn.prepare(query)?;
-            // VS Code stores the value as text or as a blob of UTF-8.
             let rows = statement.query_map([], |row| {
                 Ok(match row.get_ref(0)? {
                     rusqlite::types::ValueRef::Text(t) | rusqlite::types::ValueRef::Blob(t) => {
@@ -208,7 +191,6 @@ fn tempfile_dir() -> anyhow::Result<PathBuf> {
     Ok(dir)
 }
 
-/// `{"entries":[{"folderUri":"file:///c%3A/src/app"},{"fileUri":…}]}` to folder paths.
 fn vscode_paths(json: &str) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
         return Vec::new();
@@ -222,7 +204,6 @@ fn vscode_paths(json: &str) -> Vec<String> {
         .collect()
 }
 
-/// Zed stores a workspace's folders one per line.
 fn zed_paths(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
@@ -231,7 +212,6 @@ fn zed_paths(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `file:///c%3A/src/my%20app` to `c:\src\my app` (Windows) or `/src/my app`.
 fn file_uri_to_path(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
@@ -250,7 +230,6 @@ fn file_uri_to_path(uri: &str) -> Option<String> {
         }
     }
     let path = String::from_utf8(decoded).ok()?;
-    // "/c:/src" is a Windows drive path.
     let drive = path.as_bytes().get(2) == Some(&b':') && path.starts_with('/');
     Some(if drive {
         path[1..].replace('/', "\\")
@@ -285,7 +264,6 @@ fn scored(
     now: u64,
 ) -> Vec<(usize, f32)> {
     if query.trim().is_empty() {
-        // Most recent first, as the editors keep them.
         return (0..projects.len()).map(|i| (i, 0.)).collect();
     }
     let mut scored: Vec<(usize, f32)> = projects
@@ -302,7 +280,6 @@ fn scored(
     scored
 }
 
-/// Project rows for a query that starts with [`PREFIX`]; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -332,7 +309,6 @@ pub fn search(
     )
 }
 
-/// The few best projects for the normal results: names that start with what was typed.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -400,7 +376,6 @@ mod tests {
         let rows = search(&mut searcher, "p lam", &projects(), &frecency, 0).unwrap();
         assert_eq!(rows[0].title, "lamhix");
         assert!(rows[0].subtitle.as_deref().unwrap().ends_with("Zed"));
-        // Browsing keeps the editors' order.
         let all = search(&mut searcher, "p ", &projects(), &frecency, 0).unwrap();
         assert_eq!(all.len(), 3);
         assert_eq!(

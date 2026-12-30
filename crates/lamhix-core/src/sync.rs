@@ -1,17 +1,3 @@
-//! Keeping paired computers set up alike, in the parts chosen on each: snippets, quicklinks,
-//! hotkeys, short names, pins, scripts, extensions, the colours and the search engine.
-//!
-//! Each computer keeps a list of these things, with when each was last changed. The lists
-//! are exchanged, and of each thing the newest counts, on every computer. What was removed
-//! stays in the list as removed, so it isn't taken for something the others have yet to get.
-//!
-//! What two computers had before a part was chosen on them has no such time: there the one
-//! where it was chosen first counts, and nothing is removed. A part that isn't chosen here is
-//! neither sent nor taken.
-//!
-//! This decides and writes scripts and extensions; `sync.rs` in the app sends the
-//! [`Note`]s and changes the settings and pins it is told to.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -22,17 +8,11 @@ use sha2::{Digest, Sha256};
 use crate::preferences::{self, Document};
 use crate::transfer::{Computer, File, LEFT_OUT, PATHS, is_inside, write};
 
-/// Settings that are the same everywhere. The others are about one computer: its hotkey,
-/// what is done with copies, updates.
 const SINGLE: [&str; 4] = ["search_engine", "translate_to", "theme", "accent"];
-/// Tables of settings.toml, taken entry by entry. Not workspaces: screens differ.
 const TABLES: [&str; 5] = ["snippets", "aliases", "hotkeys", "short_names", "places"];
-/// In these an entry's name is the id of a result, and its value is for that one only.
 const BY_ID: [&str; 2] = ["hotkeys", "short_names"];
-/// Beside settings.toml. Each script and each extension is one thing.
 const FOLDERS: [&str; 2] = ["scripts", "extensions"];
 const PINNED: &str = "pinned";
-/// What can be kept alike, each by itself: its name in settings.toml, and how it is shown.
 pub const PARTS: [(&str, &str); 10] = [
     ("snippets", "Snippets"),
     ("aliases", "Aliases and quicklinks"),
@@ -45,7 +25,6 @@ pub const PARTS: [(&str, &str); 10] = [
     ("colours", "Theme and accent colour"),
     ("search", "Search engine and translation"),
 ];
-/// Ids that mean the same on another computer. An app's is replaced by its name.
 const SAME: [&str; 14] = [
     "cmd:",
     "layout:",
@@ -63,24 +42,16 @@ const SAME: [&str; 14] = [
     PATHS[1],
 ];
 const APP: &str = "app:";
-/// A larger script or extension stays on its computer.
 const MOST_BYTES: u64 = 8 << 20;
-/// What was there before is given a time long past, and an earlier one where this was turned
-/// on later. Real ones, in milliseconds, are above.
 const BEFORE: u64 = 1_000_000_000_000;
 
-/// What something is, the same on every computer.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Value {
     Text(String),
-    /// The files of a script or an extension.
-    Files {
-        hash: String,
-    },
+    Files { hash: String },
 }
 
-/// Something's newest value, `None` once it was removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
     at: u64,
@@ -91,30 +62,25 @@ pub struct Change {
 struct Known {
     #[serde(flatten)]
     newest: Change,
-    /// What this computer had when it was last looked at. It differs where something can't
-    /// be here (a hotkey for an app that isn't) or has yet to arrive.
     here: Option<Value>,
-    /// Another computer has it as well, or had.
     shared: bool,
 }
 
-/// What computers tell each other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "note", rename_all = "snake_case")]
 pub enum Note {
-    /// Everything there is; with `answer`, the same is wanted back.
     All {
         things: BTreeMap<String, Change>,
         answer: bool,
     },
-    /// The files of these, please.
-    Want { names: Vec<String> },
+    Want {
+        names: Vec<String>,
+    },
     Files {
         name: String,
         at: u64,
         files: BTreeMap<String, File>,
     },
-    /// From a newer version.
     #[serde(other)]
     Other,
 }
@@ -129,40 +95,29 @@ impl Note {
     }
 }
 
-/// What to do after a [`Sync::turn`].
 #[derive(Debug, Default, PartialEq)]
 pub struct Turn {
-    /// For the computer the note was from.
     pub answers: Vec<Note>,
-    /// Something is new: every computer should get [`Sync::all`].
     pub tell: bool,
-    /// A part was chosen just now: they should all answer with theirs, too.
     pub joined: bool,
-    /// For [`put`].
     pub settings: Vec<(String, Option<String>)>,
-    /// All pins, in order.
     pub pinned: Option<Vec<String>>,
-    /// Scripts and extensions that were written or removed here.
     pub files: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Sync {
-    /// The parts that were chosen when it was last asked.
     parts: BTreeSet<String>,
     things: BTreeMap<String, Known>,
 }
 
-/// What this computer has now.
 #[derive(Default)]
 struct Here {
     values: BTreeMap<String, Value>,
-    /// There, but not to be passed on: too large, say.
     skip: BTreeSet<String>,
 }
 
 impl Sync {
-    /// `sync.json`. Without a readable one everything counts as there before.
     pub fn load(path: &Path) -> Self {
         let text = std::fs::read_to_string(path).unwrap_or_default();
         serde_json::from_str(&text).unwrap_or_default()
@@ -180,7 +135,6 @@ impl Sync {
         !self.parts.is_empty()
     }
 
-    /// Nothing is chosen any more.
     pub fn stop(&mut self) {
         self.parts.clear();
     }
@@ -199,10 +153,6 @@ impl Sync {
         }
     }
 
-    /// Look at what changed here, take in `note`, and say what follows. `parts` are the
-    /// names of the chosen [`PARTS`]. `now` is in
-    /// milliseconds. The settings and pins it returns count as done: save this only once
-    /// they are.
     pub fn turn(
         &mut self,
         note: Option<Note>,
@@ -249,7 +199,6 @@ impl Sync {
         Ok(turn)
     }
 
-    /// Take in what changed on this computer; whether anything did.
     fn look(
         &mut self,
         parts: BTreeSet<String>,
@@ -296,7 +245,6 @@ impl Sync {
                 continue;
             }
             if value.is_none() && !can_be_here(&name, computer) {
-                // Its app or its folder went, which says nothing about the other computers.
                 known.here = None;
                 if FOLDERS.iter().any(|folder| name.starts_with(folder)) {
                     self.things.remove(&name);
@@ -327,7 +275,6 @@ impl Sync {
             .is_none_or(|known| (change.at, &change.value) > (known.newest.at, &known.newest.value))
     }
 
-    /// Take what is newer elsewhere; whether there was something, and whose files are needed.
     fn merge(&mut self, things: BTreeMap<String, Change>) -> (bool, Vec<String>) {
         let (mut changed, mut want) = (false, Vec::new());
         for (name, newest) in things {
@@ -343,7 +290,6 @@ impl Sync {
                 continue;
             }
             match self.things.get_mut(&name) {
-                // Removed there before the two knew of each other: it stays.
                 Some(known)
                     if newest.value.is_none() && !known.shared && known.newest.at < BEFORE =>
                 {
@@ -377,8 +323,6 @@ impl Sync {
         (changed, want)
     }
 
-    /// Two computers may give the same hotkey or short name to different results. The newer
-    /// one keeps it, and every computer comes to the same answer.
     fn settle(&mut self) -> bool {
         let mut changed = false;
         for table in BY_ID.into_iter().filter(|part| self.parts.contains(*part)) {
@@ -417,7 +361,6 @@ impl Sync {
         changed
     }
 
-    /// Have on this computer what is the newest, as far as it can be here.
     fn place(
         &mut self,
         turn: &mut Turn,
@@ -441,7 +384,6 @@ impl Sync {
                 continue;
             }
             match &value {
-                // It is written when it arrives.
                 Some(Value::Files { .. }) => continue,
                 Some(Value::Text(list)) if name == PINNED => {
                     let ids = pins(list);
@@ -466,7 +408,6 @@ impl Sync {
         Ok(())
     }
 
-    /// The files of a script or extension, if they are the newest.
     fn files(&self, name: &str, computer: &Computer) -> Option<Note> {
         let known = self.things.get(name).filter(|_| self.has_part(name))?;
         let files = read(name, computer).ok()??;
@@ -480,7 +421,6 @@ impl Sync {
         })
     }
 
-    /// Write files that arrived; whether they were newer.
     fn take(
         &mut self,
         name: &str,
@@ -522,9 +462,6 @@ impl Sync {
     }
 }
 
-/// The part `name` is in is chosen again. What is here now counts as there before, like on a
-/// computer that joins; what isn't here comes back, as settings may have been started over.
-/// `false` when it is best forgotten.
 fn join(
     name: &str,
     known: &mut Known,
@@ -535,7 +472,6 @@ fn join(
     known.here = here.cloned();
     match (here, &known.newest.value) {
         (Some(here), old) => {
-            // One that was removed elsewhere meanwhile stays: turning this on removes nothing.
             known.shared = false;
             let value = match (here, old) {
                 (Value::Text(new), Some(Value::Text(old))) if name == PINNED => {
@@ -548,7 +484,6 @@ fn join(
                 value: Some(value),
             };
         }
-        // The files are asked for again.
         (None, Some(Value::Files { .. })) => return false,
         (None, Some(_)) => known.newest.at = long_past,
         (None, None) => {}
@@ -556,9 +491,7 @@ fn join(
     true
 }
 
-/// Make a [`Turn`]'s changes in settings.toml.
 pub fn put(doc: &mut Document, changes: &[(String, Option<String>)], computer: &Computer) {
-    // First what goes, so a hotkey is free for its new result.
     let (gone, new): (Vec<_>, Vec<_>) = changes.iter().partition(|(_, value)| value.is_none());
     for (name, value) in gone.into_iter().chain(new) {
         let (kind, key) = split(name);
@@ -573,20 +506,15 @@ pub fn put(doc: &mut Document, changes: &[(String, Option<String>)], computer: &
         match (key, value) {
             (Some(key), Some(value)) => preferences::set_entry(doc, kind, None, &key, value),
             (Some(key), None) => preferences::remove_entry(doc, kind, &key),
-            // Its app is gone, and nothing of it shows.
             (None, _) => {}
         }
     }
 }
 
-// ---- names -----------------------------------------------------------------------------
-
-/// "snippets/sig" → "snippets" and "sig".
 fn split(name: &str) -> (&str, &str) {
     name.split_once('/').unwrap_or((name, ""))
 }
 
-/// Which of the [`PARTS`] something belongs to.
 fn part_of(name: &str) -> Option<&'static str> {
     let part = match split(name) {
         ("set", "theme" | "accent") => "colours",
@@ -599,7 +527,6 @@ fn part_of(name: &str) -> Option<&'static str> {
         .find(|name| *name == part)
 }
 
-/// Whether this version keeps `name` alike, with such a value. It is from another computer.
 fn is_known_kind(name: &str, value: Option<&Value>) -> bool {
     let (kind, key) = split(name);
     let files = FOLDERS.contains(&kind);
@@ -616,7 +543,6 @@ fn is_known_kind(name: &str, value: Option<&Value>) -> bool {
     }
 }
 
-/// Whether something could be on this computer: the app a hotkey opens is, say.
 fn can_be_here(name: &str, computer: &Computer) -> bool {
     let (kind, key) = split(name);
     if FOLDERS.contains(&kind) {
@@ -626,7 +552,6 @@ fn can_be_here(name: &str, computer: &Computer) -> bool {
     !BY_ID.contains(&kind) || local_id(key, computer).is_some()
 }
 
-/// What a result is called on every computer; `None` for what is only on this one.
 fn shared_id(id: &str, computer: &Computer) -> Option<String> {
     if let Some(app) = computer.apps.iter().find(|app| app.id == id) {
         return Some(format!("{APP}{}", app.name.to_lowercase()));
@@ -635,7 +560,6 @@ fn shared_id(id: &str, computer: &Computer) -> Option<String> {
     same.then(|| computer.portable_id(id))
 }
 
-/// And back; `None` when it isn't on this computer.
 fn local_id(id: &str, computer: &Computer) -> Option<String> {
     if let Some(name) = id.strip_prefix(APP) {
         let app = |app: &&crate::AppEntry| app.name.to_lowercase() == name;
@@ -657,8 +581,6 @@ fn pins(list: &str) -> Vec<String> {
     serde_json::from_str(list).unwrap_or_default()
 }
 
-/// The pins as they are here now, and after them those of the old list that this computer
-/// doesn't show.
 fn with_those_elsewhere(new: &str, old: &str, computer: &Computer) -> String {
     let mut all = pins(new);
     let elsewhere = pins(old)
@@ -668,10 +590,7 @@ fn with_those_elsewhere(new: &str, old: &str, computer: &Computer) -> String {
     serde_json::to_string(&all).unwrap_or_default()
 }
 
-// ---- this computer ---------------------------------------------------------------------
-
 impl Here {
-    /// Of the chosen `parts`.
     fn of(
         doc: &Document,
         pinned: &[String],
@@ -711,7 +630,6 @@ impl Here {
             let entries = match std::fs::read_dir(&dir) {
                 Ok(entries) => entries,
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                // Not to be taken for an empty one.
                 Err(err) => return Err(err).context(dir.display().to_string()),
             };
             for entry in entries {
@@ -740,15 +658,12 @@ impl Here {
     }
 }
 
-/// Files of the system, of tools and hidden ones.
 fn is_left_out(file: &str) -> bool {
     file.starts_with('.')
         || LEFT_OUT.contains(&file)
         || ["Thumbs.db", "desktop.ini"].contains(&file)
 }
 
-/// The files of the script or extension `name`, by their names in the settings folder.
-/// `None` if it has none, or is a link to somewhere else.
 fn read(name: &str, computer: &Computer) -> anyhow::Result<Option<BTreeMap<String, Vec<u8>>>> {
     let mut files = BTreeMap::new();
     let mut room = MOST_BYTES;
@@ -798,8 +713,6 @@ fn value_of(files: &BTreeMap<String, Vec<u8>>) -> Value {
     }
 }
 
-/// Have exactly `files` for the script or extension `name`; none removes it. What was there
-/// is kept in the `backups` folder, the first of each day.
 fn replace(
     name: &str,
     files: &BTreeMap<String, Vec<u8>>,
@@ -825,7 +738,6 @@ fn replace(
     {
         write(&folder.join(file), bytes).with_context(|| file.clone())?;
     }
-    // Folders that are empty now. Any other is left as it is.
     let mut dirs: Vec<PathBuf> = before
         .keys()
         .flat_map(|file| Path::new(file).ancestors().skip(1))
@@ -847,7 +759,6 @@ fn backup_folder(folder: &Path) -> PathBuf {
         .join(format!("{day} other computers"))
 }
 
-/// Keep settings.toml as it is before other computers change it, once a day.
 pub fn back_up_settings(settings: &Path) -> anyhow::Result<()> {
     let folder = settings.parent().context("no settings folder")?;
     let to = backup_folder(folder).join("settings.toml");
@@ -875,7 +786,6 @@ mod tests {
         fn new(settings: &str, apps: &[&str]) -> Self {
             let pc = Self {
                 dir: tempfile::tempdir().unwrap(),
-                // The same app has another id on each computer.
                 apps: apps
                     .iter()
                     .map(|name| AppEntry {
@@ -904,7 +814,6 @@ mod tests {
             std::fs::read_to_string(self.dir.path().join(name)).ok()
         }
 
-        /// The value of a line of settings.toml.
         fn get(&self, table: &str, key: &str) -> Option<String> {
             let doc = preferences::load(&self.dir.path().join("settings.toml")).unwrap();
             match table {
@@ -930,7 +839,6 @@ mod tests {
                 home: Some(self.dir.path().to_path_buf()),
                 apps: &self.apps,
             };
-            // As it goes over the network.
             let note = note.map(|note| Note::read(&note.write().unwrap()).unwrap());
             let turn = self
                 .sync
@@ -942,7 +850,6 @@ mod tests {
             if let Some(pinned) = &turn.pinned {
                 self.pinned = pinned.clone();
             }
-            // Nothing is left to do, and it isn't taken for a change of the user's.
             let again = self
                 .sync
                 .turn(None, &self.parts, &computer, &self.pinned, now)
@@ -963,7 +870,6 @@ mod tests {
         turn.answers.into_iter().chain(all).collect()
     }
 
-    /// Two computers talk until neither has anything to say.
     fn meet(a: &mut Pc, b: &mut Pc, now: u64) {
         a.turn(None, now);
         b.turn(None, now);
@@ -1000,7 +906,6 @@ mod tests {
         a.turn(None, T);
         meet(&mut a, &mut b, T + 60_000);
         for pc in [&a, &b] {
-            // Of what both had, that of the first one counts.
             assert_eq!(pc.get("", "accent").unwrap(), "blue");
             assert_eq!(pc.get("snippets", "sig").unwrap(), "A");
             assert_eq!(pc.get("snippets", "hi").unwrap(), "Hello\nyou");
@@ -1012,7 +917,6 @@ mod tests {
         assert!(b.read("settings.toml").unwrap().contains("# short"));
         assert_eq!(a.read("extensions/notes/node_modules/x.js"), None);
 
-        // Changed on one and removed on the other, a different thing each.
         a.change(|doc| preferences::remove_entry(doc, "snippets", "bye"));
         b.change(|doc| preferences::set_entry(doc, "snippets", None, "sig", "New"));
         a.write("extensions/notes/js/main.js", "3");
@@ -1024,7 +928,6 @@ mod tests {
             assert_eq!(pc.read("extensions/notes/js/main.js").unwrap(), "3");
             assert_eq!(pc.read("scripts/a.sh"), None);
         }
-        // What went is kept.
         let kept = backup_folder(a.dir.path()).join("scripts/a.sh");
         assert!(kept.exists());
         let kept = backup_folder(b.dir.path()).join("extensions/notes/js/main.js");
@@ -1036,7 +939,6 @@ mod tests {
         let mut a = Pc::new("[snippets]\nsig = \"1\"\n", &[]);
         let mut b = Pc::new("", &[]);
         meet(&mut a, &mut b, T);
-        // An hour ahead.
         a.change(|doc| preferences::set_entry(doc, "snippets", None, "sig", "2"));
         a.turn(None, T + 3_600_000);
         meet(&mut a, &mut b, T + 1000);
@@ -1063,13 +965,11 @@ mod tests {
         assert!(!b.read("settings.toml").unwrap().contains("Alt+B"));
         assert!(!b.read("settings.toml").unwrap().contains("workspace"));
 
-        // A pin less there: the one it doesn't have stays here.
         b.pinned.remove(1);
         meet(&mut a, &mut b, T + 1000);
         assert_eq!(a.pinned, [zed.clone(), brave.clone()]);
         assert_eq!(a.get("hotkeys", &brave).unwrap(), "Alt+B");
 
-        // Once the app is there, so is its hotkey.
         b.apps.push(AppEntry {
             id: "brave.desktop".into(),
             name: "Brave".into(),
@@ -1078,7 +978,6 @@ mod tests {
         b.turn(None, T + 2000);
         assert_eq!(b.get("hotkeys", "brave.desktop").unwrap(), "Alt+B");
         assert_eq!(b.pinned, [here, "brave.desktop".into()]);
-        // And when it goes, the others keep theirs.
         b.apps.pop();
         meet(&mut a, &mut b, T + 3000);
         assert_eq!(a.get("hotkeys", &brave).unwrap(), "Alt+B");
@@ -1127,7 +1026,6 @@ mod tests {
         assert_eq!(of(&b), three("A", "Alt+B", "blue"));
         assert_eq!(b.read("scripts/a.sh"), None);
 
-        // Another colour here, and no longer the same one.
         b.parts.pop();
         b.change(|doc| preferences::set_str(doc, "accent", "teal"));
         b.change(|doc| preferences::set_entry(doc, "hotkeys", None, "cmd:lock", "Alt+C"));
@@ -1137,7 +1035,6 @@ mod tests {
         assert_eq!(of(&a), three("A", "Alt+A", "amber"));
         assert_eq!(of(&b), three("A", "Alt+C", "teal"));
 
-        // Chosen again, it is as on the computer that had it all along.
         b.change(|doc| preferences::set_str(doc, "accent", "purple"));
         b.parts.extend(["colours".into(), "hotkeys".into()]);
         meet(&mut a, &mut b, T + 240_000);
@@ -1154,12 +1051,10 @@ mod tests {
         meet(&mut a, &mut b, T);
         a.change(|doc| preferences::remove_entry(doc, "snippets", "sig"));
         meet(&mut a, &mut b, T + 1000);
-        // A third one had that snippet too, and never removed it.
         let mut c = Pc::new("[snippets]\nsig = \"C\"\n", &[]);
         meet(&mut a, &mut c, T + 2000);
         assert_eq!(a.get("snippets", "sig").unwrap(), "C");
 
-        // Off, everything deleted, on again.
         let parts = std::mem::take(&mut b.parts);
         b.turn(None, T + 2500);
         b.parts = parts;
@@ -1170,7 +1065,6 @@ mod tests {
             assert_eq!(pc.get("snippets", "x").unwrap(), "X");
             assert_eq!(pc.read("scripts/a.sh").unwrap(), "echo");
         }
-        // Off on one, removed on the other meanwhile, on again: turning it on removes nothing.
         let parts = std::mem::take(&mut b.parts);
         b.turn(None, T + 3200);
         a.change(|doc| preferences::remove_entry(doc, "snippets", "x"));
@@ -1181,7 +1075,6 @@ mod tests {
         for pc in [&a, &b] {
             assert_eq!(pc.get("snippets", "x").unwrap(), "X");
         }
-        // The folder alone.
         std::fs::remove_dir_all(b.dir.path().join("scripts")).unwrap();
         meet(&mut a, &mut b, T + 4000);
         assert!(a.read("scripts/a.sh").is_some());
@@ -1233,7 +1126,6 @@ mod tests {
         }
         assert!(!pc.dir.path().join("scripts").exists());
 
-        // A larger one, or a link to somewhere else, isn't written over.
         pc.write("extensions/a/big", "");
         let big = pc.dir.path().join("extensions/a/big");
         let file = std::fs::File::create(&big).unwrap();

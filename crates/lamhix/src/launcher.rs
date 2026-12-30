@@ -1,8 +1,3 @@
-//! The launcher window: a search field over a ranked list of results.
-//!
-//! The window is created once and then hidden and shown (where [`native::CAN_HIDE`]),
-//! so the hotkey only has to flip visibility and paint one frame.
-
 mod chat;
 mod chat_picks;
 mod chat_select;
@@ -79,18 +74,14 @@ actions!(
 );
 
 const CONTEXT: &str = "Launcher";
-/// Beside [`CONTEXT`] while a conversation is open.
 const CHAT_CONTEXT: &str = "Chat";
 const WIDTH: f32 = 720.;
 const HEIGHT: f32 = 468.;
-/// Between it and the edges of the screen.
 const MARGIN: f32 = 8.;
 const ROW_HEIGHT: f32 = 48.;
 const ICON_SIZE: f32 = 30.;
-/// How far below its place the window starts when it opens, rising into place.
 const RISE: f32 = 22.;
 const RISE_STEPS: u32 = 8;
-/// How long the launcher stays hidden before its memory is handed back.
 pub(crate) const TRIM_AFTER: Duration = Duration::from_secs(30);
 const OPEN_ANIMATION: Duration = Duration::from_millis(110);
 
@@ -114,7 +105,6 @@ const UNDO_KEYS: &str = "Ctrl Z";
 
 const PLACEHOLDER: &str = "Search apps, files, commands…";
 
-/// Rows of the clipboard history have ids that start with this.
 const CLIP_ID: &str = "clip:";
 
 macro_rules! quick_bindings {
@@ -139,7 +129,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!(","), OpenSettings, Some(CONTEXT)),
         KeyBinding::new(crate::text_input::UNDO_KEY, UndoHere, Some(CONTEXT)),
         KeyBinding::new(primary!("q"), Quit, None),
-        // After Ctrl+N for the next row, which it takes the place of.
         KeyBinding::new(primary!("n"), NewChat, Some(CHAT_CONTEXT)),
         KeyBinding::new(primary!("c"), crate::text_input::Copy, Some(CHAT_CONTEXT)),
         KeyBinding::new(primary!("f"), FindChat, Some(CHAT_CONTEXT)),
@@ -152,25 +141,19 @@ pub fn bind_keys(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
 }
 
-/// The launcher window, once created.
 #[derive(Default)]
 struct LauncherWindow {
     handle: Option<WindowHandle<Launcher>>,
     opening: bool,
-    /// Text for a window that is still being created (`lamhix search` on a cold start).
     pending_query: Option<String>,
-    /// A conversation for it.
     pending_chat: Option<Entity<Chat>>,
     pending_text: Option<String>,
-    /// What to do in it once it is there.
     waiting: Vec<Waiting>,
 }
 impl Global for LauncherWindow {}
 
 type Waiting = Box<dyn FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>)>;
 
-/// Show the launcher, or hide it if it is showing. `requested_at` is when the user asked
-/// (the hotkey press); the time from it to the first painted frame is logged and shown.
 pub fn toggle(requested_at: Instant, cx: &mut App) {
     let state = cx.default_global::<LauncherWindow>();
     if state.opening {
@@ -194,7 +177,6 @@ pub fn toggle(requested_at: Instant, cx: &mut App) {
     open(requested_at, true, cx);
 }
 
-/// Show the launcher (no-op if it is showing).
 pub fn show(requested_at: Instant, cx: &mut App) {
     let state = cx.default_global::<LauncherWindow>();
     if state.opening {
@@ -211,12 +193,10 @@ pub fn show(requested_at: Instant, cx: &mut App) {
     {
         return;
     }
-    // Its window was closed, which is how it hides on Linux: nothing may be sent there.
     cx.default_global::<LauncherWindow>().handle = None;
     open(requested_at, true, cx);
 }
 
-/// Show the launcher with `text` typed into it.
 pub fn search(text: String, requested_at: Instant, cx: &mut App) {
     show(requested_at, cx);
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
@@ -229,12 +209,10 @@ pub fn search(text: String, requested_at: Instant, cx: &mut App) {
             })
             .ok();
     } else {
-        // Still being created: type it once the window exists.
         cx.default_global::<LauncherWindow>().pending_query = Some(text);
     }
 }
 
-/// Show the launcher with this conversation in it.
 pub fn show_chat(chat: Entity<Chat>, cx: &mut App) {
     show(Instant::now(), cx);
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
@@ -249,15 +227,12 @@ pub fn show_chat(chat: Entity<Chat>, cx: &mut App) {
     }
 }
 
-/// A conversation left for a moment, to pick something for it elsewhere.
 pub struct LeftChat {
     chat: Entity<Chat>,
-    /// What was typed, and is not asked yet.
     typed: String,
 }
 
 impl LeftChat {
-    /// Show it again as it was, with these files beside what is asked next.
     pub fn back(self, files: Vec<std::path::PathBuf>, cx: &mut App) {
         show_chat(self.chat, cx);
         with_launcher(cx, move |launcher, _, cx| {
@@ -270,7 +245,6 @@ impl LeftChat {
     }
 }
 
-/// Show the launcher with the AI commands for `text`, which is selected in the app in front.
 pub fn show_for_text(text: String, cx: &mut App) {
     show(Instant::now(), cx);
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
@@ -285,7 +259,6 @@ pub fn show_for_text(text: String, cx: &mut App) {
     }
 }
 
-/// Everything results come from now. `windows` and `processes` only where a mode lists them.
 fn sources<'a>(
     catalog: &'a Catalog,
     windows: &'a [lamhix_core::open_windows::OpenWindow],
@@ -320,32 +293,26 @@ fn sources<'a>(
     }
 }
 
-/// The result with this id, for its hotkey and the settings screen.
 pub fn find_item(id: &str, cx: &App) -> Option<Item> {
     let catalog = catalog::get(cx);
     shortcuts::find(id, &sources(catalog.read(cx), &[], None, cx))
 }
 
-/// What the result with this id is called, or the id once it is gone.
 pub fn item_title(id: &str, cx: &App) -> String {
     find_item(id, cx).map_or_else(|| id.to_string(), |item| item.title)
 }
 
-/// What is typed in the launcher.
 fn typed(cx: &mut App) -> Option<String> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
     let launcher = handle.read(cx).ok()?;
     Some(launcher.input.read(cx).text().to_owned())
 }
 
-/// The conversation that is open in the launcher.
 fn left_chat(cx: &mut App) -> Option<LeftChat> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
     handle.read(cx).ok()?.left_chat(cx)
 }
 
-/// Do something in the launcher once what is under way (its search changing) is done.
-/// Where the window is still being created, as on Linux after every hide, it waits for that.
 fn with_launcher(
     cx: &mut App,
     f: impl FnOnce(&mut Launcher, &mut Window, &mut Context<Launcher>) + 'static,
@@ -360,7 +327,6 @@ fn with_launcher(
     });
 }
 
-/// Show the launcher on its settings screen (from the tray menu, which is Windows-only).
 #[cfg(target_os = "windows")]
 pub fn show_settings(cx: &mut App) {
     show(Instant::now(), cx);
@@ -373,7 +339,6 @@ pub fn show_settings(cx: &mut App) {
     }
 }
 
-/// Whether the launcher window is on screen.
 pub fn is_visible(cx: &App) -> bool {
     cx.try_global::<LauncherWindow>()
         .and_then(|state| state.handle)
@@ -381,7 +346,6 @@ pub fn is_visible(cx: &App) -> bool {
         .is_some_and(|launcher| launcher.visible)
 }
 
-/// Hide the launcher if it is showing.
 pub fn hide(cx: &mut App) {
     if let Some(handle) = cx.default_global::<LauncherWindow>().handle {
         handle
@@ -394,7 +358,6 @@ pub fn hide(cx: &mut App) {
     }
 }
 
-/// For `lamhix bench`: how long the last show took to paint, cleared once read.
 pub fn take_last_open(cx: &mut App) -> Option<Duration> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
     handle
@@ -403,7 +366,6 @@ pub fn take_last_open(cx: &mut App) -> Option<Duration> {
         .flatten()
 }
 
-/// For `lamhix bench`: how many apps were found, to wait for the scan.
 pub fn app_count(cx: &mut App) -> usize {
     let Some(handle) = cx.default_global::<LauncherWindow>().handle else {
         return 0;
@@ -413,8 +375,6 @@ pub fn app_count(cx: &mut App) -> usize {
         .unwrap_or(0)
 }
 
-/// Say where the window is, in logical pixels from the top left of the main display: the
-/// screenshot scripts in scripts/test read it.
 fn log_place(bounds: Bounds<Pixels>, (x, y): (f32, f32), window: &Window) {
     log::info!(
         "window at {} {} {} {} scale {}",
@@ -426,7 +386,6 @@ fn log_place(bounds: Bounds<Pixels>, (x, y): (f32, f32), window: &Window) {
     );
 }
 
-/// Waits for a mouse button to go down outside `home`, on `display`.
 #[cfg(target_os = "macos")]
 async fn mac_press_outside(
     home: Bounds<Pixels>,
@@ -446,8 +405,6 @@ async fn mac_press_outside(
     }
 }
 
-/// Whether the global point `at` is in a window with these bounds on a display that starts
-/// at `origin`.
 #[cfg(any(target_os = "macos", test))]
 fn is_inside(at: (f64, f64), bounds: Bounds<Pixels>, origin: (f32, f32)) -> bool {
     bounds.contains(&point(
@@ -456,7 +413,6 @@ fn is_inside(at: (f64, f64), bounds: Bounds<Pixels>, origin: (f32, f32)) -> bool
     ))
 }
 
-/// For `lamhix bench`: type `query` and time building its results.
 pub fn timed_search(query: &str, cx: &mut App) -> Option<Duration> {
     let handle = cx.default_global::<LauncherWindow>().handle?;
     handle
@@ -471,15 +427,12 @@ pub fn timed_search(query: &str, cx: &mut App) -> Option<Duration> {
         .ok()
 }
 
-/// Create the window hidden, so even the first hotkey press only has to show it.
-/// Does nothing where windows can't be hidden.
 pub fn prewarm(cx: &mut App) {
     if native::CAN_HIDE {
         open(Instant::now(), false, cx);
     }
 }
 
-/// Where the top of the launcher can be on `display`.
 fn top_on(display: &dyn PlatformDisplay) -> LauncherTop {
     let sides =
         |bounds: Bounds<Pixels>| (f32::from(bounds.origin.y), f32::from(bounds.size.height));
@@ -487,9 +440,6 @@ fn top_on(display: &dyn PlatformDisplay) -> LauncherTop {
     LauncherTop::new(sides(screen), sides(visible), HEIGHT, MARGIN)
 }
 
-/// Where the launcher rests on `display` (the primary one when `None` or gone), and the
-/// display it ended up on: centred across, and as high as `level` says (see `LauncherTop`).
-/// It rises into place on show.
 fn home_on(
     display: Option<DisplayId>,
     level: Option<u32>,
@@ -506,13 +456,11 @@ fn home_on(
     (bounds, id)
 }
 
-/// Move the open launcher to this level, for the settings; where it is by itself for `None`.
 pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
     let display = window.display(cx).map(|display| display.id());
     let (bounds, display) = home_on(display, level, cx);
     window.set_bounds(bounds, display);
     log_place(bounds, native::display_origin(display), window);
-    // What is outside of it has moved too.
     #[cfg(target_os = "macos")]
     with_launcher(cx, move |this, window, cx| {
         (this.home, this.display) = (bounds, display);
@@ -520,13 +468,11 @@ pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// The level of its usual place on the screen it is on.
 pub fn usual_level(window: &Window, cx: &App) -> u32 {
     let display = window.display(cx).or_else(|| cx.primary_display());
     display.map_or(0, |display| top_on(&*display).usual_level())
 }
 
-/// Whether the desktop lets it choose its own place: GNOME on Wayland doesn't.
 pub fn can_choose_level() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
     return !native::on_wayland() || !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed);
@@ -534,17 +480,13 @@ pub fn can_choose_level() -> bool {
     true
 }
 
-/// Set once the desktop turned out not to have the layer of [`kind`] (GNOME).
 #[cfg(all(unix, not(target_os = "macos")))]
 static NO_LAYERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// What the desktop takes the window for. On Wayland a layer above all windows, as other
-/// launchers have: an ordinary window gets a tile of the screen in sway and Hyprland.
 fn kind(cx: &App) -> WindowKind {
     #[cfg(all(unix, not(target_os = "macos")))]
     if native::on_wayland() && !NO_LAYERS.load(std::sync::atomic::Ordering::Relaxed) {
         use gpui::layer_shell::{Anchor, KeyboardInteractivity, LayerShellOptions};
-        // In the middle, or so far from the closer edge: bars take their room there.
         let level = crate::config::get(cx).open_at;
         let screen = cx.displays().into_iter().next();
         let place = level.zip(screen).map(|(level, screen)| {
@@ -572,8 +514,6 @@ fn kind(cx: &App) -> WindowKind {
     WindowKind::PopUp
 }
 
-/// Take in what changed while the launcher was closed: settings.toml, scripts, extensions
-/// and the paired computers.
 fn look_again(cx: &mut App) {
     crate::config::reload_if_changed(cx);
     crate::script_runner::reload_if_changed(cx);
@@ -651,7 +591,6 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
                 }
                 Err(err) => {
                     log::error!("could not open launcher window: {err:#}");
-                    // Without this, pressing the hotkey does nothing at all.
                     #[cfg(all(unix, not(target_os = "macos")))]
                     crate::native::notify(
                         "Lamhix can't draw its window".into(),
@@ -671,85 +610,48 @@ pub struct Launcher {
     input: Entity<TextInput>,
     catalog: Entity<Catalog>,
     searcher: Searcher,
-    /// Snapshot of the app list the results were built from.
     apps: Arc<Vec<AppEntry>>,
     icons: Rc<HashMap<String, ImageSource>>,
     items: Vec<Item>,
     selected: usize,
-    /// Row waiting for a second Enter (restart, shut down…).
     armed: Option<usize>,
-    /// The action panel (Ctrl+K / Cmd+K), when open.
     panel: Option<ActionPanel>,
-    /// Open windows, listed when the query asks for them.
     windows: Vec<lamhix_core::open_windows::OpenWindow>,
-    /// The windows open now, as a workspace to save, when the query asks for workspaces.
     arrangement: Vec<Spot>,
-    /// The paired computer whose copies the clipboard history shows; `None`: this one.
     device: Option<String>,
-    /// Running programs and ports, taken when the query asks for them.
     processes: Option<lamhix_core::processes::Snapshot>,
     scroll: UniformListScrollHandle,
     visible: bool,
-    /// Set once the window has been active since it was shown, so a deactivation that
-    /// happens while it is still appearing does not hide it.
     was_active: bool,
-    /// Bumped on every show; keys the open animation so it replays.
     shown: u64,
-    /// When that was, in seconds since the Unix epoch.
     shown_at: u64,
-    /// Hotkey-to-first-frame time of the latest show.
     last_open: Option<Duration>,
-    /// Every open's time to its first frame, the cold start's too (for `lamhix bench`).
     measured: Option<Duration>,
-    /// Trims memory a while after hiding; showing again drops it (and the trim).
     trim: Option<Task<()>>,
-    /// Where the window rests; it rises into this on show.
     home: Bounds<Pixels>,
-    /// The display `home` is on: the one under the pointer when the launcher last showed.
     display: Option<DisplayId>,
     rise: Option<Task<()>>,
-    /// Watches for clicks outside while it is on screen.
     #[cfg(unix)]
     outside: Option<Task<()>>,
-    /// The title of the script whose output the rows show, while they do.
     output: Option<SharedString>,
-    /// Settings from another computer, shown and waiting for Enter.
     import: Option<Bundle>,
     script: Option<Task<()>>,
-    /// The conversation with the AI shown in place of the rows.
     chat: Option<(Entity<Chat>, Subscription)>,
-    /// Files that are turned into another kind, shown in place of the rows.
     conversion: Option<(Entity<Conversion>, Subscription)>,
-    /// Whether its copies were put on the clipboard.
     copied_files: bool,
-    /// A text selected in another app, to pick an AI command for.
     on_text: Option<String>,
-    /// The answer of the open conversation that was copied last.
     copied_answer: Option<usize>,
-    /// What is selected in the open conversation; drawing it says where its texts are.
     selection: RefCell<chat_select::Selection>,
-    /// The list of conversations beside it.
     chats: ScrollHandle,
-    /// What the list is searched for, while it is.
     chat_filter: Option<(Entity<TextInput>, Subscription)>,
-    /// Why a file can't go with a question.
     attach_problem: Option<String>,
-    /// Pictures of copied images, loaded as they are looked at and let go on hiding.
     pictures: Entity<gpui::RetainAllImageCache>,
-    /// The previews in it, oldest first: only a few stay.
     previews: std::collections::VecDeque<PathBuf>,
-    /// The extension whose keyword starts the search, while it does, and the task that
-    /// reads its replies.
     plugin: Option<(crate::plugin_host::Session, Task<()>)>,
-    /// The settings screen, when it is showing in place of the search.
     settings: Option<(Entity<SettingsView>, Subscription)>,
-    /// The squares to choose a place for a window on, in place of the search too.
     grid: Option<(Entity<GridView>, Subscription)>,
-    /// The welcome tour or "What's new", when showing in place of the search.
     intro: Option<(Entity<WelcomeView>, Subscription)>,
-    /// The tour step the user left to try something; the footer offers to go back to it.
     tour_paused: Option<usize>,
-    /// The text of the search field before its last change.
     before: String,
     _subscriptions: Vec<Subscription>,
 }
@@ -765,14 +667,12 @@ impl Launcher {
         native::prepare(window);
         let input = cx.new(|cx| {
             let mut input = TextInput::new(PLACEHOLDER, input_colours, cx);
-            // Pasted text arrives as it was copied, in a translation for one.
             input.set_line_break("\n");
             input
         });
         let catalog = catalog::get(cx);
         let subscriptions = vec![
             cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
-                // The next thing to say.
                 if this.chat.is_some() {
                     cx.notify();
                     return;
@@ -781,7 +681,6 @@ impl Launcher {
                     this.conversion_typed(cx);
                     return;
                 }
-                // Typing leaves a script's output for the search.
                 this.output = None;
                 this.script = None;
                 this.import = None;
@@ -789,7 +688,6 @@ impl Launcher {
                     this.refresh(cx)
                 }
             }),
-            // The system went light or dark.
             cx.observe_window_appearance(window, |_, _, cx| {
                 if theme::apply(cx) {
                     cx.refresh_windows();
@@ -800,14 +698,12 @@ impl Launcher {
                     this.refresh(cx)
                 }
             }),
-            // A computer came or went, or something was copied there.
             cx.observe_global::<crate::devices::Devices>(|this, cx| {
                 let devices = crate::devices::paired(cx);
                 if !devices.iter().any(|d| Some(&d.id) == this.device.as_ref()) {
                     this.device = None;
                 }
                 let query = this.input.read(cx).text().to_owned();
-                // Not under open actions: they are about a row.
                 if this.visible
                     && this.output.is_none()
                     && this.panel.is_none()
@@ -887,19 +783,13 @@ impl Launcher {
             this.watch_outside(window, cx);
         }
         if show {
-            // Cold start: logged, but not shown in the badge (it includes process startup).
             this.measure_open(requested_at, false, window, cx);
         } else {
-            // Started in the background (at login): startup's memory can go too.
             this.schedule_trim(cx);
         }
         this
     }
 
-    /// Hide once a mouse button goes down outside the window. It doesn't always lose the
-    /// keyboard then: on macOS it is a panel of an app that isn't in front, and on X11 a
-    /// click on the desktop, or on the window that was in front before, changes nothing for
-    /// some window managers (i3).
     #[cfg(unix)]
     fn watch_outside(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
@@ -912,7 +802,6 @@ impl Launcher {
             if !pressed.await {
                 return;
             }
-            // The window clicked takes the keyboard first, or it would go to the one before.
             #[cfg(not(target_os = "macos"))]
             cx.background_executor()
                 .timer(Duration::from_millis(150))
@@ -927,7 +816,6 @@ impl Launcher {
         }));
     }
 
-    /// Hand memory back after [`TRIM_AFTER`], unless the launcher shows before then.
     fn schedule_trim(&mut self, cx: &mut Context<Self>) {
         self.trim = Some(cx.spawn(async move |_, cx| {
             cx.background_executor().timer(TRIM_AFTER).await;
@@ -957,7 +845,6 @@ impl Launcher {
         self.was_active = false;
         self.shown += 1;
         self.shown_at = now_secs();
-        // On the screen you are working on: the one under the pointer.
         (self.home, self.display) = home_on(
             native::display_under_pointer(),
             crate::config::get(cx).open_at,
@@ -976,7 +863,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Start a few pixels low and glide up into place, easing out.
     fn rise(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (home, display) = (self.home, self.display);
         let at = move |offset: f32| Bounds {
@@ -998,7 +884,6 @@ impl Launcher {
                     return;
                 }
             }
-            // Once in place, so the scale is the new display's.
             let origin = native::display_origin(display);
             this.update_in(cx, |_, window, _| log_place(home, origin, window))
                 .ok();
@@ -1013,7 +898,6 @@ impl Launcher {
         if let Some((intro, _)) = &self.intro {
             intro.update(cx, |intro, cx| intro.stop_recording(cx));
         }
-        // A tour or "What's new" the user clicked away from waits for the next open.
         if let Some((intro, _)) = self.intro.take() {
             welcome_view::put_back(intro.read(cx).page(), cx);
         }
@@ -1026,12 +910,10 @@ impl Launcher {
         self.import = None;
         self.leave_text(cx);
         self.close_conversion(window, cx);
-        // An extension runs only while it is being used.
         self.plugin = None;
         self.previews.clear();
         self.pictures
             .update(cx, |pictures, cx| pictures.clear(window, cx));
-        // Not at once: people often open it again within seconds.
         self.schedule_trim(cx);
         if native::CAN_HIDE {
             native::set_visible(window, false, cx);
@@ -1042,8 +924,6 @@ impl Launcher {
         }
     }
 
-    /// Log the time from `requested_at` to the next painted frame, and show it in the
-    /// footer if `display`.
     fn measure_open(
         &mut self,
         requested_at: Instant,
@@ -1054,8 +934,6 @@ impl Launcher {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |window, cx| {
             let elapsed = requested_at.elapsed();
-            // A new window doesn't rise into place: the first one, and where it can't hide
-            // each of them.
             if !native::CAN_HIDE || !display {
                 log_place(window.bounds(), (0., 0.), window);
             }
@@ -1071,7 +949,6 @@ impl Launcher {
         });
     }
 
-    /// Have a short name and a space open the page they are for, by the word it opens with.
     fn write_out_name(&mut self, cx: &mut Context<Self>) -> bool {
         let input = self.input.read(cx);
         let (text, typed) = (input.text().to_owned(), input.typed_at_end());
@@ -1101,7 +978,6 @@ impl Launcher {
         self.plugin = None;
         crate::undo::gather(cx);
         if lamhix_core::open_windows::is_mode(&query) {
-            // Listed once per entry into the mode, not on every key.
             if self.windows.is_empty() {
                 self.windows = native::list_windows(&self.catalog.read(cx).apps);
             }
@@ -1116,7 +992,6 @@ impl Launcher {
             self.arrangement.clear();
         }
         if lamhix_core::processes::is_mode(&query) {
-            // Also once per entry: the list is a moment's picture, not live.
             if self.processes.is_none() {
                 self.processes = Some(lamhix_core::processes::snapshot());
             }
@@ -1160,7 +1035,6 @@ impl Launcher {
         {
             self.items = vec![needed];
         }
-        // The test runners in scripts/test read this line (RUST_LOG=lamhix=debug).
         if log::log_enabled!(log::Level::Debug) {
             let top: Vec<&str> = self
                 .items
@@ -1170,7 +1044,6 @@ impl Launcher {
                 .collect();
             log::debug!("results for {query:?}: {}", top.join(" | "));
         }
-        // A new list closes the actions, but not a hotkey or name being set for one row.
         if matches!(&self.panel, Some(panel) if matches!(panel.mode, PanelMode::Actions)) {
             self.panel = None;
         }
@@ -1180,10 +1053,7 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The rest of the selected row's name, offered after what is typed.
     fn completion(&self, cx: &App) -> Option<String> {
-        // Rows that are no search results: a script's output, settings to import, the
-        // replies of an extension.
         let other = self.output.is_some()
             || self.import.is_some()
             || self.plugin.is_some()
@@ -1198,7 +1068,6 @@ impl Launcher {
         lamhix_core::completion::rest(input.text(), item).map(Into::into)
     }
 
-    /// Select the row with this id and take its first Enter as given.
     fn arm(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(ix) = self.items.iter().position(|item| item.id == id) {
             self.selected = ix;
@@ -1208,7 +1077,6 @@ impl Launcher {
         }
     }
 
-    /// Build the rows again, staying on the selected one.
     fn refresh_in_place(&mut self, cx: &mut Context<Self>) {
         let id = self.items.get(self.selected).map(|item| item.id.clone());
         self.refresh(cx);
@@ -1310,7 +1178,6 @@ impl Launcher {
                 if let Some(query) = close.0 {
                     this.input.update(cx, |input, cx| input.set_text(query, cx));
                 }
-                // Settings may have changed what searches find (an extension, a snippet).
                 this.refresh(cx);
                 window.focus(&this.input.focus_handle(cx), cx);
             },
@@ -1320,8 +1187,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The tour or "What's new", if one waits to be shown.
-    /// Show the squares to choose a place on for the window that was in front.
     fn open_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panel = None;
         self.armed = None;
@@ -1352,8 +1217,6 @@ impl Launcher {
         }
     }
 
-    /// Bring the search back from under the settings, the tour or "What's new", for a
-    /// hotkey that shows something in it. The tour can be gone back to.
     fn uncover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.grid = None;
         if let Some((settings, _)) = self.settings.take() {
@@ -1373,8 +1236,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The user went off to try something. The footer leads back while Lamhix runs; the next
-    /// start doesn't begin the tour again.
     fn pause_tour(&mut self, step: usize) {
         welcome_view::tour_seen();
         self.tour_paused = Some(step);
@@ -1390,7 +1251,6 @@ impl Launcher {
             &view,
             window,
             |this, _, event: &WelcomeEvent, window, cx| {
-                // The system's settings come in front; the tour waits where it was.
                 if let WelcomeEvent::Allow(permission) = event {
                     this.hide(window, cx);
                     crate::permissions::ask(*permission);
@@ -1431,8 +1291,6 @@ impl Launcher {
         self.hide(window, cx);
     }
 
-    /// Whether another page is open in place of the search, such as a conversation or the
-    /// clipboard history.
     fn is_on_a_page(&self, cx: &App) -> bool {
         self.chat.is_some()
             || self.conversion.is_some()
@@ -1443,20 +1301,16 @@ impl Launcher {
             || view::mode_label(self.input.read(cx).text()).is_some()
     }
 
-    /// The arrow at the top: from a page back to where it was opened. Unlike Esc it never
-    /// hides Lamhix.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.input.focus_handle(cx), cx);
         if self.close_panel(window, cx) || self.stop_finding(window, cx) {
             return;
         }
-        // An answer about a selected text goes back to the commands for that text.
         let text = self.chat.as_ref().and_then(|(chat, _)| {
             let chat = chat.read(cx);
             let (_, text) = chat.command.as_ref().filter(|_| chat.in_place)?;
             (!text.trim().is_empty()).then(|| text.clone())
         });
-        // The test scripts read this line.
         log::info!("back with the arrow");
         if self.close_conversion(window, cx) {
             return;
@@ -1494,7 +1348,6 @@ mod tests {
         let bounds = Bounds::new(point(px(100.), px(200.)), size(px(720.), px(468.)));
         assert!(is_inside((110., 210.), bounds, (0., 0.)));
         assert!(!is_inside((90., 210.), bounds, (0., 0.)));
-        // The second display starts at 1440.
         assert!(!is_inside((110., 210.), bounds, (1440., 0.)));
         assert!(is_inside((1550., 210.), bounds, (1440., 0.)));
     }

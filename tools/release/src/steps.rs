@@ -1,5 +1,3 @@
-//! The steps of a release. Each looks first whether it is done already.
-
 use anyhow::{Context as _, ensure};
 use lamhix_core::update::{REPO, SIGNATURE, SUMS, is_newer};
 use serde_json::{Value, json};
@@ -11,16 +9,11 @@ pub const AUR: &str = "lamhix-bin";
 const WINGET: &str = "microsoft/winget-pkgs";
 const WINGET_FOLDER: &str = "manifests/l/Lamhix/Lamhix";
 
-/// What a release needs from outside. The tests have a GitHub of their own.
 pub trait World {
-    /// Run the GitHub CLI.
     fn gh(&self, args: &[&str], input: Option<&str>) -> anyhow::Result<String>;
     fn git_config(&self, name: &str) -> anyhow::Result<String>;
-    /// Whether the package in the AUR has these files. With a message, it gets them.
     fn aur(&self, files: &[File], message: Option<&str>) -> anyhow::Result<bool>;
-    /// Whether the key that signs releases is on this computer.
     fn has_key(&self) -> bool;
-    /// Sign the drafted release.
     fn sign(&self, version: &str) -> anyhow::Result<()>;
     fn verify(&self, sums: &str, signature: &str) -> anyhow::Result<()>;
     fn ask(&self, question: &str) -> anyhow::Result<bool>;
@@ -28,7 +21,6 @@ pub trait World {
     fn wait(&self, seconds: u64);
 }
 
-/// Say what is ready for `version` and what isn't.
 pub fn check(world: &dyn World, version: &str) -> anyhow::Result<()> {
     let hub = Hub::new(world)?;
     world.say(&format!("GitHub account: {}", hub.login));
@@ -60,7 +52,6 @@ pub fn check(world: &dyn World, version: &str) -> anyhow::Result<()> {
             Some(_) => "Published".into(),
         });
     }
-    // With the sums of the newest one: only to see that the files still fit.
     let sums = hub.asset(&latest, SUMS)?;
     let waiting = hub.packages(&latest, &sums)?.len();
     world.say(&format!(
@@ -84,7 +75,6 @@ pub fn check(world: &dyn World, version: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Make the release `version`, or go on with it.
 pub fn release(world: &dyn World, version: &str) -> anyhow::Result<()> {
     let hub = Hub::new(world)?;
     let latest = hub.latest()?;
@@ -95,7 +85,6 @@ pub fn release(world: &dyn World, version: &str) -> anyhow::Result<()> {
     );
     let done = hub.release(version)?;
     if !done.as_ref().is_some_and(|it| it.signed || !it.draft) {
-        // Better now than after an hour of building.
         ensure!(
             world.has_key(),
             "The key that signs releases is not on this computer (docs/development.md)"
@@ -180,12 +169,8 @@ struct Release {
 
 enum Winget {
     There,
-    /// The address of the pull request, and "open", "merged" or "closed".
     Sent(String, String),
-    /// Whether it knows no Lamhix at all yet.
-    Missing {
-        new: bool,
-    },
+    Missing { new: bool },
 }
 
 struct Hub<'a> {
@@ -226,7 +211,6 @@ impl<'a> Hub<'a> {
         )?)
     }
 
-    /// A file on the main branch.
     fn read(&self, repo: &str, path: &str) -> anyhow::Result<String> {
         let path = format!("repos/{repo}/contents/{path}");
         self.world.gh(
@@ -235,19 +219,16 @@ impl<'a> Hub<'a> {
         )
     }
 
-    /// The version of the newest release that is published.
     fn latest(&self) -> anyhow::Result<String> {
         let latest = self.get(&format!("repos/{REPO}/releases/latest"))?;
         Ok(text(&latest["tag_name"])?.trim_start_matches('v').into())
     }
 
-    /// The commit a version is made from.
     fn tag(&self, version: &str) -> anyhow::Result<Option<String>> {
         let name = name(version);
         let Some(_) = found(self.get(&format!("repos/{REPO}/git/ref/tags/{name}")))? else {
             return Ok(None);
         };
-        // Not what the tag points to: that can be the tag's own text.
         self.head(REPO, &name).map(Some)
     }
 
@@ -283,7 +264,6 @@ impl<'a> Hub<'a> {
         }))
     }
 
-    /// What is in a small file of a release.
     fn asset(&self, version: &str, file: &str) -> anyhow::Result<String> {
         let name = name(version);
         self.world.gh(
@@ -294,7 +274,6 @@ impl<'a> Hub<'a> {
         )
     }
 
-    /// A commit on top of `branch` with `files` in it. No branch has it yet.
     fn commit(
         &self,
         repo: &str,
@@ -329,7 +308,6 @@ impl<'a> Hub<'a> {
         Ok(text(&commit["sha"])?.into())
     }
 
-    /// Make a branch of `commit`, or put one that is left from an earlier try there.
     fn branch(&self, repo: &str, name: &str, commit: &str) -> anyhow::Result<()> {
         let path = format!("repos/{repo}/git/refs/heads/{name}");
         let there = found(self.get(&format!("repos/{repo}/git/ref/heads/{name}")))?;
@@ -344,7 +322,6 @@ impl<'a> Hub<'a> {
         Ok(())
     }
 
-    /// Change `files` of Lamhix in a pull request, wait for its checks and merge it.
     fn change(&self, branch: &str, files: &[File], title: &str, body: &str) -> anyhow::Result<()> {
         let list = [
             "pr", "list", "-R", REPO, "--head", branch, "--state", "open",
@@ -375,18 +352,14 @@ impl<'a> Hub<'a> {
         Ok(())
     }
 
-    /// Wait until what GitHub runs for `commit` is through. macOS is sometimes cancelled
-    /// there because no computer is free: that is started again.
     fn wait_for(&self, event: &str, commit: &str, name: Option<&str>) -> anyhow::Result<()> {
         const EVERY: u64 = 30;
         let path = format!("repos/{REPO}/actions/runs?event={event}&head_sha={commit}&per_page=50");
         let (mut empty, mut errors, mut said) = (0, 0, String::new());
-        // The runs of one push don't all begin in the same second.
         self.world.wait(EVERY);
         loop {
             let runs = match self.get(&path) {
                 Ok(runs) => runs,
-                // The internet may be away for a while.
                 Err(err) if errors == 10 => return Err(err),
                 Err(_) => {
                     errors += 1;
@@ -430,7 +403,6 @@ impl<'a> Hub<'a> {
         }
     }
 
-    /// Start the jobs of a run again that were cancelled, if none of them failed.
     fn again(&self, run: &Value) -> anyhow::Result<()> {
         let (id, url) = (&run["id"], text(&run["html_url"])?);
         let jobs = self.get(&format!("repos/{REPO}/actions/runs/{id}/jobs?per_page=50"))?;
@@ -450,7 +422,6 @@ impl<'a> Hub<'a> {
         Ok(())
     }
 
-    /// Put the version into the files and tag it, which makes GitHub build. The commit.
     fn start(&self, version: &str) -> anyhow::Result<String> {
         let toml = self.read(REPO, "Cargo.toml")?;
         let now = files::version(&toml)?;
@@ -477,7 +448,6 @@ impl<'a> Hub<'a> {
         Ok(commit)
     }
 
-    /// The files for package managers that a release changes.
     fn packages(&self, version: &str, sums: &str) -> anyhow::Result<Vec<File>> {
         let mut changed = Vec::new();
         for path in files::PACKAGES {
@@ -490,7 +460,6 @@ impl<'a> Hub<'a> {
         Ok(changed)
     }
 
-    /// Give a published release to Homebrew, winget and the AUR.
     fn send_packages(&self, version: &str) -> anyhow::Result<()> {
         let sums = self.asset(version, SUMS)?;
         let changed = self.packages(version, &sums)?;
@@ -520,14 +489,12 @@ impl<'a> Hub<'a> {
             }
         }
 
-        // Last, as it needs more than an account at GitHub.
         self.world
             .aur(&self.arch()?, Some(&format!("{AUR} {version}")))?;
         self.world.say("The AUR has it.");
         Ok(())
     }
 
-    /// The files of the package for Arch, under the names they have there.
     fn arch(&self) -> anyhow::Result<Vec<File>> {
         ["PKGBUILD", ".SRCINFO", "lamhix.install"]
             .into_iter()
@@ -630,7 +597,6 @@ fn text(value: &Value) -> anyhow::Result<&str> {
         .context("GitHub's answer has something missing")
 }
 
-/// None when GitHub has no such thing, and an error only for another reason.
 fn found<T>(answer: anyhow::Result<T>) -> anyhow::Result<Option<T>> {
     match answer {
         Ok(answer) => Ok(Some(answer)),

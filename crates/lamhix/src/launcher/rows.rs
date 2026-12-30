@@ -1,5 +1,3 @@
-//! One row of the results, with its icon and the letters that matched.
-
 use std::ops::Range;
 
 use gpui::{
@@ -42,7 +40,6 @@ impl Launcher {
         } else {
             Vec::new()
         };
-        // Beside the preview there is room for the title and little more.
         let narrow = item.id.starts_with(CLIP_ID);
         let label = StyledText::new(title.clone()).with_highlights(
             char_ranges_to_byte_ranges(&item.title, &matched)
@@ -179,7 +176,6 @@ impl Launcher {
     }
 }
 
-/// Turn sorted char positions into merged byte ranges of `text`.
 fn char_ranges_to_byte_ranges(text: &str, chars: &[u32]) -> Vec<Range<usize>> {
     let mut wanted = chars.iter().peekable();
     let mut ranges: Vec<Range<usize>> = Vec::new();
@@ -242,7 +238,6 @@ mod tests {
             char_ranges_to_byte_ranges("Visual Studio Code", &[0, 1, 7, 14]),
             vec![0..2, 7..8, 14..15]
         );
-        // Multi-byte characters: "é" is two bytes.
         assert_eq!(char_ranges_to_byte_ranges("Café", &[3]), vec![3..5]);
         assert!(char_ranges_to_byte_ranges("abc", &[]).is_empty());
     }

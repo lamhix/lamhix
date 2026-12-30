@@ -1,6 +1,3 @@
-//! An app's processes on macOS: asking them to quit, ending them, and moving the app to
-//! the Trash.
-
 use lamhix_core::AppEntry;
 use lamhix_core::uninstall::Uninstall;
 
@@ -18,7 +15,6 @@ fn running(pid: u32) -> Id {
     }
 }
 
-/// The processes of an app; none for Lamhix and for the Finder, which is the desktop.
 pub fn processes(app: &AppEntry) -> Vec<u32> {
     let _pool = objc::Pool::new();
     let id = app.id.to_lowercase();
@@ -39,7 +35,6 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
         .collect()
 }
 
-/// As Cmd+Q would; the app may ask about unsaved work.
 pub fn ask_to_quit(pids: &[u32]) {
     let _pool = objc::Pool::new();
     for &pid in pids {
@@ -59,7 +54,6 @@ pub fn end(pids: &[u32]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Apps you put there yourself, not the ones that come with macOS.
 pub fn uninstaller(app: &AppEntry) -> Option<Uninstall> {
     let path = &app.id;
     let own = dirs::home_dir().map(|home| format!("{}/", home.display()));

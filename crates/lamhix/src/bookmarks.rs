@@ -1,5 +1,3 @@
-//! Loads browser bookmarks in the background at startup and every ten minutes.
-
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global};

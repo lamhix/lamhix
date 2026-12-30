@@ -1,15 +1,8 @@
-//! Your own ways to reach a result without searching for it: a hotkey that works in any
-//! app, and a short name that puts it first when typed.
-//!
-//! Both are kept in settings.toml by the result's id (`[hotkeys]` and `[short_names]`),
-//! and [`find`] turns an id back into the result when its hotkey is pressed.
-
 use std::collections::BTreeMap;
 
 use crate::items::{Action, Item};
 use crate::results::Sources;
 
-/// Hotkeys and short names, by result id.
 #[derive(Debug, Clone, Copy)]
 pub struct Shortcuts<'a> {
     pub hotkeys: &'a BTreeMap<String, String>,
@@ -25,12 +18,8 @@ impl Shortcuts<'_> {
     };
 }
 
-/// Between the steps of a hotkey in settings.toml: "Alt+O then W".
 pub const THEN: &str = " then ";
 
-/// The commands that are best with a hotkey, and the one each has from the start. Not Ctrl+Alt
-/// or Alt+Shift outside macOS: with the first many keyboards type letters, and the second
-/// changes the layout.
 pub const READY: &[(&str, &str)] = if cfg!(target_os = "macos") {
     &[
         ("mode:clipboard", "Ctrl+Option+V"),
@@ -53,14 +42,12 @@ pub const READY: &[(&str, &str)] = if cfg!(target_os = "macos") {
     ]
 };
 
-/// The keys that move windows with the mouse from the start.
 pub const READY_MOUSE: &str = if cfg!(target_os = "macos") {
     "Ctrl+Option"
 } else {
     "Ctrl+Alt"
 };
 
-/// Whether `item` is something you come back to, not a one-off answer (a sum, a clip).
 pub fn allowed(item: &Item) -> bool {
     match &item.action {
         Action::Launch(_) | Action::Script(_) | Action::Run(_) | Action::OpenWorkspace(_) => true,
@@ -77,8 +64,6 @@ pub fn allowed(item: &Item) -> bool {
     }
 }
 
-/// The result with this id, wherever it comes from; `None` once it is gone (an app that
-/// was removed, a renamed snippet).
 pub fn find(id: &str, sources: &Sources) -> Option<Item> {
     if let Some(app) = sources.apps.iter().find(|app| app.id == id) {
         return Some(Item::app(app));
@@ -118,7 +103,6 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
             .iter()
             .find(|project| project.path == rest)
             .map(crate::projects::item),
-        // Not looked up: the index may still be loading, and the path is all it takes.
         "file" => std::path::Path::new(rest)
             .exists()
             .then(|| crate::files::entry(rest)),
@@ -126,7 +110,6 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
     }
 }
 
-/// Results whose short name is exactly `query`, to put first.
 pub fn named(query: &str, names: &BTreeMap<String, String>, sources: &Sources) -> Vec<Item> {
     let query = crate::lang::fold(query);
     if query.is_empty() {
@@ -139,9 +122,6 @@ pub fn named(query: &str, names: &BTreeMap<String, String>, sources: &Sources) -
         .collect()
 }
 
-/// `typed` with a short name and a space in front written out, for what takes text after
-/// it: a page such as the clipboard history, a quicklink, a script. "h invoice" becomes
-/// "clip invoice". Only as the space is typed: `before` is the text until then.
 pub fn written_out(
     before: &str,
     typed: &str,
@@ -289,10 +269,8 @@ mod tests {
         assert_eq!(out("my files", "my files ").as_deref(), Some("f "));
         assert_eq!(out("شغل", "شغل ").as_deref(), Some("p "));
         assert_eq!(out("j", "j ").as_deref(), Some("jira "));
-        // Already there, or opened by a hotkey: what is typed next stays as it is.
         assert_eq!(out("clip ", "clip a"), None);
         assert_eq!(out("h ", "h i"), None);
-        // Nothing to type after these, no name, or the word itself.
         for (before, typed) in [("d", "d "), ("g", "g "), ("x", "x "), ("undo", "undo ")] {
             assert_eq!(out(before, typed), None, "{typed}");
         }

@@ -1,7 +1,3 @@
-//! Other apps' windows on macOS: listing, switching, closing and moving them, through the
-//! Accessibility API (the permission pasting needs already). It sees the windows of the
-//! current Space and minimised ones.
-
 use std::cell::RefCell;
 use std::ffi::c_void;
 
@@ -42,7 +38,6 @@ unsafe extern "C" {
     fn CFGetTypeID(object: Id) -> usize;
 }
 
-/// An object we own.
 struct Owned(Id);
 
 impl Owned {
@@ -58,15 +53,11 @@ impl Drop for Owned {
     }
 }
 
-/// An app or a window, as Accessibility sees it.
 struct Element(Owned);
 
-/// The kinds of AXValue used here: a CGPoint and a CGSize, two doubles each.
 const POINT: u32 = 1;
 const SIZE: u32 = 2;
 
-// The calls below are safe on any element, also one whose app or window is gone: they
-// answer with an error. An app that hangs gets `TIMEOUT`.
 impl Element {
     fn app(pid: i32) -> Option<Self> {
         // SAFETY: makes an element for any number.
@@ -145,7 +136,6 @@ impl Element {
     }
 }
 
-/// A window from the last [`list`], found again by its number.
 struct Known {
     id: u64,
     pid: i32,
@@ -156,16 +146,13 @@ struct Known {
 struct State {
     known: Vec<Known>,
     last_id: u64,
-    /// The app that was in front when Lamhix showed.
     previous: Option<i32>,
 }
 
 thread_local! {
-    // The UI thread's: nothing here is used from another.
     static STATE: RefCell<State> = RefCell::default();
 }
 
-/// Lets a hung app hold the list up only this long, instead of six seconds.
 const TIMEOUT: f32 = 0.25;
 
 fn set_timeout() {
@@ -191,7 +178,6 @@ pub fn pid_of(app: Id) -> i32 {
     unsafe { send(app, c"processIdentifier", 0) as usize as i32 }
 }
 
-/// Apps by who owns the front-most window. Known without any permission.
 fn front_to_back() -> Vec<i32> {
     const ON_SCREEN: u32 = 1;
     const WITHOUT_DESKTOP: u32 = 1 << 4;
@@ -209,7 +195,6 @@ fn front_to_back() -> Vec<i32> {
         let mut pids = Vec::new();
         for window in items(list.0) {
             let pid = number(window, "kCGWindowOwnerPID") as i32;
-            // Layer 0: normal windows, not the menu bar or the dock.
             if number(window, "kCGWindowLayer") == 0 && !pids.contains(&pid) {
                 pids.push(pid);
             }
@@ -218,7 +203,6 @@ fn front_to_back() -> Vec<i32> {
     }
 }
 
-/// Whether macOS itself is asking on the screen for a permission that some app wants.
 pub fn permission_question() -> bool {
     const ON_SCREEN: u32 = 1;
     let _pool = objc::Pool::new();
@@ -233,7 +217,6 @@ pub fn permission_question() -> bool {
     }
 }
 
-/// Open windows of other apps, front-most first.
 pub fn list() -> Vec<OpenWindow> {
     if !crate::native::accessibility_allowed() {
         return Vec::new();
@@ -245,7 +228,6 @@ pub fn list() -> Vec<OpenWindow> {
     let mut apps: Vec<(i32, String)> = unsafe {
         items(send(workspace(), c"runningApplications", 0))
             .into_iter()
-            // Regular apps: the ones in the dock.
             .filter(|app| send(*app, c"activationPolicy", 0).is_null())
             .map(|app| (pid_of(app), text(send(app, c"localizedName", 0))))
             .filter(|(pid, _)| *pid != own_pid())
@@ -279,7 +261,6 @@ pub fn list() -> Vec<OpenWindow> {
                 } else {
                     title
                 };
-                // The number it had, so a selected row stays the same one.
                 // SAFETY: both are elements.
                 let same = before
                     .iter()
@@ -311,7 +292,6 @@ fn with_known(id: u64, f: impl FnOnce(&Known)) {
     });
 }
 
-/// Bring a window to the front, out of the dock if it is minimised.
 pub fn focus(id: u64) {
     with_known(id, |known| {
         if known.window.is("AXMinimized") {
@@ -324,8 +304,6 @@ pub fn focus(id: u64) {
 }
 
 fn activate(pid: i32) {
-    // Since macOS 14 an app in the background can't always activate another by asking the
-    // system, but Accessibility can.
     if Element::app(pid).is_some_and(|app| app.set_flag("AXFrontmost", true)) {
         return;
     }
@@ -341,7 +319,6 @@ fn activate(pid: i32) {
     }
 }
 
-/// Press a window's close button; the app may ask about unsaved work.
 pub fn close(id: u64) {
     with_known(id, |known| {
         if let Some(button) = known.window.element("AXCloseButton") {
@@ -350,7 +327,6 @@ pub fn close(id: u64) {
     });
 }
 
-/// Note the app in front, unless it is Lamhix.
 pub fn remember_front() {
     let _pool = objc::Pool::new();
     // SAFETY: a method without arguments.
@@ -360,13 +336,10 @@ pub fn remember_front() {
     }
 }
 
-/// Each display and the part of it the menu bar and dock leave, from the top left of the
-/// main one, from left to right.
 pub fn displays() -> Vec<Display> {
     // SAFETY: an NSArray of NSScreen, whose methods return an NSRect.
     let mut displays: Vec<Display> = unsafe {
         let screens = items(send(class(c"NSScreen"), c"screens", 0));
-        // AppKit counts from the bottom of the main display, the first; windows from its top.
         let main = screens
             .first()
             .map_or(0., |main| objc::send_rect(*main, c"frame")[3]);
@@ -390,15 +363,11 @@ pub fn displays() -> Vec<Display> {
     displays
 }
 
-/// Move a window of `app` and give it its size. Whether it took the place.
 fn put(app: &Element, window: &Element, to: Rect) -> bool {
-    // With this on (screen readers set it, and some tools), windows glide to their place
-    // and the size that follows is lost.
     let glides = app.is("AXEnhancedUserInterface");
     if glides {
         app.set_flag("AXEnhancedUserInterface", false);
     }
-    // The size twice: before the move the old display limits it, after it the new one.
     let size = [to.width, to.height];
     window.set_pair("AXSize", SIZE, size);
     let moved = window.set_pair("AXPosition", POINT, [to.x, to.y]);
@@ -409,7 +378,6 @@ fn put(app: &Element, window: &Element, to: Rect) -> bool {
     moved
 }
 
-/// The `.app` folder of a running app.
 pub fn bundle_of(pid: i32) -> Option<String> {
     // SAFETY: null, which answers null to everything, for a pid that is gone.
     let path = unsafe {
@@ -423,7 +391,6 @@ pub fn bundle_of(pid: i32) -> Option<String> {
     (!path.is_empty()).then_some(path)
 }
 
-/// Windows of other apps with whose they are and where, for workspaces.
 pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
     let windows = list();
     let _pool = objc::Pool::new();
@@ -435,7 +402,6 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                 let program = bundle_of(known.pid);
                 let app = workspaces::owner(None, program.as_deref(), apps);
                 let name = app.map_or(window.app, |app| app.name.clone());
-                // Finder tells the folder where it tells anything, and an editor its file.
                 let document = known.window.text("AXDocument");
                 let folder = workspaces::path_of_url(&document)
                     .filter(|path| std::path::Path::new(path).is_dir())
@@ -450,7 +416,6 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                     app: name,
                     folder,
                     frame: known.window.frame()?,
-                    // macOS has no such state: a full screen window is a Space of its own.
                     maximized: known.window.is("AXFullScreen"),
                     minimized: known.window.is("AXMinimized"),
                     tiled: false,
@@ -460,12 +425,10 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
     })
 }
 
-/// Bring a window one step nearer to its place; true once it is there.
 pub fn settle(id: u64, goal: &Goal) -> bool {
     let mut settled = false;
     with_known(id, |known| {
         if known.window.is("AXFullScreen") {
-            // In a Space of its own, where it can't be moved.
             settled = true;
             return;
         }
@@ -489,7 +452,6 @@ pub fn settle(id: u64, goal: &Goal) -> bool {
     settled
 }
 
-/// Put windows above all others, the last one front-most and in use.
 pub fn raise(ids: &[u64]) {
     for id in ids {
         with_known(*id, |known| known.window.perform("AXRaise"));
@@ -501,7 +463,6 @@ pub fn raise(ids: &[u64]) {
 
 pub use crate::mac_mouse::{stop, watch};
 
-/// The number that [`list`] gave a window, or a new one.
 fn number_of(pid: i32, window: Element) -> u64 {
     STATE.with_borrow_mut(|state| {
         // SAFETY: both are elements.
@@ -516,7 +477,6 @@ fn number_of(pid: i32, window: Element) -> u64 {
     })
 }
 
-/// How a window is now. Zoomed ones are like all others here.
 fn look(pid: i32, window: Element) -> Option<Now> {
     let frame = window.frame()?;
     Some(Now {
@@ -528,7 +488,6 @@ fn look(pid: i32, window: Element) -> Option<Now> {
     })
 }
 
-/// The window at a point of the screen, that of another app, with the displays.
 pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     let _pool = objc::Pool::new();
     set_timeout();
@@ -547,7 +506,6 @@ pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     }
     let window = match there.text("AXRole").as_str() {
         "AXWindow" => there,
-        // The desktop, the menu bar and the dock are in no window.
         _ => there.element("AXWindow")?,
     };
     Some((look(pid, window)?, displays()))
@@ -560,14 +518,12 @@ fn front() -> Option<Now> {
     look(pid, window.or_else(|| app.element("AXMainWindow"))?)
 }
 
-/// The window in front before Lamhix, with the displays.
 pub fn in_front() -> Option<(Now, Vec<Display>)> {
     let _pool = objc::Pool::new();
     set_timeout();
     Some((front()?, displays()))
 }
 
-/// Do what `order` says.
 pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     if !crate::native::accessibility_allowed() {
         log::warn!("could not move the window: Accessibility is not allowed for Lamhix");
@@ -612,14 +568,12 @@ fn carry_out_for(order: &Order, known: &Known, displays: &[Display]) -> anyhow::
             let mut to = to;
             let moved = put(&app, window, to);
             let mut is = window.frame().unwrap_or(frame);
-            // One that can't be that small is kept on the screen.
             let kept = move_windows::kept_on(is, to, displays);
             if moved && (is.width > to.width || is.height > to.height) {
                 put(&app, window, kept);
                 (to, is) = (kept, window.frame().unwrap_or(kept));
             }
             move_windows::came_to(*id, is);
-            // The test script reads this line.
             log::info!("window moved: {moved}, wanted {to:?}, is {is:?}");
             anyhow::ensure!(moved, "The app doesn't let its window be moved.");
         }
@@ -643,7 +597,6 @@ fn carry_out_for(order: &Order, known: &Known, displays: &[Display]) -> anyhow::
     if order.window.is_none() {
         activate(*pid);
     } else {
-        // In sight, but the keyboard stays where it is.
         window.perform("AXRaise");
     }
     Ok(())

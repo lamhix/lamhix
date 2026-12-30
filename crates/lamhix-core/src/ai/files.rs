@@ -1,5 +1,3 @@
-//! Files that go with a question: pictures, PDFs and text.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -7,23 +5,18 @@ use serde_json::{Value, json};
 
 use super::{Provider, Turn};
 
-/// What a file is to the AI, once it was read.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
-    /// Its type ("image/png") and its bytes in base64.
     Picture(&'static str, String),
     Pdf(String),
     Text(String),
 }
 
-/// The files of a conversation by their paths. One that is gone is left out.
 pub type Files = HashMap<PathBuf, Content>;
 
 pub const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
-/// Larger ones are turned down before anything is sent.
 pub const MOST_BYTES: u64 = 20 * 1024 * 1024;
-/// A longer text is cut here.
 pub const MOST_TEXT: usize = 400_000;
 
 pub fn base64(bytes: &[u8]) -> String {
@@ -54,10 +47,8 @@ pub fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-/// What is asked when a file is sent without a word.
 pub const WORDLESS: &str = "What is this? Say what matters in it, briefly.";
 
-/// The text of a file, unless it is something else.
 pub fn text(bytes: &[u8]) -> Option<String> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     if bytes.contains(&0) {
@@ -72,7 +63,6 @@ pub fn text(bytes: &[u8]) -> Option<String> {
     Some(text)
 }
 
-/// What was said in a turn, with the text files in it. A file that is gone is named.
 pub fn said(turn: &Turn, files: &Files) -> String {
     let mut said = String::new();
     for path in &turn.files {
@@ -88,7 +78,6 @@ pub fn said(turn: &Turn, files: &Files) -> String {
     said + &turn.text
 }
 
-/// What goes beside the text of a turn, in the shape that `provider` takes.
 fn parts(provider: Provider, turn: &Turn, files: &Files) -> Vec<Value> {
     let parts = turn.files.iter().filter_map(|path| {
         Some(match (provider, files.get(path)?) {
@@ -118,14 +107,12 @@ fn parts(provider: Provider, turn: &Turn, files: &Files) -> Vec<Value> {
                 json!({ "inlineData": { "mimeType": "application/pdf", "data": data } })
             }
             (Provider::Ollama, Content::Picture(_, data)) => data.as_str().into(),
-            // Turned down before it gets here: see `problem`.
             (Provider::Ollama, Content::Pdf(_)) => return None,
         })
     });
     parts.collect()
 }
 
-/// The content of a turn: a plain text where no file goes with it.
 pub(super) fn content(provider: Provider, turn: &Turn, files: &Files) -> Value {
     let text = said(turn, files);
     let mut parts = parts(provider, turn, files);
@@ -140,7 +127,6 @@ pub(super) fn content(provider: Provider, turn: &Turn, files: &Files) -> Value {
     parts.into()
 }
 
-/// A turn for Ollama, which takes pictures beside the text.
 pub(super) fn ollama_message(role: &str, turn: &Turn, files: &Files) -> Value {
     let mut message = json!({ "role": role, "content": said(turn, files) });
     let pictures = parts(Provider::Ollama, turn, files);
@@ -150,8 +136,6 @@ pub(super) fn ollama_message(role: &str, turn: &Turn, files: &Files) -> Value {
     message
 }
 
-/// The pictures and PDFs of all turns with `text`, as one message to Claude Code. `None`
-/// when there are none: a plain text does then.
 pub(super) fn claude_code_message(turns: &[Turn], files: &Files, text: &str) -> Option<String> {
     let of = |turn: &Turn| parts(Provider::ClaudeCode, turn, files);
     let mut content: Vec<Value> = turns.iter().flat_map(of).collect();
@@ -166,7 +150,6 @@ pub(super) fn claude_code_message(turns: &[Turn], files: &Files, text: &str) -> 
     ))
 }
 
-/// Why `provider` can't be asked about these, in words for the user.
 pub fn problem(provider: Provider, files: &Files) -> Option<&'static str> {
     let pdf = files
         .values()
@@ -226,7 +209,6 @@ mod tests {
         assert!(code.ends_with("}\n") && code.contains("\"type\":\"user\""));
         assert!(problem(Provider::Ollama, &files).is_some());
         assert!(problem(Provider::Gemini, &files).is_none());
-        // Without files it stays a plain text.
         let plain = content(Provider::Claude, &Turn::mine("Hi"), &files);
         assert_eq!(plain, "Hi");
         assert_eq!(claude_code_message(&[Turn::mine("Hi")], &files, "Hi"), None);

@@ -1,9 +1,6 @@
-//! Korean syllables and the keys they are typed with: "한" is one character and three keys.
-
 const LEADS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 const VOWELS: &str = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
 const TAILS: &str = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
-/// Letters that take two keys.
 const PAIRS: [(char, [char; 2]); 18] = [
     ('ㅘ', ['ㅗ', 'ㅏ']),
     ('ㅙ', ['ㅗ', 'ㅐ']),
@@ -36,7 +33,6 @@ fn pair(first: char, second: char) -> Option<char> {
     found.map(|(letter, _)| *letter)
 }
 
-/// Every syllable as the letters on the keys that type it.
 pub fn split(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut push = |letter: char| match PAIRS.iter().find(|(double, _)| *double == letter) {
@@ -59,7 +55,6 @@ pub fn split(text: &str) -> String {
     out
 }
 
-/// The letters put together into syllables, as a Korean keyboard does while you type.
 pub fn join(text: &str) -> String {
     let letters: Vec<char> = text.chars().collect();
     let vowel = |i: usize| letters.get(i).is_some_and(|c| VOWELS.contains(*c));
@@ -77,7 +72,6 @@ pub fn join(text: &str) -> String {
             middle = both;
             i += 1;
         }
-        // A letter with a vowel after it begins the next syllable.
         let mut tail = 0;
         if let Some(&next) = letters.get(i)
             && !vowel(i + 1)

@@ -1,5 +1,3 @@
-//! What Enter does: open, copy, paste, run, with the window or from a hotkey without it.
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -21,7 +19,6 @@ use crate::selection::{self, Selected};
 use crate::welcome_view::Page;
 
 impl Launcher {
-    /// Do an AI command with the text that is selected, and show the answer.
     fn do_with_text(&mut self, command: commands::AiCommand, cx: &mut Context<Self>) {
         if let Some(text) = self.on_text.take() {
             log::info!("{} with {} characters", command.name, text.chars().count());
@@ -30,7 +27,6 @@ impl Launcher {
         }
     }
 
-    /// Without an AI its settings come first: true then.
     fn needs_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let missing = crate::config::get(cx).ai_provider().is_none();
         if missing {
@@ -39,7 +35,6 @@ impl Launcher {
         missing
     }
 
-    /// The conversations, at the latest one.
     pub(super) fn open_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.needs_ai(window, cx) {
             let chat = crate::chat::latest(cx);
@@ -65,7 +60,6 @@ impl Launcher {
         self.perform(item, action, window, cx);
     }
 
-    /// Take back a change from the list of them, or the last one.
     fn undo(&mut self, id: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
         crate::undo::gather(cx);
         if crate::undo::list(cx).is_empty() {
@@ -84,12 +78,10 @@ impl Launcher {
             self.refresh(cx);
             self.selected = selected.min(self.items.len().saturating_sub(1));
         } else if let Some(undone) = undone.filter(|_| !elsewhere) {
-            // Nothing on the screen shows it.
             native::notify("Undone".into(), undone);
         }
     }
 
-    /// Ctrl+Z / Cmd+Z: take back what was last changed since the launcher is open.
     pub(super) fn undo_here(&mut self, _: &UndoHere, _window: &mut Window, cx: &mut Context<Self>) {
         let place = match crate::undo::last_here(self.shown_at, cx).map(|change| &change.kind) {
             Some(Kind::Chat(_, place)) => Some(*place),
@@ -109,7 +101,6 @@ impl Launcher {
         }
     }
 
-    /// Do `action` for `item` (its Enter action, or one from the action panel).
     pub(super) fn perform(
         &mut self,
         item: Item,
@@ -188,7 +179,6 @@ impl Launcher {
                 }
                 let typed = self.input.read(cx).text().trim().to_owned();
                 if item.kind == "Store" && !typed.contains(' ') {
-                    // Found by what it is for: go on with that.
                     self.input
                         .update(cx, |input, cx| input.set_text(&format!("{typed} "), cx));
                 } else {
@@ -221,7 +211,6 @@ impl Launcher {
                 }
                 let selected = self.selected;
                 self.refresh(cx);
-                // Stay where it was, to go through a list.
                 self.selected = selected.min(self.items.len().saturating_sub(1));
                 self.scroll
                     .scroll_to_item(self.selected, ScrollStrategy::Nearest);
@@ -254,7 +243,6 @@ impl Launcher {
                     Ok(()) => log::info!("ended {} ({pids:?})", item.title),
                     Err(err) => failed(format!("Could not end {}", item.title), &err),
                 }
-                // Look again, so what was ended leaves the list.
                 self.processes = None;
                 self.refresh(cx);
                 return;
@@ -295,7 +283,6 @@ impl Launcher {
                 return;
             }
             Action::Run(command) if command.is_system() => {
-                // Hide first: locking or sleeping with the launcher up looks broken.
                 self.hide(window, cx);
                 lamhix_core::commands::run_system(*command)
             }
@@ -425,7 +412,6 @@ impl Launcher {
         match result {
             Ok(()) => {
                 log::info!("{} {}", action.verb(), item.id);
-                // Remember what was picked, not one-off answers (a password, a clip).
                 let remember = action == item.action
                     && matches!(
                         item.action,
@@ -446,7 +432,6 @@ impl Launcher {
         self.hide(window, cx);
     }
 
-    /// Run a script command; what happens to its output depends on the script.
     fn run_script(
         &mut self,
         run: lamhix_core::script_commands::Run,
@@ -460,7 +445,6 @@ impl Launcher {
         }
         log::info!("run script {}", run.path.display());
         let task = crate::script_runner::run(&run, cx);
-        // Show: the rows become its output once it finishes.
         let title: SharedString = run.title.clone().into();
         self.output = Some(title.clone());
         self.panel = None;
@@ -488,7 +472,6 @@ impl Launcher {
                             .kind("Output")
                     })
                     .collect();
-                // It may be anything, a password too: only for the test runners.
                 log::debug!(
                     "script output: {}",
                     items.first().map_or("(none)", |item| item.title.as_str())
@@ -525,7 +508,6 @@ impl Launcher {
         }));
     }
 
-    /// Commands that act on Lamhix itself.
     fn run_own(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         log::info!("run {command:?}");
         match command {
@@ -564,7 +546,6 @@ impl Launcher {
             }
             Command::FixLayout => {
                 self.hide(window, cx);
-                // Give focus a moment to return to the app the text is in.
                 cx.spawn(async move |_, cx| {
                     cx.background_executor()
                         .timer(Duration::from_millis(150))
@@ -629,8 +610,6 @@ impl Launcher {
     }
 }
 
-/// A result's own hotkey was pressed: do what Enter does on it, showing the launcher only
-/// when there is something to see.
 pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
     let Some(item) = find_item(id, cx) else {
         log::warn!("hotkey for {id}, which is gone");
@@ -644,7 +623,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
     log::info!("hotkey for {id}");
     let result = match &item.action {
         Action::SetQuery(text) => {
-            // Pressed again, it closes, as the launcher's own hotkey does.
             if is_visible(cx) && typed(cx).as_deref() == Some(text) {
                 hide(cx);
             } else {
@@ -652,7 +630,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             }
             Ok(())
         }
-        // Restart, shut down…: still ask, with the first Enter already given.
         _ if item.confirm => {
             search(item.title.clone(), pressed_at, cx);
             with_launcher(cx, move |launcher, _, cx| launcher.arm(&item.id, cx));
@@ -688,7 +665,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         Action::Run(Command::AskScreen) => {
             let shown = is_visible(cx);
             if has_ai(cx) {
-                // Into the conversation in sight, if there is one.
                 let open = super::left_chat(cx).filter(|_| shown);
                 hide(cx);
                 pick_screen(For::Ai(open), shown, cx);
@@ -715,7 +691,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             Ok(())
         }
         Action::Run(Command::FixLayout) => {
-            // In Lamhix itself, what is typed there is what needs fixing.
             match typed(cx).filter(|_| is_visible(cx)) {
                 Some(text) => {
                     let installed = native::keyboards_installed();
@@ -757,7 +732,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         }
         Action::Launch(app) => {
             hide(cx);
-            // Already open: go to it rather than open it again. macOS does that itself.
             let windows = if cfg!(target_os = "macos") {
                 Vec::new()
             } else {
@@ -792,7 +766,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
     }
 }
 
-/// Pick a part of the screen, once the launcher (if it was `shown`) is no longer on it.
 pub(super) fn pick_screen(purpose: For, shown: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         if shown {
@@ -805,7 +778,6 @@ pub(super) fn pick_screen(purpose: For, shown: bool, cx: &mut App) {
     .detach();
 }
 
-/// Do an AI command with the text selected in the app in front, and show the answer.
 fn ask_about(name: String, shown: bool, cx: &mut App) {
     let theirs = &crate::config::get(cx).ai_commands;
     let Some(command) = commands::find(&name, theirs) else {
@@ -826,7 +798,6 @@ fn ask_about(name: String, shown: bool, cx: &mut App) {
     });
 }
 
-/// Files selected in a file manager: what to ask about them is typed next.
 fn ask_about_files(files: Vec<std::path::PathBuf>, cx: &mut App) {
     log::info!("files to ask about: {}", files.len());
     let chat = crate::chat::new(cx);
@@ -834,7 +805,6 @@ fn ask_about_files(files: Vec<std::path::PathBuf>, cx: &mut App) {
     with_launcher(cx, |launcher, _, cx| launcher.attach(files, cx));
 }
 
-/// Whether an AI was chosen. If not, that comes first: its settings are shown.
 fn has_ai(cx: &mut App) -> bool {
     if crate::config::get(cx).ai_provider().is_some() {
         return true;
@@ -846,7 +816,6 @@ fn has_ai(cx: &mut App) -> bool {
     false
 }
 
-/// Show the AI commands for the text selected in the app in front.
 fn pick_for_text(shown: bool, cx: &mut App) {
     if !has_ai(cx) {
         return;
@@ -857,7 +826,6 @@ fn pick_for_text(shown: bool, cx: &mut App) {
             super::show_for_text(text, cx);
         }
         Some(Selected::Files(files)) => ask_about_files(files, cx),
-        // Then something new is written there.
         None => {
             let chat = crate::chat::write(cx);
             super::show_chat(chat, cx);
@@ -865,7 +833,6 @@ fn pick_for_text(shown: bool, cx: &mut App) {
     });
 }
 
-/// Turn the files selected in the file manager into another kind.
 fn convert_selected(wish: Option<lamhix_core::convert::Wish>, shown: bool, cx: &mut App) {
     if !selection::begin(cx) {
         return;
@@ -883,8 +850,6 @@ fn convert_selected(wish: Option<lamhix_core::convert::Wish>, shown: bool, cx: &
     .detach();
 }
 
-/// Read what is selected in the app in front, once the launcher (if it was `shown`) is out
-/// of the way, and go on with it.
 fn with_selection(
     shown: bool,
     cx: &mut App,
@@ -909,7 +874,6 @@ fn with_selection(
     .detach();
 }
 
-/// Paste `text` over what is selected in the app that gets the focus back.
 fn replace_selection(text: String, cx: &mut App) {
     if !selection::begin(cx) {
         return;
@@ -926,7 +890,6 @@ fn replace_selection(text: String, cx: &mut App) {
     .detach();
 }
 
-/// Wait until the keys of the hotkey that got us here are up (at most a second).
 pub(crate) async fn keys_released(cx: &gpui::AsyncApp) {
     let began = Instant::now();
     while began.elapsed() < Duration::from_secs(1) {
@@ -939,7 +902,6 @@ pub(crate) async fn keys_released(cx: &gpui::AsyncApp) {
     }
 }
 
-/// Paste into the app in front, once it has the focus back and no hotkey is held down.
 pub(crate) fn paste_soon(cx: &mut App) {
     cx.spawn(async move |cx| {
         cx.background_executor()
@@ -951,7 +913,6 @@ pub(crate) fn paste_soon(cx: &mut App) {
     .detach();
 }
 
-/// Put a copied image or files on the clipboard again, and paste them if `paste`.
 fn copy_clip(clip: &Clip, paste: bool, cx: &mut App) {
     if let Some(path) = clip.image.as_ref().and_then(ClipImage::full) {
         let ready = cx.background_spawn(async move { crate::clip_images::load(&path) });
@@ -988,7 +949,6 @@ fn copy_clip(clip: &Clip, paste: bool, cx: &mut App) {
     }
 }
 
-/// Run a script whose output isn't listed; copy or paste what it prints if it asks to.
 fn run_script_hidden(run: lamhix_core::script_commands::Run, cx: &mut App) {
     use lamhix_core::script_commands::Output;
     log::info!("run script {}", run.path.display());

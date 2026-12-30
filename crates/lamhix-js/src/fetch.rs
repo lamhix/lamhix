@@ -1,6 +1,3 @@
-//! `fetch` for extensions: only to the sites the manifest names, only encrypted, and never
-//! by way of a redirect to somewhere else.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,12 +5,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// The longest answer an extension gets.
 const MOST: u64 = 5 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(20);
 const MOST_REDIRECTS: usize = 5;
 
-/// A request as the extension's `fetch` describes it.
 #[derive(Debug, Deserialize)]
 pub struct Request {
     url: String,
@@ -34,7 +29,6 @@ pub struct Response {
 pub struct Fetcher {
     sites: Arc<[String]>,
     agent: ureq::Agent,
-    /// Tests talk to a server on this computer, which has no certificate.
     plain: bool,
 }
 
@@ -51,11 +45,9 @@ impl Fetcher {
     fn with(sites: Vec<String>, plain: bool) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(PATIENCE))
-            // Each step is checked in `get`.
             .max_redirects(0)
             .max_redirects_will_error(false)
             .http_status_as_error(false)
-            // Several public services want to know who asks.
             .user_agent(concat!(
                 "Lamhix/",
                 env!("CARGO_PKG_VERSION"),
@@ -70,7 +62,6 @@ impl Fetcher {
         }
     }
 
-    /// The address, if the extension may go there.
     fn allowed(&self, url: Url) -> Result<Url, String> {
         let host = url.host_str().unwrap_or_default().to_string();
         if self.plain {
@@ -103,7 +94,6 @@ impl Fetcher {
                 .method(method.as_str())
                 .uri(url.as_str());
             for (name, value) in &headers {
-                // Who is asked is decided by the address alone.
                 if !name.eq_ignore_ascii_case("host") {
                     builder = builder.header(name, value);
                 }
@@ -129,7 +119,6 @@ impl Fetcher {
                 let next = url.join(next).map_err(|err| format!("{next}: {err}"))?;
                 let next = self.allowed(next)?;
                 if next.origin() != url.origin() {
-                    // A key meant for one site isn't told to another.
                     headers.clear();
                 }
                 if !matches!(status, 307 | 308) && method != "HEAD" {
@@ -168,8 +157,6 @@ pub mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
 
-    /// A server on this computer that answers each path with one of `pages` (whole
-    /// responses), and its address. It tells what it was asked on the channel.
     pub fn server(
         pages: Vec<(&'static str, String)>,
     ) -> (String, std::sync::mpsc::Receiver<String>) {
@@ -288,7 +275,6 @@ pub mod tests {
         assert!(get("/round").is_err());
         drop(asked);
 
-        // To another of its sites, without what it told the first.
         let both = Fetcher::plain(vec![address.clone(), other]);
         let mut request = to(&format!("http://{address}/out"));
         request.headers = vec![("Authorization".into(), "key".into())];

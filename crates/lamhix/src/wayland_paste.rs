@@ -1,8 +1,3 @@
-//! Pressing Ctrl+V, or a terminal's Ctrl+Shift+V, in the app in front on Wayland, where each
-//! desktop has its own way for an app to press keys: sway and Hyprland let any bring a
-//! keyboard, KDE those whose menu entry asks for it, and GNOME those that the user allows,
-//! once.
-
 use std::io::Write as _;
 use std::os::fd::AsFd as _;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -21,16 +16,13 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 };
 use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
 
-/// The numbers of the keys on every keyboard: some apps go by them, not by the letter.
 const CTRL: u32 = 29;
 const SHIFT: u32 = 42;
 const V: u32 = 47;
 const C: u32 = 46;
 
-/// Ctrl+C.
 const COPY: &[(u32, u32)] = &[(CTRL, 1), (C, 1), (C, 0), (CTRL, 0)];
 
-/// Which keys go down (1) and up (0), one after the other.
 fn presses(in_terminal: bool) -> &'static [(u32, u32)] {
     match in_terminal {
         true => &[(CTRL, 1), (SHIFT, 1), (V, 1), (V, 0), (SHIFT, 0), (CTRL, 0)],
@@ -38,8 +30,6 @@ fn presses(in_terminal: bool) -> &'static [(u32, u32)] {
     }
 }
 
-/// A keyboard with only those, and the other modifiers, which are never pressed: without
-/// them GTK takes Ctrl+V for a plain V. X11 counts keys from 8.
 const KEYMAP: &str = r#"xkb_keymap {
     xkb_keycodes "lamhix" { minimum = 8; maximum = 255; 
         <CTRL> = 37; <V> = 55; <C> = 54; <SHIFT> = 50; <ALT> = 64; <SUPER> = 133; };
@@ -59,14 +49,11 @@ const KEYMAP: &str = r#"xkb_keymap {
     };
 };"#;
 
-/// How the last paste went, from the moment it is asked for.
 static LAST: AtomicU8 = AtomicU8::new(DONE);
 const DONE: u8 = 0;
 const UNDER_WAY: u8 = 1;
 const FAILED: u8 = 2;
 
-/// Whether the keys of the last paste were pressed; `None` while that isn't known. The first
-/// time, GNOME waits for the user's answer.
 pub fn pasted() -> Option<bool> {
     match LAST.load(Ordering::Relaxed) {
         UNDER_WAY => None,
@@ -74,7 +61,6 @@ pub fn pasted() -> Option<bool> {
     }
 }
 
-/// Returns at once: a thread does it.
 pub fn paste() {
     LAST.store(UNDER_WAY, Ordering::Relaxed);
     std::thread::spawn(|| {
@@ -91,8 +77,6 @@ pub fn paste() {
     });
 }
 
-/// Copy what is selected in the app in front. Where the desktop would ask the user first,
-/// it isn't done: that question is for pasting.
 pub fn copy() {
     std::thread::spawn(|| {
         if let Err(err) = press(COPY) {
@@ -130,11 +114,9 @@ fn press(presses: &[(u32, u32)]) -> anyhow::Result<()> {
         let start = Instant::now();
         let mut held = 0;
         for &(key, down) in presses {
-            // Apps see another keyboard come, press and go: time for each of them.
             queue.roundtrip(&mut Desktop)?;
             std::thread::sleep(Duration::from_millis(15));
             keyboard.key(start.elapsed().as_millis() as u32, key, down);
-            // As X11 counts the modifiers held.
             let modifier = match key {
                 CTRL => 4,
                 SHIFT => 1,
@@ -153,7 +135,6 @@ fn press(presses: &[(u32, u32)]) -> anyhow::Result<()> {
         queue.roundtrip(&mut Desktop)?;
         return Ok(());
     }
-    // From version 4 on it has keys.
     if let Ok(keyboard) = globals.bind::<OrgKdeKwinFakeInput, _, _>(&handle, 4..=4, ()) {
         keyboard.authenticate("Lamhix".into(), "to paste what you picked".into());
         for &(key, down) in presses {
@@ -165,7 +146,6 @@ fn press(presses: &[(u32, u32)]) -> anyhow::Result<()> {
     futures_lite::future::block_on(press_as_remote(presses))
 }
 
-/// [`KEYMAP`] as desktops take it: a file, with a zero at its end.
 fn keymap() -> anyhow::Result<(std::fs::File, u32)> {
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
     let folder = folder.unwrap_or_else(std::env::temp_dir);
@@ -175,18 +155,14 @@ fn keymap() -> anyhow::Result<(std::fs::File, u32)> {
         .write(true)
         .create_new(true)
         .open(&path)?;
-    // It lives on for as long as somebody has it open.
     std::fs::remove_file(&path)?;
     file.write_all(KEYMAP.as_bytes())?;
     file.write_all(&[0])?;
     Ok((file, KEYMAP.len() as u32 + 1))
 }
 
-/// The user said no: not to be asked with every paste.
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
-/// As an app that controls the computer from afar does. The desktop asks the user the first
-/// time and gives a token, with which it doesn't ask again.
 async fn press_as_remote(presses: &[(u32, u32)]) -> anyhow::Result<()> {
     let copies = presses == COPY;
     if REFUSED.load(Ordering::Relaxed) {
@@ -237,11 +213,9 @@ async fn press_as_remote(presses: &[(u32, u32)]) -> anyhow::Result<()> {
         std::fs::write(file, token)?;
     }
     if asked.elapsed() > Duration::from_secs(1) {
-        // The question is still going away.
         std::thread::sleep(Duration::from_millis(400));
     }
     for &(key, down) in presses {
-        // By what they mean here, whatever the keyboard.
         let key = match key {
             CTRL => 0xFFE3,
             SHIFT => 0xFFE1,

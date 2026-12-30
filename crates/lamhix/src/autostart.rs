@@ -1,19 +1,9 @@
-//! Start Lamhix at login. Off unless the user turns it on (tray menu on Windows,
-//! `lamhix autostart on` anywhere).
-//!
-//! - Windows: a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-//! - macOS: a LaunchAgent in `~/Library/LaunchAgents`.
-//! - Linux: an XDG autostart entry in `~/.config/autostart`.
-//!
-//! Each starts `lamhix --hidden`.
-
 #[cfg(target_os = "windows")]
 pub use windows_impl::{is_enabled, set_enabled};
 
 #[cfg(not(target_os = "windows"))]
 pub use file_impl::{is_enabled, set_enabled};
 
-/// The file that turns autostart on, on platforms where it is a file.
 #[cfg(not(target_os = "windows"))]
 mod file_impl {
     use std::path::PathBuf;
@@ -122,7 +112,6 @@ mod windows_impl {
     pub fn set_enabled(enabled: bool) -> anyhow::Result<()> {
         if !enabled {
             let result = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, VALUE) };
-            // Already absent is fine.
             if result.is_err() && is_enabled() {
                 anyhow::bail!("could not remove the Run entry: {result:?}");
             }

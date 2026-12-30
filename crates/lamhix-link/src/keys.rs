@@ -1,5 +1,3 @@
-//! This computer's key and the devices it is paired with, kept in one file.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -7,21 +5,17 @@ use serde::{Deserialize, Serialize};
 
 pub type Key = [u8; 32];
 
-/// A paired device. Its id is its public key, in hex.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
     pub id: String,
     pub name: String,
-    /// "windows", "macos" or "linux".
     pub os: String,
-    /// Where it was last, to try first: "192.168.1.20:25816".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct File {
-    /// Private; never leaves this computer.
     key: String,
     devices: Vec<Device>,
 }
@@ -51,7 +45,6 @@ pub(crate) fn key_of(id: &str) -> Option<Key> {
     unhex(id)?.try_into().ok()
 }
 
-/// The public half of a private key.
 fn public_of(private: &Key) -> Key {
     use snow::resolvers::{CryptoResolver as _, DefaultResolver};
     let mut dh = DefaultResolver
@@ -62,8 +55,6 @@ fn public_of(private: &Key) -> Key {
 }
 
 impl Store {
-    /// Load `path`. A new key is made when there is none; it is only written once a device
-    /// is paired.
     pub fn load(path: PathBuf) -> Result<Self> {
         let (private, devices) = match std::fs::read_to_string(&path) {
             Ok(text) => {
@@ -110,7 +101,6 @@ impl Store {
     }
 }
 
-/// Write a file only this user can read (on Windows, the folder sees to that).
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut options = std::fs::OpenOptions::new();
@@ -119,7 +109,6 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
-        // One left from before keeps its permissions otherwise.
         let _ = std::fs::remove_file(path);
     }
     options.open(path)?.write_all(data)
@@ -147,7 +136,6 @@ mod tests {
         assert_eq!(again.public, store.public);
         assert_eq!(again.devices, store.devices);
 
-        // A damaged file is an error, not a new key in its place.
         std::fs::write(&path, "{").unwrap();
         assert!(Store::load(path).is_err());
     }

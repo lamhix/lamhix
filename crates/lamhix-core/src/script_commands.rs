@@ -1,19 +1,3 @@
-//! Script commands: a script in the scripts folder (next to settings.toml) becomes a
-//! command, in any language the computer can run. A few comment lines at its top say how
-//! it shows up:
-//!
-//! ```text
-//! # @lamhix.title Say Hello              required: the command's name
-//! # @lamhix.description Greets someone   shown under the title
-//! # @lamhix.icon 👋                       an emoji
-//! # @lamhix.argument Name                 it takes text typed after its name
-//! # @lamhix.output show                   silent (default), show, copy or paste
-//! # @lamhix.keywords hi, greet            more names to find it by
-//! ```
-//!
-//! Any comment style works (`#`, `//`, `--`, `::`, `REM`, `'`). Files without a title are
-//! left out, so helpers can sit in the same folder.
-
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -21,16 +5,11 @@ use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// What happens to what the script prints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
-    /// Run it and close the launcher; only a failure is reported.
     Silent,
-    /// Show each printed line as a row in the launcher (Enter copies one).
     Show,
-    /// Put the output on the clipboard.
     Copy,
-    /// Paste the output where you were typing.
     Paste,
 }
 
@@ -40,13 +19,11 @@ pub struct ScriptCommand {
     pub title: String,
     pub description: Option<String>,
     pub icon: Option<String>,
-    /// Placeholder for the text typed after the name, if it takes one.
     pub argument: Option<String>,
     pub output: Output,
     pub keywords: Vec<String>,
 }
 
-/// One run of a script, as the launcher's action for its row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     pub path: PathBuf,
@@ -61,7 +38,6 @@ impl ScriptCommand {
         format!("script:{name}")
     }
 
-    /// What to type before the argument: the first keyword, else the title in lowercase.
     pub fn trigger(&self) -> String {
         self.keywords
             .first()
@@ -91,7 +67,6 @@ impl ScriptCommand {
     }
 }
 
-/// Read the commands described in one script's first lines; `None` without a title.
 pub fn parse(path: &Path, text: &str) -> Option<ScriptCommand> {
     let mut command = ScriptCommand {
         path: path.to_path_buf(),
@@ -139,12 +114,10 @@ pub fn parse(path: &Path, text: &str) -> Option<ScriptCommand> {
     (!command.title.is_empty()).then_some(command)
 }
 
-/// The scripts folder for a settings file: `scripts` beside it.
 pub fn dir_for(settings: &Path) -> Option<PathBuf> {
     settings.parent().map(|dir| dir.join("scripts"))
 }
 
-/// Names and change times of the folder's files: when it differs, read it again.
 pub fn signature(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
@@ -160,13 +133,11 @@ pub fn signature(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
     files
 }
 
-/// Every script command in `dir`, by title.
 pub fn load(dir: &Path) -> Vec<ScriptCommand> {
     let mut commands: Vec<ScriptCommand> = signature(dir)
         .into_iter()
         .filter(|(path, _)| runner(path, None).is_some())
         .filter_map(|(path, _)| {
-            // Only the start is needed; a big binary is skipped by the size check.
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if size > 1_000_000 {
                 return None;
@@ -179,11 +150,8 @@ pub fn load(dir: &Path) -> Vec<ScriptCommand> {
     commands
 }
 
-/// Set to the user's text for a script that takes one.
 pub const ARGUMENT: &str = "LAMHIX_ARGUMENT";
 
-/// The program that runs a script, by its extension, and all its arguments: the user's text
-/// comes last, and is never read as code. `None` for files this system can't run.
 pub fn runner(path: &Path, argument: Option<&str>) -> Option<(String, Vec<String>)> {
     let ext = path
         .extension()
@@ -198,8 +166,6 @@ pub fn runner(path: &Path, argument: Option<&str>) -> Option<(String, Vec<String
     };
     match ext.as_str() {
         "ps1" if cfg!(windows) => {
-            // Print UTF-8, so Arabic and emoji come through, then run the file. PowerShell
-            // would run what follows `-Command` as code, so the text comes from the variable.
             let text = argument.map(|_| format!(" $env:{ARGUMENT}"));
             Some((
                 "powershell".into(),
@@ -217,8 +183,6 @@ pub fn runner(path: &Path, argument: Option<&str>) -> Option<(String, Vec<String
             ))
         }
         "ps1" => with("pwsh", &["-NoProfile", "-File"]),
-        // Started by itself, so that the standard library quotes the text for cmd. It can't
-        // have lines there.
         "bat" | "cmd" if cfg!(windows) => {
             let text = argument.map(|text| text.replace(['\r', '\n'], " "));
             Some((file, text.into_iter().collect()))
@@ -247,8 +211,6 @@ fn is_executable(_: &Path) -> bool {
     false
 }
 
-/// A script that takes an argument, called by name with text after it ("greet Sam"):
-/// a row that runs it with that text, shown first.
 pub fn with_argument(query: &str, commands: &[ScriptCommand]) -> Vec<Item> {
     let lower = query.trim_start().to_lowercase();
     commands
@@ -260,7 +222,6 @@ pub fn with_argument(query: &str, commands: &[ScriptCommand]) -> Vec<Item> {
             let argument = names
                 .filter_map(|name| {
                     let rest = lower.strip_prefix(&name)?.strip_prefix(' ')?;
-                    // The original text, not lowercased.
                     let start = query.trim_start().len() - rest.len();
                     Some(query.trim_start()[start..].trim().to_string())
                 })
@@ -279,8 +240,6 @@ pub fn with_argument(query: &str, commands: &[ScriptCommand]) -> Vec<Item> {
         .collect()
 }
 
-/// Commands whose title or keywords match, scored like apps. One that takes an argument
-/// fills in its name, ready for the text.
 pub fn matching(
     searcher: &mut Searcher,
     query: &str,
@@ -300,7 +259,6 @@ pub fn matching(
         .collect()
 }
 
-/// The command's row: runs it, or gets ready for its argument.
 pub fn entry(command: &ScriptCommand) -> Item {
     let (action, subtitle) = match &command.argument {
         Some(argument) => (
@@ -316,7 +274,6 @@ pub fn entry(command: &ScriptCommand) -> Item {
         .highlighted()
 }
 
-/// Example scripts written to a new scripts folder, so there is something to copy.
 pub fn examples() -> Vec<(&'static str, &'static str)> {
     if cfg!(windows) {
         vec![
@@ -374,7 +331,6 @@ pub fn examples() -> Vec<(&'static str, &'static str)> {
     }
 }
 
-/// Make the scripts folder with the examples if it doesn't exist yet.
 pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     if dir.exists() {
         return Ok(());
@@ -382,7 +338,6 @@ pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for (name, text) in examples() {
         let path = dir.join(name);
-        // A byte-order mark lets Windows PowerShell read the emoji in the comments.
         let bytes = if name.ends_with(".ps1") {
             [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat()
         } else {
@@ -459,8 +414,6 @@ mod tests {
         assert_eq!(rows[0].0.action, Action::SetQuery("greet ".into()));
     }
 
-    /// Text with quotes, several lines and what a shell would run reaches the script whole,
-    /// and nothing in it runs.
     #[test]
     fn the_text_is_never_run() {
         let dir = tempfile::tempdir().unwrap();

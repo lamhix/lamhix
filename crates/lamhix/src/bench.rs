@@ -1,10 +1,3 @@
-//! `lamhix bench [file]`: opens the launcher the way a user does and measures what they
-//! feel: the first open after starting, opening again right away, opening after it has
-//! waited hidden and given its memory back (the usual hotkey case), building results for
-//! typical searches, and memory once it settles (and after trimming, as when it waits
-//! hidden). Writes JSON to `file`
-//! (default `lamhix-bench.json`) and quits. CI runs it on every push.
-
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -12,7 +5,6 @@ use gpui::{App, AsyncApp};
 
 use crate::launcher;
 
-/// Searches a user types: an app prefix, a word, maths, a command, a miss.
 const QUERIES: &[&str] = &["c", "chr", "settings", "(2^10 + 24) * 3", "lock", "qwzx"];
 const WARM_SHOWS: usize = 15;
 const IDLE_SHOWS: usize = 7;
@@ -41,7 +33,6 @@ async fn sleep(cx: &mut AsyncApp, ms: u64) {
         .await;
 }
 
-/// The next painted show, or `None` after 20 seconds.
 async fn next_frame(cx: &mut AsyncApp) -> Option<Duration> {
     for _ in 0..2000 {
         if let Some(elapsed) = cx.update(launcher::take_last_open) {
@@ -64,7 +55,6 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 async fn measure(cx: &mut AsyncApp) -> String {
     let cold = next_frame(cx).await;
 
-    // Wait for the app scan, so searches rank a real list.
     for _ in 0..300 {
         if cx.update(launcher::app_count) > 0 {
             break;
@@ -86,7 +76,6 @@ async fn measure(cx: &mut AsyncApp) -> String {
         }
     }
 
-    // Opening after it waited: hidden long enough to trim, so memory comes back on the way.
     let mut idle_opens = Vec::new();
     for _ in 0..IDLE_SHOWS {
         cx.update(launcher::hide);
@@ -104,7 +93,6 @@ async fn measure(cx: &mut AsyncApp) -> String {
 
     let mut searches = Vec::new();
     for query in QUERIES {
-        // The best of three: the first run warms caches no user waits on twice.
         let best = (0..3)
             .filter_map(|_| cx.update(|cx| launcher::timed_search(query, cx)))
             .min();
@@ -113,12 +101,10 @@ async fn measure(cx: &mut AsyncApp) -> String {
         }
     }
 
-    // Let background loading (file index, bookmarks) settle, then read memory.
     sleep(cx, 3000).await;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let memory = lamhix_core::processes::own_memory().map(mb);
     let private = lamhix_core::processes::own_private_memory().map(mb);
-    // What is left while it waits hidden (the launcher trims after a while; here at once).
     crate::native::trim_memory();
     sleep(cx, 1000).await;
     let idle = lamhix_core::processes::own_memory().map(mb);

@@ -1,6 +1,3 @@
-//! Windows on KDE's Wayland session. KWin lets no program at them, but runs small scripts
-//! for anyone who asks, and a script may send a message with what it sees.
-
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::mpsc;
@@ -16,7 +13,6 @@ use super::{Desktop, Found, NO_DESKTOP, PATIENCE};
 const KWIN: &str = "org.kde.KWin";
 const OURS: &str = "/org/lamhix/Windows";
 
-/// KWin 5 and 6 call things differently.
 const COMMON: &str = r#"
 const all = workspace.windowList ? workspace.windowList() : workspace.clientList();
 const active = workspace.activeWindow !== undefined ? workspace.activeWindow : workspace.activeClient;
@@ -49,7 +45,6 @@ const screens = workspace.screens
 callDBus(BUS, PATH, "org.lamhix.Windows", "Tell", JSON.stringify({ windows, screens, desktop: desktop(), desktops: desktops() }));
 "#;
 
-/// Where the scripts send what they saw.
 struct Listener(mpsc::Sender<String>);
 
 #[zbus::interface(name = "org.lamhix.Windows")]
@@ -62,7 +57,6 @@ impl Listener {
 pub struct Kde {
     bus: zbus::Connection,
     told: mpsc::Receiver<String>,
-    /// KWin's own names for the windows.
     names: HashMap<u64, String>,
 }
 
@@ -81,10 +75,8 @@ impl Kde {
         })
     }
 
-    /// Have KWin run `script`. It is gone afterwards.
     fn run(&self, script: &str) -> anyhow::Result<()> {
         let bus = self.bus.unique_name().context("no message bus")?.as_str();
-        // In a function, as what scripts declare stays with KWin otherwise.
         let script = format!(
             "(function () {{\nconst BUS = {bus:?}, PATH = {OURS:?};\n{COMMON}\n{script}\n}})();\n"
         );
@@ -93,12 +85,10 @@ impl Kde {
             let name = format!("lamhix-{}", std::process::id());
             let scripting =
                 zbus::Proxy::new(&self.bus, KWIN, "/Scripting", "org.kde.kwin.Scripting").await?;
-            // One that a crash left behind has its name.
             let _: bool = scripting.call("unloadScript", &(&name,)).await?;
             let path = file.to_string_lossy();
             let id: i32 = scripting.call("loadScript", &(&*path, &name)).await?;
             anyhow::ensure!(id >= 0, "KWin doesn't take the script");
-            // Its place has changed with the versions.
             let mut result = Ok(());
             for path in [format!("/Scripting/Script{id}"), format!("/{id}")] {
                 let script = zbus::Proxy::new(&self.bus, KWIN, path, "org.kde.kwin.Script").await?;
@@ -115,7 +105,6 @@ impl Kde {
     }
 
     fn look(&self) -> anyhow::Result<Value> {
-        // An answer that came too late, the last time.
         while self.told.try_recv().is_ok() {}
         self.run(LOOK)?;
         let told = self.told.recv_timeout(PATIENCE);
@@ -128,7 +117,6 @@ impl Kde {
     }
 }
 
-/// A file only the user can read, in the folder for such.
 fn tempfile(text: &str) -> anyhow::Result<std::path::PathBuf> {
     let folder = std::env::var_os("XDG_RUNTIME_DIR").context("no XDG_RUNTIME_DIR")?;
     let file = std::path::Path::new(&folder).join(format!(
@@ -152,7 +140,6 @@ pub fn rect(value: &Value) -> Rect {
     Rect::new(x, y, width, height)
 }
 
-/// The displays in what a desktop's script tells.
 pub fn screens(told: &Value) -> Vec<Display> {
     let screens = told["screens"].as_array().into_iter().flatten();
     screens

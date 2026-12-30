@@ -1,35 +1,3 @@
-//! Extensions you install: a folder with an `extension.toml` and either JavaScript that
-//! Lamhix runs itself or a program in any language, which it runs while you use it and
-//! talks to in JSON lines. `docs/extensions.md` is the guide for people writing one.
-//!
-//! ```toml
-//! name = "Hello"                     # shown in Lamhix
-//! description = "Greets you"         # optional
-//! keyword = "hi"                     # typing "hi " opens it
-//! also = ["مرحبا"]                   # optional: other words that open it
-//! icon = "👋"                         # optional emoji; an `icon.svg` beside it goes first
-//!
-//! main = "main.js"                   # JavaScript, kept away from the computer
-//! sites = ["api.example.com"]        # optional: where it may fetch from
-//! delay_ms = 250                     # optional: ask only when typing pauses
-//!
-//! run = ["python3", "main.py"]       # or a program, started in the extension's folder
-//! run_windows = ["powershell", "-NoProfile", "-File", "main.ps1"]   # optional, per system
-//! ```
-//!
-//! Lamhix writes one request per line to the program's stdin and reads one reply per line
-//! from its stdout:
-//!
-//! ```text
-//! → {"type":"search","id":1,"query":"wor"}
-//! ← {"type":"items","id":1,"items":[{"title":"World","subtitle":"…","action":{"type":"copy","text":"Hello, World"}}]}
-//! → {"type":"action","id":2,"action":"more","query":"wor"}      (Enter on a "run" item)
-//! ← {"type":"items","id":2,"items":[…]}  or  {"type":"close","id":2}  or  {"type":"error","id":2,"message":"…"}
-//! ```
-//!
-//! The program starts when its keyword is typed and is stopped when the search leaves it
-//! or the launcher hides, so an extension costs no memory while it isn't being used.
-
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,42 +6,30 @@ use serde::{Deserialize, Serialize};
 
 use crate::items::{Action, Glyph, Item};
 
-/// The picture of an extension, in its folder.
 pub const ICON: &str = "icon.svg";
-/// No icon needs more, and a huge one would only slow the list down.
 const MOST_ICON: u64 = 64 * 1024;
 
-/// An installed extension, from its folder's `extension.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
-    /// The folder's name.
     pub id: String,
     pub dir: PathBuf,
     pub name: String,
     pub description: Option<String>,
     pub keyword: String,
-    /// Other words that open it, such as the keyword in another language.
     pub also: Vec<String>,
-    /// An emoji.
     pub icon: Option<String>,
-    /// The text of its [`ICON`], shown instead of the emoji.
     pub picture: Option<Arc<str>>,
-    /// Who made it.
     pub author: Option<String>,
-    /// Counted up with each change to one in the store; 0 when it doesn't say.
     pub version: u32,
-    /// Lamhix installed it ([`crate::store`]).
     pub from_store: bool,
     pub run: Program,
 }
 
-/// A word or name as it is compared: without case, and Arabic in one spelling.
 pub(crate) fn word(text: &str) -> String {
     crate::layouts::normalize_arabic(&text.trim().to_lowercase())
 }
 
 impl Plugin {
-    /// Whether typing this word (see [`word`]) and a space opens it.
     pub(crate) fn answers_to(&self, typed: &str) -> bool {
         self.keyword == typed || self.also.iter().any(|also| word(also) == typed)
     }
@@ -87,23 +43,16 @@ impl Plugin {
     }
 }
 
-/// How an extension runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Program {
-    /// A program and its arguments for this system. It can do whatever the user can.
     Command(Vec<String>),
-    /// JavaScript, which Lamhix runs itself and keeps away from the computer (`lamhix-js`).
     Script(Script),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Script {
-    /// The file, in the extension's folder.
     pub main: String,
-    /// The sites it may fetch from, such as `api.example.com`; no others.
     pub sites: Vec<String>,
-    /// How long typing must pause before it is asked, so that a service isn't asked for
-    /// every letter.
     pub delay: Duration,
 }
 
@@ -144,7 +93,6 @@ struct Manifest {
     author: Option<String>,
     #[serde(default)]
     version: u32,
-    /// The oldest Lamhix it works with.
     lamhix: Option<String>,
     run: Option<Vec<String>>,
     run_windows: Option<Vec<String>>,
@@ -157,12 +105,10 @@ struct Manifest {
     delay_ms: u64,
 }
 
-/// The extensions folder for a settings file: `extensions` beside it.
 pub fn dir_for(settings: &Path) -> Option<PathBuf> {
     settings.parent().map(|dir| dir.join("extensions"))
 }
 
-/// The example in a new extensions folder.
 const EXAMPLE: [(&str, &str); 3] = [
     (
         "extension.toml",
@@ -172,7 +118,6 @@ const EXAMPLE: [(&str, &str); 3] = [
     ("lamhix.d.ts", include_str!("plugins/hello/lamhix.d.ts")),
 ];
 
-/// Make the folder, with the example extension in it while there is none of the user's own.
 pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     let own = std::fs::read_dir(dir)
         .into_iter()
@@ -191,7 +136,6 @@ pub fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Read one extension's folder.
 pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
     let text = std::fs::read_to_string(dir.join("extension.toml"))?;
     let mut plugin = parse(dir, &text)?;
@@ -202,7 +146,6 @@ pub fn read(dir: &Path) -> anyhow::Result<Plugin> {
     Ok(plugin)
 }
 
-/// The extension in `dir` whose `extension.toml` is `text`, still without its picture.
 pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
     let manifest: Manifest = toml::from_str(text)?;
     if let Some(needed) = &manifest.lamhix {
@@ -255,9 +198,6 @@ pub(crate) fn parse(dir: &Path, text: &str) -> anyhow::Result<Plugin> {
     })
 }
 
-/// Every extension in `dir` (one folder each), and a message for each folder that couldn't
-/// be read. A keyword already taken (by an earlier folder or a built-in search) is
-/// reported and that extension left out.
 pub fn discover(dir: &Path) -> (Vec<Plugin>, Vec<String>) {
     let mut folders: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
@@ -290,21 +230,17 @@ pub fn discover(dir: &Path) -> (Vec<Plugin>, Vec<String>) {
     (plugins, problems)
 }
 
-/// The extension whose keyword the query starts with ("hi wor"), and the rest ("wor").
 pub fn mode<'a>(query: &'a str, plugins: &'a [Plugin]) -> Option<(&'a Plugin, &'a str)> {
     let query = query.trim_start();
     let (word, rest) = query.split_once(' ')?;
     let plugin = {
         let typed = self::word(word);
-        // Its own keyword before what another also answers to.
         let own = plugins.iter().find(|p| p.keyword == typed);
         own.or_else(|| plugins.iter().find(|p| p.answers_to(&typed)))?
     };
     Some((plugin, rest.trim_start()))
 }
 
-/// Rows that open extensions, for a normal search: those whose name or keyword is what was
-/// typed, and those where it only starts with it.
 pub fn entries(query: &str, plugins: &[Plugin]) -> (Vec<Item>, Vec<Item>) {
     let q = word(query);
     if q.is_empty() {
@@ -334,7 +270,6 @@ pub fn entries(query: &str, plugins: &[Plugin]) -> (Vec<Item>, Vec<Item>) {
     (items(exact), items(others))
 }
 
-/// A request to an extension.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Request {
@@ -349,7 +284,6 @@ pub enum Request {
     },
 }
 
-/// A reply from an extension.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Reply {
@@ -366,58 +300,38 @@ impl Reply {
     }
 }
 
-/// A row as an extension describes it.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct PluginItem {
     pub title: String,
     #[serde(default)]
     pub subtitle: Option<String>,
-    /// An emoji.
     #[serde(default)]
     pub icon: Option<String>,
     #[serde(default)]
     pub action: Option<PluginAction>,
 }
 
-/// What Enter on an extension's row does.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum PluginAction {
-    /// A web address, file or folder.
-    Open {
-        target: String,
-    },
-    Copy {
-        text: String,
-    },
-    /// Paste into the app that was in front.
-    Paste {
-        text: String,
-    },
-    /// Ask the extension: it gets `{"type":"action","action":id}` and answers with new rows
-    /// or `close`.
-    Run {
-        id: String,
-    },
+    Open { target: String },
+    Copy { text: String },
+    Paste { text: String },
+    Run { id: String },
 }
 
-/// A request as the line to write to an extension.
 pub fn encode(request: &Request) -> String {
     let mut line = serde_json::to_string(request).expect("requests always serialize");
     line.push('\n');
     line
 }
 
-/// Parse one line from an extension; `None` for anything that isn't a reply.
 pub fn parse_reply(line: &str) -> Option<Reply> {
     serde_json::from_str(line.trim()).ok()
 }
 
-/// The launcher row for one of an extension's rows.
 pub fn to_item(plugin: &Plugin, index: usize, item: PluginItem) -> Item {
     let action = match item.action {
-        // A script has no way to the computer, and Enter on its row must not be one:
-        // opening a file or another app's link could start anything.
         Some(PluginAction::Open { target })
             if matches!(plugin.run, Program::Script(_)) && !is_web(&target) =>
         {
@@ -449,7 +363,6 @@ fn is_web(target: &str) -> bool {
     target.starts_with("https://") || target.starts_with("http://")
 }
 
-/// A row saying something went wrong in an extension (Enter copies the message).
 pub fn problem(plugin: &Plugin, message: &str) -> Item {
     Item::new(
         format!("plugin:{}:error", plugin.id),
@@ -461,7 +374,6 @@ pub fn problem(plugin: &Plugin, message: &str) -> Item {
     .glyph(Glyph::Text("!".into()))
 }
 
-/// Words Lamhix's own searches start with; an extension's keyword mustn't hide them.
 fn reserved() -> Vec<&'static str> {
     vec![
         crate::bookmarks::PREFIX,
@@ -652,7 +564,6 @@ run_windows = ["powershell", "-File", "main.ps1"]"#,
         for target in others {
             assert!(matches!(row(&plugin, target), Action::Copy(_)), "{target}");
         }
-        // A program of your own can open anything already.
         plugin.run = Program::Command(vec!["x".into()]);
         assert_eq!(row(&plugin, "/bin/sh"), Action::Open("/bin/sh".into()));
     }

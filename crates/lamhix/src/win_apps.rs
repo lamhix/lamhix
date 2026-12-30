@@ -1,6 +1,3 @@
-//! An app's processes and windows on Windows, what the Start menu can do with it, and the
-//! programs Windows has installed.
-
 use std::path::{Path, PathBuf};
 
 use lamhix_core::uninstall::{self, Installed, Uninstall};
@@ -29,7 +26,6 @@ use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, s, w};
 
 use crate::win_workspace::{process_app_id, window_app_id};
 
-/// COM on a thread of our own, for as long as this lives.
 struct Com;
 
 impl Com {
@@ -47,8 +43,6 @@ impl Drop for Com {
     }
 }
 
-/// A folder with everything Windows itself needs, where quitting "all of a program" could
-/// end the desktop or another app's console.
 fn is_system(program: &str) -> bool {
     std::env::var("windir").is_ok_and(|windows| {
         let folder = format!("{}\\", windows.trim_end_matches('\\')).to_lowercase();
@@ -56,7 +50,6 @@ fn is_system(program: &str) -> bool {
     })
 }
 
-/// The processes of an app; none for Lamhix and for what belongs to Windows.
 pub fn processes(app: &AppEntry) -> Vec<u32> {
     if app.program.as_deref().is_some_and(is_system) {
         return Vec::new();
@@ -89,7 +82,6 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
     pids
 }
 
-/// The windows of an app you could close, on other virtual desktops too.
 fn windows_of(app: &AppEntry, pids: &[u32]) -> Vec<HWND> {
     unsafe extern "system" fn collect(window: HWND, into: LPARAM) -> BOOL {
         // SAFETY: the list below, which outlives the call.
@@ -110,7 +102,6 @@ fn windows_of(app: &AppEntry, pids: &[u32]) -> Vec<HWND> {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(window, Some(&mut pid));
-            // A Store app's frame is another process's window, which says whose it is.
             pids.contains(&pid)
                 || app.packaged
                     && window_app_id(window)
@@ -124,7 +115,6 @@ pub fn has_windows(app: &AppEntry, pids: &[u32]) -> bool {
     !windows_of(app, pids).is_empty()
 }
 
-/// Close its windows, as their close buttons would.
 pub fn ask_to_close(app: &AppEntry, pids: &[u32]) {
     for window in windows_of(app, pids) {
         // SAFETY: a message without anything to keep alive.
@@ -134,7 +124,6 @@ pub fn ask_to_close(app: &AppEntry, pids: &[u32]) {
     }
 }
 
-/// A Store app's package: its full name, the app's id in it, and its folder.
 fn package(app: &AppEntry) -> Option<(String, String, PathBuf)> {
     let (family, id) = app.id.rsplit('\\').next()?.split_once('!')?;
     let wide = HSTRING::from(family);
@@ -171,12 +160,8 @@ pub fn can_run_as_admin(app: &AppEntry) -> bool {
     })
 }
 
-/// Start it as administrator; Windows asks you first. Waits for the answer, so not on the
-/// UI thread.
 pub fn run_as_admin(app: &AppEntry) -> anyhow::Result<()> {
     let _com = Com::new();
-    // Through the menu the Start menu has for it: with what its shortcut says, and Store
-    // apps too.
     // SAFETY: the menu is destroyed after its last use; a verb by name, and nothing else.
     let result = unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(app.id.as_str()), None)?;
@@ -200,7 +185,6 @@ pub fn run_as_admin(app: &AppEntry) -> anyhow::Result<()> {
     unless_cancelled(result)
 }
 
-/// Saying no to Windows' question is not a failure.
 fn unless_cancelled(result: windows::core::Result<()>) -> anyhow::Result<()> {
     use windows::Win32::Foundation::ERROR_CANCELLED;
     match result {
@@ -209,8 +193,6 @@ fn unless_cancelled(result: windows::core::Result<()>) -> anyhow::Result<()> {
     }
 }
 
-/// Start an uninstaller, which asks for administrator rights where it needs them. Waits for
-/// the answer, so not on the UI thread.
 pub fn start_uninstaller(file: &str, arguments: &str) -> anyhow::Result<()> {
     let _com = Com::new();
     let (file, arguments) = (HSTRING::from(file), HSTRING::from(arguments));
@@ -226,13 +208,8 @@ pub fn start_uninstaller(file: &str, arguments: &str) -> anyhow::Result<()> {
     unless_cancelled(unsafe { ShellExecuteExW(&mut info) })
 }
 
-/// Remove a Store app's package for this user. Waits until it is gone, so not on the UI
-/// thread.
 pub fn remove_package(full_name: &str) -> anyhow::Result<()> {
     use windows::Management::Deployment::PackageManager;
-    // No `Com` here: Windows still works on this in threads of its own when the answer is
-    // there, and closing COM then takes the code away from under them. The library opens it
-    // by itself, for as long as Lamhix runs.
     let result = PackageManager::new()?
         .RemovePackageAsync(&HSTRING::from(full_name))?
         .join()?;
@@ -241,10 +218,8 @@ pub fn remove_package(full_name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// How to uninstall an app; `None` for a part of Windows and where it isn't certain.
 pub fn uninstaller(app: &AppEntry) -> Option<Uninstall> {
     if app.packaged {
-        // Some come with Windows and stay.
         let (full_name, _, folder) = package(app)?;
         return (!is_system(&folder.to_string_lossy())).then_some(Uninstall::Package { full_name });
     }
@@ -262,7 +237,6 @@ pub fn uninstaller(app: &AppEntry) -> Option<Uninstall> {
     .filter_map(|(name, rest)| Some(std::env::var(name).ok()? + rest))
     .collect();
     let found = uninstall::find(&app.name, program, &installed(), &shared)?;
-    // One that is gone would only fail.
     let there = match &found {
         Uninstall::Program { file, .. } => {
             file.to_lowercase().ends_with("msiexec.exe") || Path::new(file).is_file()
@@ -272,7 +246,6 @@ pub fn uninstaller(app: &AppEntry) -> Option<Uninstall> {
     there.then_some(found)
 }
 
-/// What Settings lists under installed apps, without the Store's.
 fn installed() -> Vec<Installed> {
     let mut found = Vec::new();
     for (root, view) in [
@@ -294,7 +267,6 @@ fn installed() -> Vec<Installed> {
                 if RegEnumKeyExW(key, ix, into, &mut length, None, None, None, None).is_err() {
                     break;
                 }
-                // Opened once, as asking for each value by its path takes far longer.
                 let mut program = HKEY::default();
                 let name = PCWSTR(name.as_ptr());
                 if RegOpenKeyExW(key, name, None, KEY_READ | view, &mut program).is_ok() {

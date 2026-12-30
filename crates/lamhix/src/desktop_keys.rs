@@ -1,10 +1,3 @@
-//! Global hotkeys on Wayland, where an app can't take keys for itself but the desktop can
-//! be told what to do with them. Each has its own way: sway and Hyprland are asked over
-//! their sockets, GNOME through its custom shortcuts, KDE through its shortcut service.
-//! All but KDE, which sends a message, then run `lamhix hotkey <id>`.
-//!
-//! None of it is quick enough for the UI thread, so one thread does it all, in order.
-
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,9 +11,7 @@ use global_hotkey::hotkey::{HotKey, Modifiers};
 
 use crate::desktop_ipc::{Hyprland, Sway};
 
-/// What the desktop calls it.
 const NAME: &str = "Lamhix";
-/// How long Lamhix waits for the desktop, when it ends and while a hotkey is recorded.
 const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,17 +41,13 @@ fn kind() -> Option<Kind> {
     }
 }
 
-/// Whether this desktop is one that takes hotkeys from Lamhix.
 pub fn supported() -> bool {
     kind().is_some()
 }
 
 enum Job {
-    /// Exactly these from now on.
     Set(Vec<HotKey>),
-    /// Whether nothing else uses it.
     Free(HotKey, mpsc::Sender<bool>),
-    /// The desktop read its settings again and forgot them.
     Again,
     End(mpsc::Sender<()>),
 }
@@ -70,8 +57,6 @@ pub struct DesktopKeys {
 }
 
 impl DesktopKeys {
-    /// `pressed` gets the ids of hotkeys that were pressed, `refused` the hotkeys that
-    /// something else uses.
     pub fn new(
         pressed: async_channel::Sender<(u32, Instant)>,
         refused: async_channel::Sender<Vec<HotKey>>,
@@ -107,7 +92,6 @@ impl DesktopKeys {
         free.recv_timeout(PATIENCE).unwrap_or(true)
     }
 
-    /// Give the keys back.
     pub fn end(&self) {
         let (answer, done) = mpsc::channel();
         let _ = self.jobs.send(Job::End(answer));
@@ -116,7 +100,6 @@ impl DesktopKeys {
 }
 
 trait Desktop {
-    /// Fails when something else uses the key.
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()>;
     fn unbind(&mut self, hotkey: &HotKey) -> anyhow::Result<()>;
 }
@@ -173,7 +156,6 @@ fn work(
     }
 }
 
-/// Take back what a Lamhix that is gone may have left in the desktop's settings.
 pub fn forget() {
     let done = match kind() {
         Some(Kind::Gnome) => Gnome::new().map(drop),
@@ -185,7 +167,6 @@ pub fn forget() {
                 .await?;
             Ok(())
         }),
-        // Those two forget by themselves.
         _ => Ok(()),
     };
     if let Err(err) = done {
@@ -193,11 +174,9 @@ pub fn forget() {
     }
 }
 
-/// What the desktop runs for a hotkey, for a shell to read.
 fn command(hotkey: &HotKey) -> anyhow::Result<String> {
     let exe = std::env::current_exe()?;
     let exe = exe.to_str().context("the path of lamhix is not text")?;
-    // While it is being replaced by an update.
     let exe = exe.strip_suffix(" (deleted)").unwrap_or(exe);
     let instance = instance();
     let instance = if instance.is_empty() {
@@ -217,12 +196,10 @@ fn quoted(word: &str) -> String {
     }
 }
 
-/// Which Lamhix this is, when tests run one beside the one in use.
 fn instance() -> String {
     std::env::var("LAMHIX_INSTANCE").unwrap_or_default()
 }
 
-/// The name X11 has for the key, which sway, Hyprland and GNOME use too.
 fn key_name(hotkey: &HotKey) -> String {
     let code = hotkey.key.to_string();
     let name = match code.as_str() {
@@ -257,13 +234,11 @@ fn key_name(hotkey: &HotKey) -> String {
     name.into()
 }
 
-/// The names of the modifiers held, each followed by `after`.
 fn mods(hotkey: &HotKey, names: [(Modifiers, &str); 4], after: &str) -> String {
     let held = names.iter().filter(|(it, _)| hotkey.mods.contains(*it));
     held.map(|(_, name)| format!("{name}{after}")).collect()
 }
 
-/// Read one line at a time from the desktop on a thread of its own, for as long as it runs.
 fn listen(
     mut stream: impl std::io::Read + Send + 'static,
     again: mpsc::Sender<Job>,
@@ -305,8 +280,6 @@ impl SwayKeys {
 
 impl Desktop for SwayKeys {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
-        // It would give the key to the last who asks, and it only tells what its settings
-        // say by handing them over.
         let config = self.0.ask(Sway::CONFIG, "")?;
         let file = self.0.ask(Sway::VERSION, "")?;
         let folder = file["loaded_config_file_name"].as_str().map(Path::new);
@@ -315,7 +288,6 @@ impl Desktop for SwayKeys {
         if sway_binds(config, folder, &mut Vec::new(), 0).contains(&combo(hotkey)) {
             anyhow::bail!("sway's settings use it");
         }
-        // By the place of the key: it works with an Arabic keyboard on as well.
         let keys = Self::keys(hotkey);
         self.0.run(&format!(
             "bindsym --to-code {keys} exec {}",
@@ -329,7 +301,6 @@ impl Desktop for SwayKeys {
     }
 }
 
-/// A key with the modifiers held, however they are written.
 type Combo = (Modifiers, String);
 
 fn combo(hotkey: &HotKey) -> Combo {
@@ -346,8 +317,6 @@ fn modifier(name: &str) -> Option<Modifiers> {
     })
 }
 
-/// The keys that sway's settings use, also in the files they include. Not those of its
-/// modes, which are on only for a moment.
 fn sway_binds(
     config: &str,
     folder: &Path,
@@ -398,7 +367,6 @@ fn sway_binds(
     binds
 }
 
-/// The files of an `include`, which may end in a pattern like `config.d/*`.
 fn included(path: &str, folder: &Path) -> Vec<PathBuf> {
     let home = std::env::var("HOME").unwrap_or_default();
     let path = path.trim_matches(['"', '\'']).replace("$HOME", &home);
@@ -466,7 +434,6 @@ impl HyprlandKeys {
 
 impl Desktop for HyprlandKeys {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
-        // It would run both.
         let binds: Vec<serde_json::Value> = serde_json::from_value(self.0.json("binds")?)?;
         let mut left = false;
         for bind in binds.iter().filter(|bind| hyprland_uses(bind, hotkey)) {
@@ -516,14 +483,12 @@ fn hyprland_uses(bind: &serde_json::Value, hotkey: &HotKey) -> bool {
 }
 
 struct Gnome {
-    /// The start of the paths of Lamhix's own shortcuts.
     ours: String,
 }
 
 impl Gnome {
     const MEDIA_KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
     const CUSTOM: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/";
-    /// Where GNOME keeps the keys it uses itself.
     const SCHEMAS: [&str; 5] = [
         "org.gnome.desktop.wm.keybindings",
         "org.gnome.shell.keybindings",
@@ -532,7 +497,6 @@ impl Gnome {
         Self::MEDIA_KEYS,
     ];
 
-    /// Shortcuts stay in GNOME's settings when Lamhix is killed: those go first.
     fn new() -> anyhow::Result<Self> {
         let this = Self {
             ours: format!("{}lamhix{}-", Self::CUSTOM, instance()),
@@ -561,7 +525,6 @@ impl Gnome {
         format!("{}.custom-keybinding:{path}", Self::MEDIA_KEYS)
     }
 
-    /// The custom shortcuts there are, the user's own too.
     fn paths() -> anyhow::Result<Vec<String>> {
         let list = Self::settings(&["get", Self::MEDIA_KEYS, "custom-keybindings"])?;
         Ok(strings(&list))
@@ -586,7 +549,6 @@ impl Desktop for Gnome {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
         let wanted = combo(hotkey);
         let mut paths = Self::paths()?;
-        // Not every version has all of them.
         for schema in Self::SCHEMAS {
             let keys = Self::settings(&["list-recursively", schema]).unwrap_or_default();
             for line in keys.lines() {
@@ -631,7 +593,6 @@ impl Desktop for Gnome {
     }
 }
 
-/// The texts in a line of `gsettings`: `['<Alt>space', 'F9']`.
 fn strings(line: &str) -> Vec<String> {
     line.split('\'')
         .skip(1)
@@ -640,7 +601,6 @@ fn strings(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// A key as GNOME writes it: `<Shift><Alt>space`.
 fn accelerator(text: &str) -> Combo {
     let mut held = Modifiers::empty();
     let mut rest = text;
@@ -658,7 +618,6 @@ struct Kde {
 impl Kde {
     const SERVICE: &str = "org.kde.kglobalaccel";
 
-    /// The name of this Lamhix among KDE's shortcuts, which is also in a path.
     fn name() -> String {
         let name = format!("lamhix{}", instance());
         name.replace(|c: char| !c.is_ascii_alphanumeric(), "_")
@@ -695,7 +654,6 @@ impl Kde {
         zbus::Proxy::new(bus, Self::SERVICE, path, "org.kde.kglobalaccel.Component").await
     }
 
-    /// Their own names first, then those that people see.
     fn action(hotkey: &HotKey) -> [String; 4] {
         let shown = format!("{NAME}: {}", hotkey.to_string().replace("Key", ""));
         [Self::name(), hotkey.id().to_string(), NAME.into(), shown]
@@ -704,7 +662,6 @@ impl Kde {
 
 impl Desktop for Kde {
     fn bind(&mut self, hotkey: &HotKey) -> anyhow::Result<()> {
-        /// Active, and not what was set in an earlier session.
         const FLAGS: u32 = 2 | 4;
         let action = &Self::action(hotkey)[..];
         let key = qt_key(hotkey).context("KDE has no such key")?;
@@ -717,7 +674,6 @@ impl Desktop for Kde {
                 .await;
             match given {
                 Ok(given) => Ok(given.into_iter().flat_map(|(keys,)| keys).collect()),
-                // KDE's older name for it.
                 Err(_) => {
                     let wanted = (action, vec![key], FLAGS);
                     self.keys.call("setShortcut", &wanted).await
@@ -738,7 +694,6 @@ impl Desktop for Kde {
     }
 }
 
-/// The key and its modifiers as Qt counts them.
 fn qt_key(hotkey: &HotKey) -> Option<i32> {
     let name = key_name(hotkey);
     let key = match name.as_str() {

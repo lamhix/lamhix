@@ -1,6 +1,3 @@
-//! Pictures from one kind to another, without a program for it: PNG, JPG, BMP, TIFF, ICO,
-//! what is read of WebP, GIF and drawings, and small ones to show.
-
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
@@ -16,14 +13,10 @@ use lamhix_core::convert::pdf::{Picture, Pixels};
 use lamhix_core::convert::{self, Target, Wish};
 
 const UNREADABLE: &str = "It can't be read. It may be damaged.";
-/// What a drawing is made as large as, along its longer side.
 const DRAWING: f32 = 2048.;
-/// The most colours of a small PNG.
 const COLOURS: usize = 256;
-/// Fewer points than this along the longer side are no picture any more.
 const SMALLEST: u32 = 160;
 
-/// A picture, the right way up, with the meaning of its colours.
 struct Open {
     image: DynamicImage,
     profile: Option<Vec<u8>>,
@@ -36,7 +29,6 @@ fn open(path: &Path) -> Result<Open, String> {
     }
     let read = || -> image::ImageResult<Open> {
         let mut reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
-        // One that says it is gigantic must not take all the memory.
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(2 << 30);
         reader.limits(limits);
@@ -53,7 +45,6 @@ fn open(path: &Path) -> Result<Open, String> {
     })
 }
 
-/// A drawing, as large as `side` along its longer side.
 fn drawing(bytes: &[u8], side: f32) -> Result<Open, String> {
     use resvg::{tiny_skia, usvg};
     let draw = || {
@@ -85,7 +76,6 @@ fn drawing(bytes: &[u8], side: f32) -> Result<Open, String> {
     })
 }
 
-/// Without transparency: what can be seen through is white.
 fn on_white(image: &DynamicImage) -> RgbImage {
     if !image.color().has_alpha() {
         return image.to_rgb8();
@@ -99,7 +89,6 @@ fn on_white(image: &DynamicImage) -> RgbImage {
     })
 }
 
-/// Make `copy` from `source`.
 pub fn convert(source: &Path, wish: Wish, copy: &Path) -> Result<(), String> {
     let mut open = open(source)?;
     let ending = wish.target.ending(source);
@@ -111,7 +100,6 @@ pub fn convert(source: &Path, wish: Wish, copy: &Path) -> Result<(), String> {
         "jpg" | "jpeg" => jpg(&open, if smaller { 72 } else { 90 }),
         "png" if smaller => few_colours(&open),
         "ico" => {
-            // Windows shows none that is larger.
             if open.image.width().max(open.image.height()) > 256 {
                 open.image = open.image.thumbnail(256, 256);
             }
@@ -125,7 +113,6 @@ pub fn convert(source: &Path, wish: Wish, copy: &Path) -> Result<(), String> {
     write(copy, &bytes)
 }
 
-/// Write a picture that was made here.
 pub fn save(image: DynamicImage, ending: &str, copy: &Path) -> Result<(), String> {
     let open = Open {
         image,
@@ -142,7 +129,6 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|err| format!("The copy can't be written: {err}"))
 }
 
-/// Under `limit` bytes: first with fewer details, then with fewer points.
 fn fit(mut open: Open, ending: &str, limit: u64, copy: &Path) -> Result<(), String> {
     let is_jpg = ["jpg", "jpeg"].contains(&ending);
     if !is_jpg && ending != "png" {
@@ -164,7 +150,6 @@ fn fit(mut open: Open, ending: &str, limit: u64, copy: &Path) -> Result<(), Stri
         if fits(&best) {
             return write(copy, &best);
         }
-        // The best that fits, but none so bad that fewer points look better.
         if is_jpg {
             let (mut low, mut high) = (50, 90);
             let mut found = None;
@@ -244,7 +229,6 @@ fn plain(open: &Open, format: ImageFormat) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// A PNG of at most [`COLOURS`] colours: a third of the size, and hard to tell apart.
 fn few_colours(open: &Open) -> Result<Vec<u8>, String> {
     let image = open.image.to_rgba8();
     let (width, height) = image.dimensions();
@@ -254,13 +238,11 @@ fn few_colours(open: &Open) -> Result<Vec<u8>, String> {
         .all(|pixel| own.len() <= COLOURS && (own.insert(pixel.0) || own.len() <= COLOURS))
         && own.len() <= COLOURS;
     let (palette, points, flat) = if few {
-        // It has no more than that: nothing is lost.
         let palette: Vec<[u8; 4]> = own.into_iter().collect();
         let at: std::collections::HashMap<_, _> = palette.iter().zip(0u8..=255).collect();
         let points: Vec<u8> = image.pixels().map(|pixel| at[&pixel.0]).collect();
         (palette, points, None)
     } else {
-        // A sample is enough to find them by.
         let step = (width * height / 100_000).clamp(1, 30);
         let quant = color_quant::NeuQuant::new(step as i32, COLOURS, &image);
         let map = quant.color_map_rgba();
@@ -274,7 +256,6 @@ fn few_colours(open: &Open) -> Result<Vec<u8>, String> {
     let Some(flat) = flat else {
         return Ok(smooth);
     };
-    // Much smaller without the dots that make a sky smooth: then it has little of one.
     let flat = indexed(width, height, &palette, &flat)?;
     Ok(match flat.len() * 3 < smooth.len() * 2 {
         true => flat,
@@ -282,7 +263,6 @@ fn few_colours(open: &Open) -> Result<Vec<u8>, String> {
     })
 }
 
-/// A PNG whose points are places in `palette`.
 fn indexed(width: u32, height: u32, palette: &[[u8; 4]], points: &[u8]) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
@@ -294,7 +274,6 @@ fn indexed(width: u32, height: u32, palette: &[[u8; 4]], points: &[u8]) -> Resul
         encoder.set_trns(palette.iter().map(|colour| colour[3]).collect::<Vec<_>>());
     }
     encoder.set_compression(png::Compression::High);
-    // Neighbours in a palette have nothing in common.
     encoder.set_filter(png::Filter::NoFilter);
     let failed = |err: png::EncodingError| format!("The PNG can't be made: {err}");
     let mut writer = encoder.write_header().map_err(failed)?;
@@ -303,18 +282,14 @@ fn indexed(width: u32, height: u32, palette: &[[u8; 4]], points: &[u8]) -> Resul
     Ok(bytes)
 }
 
-/// The nearest colour for each point. What it is off by goes to its neighbours (Floyd and
-/// Steinberg), so that a sky has no steps.
 fn spread(image: &RgbaImage, palette: &[[u8; 4]], nearest: impl Fn(&[u8]) -> usize) -> Vec<u8> {
     let width = image.width() as usize;
     let mut points = Vec::with_capacity(image.len() / 4);
-    // One more on each side, so that the first and the last have neighbours.
     let mut this = vec![[0i32; 4]; width + 2];
     let mut next = this.clone();
     for row in image.rows() {
         for (x, pixel) in row.enumerate() {
             let own = pixel.0;
-            // Sixteenths; not all of it, which would show as noise.
             let wanted: [i32; 4] = std::array::from_fn(|c| {
                 (i32::from(own[c]) + this[x + 1][c] * 3 / 64).clamp(0, 255)
             });
@@ -339,7 +314,6 @@ fn spread(image: &RgbaImage, palette: &[[u8; 4]], nearest: impl Fn(&[u8]) -> usi
     points
 }
 
-/// All of `sources` as one document.
 pub fn to_pdf(sources: &[impl AsRef<Path>], copy: &Path) -> Result<(), String> {
     let pages = sources.iter().map(|source| page(source.as_ref()));
     write(copy, &convert::pdf::pictures(pages)?)
@@ -357,7 +331,6 @@ fn page(source: &Path) -> Result<Picture, String> {
     }
     let open = open(source).map_err(named)?;
     let (width, height) = (open.image.width(), open.image.height());
-    // A photo stays small as a JPG; a screenshot is small, and sharper, without that.
     let bytes = jpg(&open, 90).map_err(named)?;
     let pixels = if bytes.len() < (width * height / 4) as usize {
         Pixels::Rgb(on_white(&open.image).into_raw())
@@ -371,7 +344,6 @@ fn page(source: &Path) -> Result<Picture, String> {
     })
 }
 
-/// A photo that needs no turning goes into the document untouched.
 fn as_it_is(source: &Path) -> Option<Picture> {
     let bytes = std::fs::read(source).ok()?;
     let reader = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Jpeg);
@@ -392,7 +364,6 @@ fn as_it_is(source: &Path) -> Option<Picture> {
     })
 }
 
-/// The same for the bytes of one.
 pub fn small_of(
     bytes: &[u8],
     width: u32,
@@ -403,7 +374,6 @@ pub fn small_of(
     Some((for_gpui(image.thumbnail(width, height).to_rgba8()), size))
 }
 
-/// How a picture looks, no larger than `width` by `height`, and its real size.
 pub fn small(path: &Path, width: u32, height: u32) -> Option<(Arc<gpui::RenderImage>, (u32, u32))> {
     let image = match convert::ending(path) == "svg" {
         true => drawing(&std::fs::read(path).ok()?, width.max(height) as f32).ok()?,
@@ -419,7 +389,6 @@ pub fn small(path: &Path, width: u32, height: u32) -> Option<(Arc<gpui::RenderIm
 }
 
 fn for_gpui(mut image: RgbaImage) -> Arc<gpui::RenderImage> {
-    // It wants blue first.
     image.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
     Arc::new(gpui::RenderImage::new([image::Frame::new(image)]))
 }
@@ -428,13 +397,11 @@ fn for_gpui(mut image: RgbaImage) -> Arc<gpui::RenderImage> {
 mod tests {
     use super::*;
 
-    /// A sky with a sun, and nothing behind it on the right.
     fn picture(width: u32, height: u32) -> RgbaImage {
         RgbaImage::from_fn(width, height, |x, y| {
             let sun = (x as i32 - 60).pow(2) + (y as i32 - 60).pow(2) < 900;
             let part = |at: u32, of: u32| (at * 255 / of) as u8;
             let clear = if x + 20 > width { 0 } else { 255 };
-            // As from a camera: no two points quite the same.
             let grain = (x * 7919 + y * 104_729 + x * y * 31) % 7;
             match sun {
                 true => image::Rgba([250, 220, 90, 255]),
@@ -477,7 +444,6 @@ mod tests {
         let icon = dir.path().join("copy.ico");
         convert(&source, Wish::new(Target::Ico), &icon).unwrap();
         let bytes = std::fs::read(&icon).unwrap();
-        // One picture, 256 (which it calls 0) by 192.
         assert_eq!(bytes[..8], [0, 0, 1, 0, 1, 0, 0, 192]);
         let broken = dir.path().join("broken.png");
         std::fs::write(&broken, "no picture").unwrap();
@@ -488,7 +454,6 @@ mod tests {
     fn a_picture_fits_a_size() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("noise.png");
-        // Nothing is harder to make small.
         let mut seed = 7u32;
         let noise = RgbImage::from_fn(600, 400, |_, _| {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

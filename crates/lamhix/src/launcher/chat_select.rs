@@ -1,5 +1,3 @@
-//! Selecting a part of a conversation with the mouse, to copy only that.
-
 use std::ops::Range;
 
 use gpui::{
@@ -13,13 +11,10 @@ use super::Launcher;
 use crate::text_input::{self, word_at};
 use crate::theme;
 
-/// Where a piece of text is: the turn, the block of it, and the line where each is drawn alone.
 pub(super) type Key = [usize; 3];
 
-/// A text as it was drawn last.
 struct Piece {
     key: Key,
-    /// What stands before it in a list: "•" or "2.".
     mark: String,
     text: SharedString,
     layout: TextLayout,
@@ -28,16 +23,13 @@ struct Piece {
 #[derive(Default)]
 pub(super) struct Selection {
     chat: Option<EntityId>,
-    /// All that is drawn, from the top down.
     pieces: Vec<Piece>,
-    /// Where the button went down, and where the pointer is now: a piece and a byte of it.
     from: (Key, usize),
     to: (Key, usize),
     dragging: bool,
 }
 
 impl Selection {
-    /// Before a conversation is drawn. What was selected in another is forgotten.
     pub(super) fn begin(&mut self, chat: EntityId) {
         self.pieces.clear();
         if self.chat != Some(chat) {
@@ -46,7 +38,6 @@ impl Selection {
         }
     }
 
-    /// The text to draw for a piece, with what is selected of it.
     pub(super) fn draw(
         &mut self,
         key: Key,
@@ -60,7 +51,6 @@ impl Selection {
             ..Default::default()
         };
         let selected = (self.range(key, &text), mark);
-        // The colour of the selection comes last: the order of two at one place is not kept.
         let styles: Vec<_> = combine_highlights(styles, [(selected.0.clone(), mark)])
             .map(|(range, mut style)| {
                 let inside = selected.0.contains(&range.start);
@@ -92,13 +82,11 @@ impl Selection {
         self.dragging = false;
     }
 
-    /// The part of a piece that is selected.
     fn range(&self, key: Key, text: &str) -> Range<usize> {
         let (first, last) = (self.from.min(self.to), self.from.max(self.to));
         if self.is_empty() || key < first.0 || key > last.0 {
             return 0..0;
         }
-        // An answer that is still being written can have become another text.
         let inside = |at: usize| {
             (0..=at.min(text.len()))
                 .rev()
@@ -109,7 +97,6 @@ impl Selection {
         inside(start).unwrap_or(0)..inside(end).unwrap_or(0)
     }
 
-    /// What is selected, with the lines and the marks of lists between the pieces.
     pub(super) fn text(&self) -> String {
         let mut all = String::new();
         let mut before: Option<&Piece> = None;
@@ -130,13 +117,11 @@ impl Selection {
         all
     }
 
-    /// The piece at this height, or the one above it.
     fn piece_at(&self, position: Point<Pixels>) -> Option<&Piece> {
         let above = |piece: &&Piece| piece.layout.bounds().top() <= position.y;
         self.pieces.iter().rev().find(above).or(self.pieces.first())
     }
 
-    /// The place between two letters that is nearest to the pointer.
     fn place(&self, position: Point<Pixels>) -> Option<(Key, usize)> {
         let piece = self.piece_at(position)?;
         let (Ok(at) | Err(at)) = piece.layout.index_for_position(position);
@@ -154,8 +139,6 @@ impl Selection {
         Some((piece.key, next.unwrap_or(at)))
     }
 
-    /// The button goes down: a drag begins there. Twice takes the word, three times all of
-    /// the paragraph.
     fn press(&mut self, position: Point<Pixels>, clicks: usize) {
         let Some(place) = self.place(position) else {
             return;
@@ -188,7 +171,6 @@ impl Launcher {
         let mut selection = self.selection.borrow_mut();
         selection.press(event.position, event.click_count);
         drop(selection);
-        // What is typed next still goes into the field.
         let focus = self.input.update(cx, |input, cx| {
             input.unselect(cx);
             gpui::Focusable::focus_handle(input, cx)
@@ -227,7 +209,6 @@ impl Launcher {
         }
     }
 
-    /// The part of the open conversation that is selected.
     pub(super) fn selected_in_chat(&self) -> Option<String> {
         self.chat.as_ref()?;
         let selection = self.selection.borrow();
@@ -236,8 +217,6 @@ impl Launcher {
             .filter(|text| !text.trim().is_empty())
     }
 
-    /// Ctrl+C, before the field gets it: what is selected in the conversation, unless
-    /// something was selected in the field since.
     pub(super) fn copy_selected(
         &mut self,
         _: &text_input::Copy,
@@ -288,12 +267,10 @@ mod tests {
         assert!(all.is_empty() && all.text().is_empty());
         (all.from, all.to) = (([1, 0, 0], 6), ([1, 0, 0], 10));
         assert_eq!(all.text(), "blue");
-        // From the bottom up is the same.
         (all.from, all.to) = (([1, 0, 0], 10), ([1, 0, 0], 6));
         assert_eq!(all.text(), "blue");
         (all.from, all.to) = (([1, 3, 1], 3), ([1, 0, 0], 6));
         assert_eq!(all.text(), "blue.\n\n• red\n• أزرق\n\nlet a;\nlet");
-        // The text became shorter, or its letters are elsewhere now.
         (all.from, all.to) = (([1, 2, 0], 3), ([1, 2, 0], 90));
         assert_eq!(all.text(), "زرق");
         all.clear();

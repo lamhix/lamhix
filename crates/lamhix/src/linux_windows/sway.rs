@@ -1,6 +1,3 @@
-//! Windows on sway and i3, from the tree they keep. Both place windows themselves: one that
-//! is moved leaves the layout and floats.
-
 use anyhow::Context as _;
 use lamhix_core::placement::Rect;
 use lamhix_core::workspaces::Display;
@@ -12,7 +9,6 @@ use crate::desktop_ipc::Sway;
 
 pub struct Tiling {
     ipc: Sway,
-    /// On i3, whose tree doesn't tell the processes.
     x11: Option<X11>,
 }
 
@@ -42,7 +38,6 @@ impl Tiling {
         if is_window && children.iter().all(|it| it.is_empty()) {
             into.push(self.window(node, &on));
         }
-        // Those used last come first.
         let mut children: Vec<&Value> = children.concat();
         let order = list(&node["focus"]);
         let turn = |child: &&Value| order.iter().position(|id| **id == child["id"]);
@@ -56,7 +51,6 @@ impl Tiling {
         let text = |it: &Value| it.as_str().unwrap_or_default().to_string();
         let properties = &node["window_properties"];
         let x11 = self.x11.as_ref().zip(node["window"].as_u64());
-        // Its title bar is told apart.
         let mut frame = rect(&node["rect"]);
         let bar = rect(&node["deco_rect"]).height;
         if node["layout"] != "tabbed" {
@@ -85,7 +79,6 @@ impl Tiling {
     }
 }
 
-/// Where in the tree a window is.
 #[derive(Clone, Default)]
 struct Place {
     visible: Vec<String>,
@@ -93,7 +86,6 @@ struct Place {
     floating: Option<Rect>,
 }
 
-/// What X calls the window that i3 calls `id`.
 fn window_of(node: &Value, id: u64) -> Option<u32> {
     if node["id"].as_u64() == Some(id) {
         return node["window"].as_u64().map(|window| window as u32);
@@ -142,7 +134,6 @@ impl Desktop for Tiling {
                     .find(|it| it["visible"] == true && it["output"] == output["name"]);
                 Display {
                     whole,
-                    // Without the bars.
                     work: shown.map_or(whole, |workspace| rect(&workspace["rect"])),
                 }
             })
@@ -194,7 +185,6 @@ impl Desktop for Tiling {
             .find(|it| it["focused"] == true)
             .and_then(|it| it["num"].as_i64())
             .filter(|number| *number > 0);
-        // Those with only a name have no next one.
         let to = now.map(|now| now + i64::from(by)).filter(|to| *to > 0);
         let to = to.context(NO_DESKTOP)?;
         self.run(

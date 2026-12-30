@@ -1,6 +1,3 @@
-//! How a conversation looks: what was said, the buttons under an answer, the list of the
-//! others beside it and the bar below.
-
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -27,11 +24,8 @@ const CHAT_LIST_WIDTH: f32 = 190.;
 const KEYS: [&str; 2] = ["⌘N", "⌘F"];
 #[cfg(not(target_os = "macos"))]
 const KEYS: [&str; 2] = ["Ctrl N", "Ctrl F"];
-/// More pages than this are only counted.
 const MOST_SOURCES: usize = 8;
 
-/// The font for code. On Linux it is the one chosen for "monospace", a name that GPUI
-/// doesn't look up itself.
 fn code_font() -> SharedString {
     static FONT: OnceLock<SharedString> = OnceLock::new();
     let find = || {
@@ -88,7 +82,6 @@ impl Launcher {
                         })
                         .into_any_element();
                 }
-                // The selected text goes with what is done to it.
                 let (above, text) = match &chat.command {
                     Some((command, text)) if ix == 0 && !text.is_empty() => {
                         (Some(command.title.clone()), text.trim())
@@ -244,7 +237,6 @@ impl Launcher {
         )
     }
 
-    /// Under an answer: put it in the place of the selected text, or copy it.
     fn render_answer_buttons(
         &self,
         ix: usize,
@@ -348,7 +340,6 @@ impl Launcher {
             })
     }
 
-    /// Below the conversation: the files that go with the next question, and who answers it.
     fn render_chat_bar(&self, chat: &Chat, cx: &Context<Self>) -> impl IntoElement + use<> {
         let t = theme::get();
         let chip = |id: &'static str, on: bool| {
@@ -380,7 +371,6 @@ impl Launcher {
             }
             None => (String::new(), "Effort"),
         };
-        // Where the maker names none, the one that answered is known.
         let answered = chat
             .model
             .as_deref()
@@ -438,7 +428,6 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .gap_1()
-                    // A command works on the selected text alone.
                     .when(chat.command.is_none(), |bar| {
                         bar.child(
                             chip("add-file", false)
@@ -468,7 +457,6 @@ impl Launcher {
             )
     }
 
-    /// A file that went with a question: the picture itself, or its name.
     fn render_file(&self, file: &Path) -> AnyElement {
         let t = theme::get();
         if files::is_picture(file) && file.exists() {
@@ -500,7 +488,6 @@ impl Launcher {
             .into_any_element()
     }
 
-    /// The conversations beside the open one, with a button for another.
     fn render_chat_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme::get();
         let open = self.chat.as_ref().map(|(chat, _)| chat.clone());
@@ -543,7 +530,6 @@ impl Launcher {
                             .child("▲"),
                     )
                 })
-                // Its answer is being written.
                 .when(busy, |row| {
                     row.child(
                         div()
@@ -629,7 +615,6 @@ impl Launcher {
     }
 }
 
-/// The text with what was taken out in red and what came in in green.
 fn render_changes(key: Key, changes: &Changes, selection: &mut Selection) -> AnyElement {
     let t = theme::get();
     let rtl = markdown::right_to_left(&changes.text);
@@ -659,7 +644,6 @@ fn render_changes(key: Key, changes: &Changes, selection: &mut Selection) -> Any
         .into_any_element()
 }
 
-/// The pages an answer is from; a click opens one.
 fn render_sources(ix: usize, turn: &Turn) -> impl IntoElement + use<> {
     let t = theme::get();
     let sources = turn.sources.iter().take(MOST_SOURCES).enumerate();
@@ -769,7 +753,6 @@ fn render_block(key: Key, block: &Block, selection: &mut Selection) -> AnyElemen
     }
 }
 
-/// Lines of code, with a button that copies them all.
 fn render_code(key: Key, id: usize, block: &Block, selection: &mut Selection) -> AnyElement {
     let t = theme::get();
     let code = block.text.clone();
@@ -789,7 +772,6 @@ fn render_code(key: Key, id: usize, block: &Block, selection: &mut Selection) ->
                 .text_size(px(13.))
                 .cursor_text()
                 .children(block.text.lines().enumerate().map(|(at, line)| {
-                    // An empty line has no height of its own.
                     let line = if line.is_empty() { " " } else { line };
                     let line = line.replace('\t', "    ");
                     let key = [key[0], key[1], at];

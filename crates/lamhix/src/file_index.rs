@@ -1,7 +1,3 @@
-//! Builds the file indexes in the background a few seconds after startup: the home folder,
-//! refreshed every quarter of an hour, then the rest of the computer, which changes less
-//! and takes longer, every two hours.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,10 +5,8 @@ use gpui::{App, AppContext as _, Global};
 use lamhix_core::files::{FileIndex, Place};
 
 const REFRESH: Duration = Duration::from_secs(15 * 60);
-/// Refreshes of the home folder for each one of the rest.
 const ROUNDS: usize = 8;
 
-/// The home folder's index, then the rest of the computer's.
 #[derive(Default)]
 struct Files(Vec<Arc<FileIndex>>);
 impl Global for Files {}
@@ -20,7 +14,6 @@ impl Global for Files {}
 pub fn init(cx: &mut App) {
     cx.set_global(Files::default());
     cx.spawn(async move |cx| {
-        // Let startup and the first open finish first.
         cx.background_executor().timer(Duration::from_secs(3)).await;
         while crate::permissions::holds_files() {
             cx.background_executor().timer(Duration::from_secs(1)).await;

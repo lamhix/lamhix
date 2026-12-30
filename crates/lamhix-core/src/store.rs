@@ -1,12 +1,3 @@
-//! The store: extensions you add without leaving Lamhix. `store ` lists them; Enter
-//! installs one, and it works at once.
-//!
-//! They are made in a repository of their own, [`REPO`], which puts them all in one file,
-//! the list. Lamhix has the one from when it was built, so the store is there without a
-//! connection, and the app fetches newer ones. It takes them only with a signature, so each
-//! extension is exactly the one that was taken in there. All of them are JavaScript that
-//! Lamhix keeps away from the computer (`lamhix-js`).
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, RwLock};
@@ -18,37 +9,25 @@ use crate::items::{Action, Glyph, Item};
 use crate::plugins::{self, Plugin, Program};
 use crate::update;
 
-/// Typing this first lists the store.
 pub const PREFIX: &str = "store ";
 
-/// The repository the extensions are made in.
 pub const REPO: &str = "lamhix/extensions";
 
-/// The list and its signature, in [`REPO`] and where a fetched one is kept.
 pub const LIST: &str = "store.json";
 pub const SIGNATURE: &str = "store.json.minisig";
 
-/// The public key of lists. Its secret half is on GitHub, which signs each new list, so it
-/// is good for lists only: Lamhix itself has the key of its releases.
 const KEYS: &str = include_str!("store.pub");
 
-/// In the folder of an extension from the store: the names of the files it brought. A
-/// folder without it is the user's own, and the store keeps away from it.
 const BROUGHT: &str = ".from-store";
 
-/// The one that says what the extension is.
 const MANIFEST: &str = "extension.toml";
 
-/// What the store has.
 pub struct Store {
-    /// Counted up with each new list, so that an old one can't pass for a new one.
     pub number: u64,
     offers: Vec<Offer>,
-    /// What was left out, and why: one for a newer Lamhix, or a mistake.
     pub left_out: Vec<String>,
 }
 
-/// An extension the store has.
 pub struct Offer {
     pub plugin: Plugin,
     files: BTreeMap<String, String>,
@@ -78,22 +57,18 @@ static STORE: LazyLock<RwLock<Arc<Store>>> = LazyLock::new(|| {
     RwLock::new(Arc::new(built_in))
 });
 
-/// The store as it is now.
 pub fn current() -> Arc<Store> {
     STORE.read().unwrap_or_else(|err| err.into_inner()).clone()
 }
 
-/// Go on with this list if it is newer than the one there is. Says whether it was.
 pub fn take(list: &str, signature: &str) -> anyhow::Result<bool> {
     take_with(verify, list, signature)
 }
 
-/// Whether the list has the signature of the store, or that of Lamhix's releases.
 pub fn verify(list: &str, signature: &str) -> anyhow::Result<()> {
     update::verify_with(KEYS, list, signature).or_else(|_| update::verify(list, signature))
 }
 
-/// [`take`] with another check of the signature, for tests.
 pub fn take_with(
     verify: impl Fn(&str, &str) -> anyhow::Result<()>,
     list: &str,
@@ -112,13 +87,10 @@ pub fn take_with(
     Ok(newer)
 }
 
-/// Whether this installed extension came from the store.
 pub fn brought(dir: &Path) -> bool {
     dir.join(BROUGHT).is_file()
 }
 
-/// A name that stays in its folder and is not one that Lamhix or the extension itself
-/// writes there.
 fn is_file_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name
@@ -136,7 +108,6 @@ impl Store {
         for Listed { id, files } in list.extensions {
             match Offer::new(&id, files) {
                 Ok(offer) => offers.push(offer),
-                // The others are still good.
                 Err(err) => left_out.push(format!("{id}: {err:#}")),
             }
         }
@@ -173,7 +144,6 @@ impl Offer {
         Ok(Self { plugin, files })
     }
 
-    /// The installed one, from the store or the user's own with the same folder name.
     fn installed<'a>(&self, plugins: &'a [Plugin]) -> Option<&'a Plugin> {
         plugins.iter().find(|p| p.id == self.plugin.id)
     }
@@ -186,12 +156,10 @@ impl Offer {
         sites(&self.plugin)
     }
 
-    /// Whether the people who make Lamhix made it. The repository lets no other one say so.
     fn is_official(&self) -> bool {
         self.plugin.author.as_deref() == Some("Lamhix")
     }
 
-    /// What it does and who made it.
     fn about(&self) -> String {
         let about = self.plugin.description.as_deref();
         let maker = match &self.plugin.author {
@@ -202,7 +170,6 @@ impl Offer {
         parts.join(" · ")
     }
 
-    /// What it can reach, for whoever is about to install it.
     fn reach(&self) -> String {
         let mut owners: Vec<&str> = self.sites().iter().map(|site| owner(site)).collect();
         owners.dedup();
@@ -213,8 +180,6 @@ impl Offer {
     }
 }
 
-/// Whose site it is: `open-meteo.com` for `api.open-meteo.com`, as the row has little room.
-/// The whole name where the end may be shared by many, as in `example.co.uk`.
 fn owner(site: &str) -> &str {
     let mut dots = site.rmatch_indices('.').map(|(at, _)| at);
     match (dots.next(), dots.next()) {
@@ -230,8 +195,6 @@ fn sites(plugin: &Plugin) -> &[String] {
     }
 }
 
-/// Put the store's extension `id` in the extensions folder, or its newer version over the
-/// old. What it saved stays.
 pub fn install(id: &str, extensions: &Path, installed: &[Plugin]) -> anyhow::Result<()> {
     let store = current();
     let offer = store
@@ -261,11 +224,9 @@ impl Offer {
         std::fs::create_dir_all(&dir)?;
         let old = brought_files(&dir).unwrap_or_default();
         let gone = |name: &&String| !self.files.contains_key(*name);
-        // Both lists until the old files are gone, or one could be forgotten there.
         let all: Vec<&String> = self.files.keys().chain(old.iter().filter(gone)).collect();
         let all: Vec<&str> = all.into_iter().map(String::as_str).collect();
         crate::replace_file(&dir.join(BROUGHT), all.join("\n").as_bytes())?;
-        // The manifest last: with it the extension is there, so the rest must be by then.
         for (name, text) in self.files.iter().filter(|(name, _)| *name != MANIFEST) {
             crate::replace_file(&dir.join(name), text.as_bytes())?;
         }
@@ -277,20 +238,16 @@ impl Offer {
     }
 }
 
-/// The files the store put in this folder; `None` when it isn't from the store.
 fn brought_files(dir: &Path) -> Option<Vec<String>> {
     let names = std::fs::read_to_string(dir.join(BROUGHT)).ok()?;
     let names = names.lines().filter(|name| is_file_name(name));
     Some(names.map(str::to_owned).collect())
 }
 
-/// Take an extension from the store away again. What it saved stays, for the case that it
-/// comes back, and so does everything else that the store didn't put there.
 pub fn remove(id: &str, extensions: &Path) -> anyhow::Result<()> {
     let dir = extensions.join(id);
     let mut names =
         brought_files(&dir).with_context(|| format!("{id} didn't come from the store"))?;
-    // The manifest first: without it nothing is left half there.
     names.sort_by_key(|name| name != MANIFEST);
     for name in names.iter().map(String::as_str).chain([BROUGHT]) {
         match std::fs::remove_file(dir.join(name)) {
@@ -298,13 +255,10 @@ pub fn remove(id: &str, extensions: &Path) -> anyhow::Result<()> {
             _ => {}
         }
     }
-    // Only when nothing is left in it.
     std::fs::remove_dir(&dir).ok();
     Ok(())
 }
 
-/// Installed ones that Lamhix brought a newer version of and may replace by itself: those
-/// that don't go to more sites than the user agreed to.
 pub fn updates(installed: &[Plugin]) -> Vec<String> {
     current()
         .offers
@@ -318,7 +272,6 @@ pub fn updates(installed: &[Plugin]) -> Vec<String> {
         .collect()
 }
 
-/// The rows for `store …`; `None` when that isn't what was typed.
 pub fn search(query: &str, installed: &[Plugin]) -> Option<Vec<Item>> {
     let start = query.trim_start();
     let typed = match start.get(..PREFIX.len()) {
@@ -340,7 +293,6 @@ pub fn search(query: &str, installed: &[Plugin]) -> Option<Vec<Item>> {
         })
         .map(|offer| row(offer, offer.installed(installed)))
         .collect();
-    // The one a link asked for by its id, then what there is to do.
     let asked = format!("store:{words}");
     rows.sort_by_key(|row| match row.kind {
         _ if row.id == asked => 0,
@@ -383,7 +335,6 @@ fn row(offer: &Offer, old: Option<&Plugin>) -> Item {
         .glyph(plugin.glyph())
 }
 
-/// In a normal search: an extension you don't have, when what you typed is what it is for.
 pub fn hint(query: &str, installed: &[Plugin]) -> Option<Item> {
     let typed = plugins::word(query);
     let first = typed.split(' ').next().filter(|word| !word.is_empty())?;
@@ -462,10 +413,8 @@ mod tests {
                 "{name}"
             );
         }
-        // The store has no programs of the computer.
         let program = "name = \"One\"\nkeyword = \"one\"\nrun = [\"sh\"]";
         assert_eq!(offers(&[(MANIFEST, program), main]), 0);
-        // One written for a later Lamhix.
         let later = format!("{manifest}\nlamhix = \"999.0.0\"");
         assert_eq!(offers(&[(MANIFEST, &later), main]), 0);
         let list = r#"{"number": 1, "extensions": [{"id": "../one", "files": {}}]}"#;
@@ -549,7 +498,6 @@ mod tests {
             ("Installed", &Action::SetQuery("weather ".into()))
         );
 
-        // What it saved is there when it comes back.
         let saved = dir.join("weather/storage.json");
         std::fs::write(&saved, "{}").unwrap();
         remove("weather", &dir).unwrap();
@@ -588,7 +536,6 @@ mod tests {
         assert!(updates(&plugins).is_empty());
         let kept = std::fs::read_to_string(own.join("extension.toml")).unwrap();
         assert_eq!(kept, manifest);
-        // And the keyword it uses.
         let err = install("notes", dir.path(), &plugins).unwrap_err();
         assert!(err.to_string().contains("Mine already uses"), "{err}");
         assert!(!dir.path().join("notes").exists());
@@ -605,7 +552,6 @@ mod tests {
         assert_eq!(updates(&plugins), ["weather"]);
         assert_eq!(search("store ", &plugins).unwrap()[0].kind, "Update");
 
-        // One that goes to a site the user hasn't seen waits for them.
         let Program::Script(script) = &mut plugins[0].run else {
             panic!("a script")
         };
@@ -619,7 +565,6 @@ mod tests {
     #[test]
     fn is_offered_when_it_fits() {
         let title = |query: &str| hint(query, &[]).map(|item| item.title);
-        // Of more than one word.
         let prayer = title("مواعيد الصلاة");
         assert_eq!(prayer.as_deref(), Some("Get Prayer Times"));
         assert_eq!(title("weather").as_deref(), Some("Get Weather"));

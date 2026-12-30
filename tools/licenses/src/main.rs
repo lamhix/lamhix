@@ -1,10 +1,3 @@
-//! Collects the licenses of everything built into Lamhix, which have to go along with it.
-//!
-//! ```sh
-//! cargo run -p licenses                # check that Lamhix may use all of them
-//! cargo run -p licenses -- FILE.txt    # and write them to a file, for a release
-//! ```
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -13,7 +6,6 @@ use std::process::Command;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 
-/// What Lamhix is released for (`.github/workflows/release.yml`).
 const TARGETS: [&str; 4] = [
     "x86_64-unknown-linux-gnu",
     "aarch64-apple-darwin",
@@ -21,7 +13,6 @@ const TARGETS: [&str; 4] = [
     "x86_64-pc-windows-msvc",
 ];
 
-/// Licenses that a GPL-3.0 program may contain. Look a new one up before adding it here.
 const ALLOWED: [&str; 15] = [
     "0BSD",
     "Apache-2.0",
@@ -78,7 +69,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Every library that ends up in Lamhix on one of the systems.
 fn libraries() -> Result<BTreeSet<Library>> {
     let mut all = BTreeSet::new();
     for target in TARGETS {
@@ -94,7 +84,6 @@ fn libraries() -> Result<BTreeSet<Library>> {
     Ok(all)
 }
 
-/// Those that `cargo metadata` has for one system, without what only builds or tests it.
 fn built_in(metadata: &Value) -> Result<Vec<Library>> {
     let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
@@ -143,9 +132,7 @@ fn built_in(metadata: &Value) -> Result<Vec<Library>> {
         .collect())
 }
 
-/// Whether `license`, as in Cargo.toml ("MIT OR Apache-2.0"), leaves one we may use.
 fn allowed(license: &str) -> bool {
-    /// A choice of what has to hold together; the position is after it.
     fn any(words: &[String], at: &mut usize) -> bool {
         let mut fits = all(words, at);
         while words
@@ -193,7 +180,6 @@ fn allowed(license: &str) -> bool {
     any(&words, &mut at) && at == words.len()
 }
 
-/// The file for a release: the libraries, and then every text once, with whose it is.
 fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
     let mut texts: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
     for library in libraries {
@@ -206,7 +192,6 @@ fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
             found.push(standard(library)?);
         }
         for text in found {
-            // The same text is often wrapped at another width.
             let key = text.split_whitespace().collect::<Vec<_>>().join(" ");
             let (_, names) = texts.entry(key).or_insert_with(|| (text, Vec::new()));
             let name = format!("{} {}", library.name, library.version);
@@ -224,7 +209,6 @@ fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
         .iter()
         .any(|library| library.license.contains("IJG"))
     {
-        // Its license asks for this sentence.
         out += "This software is based in part on the work of the Independent JPEG Group.\n\n";
     }
     for library in libraries {
@@ -247,7 +231,6 @@ fn notices(libraries: &BTreeSet<Library>) -> Result<String> {
     Ok(out)
 }
 
-/// The license files in a library's folder, and in those of the code it brings along.
 fn texts_in(folder: &Path, deep: usize, found: &mut Vec<String>) -> Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(folder)
         .with_context(|| format!("no folder {}", folder.display()))?
@@ -280,7 +263,6 @@ fn texts_in(folder: &Path, deep: usize, found: &mut Vec<String>) -> Result<()> {
             }
         } else if license && !code {
             let text = String::from_utf8_lossy(&std::fs::read(&path)?).replace('\r', "");
-            // On Windows, git leaves a link as a file with only where it leads.
             match folder.join(text.trim()) {
                 to if text.lines().count() == 1 && to.is_file() => {
                     found.push(std::fs::read_to_string(to)?.replace('\r', ""));
@@ -292,7 +274,6 @@ fn texts_in(folder: &Path, deep: usize, found: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// Another library of the same project under the same license: often only one has the text.
 fn sibling<'a>(library: &Library, all: &'a BTreeSet<Library>) -> Option<&'a Library> {
     all.iter().find(|other| {
         other.name != library.name
@@ -303,7 +284,6 @@ fn sibling<'a>(library: &Library, all: &'a BTreeSet<Library>) -> Option<&'a Libr
     })
 }
 
-/// For a library that comes without the text of its license.
 fn standard(library: &Library) -> Result<String> {
     let whose = match library.authors.as_str() {
         "" => format!("the authors of {}", library.name),

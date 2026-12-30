@@ -18,7 +18,6 @@ fn body(provider: Provider, model: &str) -> (Request, Value) {
     (request, body)
 }
 
-/// Everything a reply says, as the app puts it together.
 fn hear(provider: Provider, reply: &str) -> (String, Option<Event>) {
     let mut text = String::new();
     for line in reply.lines() {
@@ -92,7 +91,6 @@ fn gemini_and_ollama_have_their_own_shapes() {
             .url
             .ends_with("/models/gemini-4-neon:streamGenerateContent?alt=sse")
     );
-    // The key is never in the address.
     assert!(!request.url.contains("secret"));
     assert_eq!(asked["contents"][1]["role"], "model");
     let (request, asked) = body(Provider::Ollama, "llama");
@@ -126,7 +124,6 @@ fn claude_code_can_only_answer() {
         input.ends_with("User: Hi\n\nYou: Hello\n\nUser: Why?"),
         "{input}"
     );
-    // What is asked goes in as text, not on the command line where others see it.
     assert!(!args.iter().any(|arg| arg.contains("Why?")));
     let one = Ask {
         turns: vec![Turn::mine("Hi")],
@@ -297,7 +294,6 @@ fn thinks_as_hard_as_told() {
         "HIGH"
     );
     assert_eq!(with(Provider::Ollama, "gpt-oss:20b", high)["think"], "high");
-    // Nothing is said of it until one is picked.
     assert!(with(Provider::OpenAi, "gpt-6", None)["reasoning"].is_null());
     assert!(with(Provider::Claude, "claude-opus-5-6", None)["output_config"].is_null());
 
@@ -369,7 +365,6 @@ fn says_where_an_answer_is_from() {
     let search = r#"{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"WebSearch"}}}"#;
     assert_eq!(read(Provider::ClaudeCode, search), Some(Event::Searching));
 
-    // Claude Code writes them under its answer.
     let answer = "It is **blue**.\n\n**Sources:**\n- [Why blue](https://www.example.com/blue?a=1)\n- [Air](https://air.example)\n";
     let (text, found) = take_sources(answer);
     assert_eq!(text, "It is **blue**.");
@@ -463,7 +458,6 @@ fn a_question_comes_first_and_the_rest_last() {
         let items = build(&mut crate::search::Searcher::default(), query, sources);
         items.into_iter().map(|item| item.id).collect()
     };
-    // Nobody chosen: nothing of it shows.
     let without = ids("fix spelling", &sources);
     assert!(
         !without.iter().any(|id| id.starts_with("ai")),

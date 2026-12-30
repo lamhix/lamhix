@@ -1,15 +1,10 @@
-//! The text of Word and OpenDocument files, which are zipped XML.
-
 use std::io::{Cursor, Read as _};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-/// No book has more; a file that unpacks to it is made to fill the memory.
 const MOST: u64 = 200_000_000;
 
-/// The text of a document with this `ending`: a line for each paragraph, tabs between the
-/// cells of a table.
 pub fn text(bytes: &[u8], ending: &str) -> Result<String, String> {
     let part = if ending == "odt" {
         "content.xml"
@@ -37,8 +32,6 @@ fn unpack(bytes: &[u8], part: &str) -> Result<String, Box<dyn std::error::Error>
 fn read(xml: &str) -> Result<String, quick_xml::Error> {
     let mut reader = Reader::from_str(xml);
     let mut out = String::new();
-    // How deep in text that is there, and in what isn't shown: what was deleted while
-    // changes are tracked, and the older form of a drawing beside its newer one.
     let (mut inside, mut hidden, mut in_cell) = (0, 0, 0);
     let mut lists = 0;
     loop {
@@ -59,7 +52,6 @@ fn read(xml: &str) -> Result<String, quick_xml::Error> {
                         hidden += opens;
                     }
                     "w:tab" | "text:tab" if hidden == 0 && inside + 1 > 0 => {
-                        // In the settings of a paragraph it is a stop, not a tab.
                         if tag.try_get_attribute("w:pos")?.is_none() {
                             out.push('\t');
                         }
@@ -131,7 +123,6 @@ fn read(xml: &str) -> Result<String, quick_xml::Error> {
     Ok(tidy(&out))
 }
 
-/// Without spaces at the ends of lines and more than one empty line together.
 fn tidy(text: &str) -> String {
     let mut out = String::new();
     let mut empty = 0;

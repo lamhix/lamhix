@@ -1,5 +1,3 @@
-//! Signs in to a ChatGPT account in the browser, and keeps its access token fresh.
-
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
@@ -10,7 +8,6 @@ use anyhow::{Context as _, bail};
 use lamhix_core::ai::sign_in::{self, Account, Attempt};
 use lamhix_core::now_secs;
 
-/// Reading a page and saying yes takes a while, signing up longer.
 const PATIENCE: Duration = Duration::from_secs(600);
 
 fn body(
@@ -34,7 +31,6 @@ fn post(url: &str, form: &str) -> anyhow::Result<(bool, String)> {
     body(call.send(form))
 }
 
-/// Open the browser and wait until the user is back from it. Blocks.
 pub fn sign_in(mut before: Account, cancelled: &AtomicBool) -> anyhow::Result<Account> {
     if before.host_id.is_empty() {
         before.host_id = sign_in::host_id()?;
@@ -59,7 +55,6 @@ pub fn sign_in(mut before: Account, cancelled: &AtomicBool) -> anyhow::Result<Ac
             continue;
         };
         if !target.starts_with(sign_in::CALLBACK) {
-            // Browsers ask for an icon as well.
             reply(&mut stream, "404 Not Found", "Nothing here.");
             continue;
         }
@@ -90,9 +85,7 @@ pub fn sign_in(mut before: Account, cancelled: &AtomicBool) -> anyhow::Result<Ac
     account
 }
 
-/// What a browser asks for: the path of its first line.
 fn target(stream: &TcpStream) -> Option<String> {
-    // On Windows and macOS it is as impatient as the listener.
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     let mut line = String::new();
@@ -118,10 +111,8 @@ fn reply(stream: &mut TcpStream, status: &str, text: &str) {
     );
 }
 
-/// The account as it is now. Each refresh token works once, so one thread at a time.
 static ACCOUNT: Mutex<Option<Account>> = Mutex::new(None);
 
-/// Take `account` as the one in use.
 pub fn set(account: Account) {
     *ACCOUNT.lock().unwrap() = Some(account);
 }
@@ -130,7 +121,6 @@ pub fn current() -> Option<Account> {
     ACCOUNT.lock().unwrap().clone()
 }
 
-/// An access token that works, and the account when it has to be kept again. Blocks.
 pub fn token() -> Result<(String, Option<Account>), String> {
     let mut kept = ACCOUNT.lock().unwrap();
     let account = kept.as_ref().filter(|account| account.signed_in());
@@ -158,7 +148,6 @@ pub fn token() -> Result<(String, Option<Account>), String> {
     Ok((account.access_token.clone(), Some(account)))
 }
 
-/// End the sign-in there too. Blocks.
 pub fn revoke(account: &Account) -> anyhow::Result<()> {
     let (_, revoke) = sign_in::endpoints(&get(sign_in::DISCOVERY_URL)?)?;
     post(&revoke, &sign_in::revoke_form(account))?;

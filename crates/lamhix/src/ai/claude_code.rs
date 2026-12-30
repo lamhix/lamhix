@@ -1,8 +1,3 @@
-//! The `claude` program on this computer: where it is, installing it and signing in to it.
-//!
-//! Both are its own: Lamhix starts the installer from claude.ai and the program's sign-in,
-//! which opens the browser, and never sees the account's secrets.
-
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -11,11 +6,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// How long the user has to finish in the browser.
 const SIGN_IN_TIME: Duration = Duration::from_secs(10 * 60);
 
-/// Where it is installed. An app started from the desktop doesn't get the PATH of a
-/// terminal, so its usual places are looked at too.
 pub fn find() -> Option<PathBuf> {
     let mut places: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
@@ -46,10 +38,8 @@ pub fn find() -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-/// `program`, without a console window of its own.
 pub fn quietly(program: &Path) -> Command {
     let mut command = Command::new(program);
-    // Not in a project of the user's, whose notes it would read.
     command.current_dir(std::env::temp_dir());
     #[cfg(windows)]
     {
@@ -60,7 +50,6 @@ pub fn quietly(program: &Path) -> Command {
     command
 }
 
-/// Whether someone is signed in to `program`, and who when it says so.
 pub fn account(program: &Path) -> Result<Option<String>, ()> {
     let mut command = quietly(program);
     command.args(["auth", "status"]).stderr(Stdio::null());
@@ -68,7 +57,6 @@ pub fn account(program: &Path) -> Result<Option<String>, ()> {
     read_account(&said.map(|(_, said)| said).unwrap_or_default())
 }
 
-/// Only a clear no counts: older versions can't say, and asking tells soon enough.
 fn read_account(said: &str) -> Result<Option<String>, ()> {
     let said: Value = serde_json::from_str(said).unwrap_or_default();
     if said["loggedIn"] == false {
@@ -77,7 +65,6 @@ fn read_account(said: &str) -> Result<Option<String>, ()> {
     Ok(said["email"].as_str().map(Into::into))
 }
 
-/// Run the installer its makers offer for this system.
 pub fn install() -> Result<(), String> {
     let mut command = if cfg!(windows) {
         let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
@@ -88,7 +75,6 @@ pub fn install() -> Result<(), String> {
         command
     } else {
         let mut command = quietly(Path::new("bash"));
-        // All of it before any of it runs.
         command.arg("-c").arg(
             "from=https://claude.ai/install.sh
              if command -v curl >/dev/null; then script=$(curl -fsSL $from)
@@ -115,7 +101,6 @@ pub fn install() -> Result<(), String> {
     Err(failed.into())
 }
 
-/// Let `claude` open the browser and wait until the user is done there.
 pub fn sign_in(cancelled: &AtomicBool) -> Result<(), String> {
     let program = find().ok_or("Claude Code isn't installed on this computer.")?;
     let mut command = quietly(&program);
@@ -131,7 +116,6 @@ pub fn sign_in(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Relaxed) {
         return Err(String::new());
     }
-    // What it says holds the address of the sign-in: not for the log.
     log::warn!("not signed in to Claude Code");
     Err(match said.rsplit_once("Couldn't log in: ") {
         Some((_, why)) => why.trim().into(),
@@ -139,7 +123,6 @@ pub fn sign_in(cancelled: &AtomicBool) -> Result<(), String> {
     })
 }
 
-/// Run `command` to its end, for at most `time`: whether it worked, and what it said.
 fn run(
     mut command: Command,
     time: Duration,
@@ -157,7 +140,6 @@ fn run(
         })
     });
     let worked = wait(&mut child, time, cancelled)?;
-    // A child of a stopped program may hold its output open.
     let said = match (worked, reading) {
         (Some(_), Some(reading)) => reading.join().unwrap_or_default(),
         _ => String::new(),
@@ -165,7 +147,6 @@ fn run(
     Ok((worked == Some(true), said))
 }
 
-/// `None` when it was stopped before its end.
 fn wait(
     child: &mut Child,
     time: Duration,

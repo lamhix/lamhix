@@ -1,28 +1,19 @@
-//! Switching between open windows: `w ` then part of a title or app name.
-//! The app lists the windows (it owns the platform code); this module searches them.
-
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// Typing this first lists open windows.
 pub const PREFIX: &str = "w ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenWindow {
-    /// Platform handle, passed back to focus it.
     pub id: u64,
     pub title: String,
-    /// The program that owns it ("Code", "firefox").
     pub app: String,
 }
 
-/// Whether `query` is asking for windows (so the app should list them).
 pub fn is_mode(query: &str) -> bool {
     query.trim_start().starts_with(PREFIX)
 }
 
-/// The front-most window of the app called `name`, if one is open: by its program's name
-/// ("firefox" for Firefox) or a title that ends with the app's ("Inbox - Google Chrome").
 pub fn of_app<'a>(name: &str, windows: &'a [OpenWindow]) -> Option<&'a OpenWindow> {
     let plain = |text: &str| text.to_lowercase().replace(' ', "");
     let name = name.trim();
@@ -39,8 +30,6 @@ pub fn of_app<'a>(name: &str, windows: &'a [OpenWindow]) -> Option<&'a OpenWindo
     })
 }
 
-/// Window rows for a query that starts with [`PREFIX`]; `None` for other queries.
-/// `windows` come front-most first, which is kept when nothing is typed.
 pub fn search(searcher: &mut Searcher, query: &str, windows: &[OpenWindow]) -> Option<Vec<Item>> {
     let rest = query.trim_start().strip_prefix(PREFIX)?.trim();
     let frecency = crate::frecency::Frecency::default();

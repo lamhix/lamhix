@@ -1,5 +1,3 @@
-//! The action panel (Ctrl+K / Cmd+K), also while it takes a hotkey or a name.
-
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, Pixels, Point, ScrollHandle,
     ScrollStrategy, Subscription, Window, anchored, deferred, div, prelude::*, px, rgb, rgba,
@@ -16,30 +14,20 @@ use crate::settings_view::{SECOND_STEP_HELP, first_step};
 use crate::text_input::TextInput;
 use crate::theme;
 
-/// What the action panel is showing.
 pub(super) enum PanelMode {
     Actions,
-    /// Waiting for the keys of a new hotkey.
-    /// With the first step, when the second is next.
     Hotkey(Subscription, Option<String>),
-    /// Typing a short name.
     Name(Entity<TextInput>),
-    /// Typing another name for a workspace.
     Rename(Entity<TextInput>),
 }
 
-/// The open action panel: what it is for and what it offers.
 pub(super) struct ActionPanel {
     pub(super) item: Item,
     pub(super) actions: Vec<(String, Action)>,
     pub(super) mode: PanelMode,
-    /// Why the last key press or name was turned down.
     pub(super) error: Option<String>,
     pub(super) selected: usize,
-    /// The selected action asks first, and got its first Enter.
     pub(super) armed: bool,
-    /// Where it was right-clicked (window coordinates); `None` for Ctrl+K / Cmd+K, which
-    /// opens it at the bottom right.
     pub(super) at: Option<Point<Pixels>>,
     pub(super) scroll: ScrollHandle,
 }
@@ -58,7 +46,6 @@ impl ActionPanel {
         }
     }
 
-    /// Go to another action, `by` rows from this one.
     pub(super) fn step(&mut self, by: isize) {
         let count = self.actions.len().max(1) as isize;
         self.selected = (self.selected as isize + by).rem_euclid(count) as usize;
@@ -68,7 +55,6 @@ impl ActionPanel {
 }
 
 impl Launcher {
-    /// Close the action panel; false if it wasn't open.
     pub(super) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(panel) = self.panel.take() else {
             return false;
@@ -87,7 +73,6 @@ impl Launcher {
         true
     }
 
-    /// Record a hotkey for `item` in the action panel, or the second step after `first`.
     pub(super) fn record_hotkey(
         &mut self,
         item: Item,
@@ -148,7 +133,6 @@ impl Launcher {
         self.refresh_in_place(cx);
     }
 
-    /// Type a short name for `item` in the action panel.
     pub(super) fn edit_name(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         let current = crate::config::get(cx).short_names.get(&item.id).cloned();
         let name = cx.new(|cx| {
@@ -161,7 +145,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Save the short name being typed (an empty one removes it).
     pub(super) fn save_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = &mut self.panel else {
             return;
@@ -200,7 +183,6 @@ impl Launcher {
         self.refresh_in_place(cx);
     }
 
-    /// Keep the windows open now as the workspace `name`, then show it in the list.
     pub(super) fn save_workspace(
         &mut self,
         name: &str,
@@ -225,7 +207,6 @@ impl Launcher {
         self.input
             .update(cx, |input, cx| input.set_text(workspaces::PREFIX, cx));
         let id = format!("workspace:{name}");
-        // After the refresh that follows the changed search.
         cx.defer_in(window, move |this, _, cx| {
             this.refresh(cx);
             if let Some(ix) = this.items.iter().position(|item| item.id == id) {
@@ -235,7 +216,6 @@ impl Launcher {
         });
     }
 
-    /// Type another name for a workspace in the action panel.
     pub(super) fn edit_workspace_name(
         &mut self,
         item: Item,
@@ -313,7 +293,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The action panel for row `ix`, at a right-click's position or the usual corner.
     pub(super) fn open_panel(
         &mut self,
         ix: usize,
@@ -336,7 +315,6 @@ impl Launcher {
             _ => Default::default(),
         };
         let mut actions = lamhix_core::actions::for_item(&item, frecency, shortcuts, &state);
-        // After what is chosen without looking: a copy's second action copies it again.
         let place = match &item.action {
             Action::PasteClip(_) => 2.min(actions.len()),
             _ => 1,
@@ -392,7 +370,6 @@ impl Launcher {
                 "enter",
             )),
         };
-        // A long list still has to fit the window.
         let row_height = if panel.actions.len() > 9 { 28. } else { 34. };
         let rows = panel
             .actions
@@ -438,7 +415,6 @@ impl Launcher {
             });
         let card = div()
             .id("action-panel")
-            // Clicks and hovering stay in it, and don't reach the row below.
             .occlude()
             .w(px(280.))
             .p_1()
@@ -458,7 +434,6 @@ impl Launcher {
                     .text_color(rgb(theme::get().muted))
                     .child(panel.item.title.clone()),
             )
-            // The editor takes the place of the list.
             .when(setting.is_none(), |card| {
                 card.child(
                     div()
@@ -472,14 +447,12 @@ impl Launcher {
                 )
             })
             .children(setting)
-            // A click outside closes it, and only closes it (like a menu).
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                 if this.close_panel(window, cx) {
                     cx.stop_propagation();
                 }
             }));
         Some(match panel.at {
-            // Drawn above everything, next to the pointer, kept inside the window.
             Some(at) => deferred(
                 anchored()
                     .position(at)
@@ -498,7 +471,6 @@ impl Launcher {
     }
 }
 
-/// The panel while it takes a hotkey or a short name.
 fn panel_editor(
     field: AnyElement,
     help: &'static str,

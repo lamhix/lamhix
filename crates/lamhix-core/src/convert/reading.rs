@@ -1,6 +1,3 @@
-//! The text of a PDF. There are no words in one, only letters with their places, so what is
-//! a word, a line and the order of Arabic ones is found from those.
-
 use hayro_interpret::font::GlyphRun;
 use hayro_interpret::hayro_cmap::BfString;
 use hayro_interpret::hayro_syntax::page::Page;
@@ -12,7 +9,6 @@ use hayro_interpret::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-/// A letter where it is: along its line and across it, from the top.
 #[derive(Debug, Clone, PartialEq)]
 struct Letter {
     text: String,
@@ -20,11 +16,9 @@ struct Letter {
     to: f64,
     line: f64,
     size: f64,
-    /// Which way its line goes.
     way: (f64, f64),
 }
 
-/// Takes the letters of a page, and leaves out what is drawn.
 struct Letters(Vec<Letter>);
 
 impl Device<'_> for Letters {
@@ -39,7 +33,6 @@ impl Device<'_> for Letters {
                 hayro_interpret::font::Glyph::Outline(glyph) => glyph.advance_width(),
                 hayro_interpret::font::Glyph::Type3(glyph) => glyph.advance_width(),
             };
-            // Letters are drawn on a square of 1000.
             let place = props.transform * glyph.transform();
             let start = place * Point::ZERO;
             let along = place * Point::new(1000., 0.) - start;
@@ -77,7 +70,6 @@ impl Device<'_> for Letters {
     fn pop_transparency_group(&mut self) {}
 }
 
-/// The text of each page.
 pub fn pages(bytes: &[u8]) -> Result<Vec<String>, String> {
     let pdf = Pdf::new(bytes.to_vec()).map_err(|err| match err {
         LoadPdfError::Decryption(DecryptionError::PasswordProtected) => super::pdf::LOCKED.into(),
@@ -89,7 +81,6 @@ pub fn pages(bytes: &[u8]) -> Result<Vec<String>, String> {
     let cache = InterpreterCache::new();
     let read = |page| written(&letters(page, &pdf, &cache));
     let pages: Vec<String> = pdf.pages().iter().map(read).collect();
-    // Letters of other languages that only such a text has.
     let others = |page: &String| page.contains(|letter| "پچژگکٹڈڑںےہ".contains(letter));
     match pages.iter().any(others) {
         true => Ok(pages),
@@ -97,8 +88,6 @@ pub fn pages(bytes: &[u8]) -> Result<Vec<String>, String> {
     }
 }
 
-/// Fonts draw some letters of Arabic and Persian alike within a word, and a PDF may say it is
-/// the other one.
 fn arabic(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut letters = text.chars().peekable();
@@ -129,8 +118,6 @@ fn letters<'a>(page: &'a Page<'a>, pdf: &'a Pdf, cache: &InterpreterCache<'a>) -
     letters.0
 }
 
-/// Put letters together to lines. They come as they were written, which is the order to read
-/// them in, so nothing but a line itself is put in order.
 fn written(letters: &[Letter]) -> String {
     let mut lines: Vec<Vec<Letter>> = Vec::new();
     for letter in letters {
@@ -157,7 +144,6 @@ fn written(letters: &[Letter]) -> String {
         }
         if let Some((last, last_size)) = last {
             let room = at - last;
-            // Further away than lines are, or somewhere else.
             if room < 0. || room > 1.75 * size.max(last_size) {
                 out.push('\n');
             }
@@ -177,7 +163,6 @@ fn is_mark(letter: char) -> bool {
 enum Goes {
     Right,
     Left,
-    /// A digit; it goes to the right, also between Arabic words.
     Number,
     Either,
 }
@@ -195,7 +180,6 @@ fn goes(text: &str) -> Goes {
     Goes::Either
 }
 
-/// The other one of a pair: what was drawn as `(` is `)` where text goes to the left.
 fn turned(text: &str) -> String {
     let pairs = "()[]{}<>«»";
     let other = |letter: char| {
@@ -206,18 +190,15 @@ fn turned(text: &str) -> String {
     text.chars().map(other).collect()
 }
 
-/// The letters of a line as text.
 fn in_order(line: Vec<Letter>) -> String {
     let (marks, mut line): (Vec<Letter>, Vec<Letter>) = line
         .into_iter()
         .partition(|letter| !letter.text.is_empty() && letter.text.chars().all(is_mark));
     line.retain(|letter| !letter.text.chars().all(char::is_control));
     line.sort_by(|a, b| a.from.total_cmp(&b.from));
-    // Some make letters bold by drawing them twice.
     line.dedup_by(|b, a| {
         a.text == b.text && !a.text.trim().is_empty() && b.from - a.from < 0.1 * a.size
     });
-    // The signs above and below belong to the letter they are at.
     let middle = |letter: &Letter| (letter.from + letter.to) / 2.;
     for mark in &marks {
         let away = |letter: &Letter| match mark.from >= letter.from && mark.from <= letter.to {
@@ -231,7 +212,6 @@ fn in_order(line: Vec<Letter>) -> String {
             letter.text += &mark.text;
         }
     }
-    // From left to right, with the spaces that are only room.
     let mut seen: Vec<String> = Vec::new();
     let mut last: Option<f64> = None;
     for letter in &line {
@@ -249,7 +229,6 @@ fn in_order(line: Vec<Letter>) -> String {
             }
         }
         if is_space {
-            // It counts as room if more comes after it.
             if seen.last().is_some_and(|last| !last.trim().is_empty()) {
                 seen.push(" ".into());
             }
@@ -257,7 +236,6 @@ fn in_order(line: Vec<Letter>) -> String {
             continue;
         }
         last = Some(letter.to);
-        // Joined letters as the ones they are made of.
         let text = letter.text.chars();
         let plain = |letter: char| match letter as u32 {
             0xfb00..=0xfdff | 0xfe70..=0xfeff => letter.nfkc().collect::<String>(),
@@ -268,7 +246,6 @@ fn in_order(line: Vec<Letter>) -> String {
     logical(seen).trim().to_string()
 }
 
-/// Pieces from left to right in the order they are read.
 fn logical(seen: Vec<String>) -> String {
     let mut ways: Vec<Goes> = seen.iter().map(|piece| goes(piece)).collect();
     let count = |way: Goes| ways.iter().filter(|own| **own == way).count();
@@ -276,14 +253,12 @@ fn logical(seen: Vec<String>) -> String {
         return seen.concat();
     }
     let to_left = count(Goes::Left) >= count(Goes::Right);
-    // What is in a number, like a point, goes with it.
     for at in 1..ways.len().saturating_sub(1) {
         let is_in = matches!(seen[at].as_str(), "." | "," | ":" | "/" | "-" | "٫" | "٬");
         if is_in && ways[at - 1] == Goes::Number && ways[at + 1] == Goes::Number {
             ways[at] = Goes::Number;
         }
     }
-    // Between two that go one way it goes that way too, else as the line.
     let line = if to_left { Goes::Left } else { Goes::Right };
     let strong = |way: Goes| match way {
         Goes::Number if to_left => Goes::Right,
@@ -302,7 +277,6 @@ fn logical(seen: Vec<String>) -> String {
             .unwrap_or(resolved.len());
         let before = at.checked_sub(1).map(|at| resolved[at]);
         let same = before.is_some() && before == resolved.get(end).copied();
-        // The columns of a table are in the order of the line.
         let is_column = seen[at..end].iter().any(|piece| piece == "\t");
         let way = before.filter(|_| same && !is_column).unwrap_or(line);
         resolved[at..end].fill(way);
@@ -341,7 +315,6 @@ mod tests {
 
     #[test]
     fn arabic_is_read_from_the_right() {
-        // As it is seen, from the left.
         let seen = |text: &str| text.chars().rev().collect::<String>();
         assert_eq!(said("one two"), "one two");
         let title = "تقرير الربع الأول";
@@ -350,7 +323,6 @@ mod tests {
         assert_eq!(said(&line), "مثل Lamhix App في الجملة.");
         assert_eq!(said(&format!("3.14{}", seen("العدد هو "))), "العدد هو 3.14");
         assert_eq!(said(&format!("({})", seen("سلام"))), "(سلام)");
-        // Columns.
         let line = format!("40\t12\t{}", seen("رام الله"));
         assert_eq!(said(&line), "رام الله\t12\t40");
         assert_eq!(arabic("عربیة فیھا علی"), "عربية فيها علی");
@@ -379,7 +351,6 @@ mod tests {
         assert_eq!(line(&[("b", 40.), ("a", 0.)]), "a\tb");
         assert_eq!(line(&[("a", 0.), ("a", 0.3), (" ", 5.), ("b", 10.)]), "a b");
         assert_eq!(line(&[("\u{fb01}", 0.), ("x", 5.)]), "fix");
-        // A sign that is drawn at its letter.
         assert_eq!(line(&[("\u{64e}", 6.), ("م", 5.), ("ن", 0.)]), "مَن");
     }
 

@@ -1,6 +1,3 @@
-//! Windows on X11, the way the freedesktop.org specification (EWMH) has all window managers
-//! do it. dwm knows only a part of that, and the rest is asked of X itself.
-
 use std::path::PathBuf;
 
 use anyhow::Context as _;
@@ -52,7 +49,6 @@ x11rb::atom_manager! {
     }
 }
 
-/// On every desktop.
 const EVERYWHERE: u32 = u32::MAX;
 
 pub struct X11 {
@@ -60,15 +56,11 @@ pub struct X11 {
     root: Window,
     size: (i32, i32),
     atoms: Atoms,
-    /// The window manager's name, where it tells.
     manager: String,
 }
 
-/// A window's place: what is seen of it, and what X calls its place.
 struct Frame {
     seen: Rect,
-    /// How much wider each side is seen than X says: left, right, top, bottom. Below zero
-    /// for a window that draws its own shadow.
     around: [i32; 4],
     border: i32,
 }
@@ -105,7 +97,6 @@ impl X11 {
         self.manager.starts_with("dwm")
     }
 
-    /// A property of 32-bit numbers; empty where the window has none or is gone.
     fn numbers(&self, window: Window, property: Atom) -> Vec<u32> {
         let ask = || -> anyhow::Result<Vec<u32>> {
             let property = self
@@ -147,7 +138,6 @@ impl X11 {
             .filter(|window| *window != 0)
     }
 
-    /// Ask the window manager something about a window.
     fn tell(&self, window: Window, message: Atom, data: [u32; 5]) -> anyhow::Result<()> {
         let event = ClientMessageEvent::new(32, window, message, data);
         let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
@@ -208,10 +198,8 @@ impl X11 {
         Ok(all)
     }
 
-    /// What bars keep for themselves, as an area at an edge of the whole screen.
     fn bars(&self) -> Vec<Rect> {
         let mut windows = self.numbers(self.root, self.atoms._NET_CLIENT_LIST);
-        // Those the window manager leaves alone, its own bar among them.
         let children = self.x.query_tree(self.root).ok();
         if let Some(tree) = children.and_then(|asked| asked.reply().ok()) {
             windows.extend(tree.children);
@@ -277,7 +265,6 @@ impl X11 {
         let frame = self.frame(window).ok()?.seen;
         let on = self.numbers(window, atoms._NET_WM_DESKTOP).first().copied();
         let elsewhere = on.is_some_and(|on| on != EVERYWHERE && Some(on) != desktop);
-        // dwm has no desktops to tell of: it moves windows off the screen.
         let outside = !monitors.iter().any(|monitor| overlap(frame, *monitor));
         let title = self.text(window, atoms._NET_WM_NAME);
         Some(Found {
@@ -302,8 +289,6 @@ impl X11 {
         })
     }
 
-    /// dwm gives the keyboard to what is under the pointer: when that window moves away, the
-    /// pointer goes along.
     fn keep_pointer(&self, from: Rect, to: Rect) -> anyhow::Result<()> {
         let pointer = self.x.query_pointer(self.root)?.reply()?;
         let at = Rect::new(pointer.root_x.into(), pointer.root_y.into(), 1, 1);
@@ -321,7 +306,6 @@ impl X11 {
         Ok(self.x.flush()?)
     }
 
-    /// Turn the maximised state on or off.
     fn maximize(&self, window: Window, on: bool) -> anyhow::Result<()> {
         let atoms = &self.atoms;
         let (wide, high) = (
@@ -336,7 +320,6 @@ fn overlap(a: Rect, b: Rect) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
-/// `display` without the bars at its edges.
 fn without(display: Rect, bars: &[Rect]) -> Rect {
     let (mut left, mut top) = (display.x, display.y);
     let (mut right, mut bottom) = (display.x + display.width, display.y + display.height);
@@ -389,7 +372,6 @@ impl Desktop for X11 {
 
     fn focus(&mut self, id: u64) -> anyhow::Result<()> {
         let window = id as Window;
-        // As from a taskbar (2), which window managers don't refuse.
         let from = self.active().unwrap_or_default();
         let message = self.atoms._NET_ACTIVE_WINDOW;
         self.tell(window, message, [2, x11rb::CURRENT_TIME, from, 0, 0])?;
@@ -397,8 +379,6 @@ impl Desktop for X11 {
             crate::x11_keyboard::give_next(window);
             return Ok(());
         }
-        // dwm only marks its tag, unless it was built to do more. A window that is on the
-        // screen it gives the keyboard to once the pointer is there.
         std::thread::sleep(std::time::Duration::from_millis(40));
         if self.active() == Some(window) {
             return Ok(());
@@ -466,8 +446,6 @@ impl Desktop for X11 {
         let width = (to.width - left - right).max(1) as u32;
         let height = (to.height - top - bottom).max(1) as u32;
         if self.supports(self.atoms._NET_MOVERESIZE_WINDOW) {
-            // The place of the window itself rather than of its frame (gravity 10), all four
-            // numbers, as from a taskbar.
             let flags = 10 | 0b1111 << 8 | 2 << 12;
             let (x, y) = ((to.x + left) as u32, (to.y + top) as u32);
             return self.tell(
@@ -478,7 +456,6 @@ impl Desktop for X11 {
         }
         let (mut x, mut y) = (to.x + left - border, to.y + top - border);
         if self.is_dwm() {
-            // It counts from the monitor that the window is on.
             let monitors = self.monitors()?;
             let on = display_of(seen, &monitors).context("there is no display")?;
             x -= monitors[on].x;
@@ -532,7 +509,6 @@ impl Desktop for X11 {
         self.tell(window, self.atoms._NET_WM_DESKTOP, [to, 2, 0, 0, 0])?;
         let current = self.atoms._NET_CURRENT_DESKTOP;
         self.tell(self.root, current, [to, x11rb::CURRENT_TIME, 0, 0, 0])?;
-        // Asked while it is still changing desktops, a window manager may forget it.
         let message = self.atoms._NET_ACTIVE_WINDOW;
         for _ in 0..8 {
             std::thread::sleep(std::time::Duration::from_millis(40));

@@ -1,8 +1,3 @@
-//! Cmd+Space on a Mac opens Spotlight until that is turned off in System Settings, and
-//! macOS lets another app register the same keys without a word: they just never arrive. So
-//! Lamhix has to look for itself.
-
-/// Whether Cmd+Space opens Spotlight now. Takes a moment: not for the main thread.
 pub fn has_cmd_space() -> bool {
     #[cfg(target_os = "macos")]
     return std::process::Command::new("/usr/bin/defaults")
@@ -13,13 +8,9 @@ pub fn has_cmd_space() -> bool {
     false
 }
 
-/// The same from the system's keyboard shortcuts, a property list. Those never changed are
-/// not in it.
 #[cfg(any(target_os = "macos", test))]
 fn in_settings(shortcuts: &[u8]) -> bool {
-    /// "Show Spotlight search".
     const SPOTLIGHT: &str = "64";
-    /// The key code of Space, and the flag of Cmd alone.
     const CMD_SPACE: [i64; 2] = [49, 1 << 20];
     let Ok(all) = plist::Value::from_reader(std::io::Cursor::new(shortcuts)) else {
         return false;
@@ -30,7 +21,6 @@ fn in_settings(shortcuts: &[u8]) -> bool {
     else {
         return true;
     };
-    // Setup scripts leave numbers and texts where System Settings writes true and false.
     let number = |value: &plist::Value| {
         let text = || value.as_string()?.parse().ok();
         let flag = || value.as_boolean().map(i64::from);
@@ -71,19 +61,16 @@ mod tests {
 
     #[test]
     fn spotlight_has_the_keys_until_they_are_turned_off() {
-        // Never touched.
         assert!(with(""));
         assert!(with("<key>60</key><dict><key>enabled</key><false/></dict>"));
         assert!(spotlight("<true/>", 49, 1_048_576));
         assert!(spotlight("<integer>1</integer>", 49, 1_048_576));
-        // Turned off, by hand or by a script.
         for off in ["<false/>", "<integer>0</integer>", "<string>0</string>"] {
             assert!(!spotlight(off, 49, 1_048_576), "{off}");
         }
         assert!(!with(
             "<key>64</key><dict><key>enabled</key><false/></dict>"
         ));
-        // Option+Space, say.
         assert!(!spotlight("<true/>", 49, 524_288));
         assert!(!in_settings(b"not a list"));
     }

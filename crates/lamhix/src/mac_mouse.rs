@@ -1,6 +1,3 @@
-//! Placing windows with the mouse on macOS: noticing that the keys are held, and the
-//! shadow's window, which clicks go through. Needs Accessibility, as moving windows does.
-
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{OnceLock, mpsc};
@@ -56,15 +53,11 @@ const SESSION: i32 = 0;
 const DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
 const DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
 
-/// Tells the thread that follows the mouse that a modifier went down or up.
 static KEY: OnceLock<mpsc::Sender<()>> = OnceLock::new();
-/// Goes up with every start and stop; a thread of an older turn ends.
 static TURN: AtomicUsize = AtomicUsize::new(0);
-/// The tap and its thread's run loop, while running.
 static TAP: AtomicUsize = AtomicUsize::new(0);
 static RUN_LOOP: AtomicUsize = AtomicUsize::new(0);
 
-/// Follow the keys on threads of their own.
 pub fn watch() {
     if KEY.get().is_none() {
         let (tell, told) = mpsc::channel();
@@ -90,8 +83,6 @@ pub fn stop() {
     }
 }
 
-/// Without Accessibility the tap can't be made, and trying would have macOS ask: look again
-/// every few seconds, so allowing it takes effect.
 fn tap(turn: usize) {
     const SESSION_TAP: u32 = 1;
     const FIRST: u32 = 0;
@@ -133,7 +124,6 @@ fn tap(turn: usize) {
         TAP.store(tap as usize, Ordering::Relaxed);
         RUN_LOOP.store(run_loop as usize, Ordering::Relaxed);
         CGEventTapEnable(tap, true);
-        // A stop asked before this point is seen here.
         if current() {
             CFRunLoopRun();
         }
@@ -147,7 +137,6 @@ fn tap(turn: usize) {
 
 extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
     if [DISABLED_BY_TIMEOUT, DISABLED_BY_USER_INPUT].contains(&kind) {
-        // macOS turns a slow or interrupted tap off; turn it back on.
         let tap = TAP.load(Ordering::Relaxed);
         if tap != 0 {
             // SAFETY: there until its thread takes it down from here.
@@ -159,13 +148,11 @@ extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
     event
 }
 
-/// How many keys were pressed so far, those that only change others aside.
 fn keys_pressed() -> u32 {
     // SAFETY: a plain question.
     unsafe { CGEventSourceCounterForEventType(SESSION, KEY_DOWN) }
 }
 
-/// `keys`: how many were pressed when this began.
 fn look(keys: u32) -> Look {
     // SAFETY: plain questions; the event is released once it has told where the pointer is.
     unsafe {
@@ -193,8 +180,6 @@ fn look(keys: u32) -> Look {
     }
 }
 
-/// Have clicks go to what is behind `window`, and show it while Lamhix is hidden, as it is
-/// whenever its search is closed.
 pub fn let_mouse_through(window: &Window) {
     let Some(view) = crate::native::mac_view(window) else {
         return;
@@ -209,15 +194,7 @@ pub fn let_mouse_through(window: &Window) {
     }
 }
 
-/// Put the window of `view` over all of its display. macOS keeps one with a title bar, also
-/// one that can't be seen, below the menu bar: the shadow was that much too low.
-///
-/// Not while GPUI works on a window: it hears at once that this one moved.
-///
-/// # Safety
-/// `view` is that of an open window of ours, and this is the main thread.
 pub unsafe fn cover_display(view: Id) {
-    /// No title bar and no edges, and still a panel that doesn't bring Lamhix to the front.
     const BARE_PANEL: usize = 1 << 7;
     // SAFETY: up to the caller; a window that is on no display is left alone.
     unsafe {
@@ -229,7 +206,6 @@ pub unsafe fn cover_display(view: Id) {
         send(window, c"setStyleMask:", BARE_PANEL);
         let whole = send_rect(display, c"frame");
         set_frame(window, whole);
-        // The test script reads this line.
         let is = send_rect(window, c"frame");
         log::info!("shadow over the display: {}, {is:?}", is == whole);
     }

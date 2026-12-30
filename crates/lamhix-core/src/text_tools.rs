@@ -1,14 +1,9 @@
-//! Text tools: `json …` formats JSON, `sha256 …` hashes, `case …` converts the case,
-//! `count …` counts. Typed alone, each works on the last thing you copied.
-
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 
 use crate::items::{Action, Glyph, Item};
 
-/// Tool rows for `query`. `clip` is the latest clipboard text, used when the tool's name
-/// is typed with nothing after it.
 pub fn answers(query: &str, clip: Option<&str>) -> Vec<Item> {
     let query = query.trim_start();
     let (name, typed) = match query.split_once(' ') {
@@ -62,7 +57,6 @@ const TOOLS: &[&str] = &[
 ];
 
 fn row(id: &str, text: String, subtitle: &str) -> Item {
-    // The title is one line; Enter copies the whole result.
     let title = one_line(&text);
     Item::new(format!("text:{id}"), title, Action::Copy(text))
         .subtitle(subtitle)
@@ -117,7 +111,6 @@ fn json(input: &str, pretty: bool) -> Vec<Item> {
     }
 }
 
-/// Words of `text`, split on spaces, punctuation and camelCase humps.
 fn words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current = String::new();

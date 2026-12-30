@@ -1,22 +1,16 @@
-//! The action panel (Ctrl+K / Cmd+K): everything you can do with a result besides Enter.
-
 use crate::apps::Launch;
 use crate::frecency::Frecency;
 use crate::items::{Action, Item};
 use crate::shortcuts::{self, Shortcuts};
 use crate::uninstall::Uninstall;
 
-/// What can be done with an app right now, looked up when its actions open.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppState {
-    /// It runs, and can be told to quit.
     pub running: bool,
-    /// Windows can start it as administrator.
     pub admin: bool,
     pub uninstall: Option<Uninstall>,
 }
 
-/// Actions for `item`, its Enter action first. `state` is for an app's.
 pub fn for_item(
     item: &Item,
     frecency: &Frecency,
@@ -37,7 +31,6 @@ pub fn for_item(
             }
             if let Launch::Open(path) = &app.launch {
                 let path = path.to_string_lossy();
-                // Windows' own list of apps isn't a folder, but the program is in one.
                 let file = match &app.program {
                     _ if !path.starts_with("shell:") => Some(path.into_owned()),
                     Some(program) if !app.packaged => Some(program.clone()),
@@ -66,7 +59,6 @@ pub fn for_item(
                 let path = path.to_string_lossy().into_owned();
                 actions.push(("Open image".into(), Action::Open(path)));
             }
-            // Files on another computer have no place here.
             if let Some(path) = clip.files.first()
                 && clip.remote.is_none()
             {
@@ -89,7 +81,6 @@ pub fn for_item(
         Action::Focus(id) => actions.push(("Close window".into(), Action::CloseWindow(*id))),
         _ => {}
     }
-    // From the store, in its list or in a search.
     let extension = match item.kind {
         "Installed" | "Update" => item.id.strip_prefix("store:"),
         _ => None,
@@ -108,7 +99,6 @@ pub fn for_item(
             Action::DeleteClip(item.id.clone()),
         ));
     }
-    // Things you can come back to can be pinned and have their ranking reset.
     if matches!(
         item.action,
         Action::Launch(_)
@@ -151,7 +141,6 @@ pub fn for_item(
         };
         actions.push((name, Action::SetName(id)));
     }
-    // Last, away from what you use every day.
     if let (Action::Launch(app), Some(how)) = (&item.action, &state.uninstall) {
         let label = match how {
             Uninstall::Program { name, .. } if *name != app.name => format!("Uninstall {name}…"),
@@ -254,7 +243,6 @@ mod tests {
             ]
         );
         assert_eq!(labels.last(), Some(&"Uninstall Steam 2…"));
-        // Only what can't be taken back asks first.
         let asking: Vec<&str> = actions
             .iter()
             .filter(|(_, action)| action.warning().is_some())

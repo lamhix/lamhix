@@ -1,38 +1,26 @@
-//! Uninstalling an app: which of Windows' installed programs an app belongs to, and how
-//! its uninstaller is started. Reading the list from the registry is up to the app.
-
-/// How an app is taken off the computer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Uninstall {
-    /// The uninstaller it came with, or Windows' own for `.msi` packages.
     Program {
-        /// The name it is installed under, which may be another than the app's.
         name: String,
         file: String,
         arguments: String,
     },
-    /// A Store app: Windows removes its package.
-    Package { full_name: String },
-    /// macOS: the `.app` goes to the Trash.
-    Trash { path: String },
+    Package {
+        full_name: String,
+    },
+    Trash {
+        path: String,
+    },
 }
 
-/// One of the installed programs Windows lists.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Installed {
     pub name: String,
-    /// The folder it was installed to; often missing.
     pub location: String,
-    /// The file its icon comes from, often the program itself.
     pub icon: String,
-    /// The command line that uninstalls it.
     pub command: String,
 }
 
-/// The installed program that the app `name`, which starts `program`, is part of, and how to uninstall it. `None` when
-/// that isn't certain: offering to uninstall something else would be worse than nothing.
-///
-/// `shared` are folders many programs live in ("C:\Program Files"), which say nothing.
 pub fn find(
     name: &str,
     program: &str,
@@ -45,7 +33,6 @@ pub fn find(
     };
     let program = clean(program);
     let shared: Vec<String> = shared.iter().map(|folder| clean(folder)).collect();
-    // How deep the folder is that both are in; the deepest is the closest.
     let holds = |folder: &str| {
         let inside = !folder.is_empty()
             && program
@@ -66,15 +53,12 @@ pub fn find(
         let icon = clean(entry.icon.rsplit_once(',').map_or(&*entry.icon, |(f, _)| f));
         let file = clean(&file);
         let score = if file == program && entry.name.trim().eq_ignore_ascii_case(name) {
-            // A launcher that starts and uninstalls several.
             Some((4, 0))
         } else if icon == program {
             Some((3, 0))
         } else if let Some(depth) = holds(&clean(&entry.location)) {
             Some((2, depth))
         } else {
-            // An uninstaller beside the program. Not any file there: Steam's games are
-            // uninstalled by steam.exe.
             file.rsplit_once('\\')
                 .filter(|(_, name)| name.contains("unins") || *name == "update.exe")
                 .and_then(|(folder, _)| holds(folder))
@@ -99,13 +83,11 @@ pub fn find(
     })
 }
 
-/// A command line as the file and its arguments. Paths with spaces come without quotes too.
 fn split_command(command: &str) -> Option<(String, String)> {
     let command = command.trim();
     let (file, arguments) = if let Some(rest) = command.strip_prefix('"') {
         rest.split_once('"')?
     } else {
-        // ASCII only, so the positions stay the same.
         let lower = command.to_ascii_lowercase();
         let end = lower
             .match_indices(".exe")
@@ -114,7 +96,6 @@ fn split_command(command: &str) -> Option<(String, String)> {
         command.split_at(end)
     };
     let mut arguments = arguments.trim().to_string();
-    // "/I" would offer to repair or change it; "/X" uninstalls.
     if file.to_ascii_lowercase().ends_with("msiexec.exe")
         && let Some(code) = arguments
             .strip_prefix("/I")
@@ -125,8 +106,6 @@ fn split_command(command: &str) -> Option<(String, String)> {
     (!file.is_empty()).then(|| (file.to_string(), arguments))
 }
 
-/// Whether a Store app is a plain program inside, from its package's manifest. Only those
-/// can run as administrator.
 pub fn is_full_trust(manifest: &str, app: &str) -> bool {
     manifest
         .split("<Application ")
@@ -259,7 +238,6 @@ mod tests {
             name_for(program, &[wide(r"C:\Program Files\App")]).as_deref(),
             Some("Wide")
         );
-        // Two that fit as well as each other: neither.
         let two = [
             wide(r"C:\Program Files\App"),
             installed("Other", r"C:\Program Files\App", "", r"C:\y.exe"),

@@ -1,14 +1,10 @@
-//! Emoji search: `:` then a word (`:fire`, `:thumbs`, `:قلب`). Enter copies the emoji.
-
 use crate::frecency::Frecency;
 use crate::items::{Action, Glyph, Item};
 use crate::search::Searcher;
 
-/// Typing this first switches to emoji search.
 pub const PREFIX: &str = ":";
 const LIMIT: usize = 80;
 
-/// Emoji rows for a query that starts with [`PREFIX`]; `None` for other queries.
 pub fn search(
     searcher: &mut Searcher,
     query: &str,
@@ -16,9 +12,7 @@ pub fn search(
     now: u64,
 ) -> Option<Vec<Item>> {
     let words = query.trim_start().strip_prefix(PREFIX)?.trim();
-    // ":قلب": a word in another language, as the English words of emoji names.
     let words = match crate::lang::get().emoji(words) {
-        // Unless it is a word of the English names too, such as "pan".
         Some(english) if !(words.is_ascii() && is_english(words)) => english,
         _ => words,
     };
@@ -31,8 +25,6 @@ pub fn search(
             Some((emoji, score))
         })
         .collect();
-    // Equal scores: the shorter name is the tighter match ("fire" before "heart on fire");
-    // after that Unicode's order (smileys first), as the sort is stable.
     let searching = !words.is_empty();
     scored.sort_by(|(ea, a), (eb, b)| {
         b.total_cmp(a).then_with(|| {
@@ -52,7 +44,6 @@ pub fn search(
     )
 }
 
-/// Whether the name or a shortcode of an emoji has this word.
 fn is_english(word: &str) -> bool {
     let has = |text: &str| {
         let mut parts = text.split(|c: char| !c.is_alphanumeric());

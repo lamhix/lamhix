@@ -1,5 +1,3 @@
-//! Requests to the internet: updates, exchange rates and the AI.
-
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -7,15 +5,11 @@ use ureq::Agent;
 use ureq::config::ConfigBuilder;
 use ureq::typestate::AgentScope;
 
-/// For every request. A server that stops answering ends it, or what waits for it would
-/// wait until Lamhix is started again.
 pub fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| with(Duration::from_secs(30)))
 }
 
-/// For an AI, which may think for minutes before the first word. What it says when it turns
-/// a request down is read too.
 pub fn thinker() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -26,7 +20,6 @@ pub fn thinker() -> &'static Agent {
     })
 }
 
-/// A download may take long, but not be silent for longer than `patience`.
 fn with(patience: Duration) -> Agent {
     timeouts(patience).build().into()
 }
@@ -48,7 +41,6 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         let began = std::time::Instant::now();
-        // It takes the connection and says nothing.
         assert!(with(Duration::from_millis(200)).get(&url).call().is_err());
         assert!(began.elapsed() < Duration::from_secs(5));
     }

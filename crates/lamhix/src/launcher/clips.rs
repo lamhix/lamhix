@@ -1,5 +1,3 @@
-//! The clipboard history: whose copies it lists, and the preview beside them.
-
 use gpui::{AnyElement, App, Context, SharedString, Window, div, img, prelude::*, px, rgb, rgba};
 use lamhix_core::clipboard::{self, ClipImage};
 use lamhix_core::now_secs;
@@ -8,16 +6,13 @@ use super::view::keycap;
 use super::{Launcher, NextList, PrevList, SelectNext, SelectPrev};
 use crate::theme;
 
-/// The list's width beside the preview.
 pub(super) const CLIP_LIST_WIDTH: f32 = 300.;
 const MAX_PREVIEWS: usize = 8;
 const MAX_PREVIEW_CHARS: usize = 6000;
-/// Under the names of files copied on another computer.
 const STILL_THERE: &str = "Still on the other computer: fetched when you paste.";
 const MAX_PREVIEW_FILES: usize = 8;
 
 impl Launcher {
-    /// The lists of the clipboard history, while more than one can be shown.
     fn clip_lists(&self, cx: &App) -> Vec<crate::devices::Paired> {
         if self.output.is_none() && clipboard::is_mode(self.input.read(cx).text()) {
             crate::devices::paired(cx)
@@ -31,8 +26,6 @@ impl Launcher {
         self.refresh(cx);
     }
 
-    /// Tab: the rest of the name that is offered, the clipboard history's next list, or the
-    /// next row where there is neither.
     pub(super) fn next_list(&mut self, _: &NextList, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(rest) = self.completion(cx) {
             self.input.update(cx, |input, cx| {
@@ -63,7 +56,6 @@ impl Launcher {
         true
     }
 
-    /// Above the clipboard history: this computer, and each paired one.
     pub(super) fn render_lists(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let devices = self.clip_lists(cx);
         if devices.is_empty() || self.chat.is_some() {
@@ -86,7 +78,6 @@ impl Launcher {
                 .when(!here, |tab| tab.hover(|tab| tab.bg(rgba(t.hover))))
                 .on_click(cx.listener(move |this, _, _, cx| this.show_list(id.clone(), cx)))
                 .when(ix > 0, |tab| {
-                    // Lit while it is connected.
                     let colour = if connected { t.fast } else { t.faint };
                     tab.child(
                         div()
@@ -133,7 +124,6 @@ impl Launcher {
         )
     }
 
-    /// The selected copy in full, beside the clipboard history's list.
     pub(super) fn render_preview(
         &mut self,
         window: &mut Window,
@@ -232,7 +222,6 @@ impl Launcher {
                 .border_color(rgba(t.divider))
                 .child(
                     div()
-                        // Its own per clip, so each starts from the top.
                         .id(SharedString::from(id))
                         .flex_1()
                         .min_h_0()

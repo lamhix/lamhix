@@ -1,9 +1,3 @@
-//! Asking for a file with the dialog of the system.
-//!
-//! On macOS that dialog is a window of Lamhix. The launcher, which it takes the keyboard
-//! from, must hide alone: hiding the whole app takes the dialog with it, which then comes
-//! back and hides the launcher at every try to open it.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -11,19 +5,16 @@ use gpui::{App, PathPromptOptions};
 
 static OPEN: AtomicUsize = AtomicUsize::new(0);
 
-/// Whether a dialog is open.
 #[cfg(target_os = "macos")]
 pub fn is_open() -> bool {
     OPEN.load(Ordering::Relaxed) > 0
 }
 
-/// Counts as an open dialog until it is dropped.
 struct Asking;
 
 impl Asking {
     fn new(cx: &App) -> Self {
         OPEN.fetch_add(1, Ordering::Relaxed);
-        // The dialog would open behind the windows of the app in front.
         #[cfg(target_os = "macos")]
         cx.activate(true);
         #[cfg(not(target_os = "macos"))]
@@ -38,7 +29,6 @@ impl Drop for Asking {
     }
 }
 
-/// Ask for files that are there; `None` if none was chosen.
 pub fn open_files(
     options: PathPromptOptions,
     cx: &App,
@@ -52,7 +42,6 @@ pub fn open_files(
     }
 }
 
-/// Ask where to save a file; `None` if no place was chosen.
 pub fn save_file(
     folder: &Path,
     name: &str,
@@ -67,7 +56,6 @@ pub fn save_file(
     }
 }
 
-/// Nothing was chosen, and the launcher doesn't come back: the app before is in front again.
 pub fn leave(cx: &App) {
     #[cfg(target_os = "macos")]
     if !is_open() && !crate::native::launcher_visible() {

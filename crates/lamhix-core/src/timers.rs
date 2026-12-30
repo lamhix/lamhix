@@ -1,22 +1,15 @@
-//! Timers: `timer 25m`, `timer 1h30m tea`, `مؤقت 10 دقائق`. `timer` alone lists the
-//! running ones; Enter on one cancels it. The app runs them and notifies when done.
-
 use crate::items::{Action, Glyph, Item};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timer {
     pub id: u64,
     pub label: String,
-    /// Seconds since the Unix epoch.
     pub ends_at: u64,
     pub seconds: u64,
 }
 
-/// The word that starts a timer, in English (other languages: `lang.rs`).
 const WORDS: &[&str] = &["timer", "timers"];
 
-/// "25m", "1h30m", "90s", "25 min", "1.5h", "10 دقائق" → seconds, plus whatever text
-/// follows (the label). A number without a unit is minutes.
 fn parse_duration(text: &str) -> Option<(u64, String)> {
     let text = crate::calc::normalize(text);
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -27,7 +20,6 @@ fn parse_duration(text: &str) -> Option<(u64, String)> {
         for (number, unit) in parts? {
             let unit = match unit {
                 Some(unit) => unit_seconds(&unit)?,
-                // "25 min": the unit is the next word; "10": minutes.
                 None => match words.get(i + 1).and_then(|w| unit_seconds(w)) {
                     Some(unit) => {
                         consumed = 2;
@@ -46,11 +38,8 @@ fn parse_duration(text: &str) -> Option<(u64, String)> {
     Some((seconds.round() as u64, words[i..].join(" ")))
 }
 
-/// A number and its unit, if one was written right after it.
 type Part = (f64, Option<String>);
 
-/// "1h30m" → [(1, h), (30, m)]; "25" → [(25, none)]. `None` if the word doesn't start
-/// with a number (it is the label); `Some(None)` if it starts with one but is malformed.
 fn number_parts(word: &str) -> Option<Option<Vec<Part>>> {
     if !word.starts_with(|c: char| c.is_ascii_digit()) {
         return None;
@@ -106,7 +95,6 @@ pub fn format_seconds(total: u64) -> String {
     }
 }
 
-/// Timer rows for `query`: start one, or list and cancel running ones.
 pub fn answers(query: &str, running: &[Timer], now: u64) -> Vec<Item> {
     let query = query.trim();
     let Some((word, rest)) = query
@@ -188,7 +176,6 @@ mod tests {
         assert_eq!(parse_duration("10"), Some((600, String::new())));
         assert_eq!(parse_duration("1.5h"), Some((5400, String::new())));
         assert_eq!(parse_duration("١٠ دقائق"), Some((600, String::new())));
-        // A word for "to" in the label stays as written.
         assert_eq!(
             parse_duration("٥ دقيقة في المطبخ"),
             Some((300, "في المطبخ".into()))

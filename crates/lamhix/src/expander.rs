@@ -1,25 +1,9 @@
-//! Snippet keywords typed in any app: `;sig` turns into the snippet's text.
-//!
-//! Windows: a low-level keyboard hook, on its own thread, turns key presses into
-//! characters and hands them to [`Typed`](lamhix_core::snippets::Typed), which keeps the
-//! last few dozen in memory to notice a keyword. Right there, the key that ends the keyword
-//! is swallowed and the keyword's erasing and the snippet are sent in its place with
-//! `SendInput`: nothing the user types next can slip in between, and the clipboard is left
-//! alone. A mouse hook forgets the typing on every click (the caret moved). Both
-//! hooks exist only while the option is on and there are snippets.
-//!
-//! macOS: the same with a Core Graphics event tap (Accessibility permission): the key that
-//! ends the keyword is dropped and the erasing and the snippet are posted in its place.
-//! Linux: on X11, in [`x11_expander`](crate::x11_expander).
-
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
 
-/// Whether it is on where the settings don't say.
 pub const DEFAULT_ENABLED: bool = true;
 
-/// Whether this system tells what is typed in other apps.
 pub fn works() -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
     return !crate::native::on_wayland();
@@ -29,10 +13,8 @@ pub fn works() -> bool {
 
 #[derive(Default)]
 struct Expander {
-    /// The hooks' thread, while it runs.
     #[cfg(target_os = "windows")]
     thread: Option<u32>,
-    /// The thread of the event tap, or of what listens to X11, while it runs.
     #[cfg(not(target_os = "windows"))]
     running: bool,
 }
@@ -43,7 +25,6 @@ pub fn init(cx: &mut App) {
     apply(cx);
 }
 
-/// Start or stop watching to match the settings (at start and after they change).
 pub fn apply(cx: &mut App) {
     if !cx.has_global::<Expander>() {
         return;
@@ -114,15 +95,12 @@ mod windows_impl {
         WM_XBUTTONDOWN,
     };
 
-    /// The snippets and their keywords (lowercased names), set by [`super::apply`].
     static SNIPPETS: Mutex<(BTreeMap<String, String>, Vec<String>)> =
         Mutex::new((BTreeMap::new(), Vec::new()));
     static TYPED: Mutex<Typed> = Mutex::new(Typed::new());
-    /// The control typed in; another one starts over.
     static FOCUS: AtomicIsize = AtomicIsize::new(0);
 
-    /// Tags the keys we send, to tell them from the user's.
-    const MARK: usize = 0x4C4D_4858; // "LMHX"
+    const MARK: usize = 0x4C4D_4858;
     const CF_UNICODETEXT: u32 = 13;
 
     const MODIFIERS: [VIRTUAL_KEY; 9] = [
@@ -152,7 +130,6 @@ mod windows_impl {
         }
     }
 
-    /// Install the hooks on a thread of their own; its id, to stop it.
     pub fn start() -> Option<u32> {
         let (id_tx, id_rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
@@ -169,7 +146,6 @@ mod windows_impl {
                 };
                 let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module, 0).ok();
                 let _ = id_tx.send(Some(GetCurrentThreadId()));
-                // The hooks run inside this loop; WM_QUIT from `stop` ends it.
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
                 let _ = UnhookWindowsHookEx(keys);
@@ -211,8 +187,6 @@ mod windows_impl {
         let key_down = wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize;
         if code == HC_ACTION as i32 && key_down {
             let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-            // Our own typing comes back through here; other injected keys (on-screen
-            // keyboards, remote desktop) count as typing.
             let ours = (info.flags & LLKHF_INJECTED).0 != 0 && info.dwExtraInfo == MARK;
             if !ours && on_key(info) {
                 return LRESULT(1);
@@ -221,7 +195,6 @@ mod windows_impl {
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
     }
 
-    /// Follow one key press; true to swallow it (the key that ends a keyword).
     fn on_key(info: &KBDLLHOOKSTRUCT) -> bool {
         let Ok(mut typed) = TYPED.lock() else {
             return false;
@@ -240,7 +213,6 @@ mod windows_impl {
         if FOCUS.swap(focus, Ordering::Relaxed) != focus {
             typed.reset();
         }
-        // Lamhix's own search box lists snippets already.
         if pid == std::process::id() {
             typed.reset();
             return false;
@@ -253,7 +225,6 @@ mod windows_impl {
             typed.backspace();
             return false;
         }
-        // Shortcuts, not typing (AltGr, which types characters, is Ctrl+Alt).
         let (ctrl, alt) = (held(VK_CONTROL), held(VK_MENU));
         if (ctrl != alt) || held(VK_LWIN) || held(VK_RWIN) {
             typed.reset();
@@ -276,14 +247,10 @@ mod windows_impl {
         let text = snippets::expand(text, clipboard.as_deref());
         type_out(&expansion, &text, ctrl && alt);
         log::info!("expanded ;{}", expansion.keyword);
-        // Swallowed either way: the space that ended it, or the keyword's last character
-        // (keys sent from inside the hook reach the app before the key being pressed).
         true
     }
 
-    /// The character a key types in the app in front, with its keyboard layout.
     fn character(info: &KBDLLHOOKSTRUCT, thread: u32) -> Option<char> {
-        // Text sent as characters (on-screen keyboards, some input methods).
         if info.vkCode == u32::from(VK_PACKET.0) {
             return char::from_u32(info.scanCode).filter(|c| !c.is_control());
         }
@@ -297,7 +264,6 @@ mod windows_impl {
             state[VK_CAPITAL.0 as usize] = 1;
         }
         let mut out = [0u16; 8];
-        // Flag 4: leave the keyboard state alone, so dead keys (é) still work.
         let n = unsafe {
             let layout = GetKeyboardLayout(thread);
             ToUnicodeEx(
@@ -326,7 +292,6 @@ mod windows_impl {
                     if ptr.is_null() {
                         return None;
                     }
-                    // An app may have left out the zero at the end.
                     let units = std::slice::from_raw_parts(ptr, GlobalSize(global) / 2);
                     let text = units.split(|&unit| unit == 0).next().unwrap_or_default();
                     let text = String::from_utf16_lossy(text);
@@ -365,10 +330,6 @@ mod windows_impl {
         }
     }
 
-    /// Erase the keyword and type `text`, in place of the key being pressed (which the
-    /// hook swallows, so the keyword's last character never arrives). New lines are
-    /// Shift+Enter, a new line in chat apps too rather than "send". `alt_gr`: the last key
-    /// was typed with AltGr, let go of it first so Backspace isn't Ctrl+Alt+Backspace.
     fn type_out(expansion: &Expansion, text: &str, alt_gr: bool) {
         let erase = if expansion.then_space {
             expansion.erase
@@ -475,18 +436,13 @@ mod mac_impl {
     const KEY_RETURN: u16 = 36;
     const KEY_TAB: u16 = 48;
     const KEY_DELETE: u16 = 51;
-    /// kCGEventSourceStatePrivate: our keys don't pick up the modifiers being held.
     const PRIVATE_STATE: i32 = -1;
-    /// Tags the keys we post, to tell them from the user's.
-    const MARK: i64 = 0x4C4D_4858; // "LMHX"
+    const MARK: i64 = 0x4C4D_4858;
 
-    /// The snippets and their keywords (lowercased names), set by [`super::apply`].
     static SNIPPETS: Mutex<(BTreeMap<String, String>, Vec<String>)> =
         Mutex::new((BTreeMap::new(), Vec::new()));
     static TYPED: Mutex<Typed> = Mutex::new(Typed::new());
-    /// The process typed in; another one starts over.
     static TARGET: AtomicI64 = AtomicI64::new(0);
-    /// The tap and its thread's run loop, while running.
     static TAP: AtomicUsize = AtomicUsize::new(0);
     static RUN_LOOP: AtomicUsize = AtomicUsize::new(0);
     static STOP: AtomicBool = AtomicBool::new(false);
@@ -502,8 +458,6 @@ mod mac_impl {
         }
     }
 
-    /// Watch typing on a thread of its own. Without Accessibility the tap can't be made:
-    /// say so once and try again every few seconds, so allowing it takes effect.
     pub fn start() -> bool {
         STOP.store(false, Ordering::Relaxed);
         let spawned = std::thread::Builder::new()
@@ -550,7 +504,6 @@ mod mac_impl {
                     RUN_LOOP.store(run_loop as usize, Ordering::Relaxed);
                     CGEventTapEnable(tap, true);
                     log::info!("snippet keywords are on");
-                    // Stopped from `stop` (a stop asked before this point is seen here).
                     if !STOP.load(Ordering::Relaxed) {
                         CFRunLoopRun();
                     }
@@ -581,7 +534,6 @@ mod mac_impl {
 
     extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
         match kind {
-            // macOS turns a slow or interrupted tap off; turn it back on.
             DISABLED_BY_TIMEOUT | DISABLED_BY_USER_INPUT => {
                 let tap = TAP.load(Ordering::Relaxed);
                 if tap != 0 {
@@ -589,7 +541,6 @@ mod mac_impl {
                 }
                 event
             }
-            // A click moves the caret.
             LEFT_DOWN | RIGHT_DOWN | OTHER_DOWN => {
                 forget();
                 event
@@ -605,9 +556,7 @@ mod mac_impl {
         }
     }
 
-    /// Follow one key press; true to drop it (the key that ends a keyword).
     fn on_key(event: Ref) -> bool {
-        // Our own typing comes back through here.
         if unsafe { CGEventGetIntegerValueField(event, FIELD_USER_DATA) } == MARK {
             return false;
         }
@@ -618,7 +567,6 @@ mod mac_impl {
         if TARGET.swap(target, Ordering::Relaxed) != target {
             typed.reset();
         }
-        // Lamhix's own search box lists snippets already.
         if crate::native::launcher_visible() || target == i64::from(std::process::id()) {
             typed.reset();
             return false;
@@ -628,7 +576,6 @@ mod mac_impl {
             typed.backspace();
             return false;
         }
-        // Shortcuts, not typing. (Option types characters on a Mac.)
         let flags = unsafe { CGEventGetFlags(event) };
         if flags & (FLAG_COMMAND | FLAG_CONTROL) != 0 {
             typed.reset();
@@ -651,11 +598,9 @@ mod mac_impl {
         let text = snippets::expand(text, clipboard.as_deref());
         type_out(&expansion, &text);
         log::info!("expanded ;{}", expansion.keyword);
-        // Dropped either way: the space that ended it, or the keyword's last character.
         true
     }
 
-    /// The character the key types, with the keyboard layout in use.
     fn character(event: Ref) -> Option<char> {
         let mut buf = [0u16; 4];
         let mut len = 0usize;
@@ -690,9 +635,6 @@ mod mac_impl {
         }
     }
 
-    /// Erase the keyword and type `text` in place of the key being pressed (dropped, so
-    /// the keyword's last character never arrives). New lines are Shift+Return: a new
-    /// line in chat apps too, rather than "send".
     fn type_out(expansion: &Expansion, text: &str) {
         let erase = if expansion.then_space {
             expansion.erase
@@ -706,7 +648,6 @@ mod mac_impl {
         let space = if expansion.then_space { " " } else { "" };
         let mut run: Vec<u16> = Vec::new();
         let flush = |run: &mut Vec<u16>| {
-            // Apps take a limited number of characters per key event.
             for chunk in run.chunks(16) {
                 post_key(source, 0, 0, Some(chunk));
             }
@@ -725,7 +666,6 @@ mod mac_impl {
                 }
                 c => {
                     let mut units = [0u16; 2];
-                    // Never split a pair of UTF-16 halves across events.
                     if run.len() + c.len_utf16() > 16 {
                         flush(&mut run);
                     }

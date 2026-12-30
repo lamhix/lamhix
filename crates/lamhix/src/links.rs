@@ -1,12 +1,3 @@
-//! Links that open Lamhix: `lamhix://store/weather` shows that extension in the store, for
-//! the Install button on its page. A link only fills in a search. Any website can have one,
-//! so what it leads to waits for Enter.
-//!
-//! The system has to know whose links these are: on macOS `Info.plist` says so, on Linux
-//! `lamhix.desktop` and `install.sh`, on Windows the installer, and [`register`] for a copy
-//! that came another way.
-
-/// The search the link stands for; `None` when it is no link of Lamhix's.
 pub fn search_for(link: &str) -> Option<String> {
     let rest = link
         .get(..SCHEME.len())
@@ -18,7 +9,6 @@ pub fn search_for(link: &str) -> Option<String> {
         .and_then(|rest| rest.strip_prefix('/'))
         .filter(|id| id.len() <= 40)
         .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-    // Of one it doesn't know, from a later Lamhix maybe, the store at least.
     Some(format!(
         "{}{}",
         lamhix_core::store::PREFIX,
@@ -28,12 +18,10 @@ pub fn search_for(link: &str) -> Option<String> {
 
 const SCHEME: &str = "lamhix:";
 
-/// Take these links, unless a Lamhix that is still there does already.
 #[cfg(target_os = "windows")]
 pub fn register() {
     use std::path::Path;
 
-    // Not one that is being worked on or tested.
     if cfg!(debug_assertions) || std::env::var_os("LAMHIX_INSTANCE").is_some_and(|i| !i.is_empty())
     {
         return;
@@ -65,7 +53,6 @@ mod windows_impl {
     const KEY: PCWSTR = w!(r"Software\Classes\lamhix");
     const COMMAND: PCWSTR = w!(r"Software\Classes\lamhix\shell\open\command");
 
-    /// What Windows runs for a link now.
     pub fn command() -> Option<String> {
         let mut text = [0u16; 1024];
         let mut bytes = size_of_val(&text) as u32;

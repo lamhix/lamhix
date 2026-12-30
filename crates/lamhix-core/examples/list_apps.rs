@@ -1,6 +1,3 @@
-//! Print what app discovery and icon loading find on this machine, with timings.
-//! `cargo run -p lamhix-core --example list_apps -- --all` lists every app.
-
 use std::time::Instant;
 
 fn main() {

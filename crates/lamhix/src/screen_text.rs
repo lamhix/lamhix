@@ -1,25 +1,13 @@
-//! Picking a part of the screen, for the text in it or to ask the AI about it.
-//!
-//! "Copy Text From Screen" is for error messages, videos, pictures and apps that don't let
-//! you select: the text is on the clipboard once you let go.
-//!
-//! On Windows each display is covered by a still picture of itself to drag on; macOS has
-//! its own way to pick a part of the screen, the one its screenshots use. Linux is in
-//! [`linux_screen`](crate::linux_screen).
-
 use gpui::App;
 
 use crate::launcher::LeftChat;
 use crate::native;
 
-/// What a part of the screen is picked for.
 pub enum For {
     Text,
-    /// A question, in this conversation or else a new one.
     Ai(Option<LeftChat>),
 }
 
-/// The picked part goes with a question, which is typed next.
 fn ask(kept: anyhow::Result<std::path::PathBuf>, open: Option<LeftChat>, cx: &mut App) {
     match kept {
         Ok(picture) => {
@@ -40,7 +28,6 @@ fn ask(kept: anyhow::Result<std::path::PathBuf>, open: Option<LeftChat>, cx: &mu
     }
 }
 
-/// Nothing was picked: back to the conversation it was for.
 fn changed_mind(purpose: For, cx: &mut App) {
     if let For::Ai(Some(open)) = purpose {
         open.back(Vec::new(), cx);
@@ -50,14 +37,12 @@ fn changed_mind(purpose: For, cx: &mut App) {
 #[cfg(not(target_os = "macos"))]
 fn keep(picture: image::RgbaImage) -> anyhow::Result<std::path::PathBuf> {
     let mut png = std::io::Cursor::new(Vec::new());
-    // Without the transparency: a screen has none, and some capture it as nothing at all.
     image::DynamicImage::from(picture)
         .to_rgb8()
         .write_to(&mut png, image::ImageFormat::Png)?;
     crate::ai::attach::keep(png.get_ref(), "Screen")
 }
 
-/// What was read, or why nothing was.
 fn finish(read: anyhow::Result<String>, cx: &mut App) {
     match read {
         Ok(text) if text.trim().is_empty() => {
@@ -83,7 +68,6 @@ fn finish(read: anyhow::Result<String>, cx: &mut App) {
     }
 }
 
-/// Let the user pick a part of the screen (Lamhix has just hidden, or was never shown).
 #[cfg(target_os = "windows")]
 pub use overlay::run;
 
@@ -96,7 +80,6 @@ pub fn run(purpose: For, cx: &mut App) {
         fn CGPreflightScreenCaptureAccess() -> bool;
         fn CGRequestScreenCaptureAccess() -> bool;
     }
-    // Without the permission the picture would show the desktop and no windows.
     // SAFETY: no arguments; the second one has macOS ask the user, once.
     if !unsafe { CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() } {
         log::warn!("could not read the screen: Screen Recording is not allowed for Lamhix");
@@ -115,7 +98,6 @@ pub fn run(purpose: For, cx: &mut App) {
             .args(["-i", "-x", "-o"])
             .arg(&path)
             .status()?;
-        // Esc leaves no file.
         if !path.exists() {
             return Ok(None);
         }
@@ -138,7 +120,6 @@ enum Picked {
     Picture(std::path::PathBuf),
 }
 
-/// Go on with what was picked, unless the user changed their mind.
 #[cfg(not(target_os = "windows"))]
 fn done(picked: gpui::Task<anyhow::Result<Option<Picked>>>, purpose: For, cx: &mut App) {
     cx.spawn(async move |cx| {
@@ -186,15 +167,12 @@ mod overlay {
     use super::For;
     use crate::{launcher, native, theme};
 
-    /// Smaller than this is a click, not a drag.
     const SMALLEST: f32 = 6.;
     const SHADE: u32 = 0x00000059;
 
-    /// The covers now on the displays.
     #[derive(Default)]
     struct Covers {
         windows: Vec<AnyWindowHandle>,
-        /// What a part is picked for, until one is.
         purpose: Option<For>,
     }
     impl Global for Covers {}
@@ -246,7 +224,6 @@ mod overlay {
         for cover in std::mem::take(&mut cx.default_global::<Covers>().windows) {
             cover.update(cx, |_, window, _| window.remove_window()).ok();
         }
-        // A picture of each display and the recognition itself take tens of megabytes.
         cx.spawn(async move |cx| {
             cx.background_executor().timer(launcher::TRIM_AFTER).await;
             cx.update(|cx| {
@@ -258,7 +235,6 @@ mod overlay {
         .detach();
     }
 
-    /// Esc or a right-click: nothing is picked.
     fn cancel(cx: &mut App) {
         close(cx);
         if let Some(purpose) = cx.default_global::<Covers>().purpose.take() {
@@ -266,15 +242,11 @@ mod overlay {
         }
     }
 
-    /// A display's picture, darker except for the part being picked.
     struct Cover {
         picture: native::Picture,
-        /// For the text in the part, not to ask about it.
         to_read: bool,
         shown: Arc<RenderImage>,
-        /// Where the drag started and is now.
         drag: Option<(Point<Pixels>, Point<Pixels>)>,
-        /// Says what to do, on the display with the pointer.
         main: bool,
         focus: FocusHandle,
         _activation: Subscription,
@@ -296,7 +268,6 @@ mod overlay {
                 window.activate_window();
                 window.focus(&focus, cx);
             }
-            // Switched to another app: nothing to pick any more.
             let activation = cx.observe_window_activation(window, |_, window, cx| {
                 if window.is_window_active() {
                     return;

@@ -1,6 +1,3 @@
-//! Script commands (see `lamhix_core::script_commands`): the list from the scripts folder,
-//! read again when the folder changes, and running one in the background.
-
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::SystemTime;
@@ -25,7 +22,6 @@ pub fn init(cx: &mut App) {
     reload_if_changed(cx);
 }
 
-/// Read the folder again if a script was added, removed or changed (checked on show).
 pub fn reload_if_changed(cx: &mut App) {
     let state = cx.global::<Scripts>();
     let Some(dir) = state.dir.clone() else {
@@ -54,7 +50,6 @@ pub fn dir(cx: &App) -> Option<PathBuf> {
         .and_then(|state| state.dir.clone())
 }
 
-/// Make the folder (with examples, the first time) and open it.
 pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
     let dir = dir(cx).ok_or_else(|| anyhow::anyhow!("no settings folder"))?;
     script_commands::ensure_dir(&dir)?;
@@ -64,7 +59,6 @@ pub fn open_dir(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What a script printed.
 pub struct Finished {
     pub ok: bool,
     pub stdout: String,
@@ -72,7 +66,6 @@ pub struct Finished {
 }
 
 impl Finished {
-    /// The printed lines, without empty ones at the end.
     pub fn lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = self
             .stdout
@@ -85,7 +78,6 @@ impl Finished {
         lines
     }
 
-    /// A one-line reason for a failure.
     pub fn error(&self) -> String {
         self.stderr
             .lines()
@@ -96,8 +88,6 @@ impl Finished {
     }
 }
 
-/// Run a script on a background thread: its folder as the working folder, the argument
-/// after the file and in `LAMHIX_ARGUMENT`, no console window.
 pub fn run(run: &Run, cx: &App) -> Task<Finished> {
     let run = run.clone();
     cx.background_spawn(async move {
@@ -137,7 +127,6 @@ pub fn run(run: &Run, cx: &App) -> Task<Finished> {
     })
 }
 
-/// A system notification, for scripts that run with the launcher closed.
 pub fn notify(title: String, body: String) {
     crate::native::notify(title, body);
 }

@@ -1,15 +1,9 @@
-//! The notification-area icon (Windows): open, rescan, start with Windows, quit.
-//!
-//! macOS (menu bar extra) and Linux (StatusNotifierItem) come later; there Lamhix runs
-//! without one.
-
 #[cfg(target_os = "windows")]
 pub use windows_tray::{init, sync};
 
 #[cfg(not(target_os = "windows"))]
 pub fn init(_cx: &mut gpui::App) {}
 
-/// Bring the menu's check marks in line after a change made elsewhere.
 #[cfg(not(target_os = "windows"))]
 pub fn sync(_cx: &mut gpui::App) {}
 
@@ -25,7 +19,6 @@ mod windows_tray {
 
     use crate::{autostart, catalog, launcher};
 
-    /// Keeps the icon in the notification area for as long as it lives.
     struct Tray {
         _icon: TrayIcon,
         autostart: CheckMenuItem,
@@ -88,7 +81,6 @@ mod windows_tray {
             }
         };
 
-        // Both handlers run on the tray's thread; hop to GPUI's through a channel.
         let (tx, rx) = async_channel::unbounded::<TrayAction>();
         let menu_tx = tx.clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -126,7 +118,6 @@ mod windows_tray {
                         catalog::get(cx).update(cx, |_, cx| catalog::Catalog::rescan(cx))
                     }
                     TrayAction::ToggleAutostart => {
-                        // The registry is the truth; the check mark follows it.
                         if let Err(err) = autostart::set_enabled(!autostart::is_enabled()) {
                             log::error!("could not change autostart: {err:#}");
                         }
@@ -139,14 +130,12 @@ mod windows_tray {
         .detach();
     }
 
-    /// Bring the menu's check marks in line after a change made elsewhere.
     pub fn sync(cx: &mut App) {
         if let Some(tray) = cx.try_global::<Tray>() {
             tray.autostart.set_checked(autostart::is_enabled());
         }
     }
 
-    /// The Lamhix mark (assets/mark.svg rendered by tools/make-icons), RGBA, straight alpha.
     pub(super) const MARK_32: &[u8] = include_bytes!("../resources/tray-32.rgba");
 }
 

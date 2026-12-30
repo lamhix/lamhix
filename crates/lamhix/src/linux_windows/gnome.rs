@@ -1,7 +1,3 @@
-//! Windows on GNOME's Wayland session, which shows them to nobody but extensions of its
-//! own. So Lamhix brings one (`gnome/`), that answers on the message bus. GNOME takes a new
-//! extension in when you sign in.
-
 use std::path::PathBuf;
 
 use anyhow::Context as _;
@@ -15,7 +11,6 @@ use super::{Desktop, Found, NO_DESKTOP, kde};
 const UUID: &str = "lamhix@lamhix.github.io";
 const METADATA: &str = include_str!("../../gnome/metadata.json");
 const WINDOWS: &str = include_str!("../../gnome/windows.js");
-/// GNOME 45 took to modules.
 const EXTENSION: &str = include_str!("../../gnome/extension.js");
 const EXTENSION_BEFORE_45: &str = include_str!("../../gnome/extension-42.js");
 
@@ -41,7 +36,6 @@ impl Gnome {
         Ok(serde_json::from_str(&told)?)
     }
 
-    /// Something that the first version of the extension didn't know yet.
     fn act_new(&self, id: u64, what: &str, by: i32) -> anyhow::Result<()> {
         self.act(id, what, Rect::new(by, 0, 0, 0)).map_err(|_| {
             anyhow::anyhow!("GNOME takes Lamhix's extension in anew when you sign in again.")
@@ -56,11 +50,9 @@ impl Gnome {
     }
 }
 
-/// What is missing before Lamhix sees windows here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Missing {
     Extension,
-    /// It is there, and GNOME hasn't taken it in yet.
     SignIn,
 }
 
@@ -86,7 +78,6 @@ pub fn missing() -> Option<Missing> {
     })
 }
 
-/// Bring the extension up to date where it is there. GNOME takes it in at the next sign-in.
 pub fn renew() {
     let Some(file) = folder().map(|folder| folder.join("extension.js")) else {
         return;
@@ -98,7 +89,6 @@ pub fn renew() {
     }
 }
 
-/// Put the extension where GNOME looks for them and turn it on.
 pub fn install() -> anyhow::Result<()> {
     let folder = folder().context("no home folder")?;
     let version = std::process::Command::new("gnome-shell")
@@ -124,7 +114,6 @@ pub fn install() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Take it away again.
 pub fn remove() -> anyhow::Result<()> {
     let folder = folder().context("no home folder")?;
     if folder.exists() {
@@ -134,7 +123,6 @@ pub fn remove() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Not with `gnome-extensions`, which knows only those that GNOME took in already.
 fn turn(on: bool) -> anyhow::Result<()> {
     let settings = |args: &[&str]| -> anyhow::Result<String> {
         let output = std::process::Command::new("gsettings")

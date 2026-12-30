@@ -1,18 +1,9 @@
-//! Inline calculator and unit conversion: type `2^10 * 3`, `sqrt(2)`, `5 km to mi`,
-//! `72 f in c`, `1.5 gb to mb`. Arabic digits work too, and the languages' words for "to"
-//! (`إلى`, `في`).
-//!
-//! Only answers queries that are clearly maths, so typing an app name never shows a result.
-
-/// A calculator answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
     pub value: f64,
-    /// Formatted for display and for copying, with the unit when converting.
     pub text: String,
 }
 
-/// Evaluate `query`, or `None` if it isn't a calculation.
 pub fn evaluate(query: &str) -> Option<Answer> {
     let query = normalize_to(query);
     let query = query.trim();
@@ -22,7 +13,6 @@ pub fn evaluate(query: &str) -> Option<Answer> {
     if let Some(answer) = convert(query) {
         return Some(answer);
     }
-    // A bare number is not a calculation.
     if query.parse::<f64>().is_ok() {
         return None;
     }
@@ -40,7 +30,6 @@ pub fn evaluate(query: &str) -> Option<Answer> {
     })
 }
 
-/// Arabic-Indic digits, Arabic separators and operators to ASCII, in lowercase.
 pub(crate) fn normalize(query: &str) -> String {
     let out: String = query
         .chars()
@@ -58,8 +47,6 @@ pub(crate) fn normalize(query: &str) -> String {
     out.to_lowercase()
 }
 
-/// [`normalize`], with a language's word for "to" (a whole word, in any spelling) as
-/// "to": "٥ km إلى m" → "5 km to m".
 pub(crate) fn normalize_to(query: &str) -> String {
     let out = normalize(query);
     let to = &crate::lang::get().words.to;
@@ -78,12 +65,10 @@ pub(crate) fn normalize_to(query: &str) -> String {
         .join(" ")
 }
 
-/// `<number> <unit> (to|in) <unit>`
 fn convert(query: &str) -> Option<Answer> {
     let words: Vec<&str> = query.split_whitespace().collect();
     let (amount, from, to) = match words.as_slice() {
         [amount, from, "to" | "in" | "->" | "=", to] => (*amount, *from, *to),
-        // "5km to mi": number glued to its unit.
         [amount_from, "to" | "in" | "->" | "=", to] => {
             let split = amount_from.find(|c: char| c.is_alphabetic() || c == '°')?;
             let (amount, from) = amount_from.split_at(split);
@@ -118,7 +103,6 @@ enum Kind {
 
 struct Unit {
     kind: Kind,
-    /// Size in the kind's base unit (metre, gram, byte, second, litre).
     factor: f64,
     symbol: &'static str,
 }
@@ -188,7 +172,6 @@ fn from_kelvin(kelvin: f64, symbol: &str) -> f64 {
     }
 }
 
-/// Up to 10 significant digits, no trailing zeros, thousands separated.
 pub fn format_number(value: f64) -> String {
     if value == 0. {
         return "0".into();
@@ -269,7 +252,6 @@ fn tokenize(text: &str) -> Option<Vec<Token>> {
             return None;
         }
     }
-    // Needs at least one operator or function: "42" alone is not maths.
     let has_operation = tokens
         .iter()
         .any(|t| matches!(t, Token::Op(_) | Token::Ident(_)));
@@ -295,7 +277,6 @@ impl Parser {
         }
     }
 
-    // expr := term (('+' | '-') term)*
     fn expr(&mut self) -> Option<f64> {
         let mut value = self.term()?;
         loop {
@@ -309,7 +290,6 @@ impl Parser {
         }
     }
 
-    // term := unary (('*' | '/' | '%') unary)*
     fn term(&mut self) -> Option<f64> {
         let mut value = self.unary()?;
         loop {
@@ -325,7 +305,6 @@ impl Parser {
         }
     }
 
-    // unary := ('-' | '+') unary | power      (so -2^2 is -(2^2))
     fn unary(&mut self) -> Option<f64> {
         if self.eat('-') {
             Some(-self.unary()?)
@@ -336,7 +315,6 @@ impl Parser {
         }
     }
 
-    // power := atom ('^' unary)?             (right associative, allows 2^-1)
     fn power(&mut self) -> Option<f64> {
         let base = self.atom()?;
         if self.eat('^') {
@@ -346,7 +324,6 @@ impl Parser {
         }
     }
 
-    // atom := number | '(' expr ')' | constant | function '(' expr ')'
     fn atom(&mut self) -> Option<f64> {
         match self.peek()?.clone() {
             Token::Number(n) => {

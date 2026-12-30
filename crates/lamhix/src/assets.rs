@@ -1,5 +1,3 @@
-//! Files GPUI loads by path: vector icons drawn with `svg()`, embedded in the binary.
-
 use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};

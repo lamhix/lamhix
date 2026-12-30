@@ -1,17 +1,7 @@
-//! Things GPUI doesn't expose yet, done on the native window directly.
-//!
-//! The big one is hiding a window without destroying it: re-showing an existing window
-//! skips window creation, swap chain setup and the first layout, which is most of the
-//! hotkey-to-pixels time. Where this isn't implemented, callers fall back to closing and
-//! reopening the window.
-
 use gpui::{App, Window};
 
-/// Whether [`set_visible`] works on this platform.
 pub const CAN_HIDE: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
-/// Hide or show `window` without destroying it. Showing also brings it to the front.
-/// Whether the launcher is on screen (the snippet watcher leaves its search box alone).
 static LAUNCHER_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
@@ -26,23 +16,15 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
         let _ = &cx;
         windows_impl::set_visible(window, visible);
     }
-    // macOS: hide the whole app, like other launchers. That also hands focus back to the
-    // app the user was in, and the window stays alive behind it.
     #[cfg(target_os = "macos")]
     {
         if visible {
             crate::mac_windows::remember_front();
-            // The window is a non-activating panel: it takes the keyboard while the app
-            // you were in stays active, as with Spotlight, so focus and pastes go back there.
             window.activate_window();
         } else {
-            // A dialog that asks for a file would go with it.
             if !crate::dialog::is_open() {
                 cx.hide();
             }
-            // Hidden with the app alone, macOS would show the window again by itself as soon
-            // as someone opens Lamhix from Finder or the Dock, and nothing here would know.
-            // Not within this call: GPUI hears of it at once, and is busy with it.
             if let Some(view) = mac_view(window) {
                 cx.spawn(async move |_| order_out(view)).detach();
             }
@@ -52,7 +34,6 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
     let _ = (window, visible, cx);
 }
 
-/// The `NSView` that `window` draws in.
 #[cfg(target_os = "macos")]
 pub fn mac_view(window: &Window) -> Option<crate::objc::Id> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -62,7 +43,6 @@ pub fn mac_view(window: &Window) -> Option<crate::objc::Id> {
     }
 }
 
-/// Take the window of `view` off the screen, unless it was shown again meanwhile.
 #[cfg(target_os = "macos")]
 fn order_out(view: crate::objc::Id) {
     use crate::objc::send;
@@ -76,7 +56,6 @@ fn order_out(view: crate::objc::Id) {
     }
 }
 
-/// One-time native touches after the window is created.
 pub fn prepare(window: &Window) {
     #[cfg(target_os = "windows")]
     windows_impl::round_corners(window);
@@ -84,7 +63,6 @@ pub fn prepare(window: &Window) {
     let _ = window;
 }
 
-/// Open windows of other apps, front-most first. Empty where the desktop doesn't tell.
 pub fn list_windows(apps: &[lamhix_core::AppEntry]) -> Vec<lamhix_core::open_windows::OpenWindow> {
     #[cfg(all(unix, not(target_os = "macos")))]
     return crate::linux_windows::list(apps);
@@ -96,7 +74,6 @@ pub fn list_windows(apps: &[lamhix_core::AppEntry]) -> Vec<lamhix_core::open_win
     return crate::mac_windows::list();
 }
 
-/// Those windows with whose they are and where, for workspaces.
 pub fn seen_windows(
     apps: &[lamhix_core::AppEntry],
     projects: &[lamhix_core::projects::Project],
@@ -109,7 +86,6 @@ pub fn seen_windows(
     return crate::linux_windows::seen(apps, projects);
 }
 
-/// Every display, from left to right. Empty where windows can't be moved.
 pub fn displays() -> Vec<lamhix_core::workspaces::Display> {
     #[cfg(target_os = "windows")]
     return crate::win_workspace::displays();
@@ -119,7 +95,6 @@ pub fn displays() -> Vec<lamhix_core::workspaces::Display> {
     return crate::linux_windows::displays();
 }
 
-/// Bring a window one step nearer to its place; true once it is there.
 pub fn settle_window(id: u64, goal: &lamhix_core::workspaces::Goal) -> bool {
     #[cfg(target_os = "windows")]
     return crate::win_workspace::settle(id, goal);
@@ -129,7 +104,6 @@ pub fn settle_window(id: u64, goal: &lamhix_core::workspaces::Goal) -> bool {
     return crate::linux_windows::settle(id, goal);
 }
 
-/// Put windows above all others, the last one front-most and in use.
 pub fn raise_windows(ids: &[u64]) {
     #[cfg(target_os = "windows")]
     crate::win_workspace::raise(ids);
@@ -139,7 +113,6 @@ pub fn raise_windows(ids: &[u64]) {
     crate::linux_windows::raise(ids);
 }
 
-/// The processes of an app. Empty where it can't be told, and for the system's own.
 pub fn app_processes(app: &lamhix_core::AppEntry) -> Vec<u32> {
     #[cfg(target_os = "windows")]
     return crate::win_apps::processes(app);
@@ -149,13 +122,11 @@ pub fn app_processes(app: &lamhix_core::AppEntry) -> Vec<u32> {
     return crate::linux_windows::processes(app);
 }
 
-/// Whether an app that was asked to close still has something open.
 pub fn app_has_windows(app: &lamhix_core::AppEntry, pids: &[u32]) -> bool {
     #[cfg(target_os = "windows")]
     return crate::win_apps::has_windows(app, pids);
     #[cfg(all(unix, not(target_os = "macos")))]
     return !pids.is_empty() && !crate::linux_windows::windows_of(app).is_empty();
-    // Quitting ends the whole app there, or it is waiting for your answer.
     #[cfg(target_os = "macos")]
     {
         let _ = app;
@@ -176,7 +147,6 @@ pub fn ask_to_close(app: &lamhix_core::AppEntry, pids: &[u32]) {
     let _ = (app, pids);
 }
 
-/// End processes without asking them.
 pub fn end_processes(pids: &[u32]) -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     return crate::mac_apps::end(pids);
@@ -201,7 +171,6 @@ pub fn run_as_admin(app: &lamhix_core::AppEntry) -> anyhow::Result<()> {
     anyhow::bail!("{} can't be run as administrator here", app.name)
 }
 
-/// How to uninstall an app, where that is certain.
 pub fn uninstaller(app: &lamhix_core::AppEntry) -> Option<lamhix_core::uninstall::Uninstall> {
     #[cfg(target_os = "windows")]
     return crate::win_apps::uninstaller(app);
@@ -238,7 +207,6 @@ pub fn move_to_trash(path: &str) -> anyhow::Result<()> {
 #[cfg(target_os = "windows")]
 pub use windows_impl::program_of;
 
-/// Bring a window from [`list_windows`] to the front, restoring it if minimised.
 pub fn focus_window(id: u64) {
     #[cfg(target_os = "windows")]
     windows_impl::focus_window(id);
@@ -248,7 +216,6 @@ pub fn focus_window(id: u64) {
     crate::linux_windows::focus(id);
 }
 
-/// Ask a window to close (like clicking its close button).
 pub fn close_window(id: u64) {
     #[cfg(target_os = "windows")]
     windows_impl::close_window(id);
@@ -258,8 +225,6 @@ pub fn close_window(id: u64) {
     crate::linux_windows::close(id);
 }
 
-/// Note the window in front now as the one that [`move_windows`](crate::move_windows) places (for
-/// its own hotkey, which doesn't show Lamhix).
 pub fn remember_front_window() {
     #[cfg(target_os = "windows")]
     windows_impl::remember_front_window();
@@ -267,8 +232,6 @@ pub fn remember_front_window() {
     crate::mac_windows::remember_front();
 }
 
-/// Whether Ctrl, Alt, Shift or Win/Cmd is down: a hotkey's own keys still are when it
-/// fires, and would turn a key sent to an app into another shortcut.
 pub fn modifiers_held() -> bool {
     #[cfg(target_os = "windows")]
     return windows_impl::modifiers_held();
@@ -278,13 +241,11 @@ pub fn modifiers_held() -> bool {
     false
 }
 
-/// How many pixels of the system are one of a usual screen, at a point of it.
 pub fn display_scale(at: (i32, i32)) -> f32 {
     #[cfg(target_os = "windows")]
     return windows_impl::display_scale(at);
     #[cfg(not(target_os = "windows"))]
     {
-        // X has one scale for everything, and macOS counts in points.
         let _ = at;
         #[cfg(target_os = "macos")]
         return 1.;
@@ -293,7 +254,6 @@ pub fn display_scale(at: (i32, i32)) -> f32 {
     }
 }
 
-/// Have clicks go to what is behind a window of ours.
 pub fn let_mouse_through(window: &Window) {
     #[cfg(target_os = "windows")]
     windows_impl::let_mouse_through(window);
@@ -306,9 +266,6 @@ pub fn let_mouse_through(window: &Window) {
 #[cfg(target_os = "windows")]
 pub use windows_impl::previous_window;
 
-/// The display under the mouse pointer, where Lamhix opens: the screen
-/// you are working on rather than always the main one. `None` where the pointer can't be
-/// read (Wayland hides it), which means the primary display.
 pub fn display_under_pointer() -> Option<gpui::DisplayId> {
     #[cfg(target_os = "windows")]
     return windows_impl::display_under_pointer();
@@ -318,16 +275,11 @@ pub fn display_under_pointer() -> Option<gpui::DisplayId> {
     return None;
 }
 
-/// How often a mouse button went down anywhere since the user signed in, and where the
-/// pointer is, in global points.
 #[cfg(target_os = "macos")]
 pub fn mouse() -> (u32, Option<(f64, f64)>) {
     (mac_display::presses(), mac_display::pointer())
 }
 
-/// Where `display` starts in global coordinates, for the "window at" log line: GPUI gives
-/// macOS window bounds relative to their display, the test scripts capture the screen in
-/// global points. Windows bounds are global already.
 pub fn display_origin(display: Option<gpui::DisplayId>) -> (f32, f32) {
     #[cfg(target_os = "macos")]
     if let Some(display) = display {
@@ -339,9 +291,6 @@ pub fn display_origin(display: Option<gpui::DisplayId>) -> (f32, f32) {
 
 #[cfg(target_os = "macos")]
 mod mac_keys {
-    //! Cmd+V sent to the system as a key press, as the keyboard would. Only Accessibility is
-    //! needed; going through System Events (osascript) also needed Automation, which macOS
-    //! rarely asks a background app for, so pasting failed with Accessibility allowed.
 
     use std::ffi::c_void;
 
@@ -362,17 +311,13 @@ mod mac_keys {
         fn CFRelease(cf: *const c_void);
     }
 
-    /// kVK_ANSI_V: the V key's position; with Command held, macOS reads it as Cmd+V in
-    /// non-Latin layouts too.
     const KEY_V: u16 = 9;
     const KEY_C: u16 = 8;
     const FLAG_COMMAND: u64 = 1 << 20;
-    /// Shift, Control, Option and Command.
     const FLAGS_ANY: u64 = (1 << 17) | (1 << 18) | (1 << 19) | FLAG_COMMAND;
     const HID_EVENT_TAP: u32 = 0;
     const HID_SYSTEM_STATE: i32 = 1;
 
-    /// Whether Lamhix is allowed on `super::access_page`.
     pub fn trusted() -> bool {
         unsafe { AXIsProcessTrusted() }
     }
@@ -383,7 +328,6 @@ mod mac_keys {
     }
 
     pub fn paste() {
-        // Without the permission the key press would vanish without a word.
         if !unsafe { AXIsProcessTrusted() } {
             log::warn!("could not paste: Accessibility is not allowed for Lamhix");
             super::notify(
@@ -410,7 +354,6 @@ mod mac_keys {
         }
     }
 
-    /// Press Command and a key.
     fn command(key: u16) {
         unsafe {
             let source = CGEventSourceCreate(HID_SYSTEM_STATE);
@@ -472,7 +415,6 @@ mod mac_display {
         fn CFRelease(object: *const c_void);
     }
 
-    /// The left, right and other buttons.
     pub fn presses() -> u32 {
         const SESSION: i32 = 0;
         const DOWN: [u32; 3] = [1, 3, 25];
@@ -482,7 +424,6 @@ mod mac_display {
         })
     }
 
-    /// In global display coordinates: the top left of the main display is 0, 0.
     pub fn pointer() -> Option<(f64, f64)> {
         location().map(|point| (point.x, point.y))
     }
@@ -501,7 +442,6 @@ mod mac_display {
         }
     }
 
-    /// GPUI's display ids on macOS are CoreGraphics display ids.
     pub fn under_pointer() -> Option<gpui::DisplayId> {
         let point = location()?;
         // SAFETY: the display list has room for the one display asked for.
@@ -519,21 +459,14 @@ mod mac_display {
     }
 }
 
-/// Whether this is a Wayland desktop, which keeps more from apps than X11 does.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn on_wayland() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
 }
 
-/// A system notification, on its own thread so it never holds up the UI.
 pub fn notify(title: String, body: String) {
     std::thread::spawn(move || {
-        // macOS: not through notify-rust. Its mac-notification-sys passes Lamhix off as
-        // Finder (a bare binary has no bundle identifier of its own), and after that the
-        // next time Lamhix shows itself it does not come to the front: keys keep going to
-        // the app you were in. osascript posts it from its own process instead. The title
-        // and body go in as arguments, so no quoting can break the script.
         #[cfg(target_os = "macos")]
         let result = std::process::Command::new("osascript")
             .args([
@@ -568,8 +501,6 @@ pub fn notify(title: String, body: String) {
     });
 }
 
-/// Whether the keys of the last [`paste_keystroke`] were pressed; `None` while a desktop
-/// asks the user whether they may be.
 pub fn pasted() -> Option<bool> {
     #[cfg(target_os = "linux")]
     if on_wayland() {
@@ -578,9 +509,6 @@ pub fn pasted() -> Option<bool> {
     Some(true)
 }
 
-/// Press the paste shortcut in whatever app is in front (after Lamhix hides).
-/// macOS needs Accessibility permission for this, X11 `xdotool`, and Wayland what
-/// `wayland_paste` says; without them the text is still on the clipboard.
 pub fn paste_keystroke() {
     #[cfg(target_os = "windows")]
     windows_impl::paste_keystroke();
@@ -608,8 +536,6 @@ pub fn paste_keystroke() {
     }
 }
 
-/// Press the copy shortcut in the app in front. For text Linux has [`primary_selection`]
-/// instead.
 pub fn copy_keystroke() {
     #[cfg(target_os = "linux")]
     if on_wayland() {
@@ -629,8 +555,6 @@ pub fn copy_keystroke() {
     mac_keys::copy();
 }
 
-/// The text selected in the app in front, on X11 and Wayland (needs `xclip`, `xsel` or
-/// `wl-paste`). `None` elsewhere.
 pub fn primary_selection() -> Option<String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -655,8 +579,6 @@ pub fn primary_selection() -> Option<String> {
     None
 }
 
-/// Whether the app in front is a terminal, where the copy shortcut without a selection
-/// stops the running program, and text can't be replaced anyway. Not known on macOS.
 pub fn terminal_in_front() -> bool {
     #[cfg(target_os = "windows")]
     return windows_impl::terminal_in_front();
@@ -666,8 +588,6 @@ pub fn terminal_in_front() -> bool {
     return crate::linux_windows::paste_keys() != lamhix_core::linux_apps::PasteKeys::CtrlV;
 }
 
-/// The languages the system is shown in, by code and in the user's order, among whatever
-/// else ("ar-JO en-US"). Runs a program on macOS, so call it off the UI thread.
 pub fn system_languages() -> String {
     #[cfg(target_os = "windows")]
     return windows_impl::system_languages();
@@ -683,9 +603,6 @@ pub fn system_languages() -> String {
         .join(" ")
 }
 
-/// What the system says about the keyboards the user has, in their order: English names of
-/// their languages, among whatever else. Empty when it can't tell. Runs a program on macOS
-/// and Linux, so call it off the UI thread.
 pub fn keyboards_installed() -> String {
     #[cfg(target_os = "windows")]
     return windows_impl::keyboards_installed();
@@ -712,9 +629,7 @@ pub fn keyboards_installed() -> String {
     }
 }
 
-/// What was on the clipboard, to put back after using it for something else.
 pub enum SavedClipboard {
-    /// Every format as the apps wrote it, so files and formatted text survive.
     #[cfg(target_os = "windows")]
     Raw(windows_impl::RawClipboard),
     #[cfg(not(target_os = "windows"))]
@@ -745,8 +660,6 @@ pub fn restore_clipboard(saved: SavedClipboard, cx: &mut App) {
     }
 }
 
-/// Put text on the clipboard while Lamhix is closed. Wayland takes that only from the window
-/// with the keyboard, or from a clipboard tool.
 pub fn copy_text(text: String, cx: &mut App) {
     #[cfg(all(unix, not(target_os = "macos")))]
     if on_wayland() {
@@ -762,7 +675,6 @@ pub fn copy_text(text: String, cx: &mut App) {
 fn wl_copy(text: &str) -> anyhow::Result<()> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
-    // It stays behind to hand the text out, and holds what it has open.
     let mut tool = Command::new("wl-copy")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -775,7 +687,6 @@ fn wl_copy(text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A picture of a display: BGRA, from the top.
 #[cfg(target_os = "windows")]
 pub struct Picture {
     pub pixels: Vec<u8>,
@@ -795,7 +706,6 @@ impl Picture {
             .ok_or_else(|| anyhow::anyhow!("no picture"))
     }
 
-    /// A part of it, cut to what there is.
     pub fn part(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
         let (left, top) = (left.min(self.width), top.min(self.height));
         let width = width.min(self.width - left);
@@ -815,20 +725,16 @@ impl Picture {
     }
 }
 
-/// What is on a display now.
 #[cfg(target_os = "windows")]
 pub fn capture_display(display: gpui::DisplayId) -> anyhow::Result<Picture> {
     windows_impl::capture_display(display)
 }
 
-/// Put a picture on the clipboard, as PNG and as the bitmap older apps look for.
 #[cfg(target_os = "windows")]
 pub fn write_image(png: &[u8], dib: &[u8]) {
     windows_impl::write_image(png, dib);
 }
 
-/// Put files on the clipboard, as copying them in the file manager does. Linux gets their
-/// paths as text (GPUI has no file copies there).
 pub fn write_files(files: &[String], cx: &mut App) {
     #[cfg(target_os = "windows")]
     {
@@ -845,7 +751,6 @@ pub fn write_files(files: &[String], cx: &mut App) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(files.join("\n")));
 }
 
-/// Files that a file manager copied: GPUI has only their names as text on Linux.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn copied_files() -> Option<Vec<std::path::PathBuf>> {
     let mut ask = if on_wayland() {
@@ -862,8 +767,6 @@ pub fn copied_files() -> Option<Vec<std::path::PathBuf>> {
     (!files.is_empty()).then_some(files)
 }
 
-/// Copy `files` as a file manager does, so that one can paste them. False where the tool
-/// for it is missing.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn copy_as_files(files: &[String]) -> bool {
     use std::io::Write as _;
@@ -882,7 +785,6 @@ pub fn copy_as_files(files: &[String]) -> bool {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
-    // It stays behind to hand them over.
     started.is_ok_and(|mut tool| {
         let told = tool.stdin.take();
         let told = told.is_some_and(|mut told| told.write_all(list.as_bytes()).is_ok());
@@ -891,8 +793,6 @@ pub fn copy_as_files(files: &[String]) -> bool {
     })
 }
 
-/// Whether Lamhix may send key presses to other apps: macOS asks for Accessibility (for
-/// pasting and snippet keywords); other systems need no permission.
 pub fn accessibility_allowed() -> bool {
     #[cfg(target_os = "macos")]
     return mac_keys::trusted();
@@ -900,7 +800,6 @@ pub fn accessibility_allowed() -> bool {
     true
 }
 
-/// What the page of System Settings is called where macOS allows that.
 pub fn access_page() -> &'static str {
     #[cfg(target_os = "macos")]
     return lamhix_core::system_settings::access_page(&macos_version());
@@ -908,7 +807,6 @@ pub fn access_page() -> &'static str {
     lamhix_core::system_settings::access_page("")
 }
 
-/// Where to allow Lamhix, for a message that says something didn't work without it.
 pub fn how_to_allow() -> String {
     format!(
         "Allow Lamhix in System Settings > Privacy & Security > {}.",
@@ -916,7 +814,6 @@ pub fn how_to_allow() -> String {
     )
 }
 
-/// Such as "27.1", or nothing if macOS doesn't say.
 #[cfg(target_os = "macos")]
 fn macos_version() -> String {
     unsafe extern "C" {
@@ -948,12 +845,9 @@ fn macos_version() -> String {
         .to_string()
 }
 
-/// `access_page` in System Settings, on macOS. The link has its first name still.
 pub const ACCESSIBILITY_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
-/// What Lamhix needs before it sees other apps' windows here, as a row to choose; `None`
-/// where nothing is missing.
 pub fn needed_for_windows() -> Option<lamhix_core::items::Item> {
     use lamhix_core::items::{Action, Item};
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -987,7 +881,6 @@ pub fn needed_for_windows() -> Option<lamhix_core::items::Item> {
     })
 }
 
-/// Have the desktop let Lamhix see windows, where that takes an extension.
 pub fn allow_windows() {
     #[cfg(all(unix, not(target_os = "macos")))]
     std::thread::spawn(|| match crate::linux_windows::gnome::install() {
@@ -1002,11 +895,9 @@ pub fn allow_windows() {
     });
 }
 
-/// Keyboard in System Settings, on macOS. Its shortcuts are behind a button there.
 pub const KEYBOARD_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
 
-/// Open one of these pages of System Settings (macOS only).
 pub fn open_settings_page(page: &str) {
     use lamhix_core::Start as _;
     if cfg!(target_os = "macos")
@@ -1016,9 +907,6 @@ pub fn open_settings_page(page: &str) {
     }
 }
 
-/// Hand the memory Lamhix isn't touching back to the system while it waits in the
-/// background. The pages stay on the system's standby list, so the next show reads them
-/// back in a few microseconds each; Task Manager's figure drops to a few MB. Windows only.
 pub fn trim_memory() {
     #[cfg(target_os = "windows")]
     unsafe {
@@ -1029,8 +917,6 @@ pub fn trim_memory() {
     }
 }
 
-/// The main screen's scale (1.5 for 150 %), before any window exists. Elsewhere than
-/// Windows it isn't asked yet: 2, so icons stay sharp on Retina and HiDPI screens.
 pub fn screen_scale() -> f32 {
     #[cfg(target_os = "windows")]
     return unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.;
@@ -1038,8 +924,6 @@ pub fn screen_scale() -> f32 {
     2.
 }
 
-/// Changes whenever the clipboard does, where the system offers that cheaply (Windows, macOS
-/// and most Wayland desktops); `None` means "unknown, read it and compare".
 pub fn clipboard_token() -> Option<u32> {
     #[cfg(target_os = "windows")]
     return Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() });
@@ -1049,8 +933,6 @@ pub fn clipboard_token() -> Option<u32> {
     crate::wayland_clipboard::token()
 }
 
-/// What another app copied. With no window in front only [`crate::wayland_clipboard`] can
-/// read it on Wayland.
 pub fn read_copied(cx: &gpui::App) -> Option<gpui::ClipboardItem> {
     #[cfg(all(unix, not(target_os = "macos")))]
     if crate::wayland_clipboard::token().is_some() {
@@ -1063,7 +945,6 @@ pub fn read_copied(cx: &gpui::App) -> Option<gpui::ClipboardItem> {
 mod mac_pasteboard {
     use crate::objc::{Pool, class, items, send, text};
 
-    /// `[[NSPasteboard generalPasteboard] changeCount]`: goes up with every copy.
     pub fn change_count() -> Option<u32> {
         // SAFETY: both methods take no arguments and return a pointer and an NSInteger.
         unsafe {
@@ -1072,8 +953,6 @@ mod mac_pasteboard {
         }
     }
 
-    /// Whether what is on it is marked as secret or not a copy the user made
-    /// (nspasteboard.org; password managers and browsers follow it).
     pub fn is_private() -> bool {
         const MARKS: [&str; 3] = [
             "org.nspasteboard.ConcealedType",
@@ -1090,7 +969,6 @@ mod mac_pasteboard {
         }
     }
 
-    /// The app in front, by name and by its file's name.
     pub fn front_app() -> Vec<String> {
         let _pool = Pool::new();
         // SAFETY: an NSRunningApplication or null, whose properties are strings and a URL.
@@ -1106,7 +984,6 @@ mod mac_pasteboard {
     }
 }
 
-/// Whether the app that copied asked clipboard tools not to keep it (password managers do).
 pub fn clipboard_is_private() -> bool {
     #[cfg(target_os = "windows")]
     return windows_impl::clipboard_is_private();
@@ -1116,7 +993,6 @@ pub fn clipboard_is_private() -> bool {
     crate::wayland_clipboard::is_private()
 }
 
-/// Whether the app that copied asked for it not to leave this computer.
 pub fn clipboard_stays_here() -> bool {
     #[cfg(target_os = "windows")]
     return windows_impl::clipboard_stays_here();
@@ -1124,8 +1000,6 @@ pub fn clipboard_stays_here() -> bool {
     false
 }
 
-/// The app that copied what is on the clipboard, by the names it may go by. Empty where
-/// that can't be told.
 pub fn clipboard_source() -> Vec<String> {
     #[cfg(target_os = "windows")]
     return windows_impl::clipboard_source();
@@ -1135,11 +1009,9 @@ pub fn clipboard_source() -> Vec<String> {
     Vec::new()
 }
 
-/// What this computer is called, to tell it from others.
 pub fn computer_name() -> String {
     #[cfg(target_os = "windows")]
     let name = std::env::var("COMPUTERNAME").ok();
-    // "Sam's MacBook Pro", as in System Settings; the network's name is "Sams-MacBook-Pro".
     #[cfg(target_os = "macos")]
     let name = std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])
@@ -1165,7 +1037,6 @@ mod windows_impl {
         SW_HIDE, SW_SHOW, SetForegroundWindow, ShowWindow,
     };
 
-    /// GPUI's display ids on Windows are monitor handles.
     pub fn display_under_pointer() -> Option<gpui::DisplayId> {
         use windows::Win32::Foundation::POINT;
         use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
@@ -1219,7 +1090,6 @@ mod windows_impl {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
                     biWidth: width,
-                    // Negative: rows from the top.
                     biHeight: -height,
                     biPlanes: 1,
                     biBitCount: 32,
@@ -1243,7 +1113,6 @@ mod windows_impl {
             drawn.is_ok() && rows == height
         };
         anyhow::ensure!(copied, "Windows did not give a picture of the screen");
-        // The fourth byte means nothing to GDI; to us it is how solid the pixel is.
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
@@ -1261,7 +1130,6 @@ mod windows_impl {
         }
     }
 
-    /// The window that was in front when Lamhix last showed (for layouts).
     static PREVIOUS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
     pub fn set_visible(window: &Window, visible: bool) {
@@ -1273,7 +1141,6 @@ mod windows_impl {
                     remember_front_window();
                 }
                 let _ = ShowWindow(hwnd, SW_SHOW);
-                // Allowed: we just received the hotkey, the user's latest input.
                 let _ = SetForegroundWindow(hwnd);
             } else {
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -1309,7 +1176,6 @@ mod windows_impl {
         }
 
         let mut handles: Vec<HWND> = Vec::new();
-        // EnumWindows walks top-level windows in z-order: front-most first.
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut handles as *mut _ as isize)) };
         let own = std::process::id();
         handles
@@ -1318,7 +1184,6 @@ mod windows_impl {
             .collect()
     }
 
-    /// The window as a switcher entry, if it is one a user would switch to.
     fn switchable(hwnd: HWND, own_pid: u32) -> Option<lamhix_core::open_windows::OpenWindow> {
         use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -1333,7 +1198,6 @@ mod windows_impl {
             if ex_style & WS_EX_TOOLWINDOW.0 != 0 {
                 return None;
             }
-            // Cloaked: on another virtual desktop, or a suspended Store app.
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(
                 hwnd,
@@ -1364,7 +1228,6 @@ mod windows_impl {
         }
     }
 
-    /// The executable's name without extension ("Code", "firefox").
     fn process_name(pid: u32) -> Option<String> {
         let path = program_of(pid)?;
         let stem = std::path::Path::new(&path)
@@ -1377,7 +1240,6 @@ mod windows_impl {
         })
     }
 
-    /// The file a process runs.
     pub fn program_of(pid: u32) -> Option<String> {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{
@@ -1421,7 +1283,6 @@ mod windows_impl {
         }
     }
 
-    /// The window that was in front when Lamhix last showed.
     pub fn previous_window() -> HWND {
         HWND(PREVIOUS.load(std::sync::atomic::Ordering::Relaxed) as *mut _)
     }
@@ -1439,8 +1300,6 @@ mod windows_impl {
         across as f32 / 96.
     }
 
-    /// Also takes the frame away that a window without one still has room for, so that it
-    /// covers the whole display it is on.
     pub fn let_mouse_through(window: &Window) {
         use windows::Win32::Graphics::Gdi::{
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -1491,7 +1350,6 @@ mod windows_impl {
             GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
         };
         let front = unsafe { GetForegroundWindow() };
-        // The console window that cmd and PowerShell run in, and Windows Terminal.
         let mut class = [0u16; 64];
         let length = unsafe { GetClassNameW(front, &mut class) }.max(0) as usize;
         let class = String::from_utf16_lossy(&class[..length]);
@@ -1544,7 +1402,6 @@ mod windows_impl {
         let names: Vec<String> = layouts[..count.min(layouts.len())]
             .iter()
             .filter_map(|layout| {
-                // The low word of a layout is its language.
                 let language = layout.0 as usize as u32 & 0xFFFF;
                 let (mut locale, mut name) = ([0u16; 85], [0u16; 128]);
                 // SAFETY: buffers with their lengths; the locale name comes back
@@ -1565,17 +1422,13 @@ mod windows_impl {
         names.join(" ")
     }
 
-    /// The clipboard's formats and their bytes.
     #[derive(Default)]
     pub struct RawClipboard(Vec<(u32, Vec<u8>)>);
 
-    /// Past this, putting it back isn't worth the wait and memory.
     const MAX_SAVED: usize = 128 << 20;
 
-    /// The clipboard, open until dropped.
     struct Open;
     impl Open {
-        /// Another app may be using it: worth a few tries.
         fn new() -> Option<Self> {
             use windows::Win32::System::DataExchange::OpenClipboard;
             for _ in 0..10 {
@@ -1613,12 +1466,9 @@ mod windows_impl {
                 if format == 0 {
                     break;
                 }
-                // Handles to drawing objects (bitmap, metafiles, palette, an app's own),
-                // which Windows makes again from the other formats.
                 if matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF) {
                     continue;
                 }
-                // May have no content, but must be there again: the copy is still a secret.
                 if marks.contains(&format) {
                     saved.push((format, Vec::new()));
                     continue;
@@ -1659,7 +1509,6 @@ mod windows_impl {
             for (format, data) in &saved.0 {
                 put(*format, data);
             }
-            // It is in the Win+V history already.
             put(
                 RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")),
                 &0u32.to_le_bytes(),
@@ -1667,7 +1516,6 @@ mod windows_impl {
         }
     }
 
-    /// Replace the clipboard with these formats of one thing.
     fn write_formats(formats: &[(u32, &[u8])]) {
         let Some(_open) = Open::new() else { return };
         unsafe {
@@ -1689,8 +1537,6 @@ mod windows_impl {
 
     pub fn write_files(files: &[String]) {
         use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
-        // DROPFILES: where the names start, a drop point (none), and that they are UTF-16;
-        // then the names, each ended by a zero, and one more zero.
         let mut drop: Vec<u8> = Vec::new();
         for field in [20u32, 0, 0, 0, 1] {
             drop.extend(field.to_le_bytes());
@@ -1699,12 +1545,10 @@ mod windows_impl {
             drop.extend(file.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
         }
         drop.extend([0, 0]);
-        // Copy them, not move.
         let effect = unsafe { RegisterClipboardFormatW(windows::core::w!("Preferred DropEffect")) };
         write_formats(&[(CF_HDROP, &drop), (effect, &1u32.to_le_bytes())]);
     }
 
-    /// Put one format on the clipboard, which is open and emptied by us.
     unsafe fn put(format: u32, data: &[u8]) {
         use windows::Win32::Foundation::{GlobalFree, HANDLE};
         use windows::Win32::System::DataExchange::SetClipboardData;
@@ -1729,7 +1573,6 @@ mod windows_impl {
         }
     }
 
-    /// Press Ctrl and a key.
     fn control(letter: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
         use windows::Win32::UI::Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -1749,7 +1592,6 @@ mod windows_impl {
                 },
             },
         };
-        // Release Alt first, in case the hotkey's Alt is still held.
         let inputs = [
             key(VK_LMENU, true),
             key(VK_RMENU, true),
@@ -1772,13 +1614,10 @@ mod windows_impl {
         if private_marks().into_iter().any(has) {
             return true;
         }
-        // Set to 0 by browsers for passwords and private windows. Not known: then it is.
         let kept = unsafe { RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")) };
         has(kept) && Open::new().is_none_or(|_open| unsafe { number(kept) } == Some(0))
     }
 
-    /// Formats that are only there to say so: set by password managers and other apps for
-    /// secrets.
     fn private_marks() -> [u32; 2] {
         use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
         use windows::core::w;
@@ -1791,10 +1630,6 @@ mod windows_impl {
         }
     }
 
-    /// The bytes of one format, copied; `None` when it isn't there or isn't memory.
-    ///
-    /// # Safety
-    /// The clipboard is open, and the format is one that is kept in memory.
     unsafe fn bytes(format: u32) -> Option<Vec<u8>> {
         use windows::Win32::Foundation::HGLOBAL;
         use windows::Win32::System::DataExchange::GetClipboardData;
@@ -1813,20 +1648,14 @@ mod windows_impl {
         }
     }
 
-    /// The number a format holds.
-    ///
-    /// # Safety
-    /// As for [`bytes`].
     unsafe fn number(format: u32) -> Option<u32> {
         let bytes = unsafe { bytes(format) }?;
         Some(u32::from_le_bytes(*bytes.first_chunk()?))
     }
 
-    /// Set to 0 by apps whose copies Windows shouldn't send to your other computers either.
     pub fn clipboard_stays_here() -> bool {
         use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
         use windows::core::w;
-        // Not known: then it stays.
         let Some(_open) = Open::new() else {
             return true;
         };
@@ -1834,7 +1663,6 @@ mod windows_impl {
         unsafe { number(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard"))) == Some(0) }
     }
 
-    /// The program that owns the clipboard, or is in front when it didn't say.
     pub fn clipboard_source() -> Vec<String> {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::DataExchange::GetClipboardOwner;
@@ -1874,8 +1702,6 @@ mod windows_impl {
             .collect()
     }
 
-    /// Windows 11 rounds normal windows but not borderless pop-ups; ask for it.
-    /// A no-op on Windows 10.
     pub fn round_corners(window: &Window) {
         let Some(hwnd) = hwnd(window) else { return };
         let preference = DWMWCP_ROUND;

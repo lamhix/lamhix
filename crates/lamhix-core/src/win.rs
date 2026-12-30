@@ -1,6 +1,3 @@
-//! Windows shell integration: the `shell:AppsFolder` view (the same list the Start menu
-//! shows, Store apps included) and icon extraction through `IShellItemImageFactory`.
-
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::{PROPERTYKEY, SIZE};
@@ -21,15 +18,12 @@ use windows::core::{GUID, HSTRING, Interface as _, PWSTR};
 use crate::apps::{AppEntry, Launch, is_noise_shortcut};
 use crate::icons::Icon;
 
-/// Prefix that turns an AppsFolder parsing name into something `ShellExecute` can open.
 const APPS_FOLDER: &str = r"shell:AppsFolder\";
 
-/// Files the Start menu lists that are not programs.
 const DOCUMENT_EXTENSIONS: &[&str] = &[
     ".url", ".chm", ".txt", ".html", ".htm", ".pdf", ".rtf", ".md", ".ini", ".log",
 ];
 
-/// The roots of the computer's own disks ("C:\\"): not network, USB stick or CD drives.
 pub fn fixed_drives() -> Vec<PathBuf> {
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     const DRIVE_FIXED: u32 = 3;
@@ -43,11 +37,9 @@ pub fn fixed_drives() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Initializes COM for the current thread for as long as it lives.
 struct ComGuard(bool);
 impl ComGuard {
     fn new() -> Self {
-        // S_FALSE (already initialized) still needs a matching CoUninitialize.
         Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
 }
@@ -59,7 +51,6 @@ impl Drop for ComGuard {
     }
 }
 
-/// Every app in `shell:AppsFolder`. Empty if the shell can't be reached.
 pub fn discover_apps() -> Vec<AppEntry> {
     let _com = ComGuard::new();
     match enumerate_apps_folder() {
@@ -106,16 +97,13 @@ fn app_from_item(item: &IShellItem) -> Option<AppEntry> {
         name,
         launch: Launch::Open(PathBuf::from(target)),
         icon: None,
-        // Store/packaged apps have an AUMID like `Publisher.App_hash!App`.
         packaged: parsing.contains('!'),
         program: program_of(item),
         window_class: None,
     })
 }
 
-/// The program a shortcut starts, from the target and arguments the shell keeps of it.
 fn program_of(item: &IShellItem) -> Option<String> {
-    // System.Link.TargetParsingPath and System.Link.Arguments.
     const TARGET: PROPERTYKEY = PROPERTYKEY {
         fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25),
         pid: 2,
@@ -149,7 +137,6 @@ fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     }
 }
 
-/// Icons for many apps, reusing one COM apartment. Same order as `apps`.
 pub fn load_icons(apps: &[AppEntry], size: u32) -> Vec<Option<Icon>> {
     let _com = ComGuard::new();
     apps.iter()
@@ -177,7 +164,6 @@ fn shell_icon(parsing_name: &str, size: u32) -> Option<Icon> {
     }
 }
 
-/// Copy a 32-bit HBITMAP out as top-down, premultiplied BGRA.
 unsafe fn bitmap_pixels(bitmap: HBITMAP) -> Option<Icon> {
     unsafe {
         let mut info = BITMAP::default();
@@ -194,7 +180,7 @@ unsafe fn bitmap_pixels(bitmap: HBITMAP) -> Option<Icon> {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: width as i32,
-                biHeight: -(height as i32), // negative: rows top to bottom
+                biHeight: -(height as i32),
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB.0,
@@ -217,7 +203,6 @@ unsafe fn bitmap_pixels(bitmap: HBITMAP) -> Option<Icon> {
         if rows == 0 {
             return None;
         }
-        // Some legacy icons come back with no alpha at all: treat them as opaque.
         if pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
             pixels
                 .as_chunks_mut::<4>()

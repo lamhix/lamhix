@@ -1,8 +1,5 @@
-//! Subtitles of films: SRT, WebVTT and the words alone.
-
 use super::Target;
 
-/// Milliseconds, and what is said.
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
     from: u64,
@@ -10,7 +7,6 @@ struct Line {
     text: String,
 }
 
-/// Turn a file's bytes into `target`.
 pub fn convert(bytes: &[u8], target: Target) -> Result<String, String> {
     let lines = read(&super::tables::decode(bytes));
     if lines.is_empty() {
@@ -44,8 +40,6 @@ pub fn convert(bytes: &[u8], target: Target) -> Result<String, String> {
 fn read(text: &str) -> Vec<Line> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut lines = Vec::new();
-    // Each has its times on a line of their own, and ends with an empty one. What is above
-    // the times is a number or a name.
     for block in text.split("\n\n") {
         let mut rows = block.trim_matches('\n').lines();
         let Some(times) = rows.by_ref().find_map(times) else {
@@ -60,7 +54,6 @@ fn read(text: &str) -> Vec<Line> {
     lines
 }
 
-/// "00:01:02,500 --> 00:01:04,000", with what WebVTT says about the place after it.
 fn times(row: &str) -> Option<(u64, u64)> {
     let (from, to) = row.split_once("-->")?;
     Some((
@@ -72,7 +65,6 @@ fn times(row: &str) -> Option<(u64, u64)> {
 fn milliseconds(time: &str) -> Option<u64> {
     let (whole, part) = time.split_once([',', '.']).unwrap_or((time, "0"));
     let mut seconds = 0;
-    // WebVTT may leave out the hours.
     for number in whole.split(':') {
         seconds = seconds * 60 + number.trim().parse::<u64>().ok()?;
     }
@@ -89,7 +81,6 @@ fn time(at: u64, point: char) -> String {
     )
 }
 
-/// Without `<i>` and `{\an8}`, on one line.
 fn without_tags(text: &str) -> String {
     let mut out = String::new();
     let mut inside = None;

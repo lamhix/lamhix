@@ -1,6 +1,3 @@
-//! The conversation with the AI, in the place of the rows. The search field is where the
-//! next thing is said.
-
 use std::path::PathBuf;
 
 use gpui::{
@@ -20,10 +17,8 @@ use crate::screen_text::For;
 use crate::text_input::{InputEdited, Paste, TextInput};
 use crate::theme;
 
-/// Id of the panel in which the open conversation gets a name.
 pub(super) const THIS_CHAT: &str = "ai-chat";
 
-/// What can be said about an answer at the press of a button.
 pub(super) const WISHES: [(&str, &str); 3] = [
     ("Shorter", "Make it shorter, in the same language."),
     ("Friendlier", "Make it friendlier, in the same language."),
@@ -34,7 +29,6 @@ pub(super) const WISHES: [(&str, &str); 3] = [
 ];
 
 impl Launcher {
-    /// The commands for a text that is selected in the app in front.
     pub(super) fn open_text(&mut self, text: String, cx: &mut Context<Self>) {
         self.on_text = Some(text);
         self.output = None;
@@ -52,11 +46,9 @@ impl Launcher {
         }
     }
 
-    /// Above the commands: the text they are for.
     pub(super) fn render_text(&self) -> Option<AnyElement> {
         let text = self.on_text.as_ref()?;
         let t = theme::get();
-        // One line of it is enough to know it by.
         let start: String = text.trim().chars().take(200).collect();
         let start = start.split_whitespace().collect::<Vec<_>>().join(" ");
         let rtl = markdown::right_to_left(&start);
@@ -117,7 +109,6 @@ impl Launcher {
         self.open_chat(chat, cx);
     }
 
-    /// Tab: the next conversation of the list, while one is open.
     pub(super) fn step_chat(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
         let Some((chat, _)) = &self.chat else {
             return false;
@@ -134,7 +125,6 @@ impl Launcher {
         true
     }
 
-    /// Delete the open conversation, and show the one that takes its place.
     pub(super) fn delete_chat(&mut self, cx: &mut Context<Self>) {
         let Some((chat, _)) = self.chat.take() else {
             return;
@@ -148,7 +138,6 @@ impl Launcher {
         self.open_chat(next, cx);
     }
 
-    /// Back to the search field and its rows.
     pub(super) fn close_chat(&mut self, cx: &mut Context<Self>) {
         if let Some((chat, _)) = self.chat.take() {
             chat.update(cx, |chat, _| chat.in_place = false);
@@ -160,8 +149,6 @@ impl Launcher {
         }
     }
 
-    /// Esc: back to the search a question was typed in. A command on selected text came
-    /// from another app; false, to go back there.
     pub(super) fn leave_chat(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((chat, _)) = &self.chat else {
             return false;
@@ -185,7 +172,6 @@ impl Launcher {
         }
     }
 
-    /// What Enter does now.
     pub(super) fn chat_verb(&self, cx: &App) -> Option<&'static str> {
         let chat = self.chat.as_ref()?.0.read(cx);
         Some(if chat.is_busy() {
@@ -208,7 +194,6 @@ impl Launcher {
 
     pub(super) fn chat_label(&self, cx: &App) -> Option<SharedString> {
         let chat = self.chat.as_ref()?.0.read(cx);
-        // Nothing was asked yet: who will be.
         let (provider, model) = match chat.provider {
             Some(provider) => (provider, chat.model.clone().unwrap_or_default()),
             None => {
@@ -259,13 +244,10 @@ impl Launcher {
         }
     }
 
-    /// A right-click on the open chat in the list: only what is about all of it. What is
-    /// about an answer has its buttons under the answer.
     pub(super) fn open_chat_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         let chat = chat.read(cx);
         let mut actions = whole_chat_actions(chat);
-        // Before the one that deletes it.
         actions.insert(actions.len().saturating_sub(1), ai_settings());
         let title = chat.title().to_string();
         let item = Item::new(THIS_CHAT, title, actions[0].1.clone());
@@ -276,8 +258,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Ctrl+K / Cmd+K: what can be done with the answer and the chat. The rest has its button
-    /// in sight, or is said in words: "shorter".
     pub(super) fn open_chat_panel(&mut self, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         let chat = chat.read(cx);
@@ -298,7 +278,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Have files go with the next question; one that can't is told about.
     pub(super) fn attach(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some((chat, _)) = &self.chat else { return };
         self.attach_problem = chat.update(cx, |chat, cx| chat.attach(files, cx));
@@ -309,8 +288,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// The open conversation, to come back to with something. Not one that is a command on
-    /// the selected text: it works on that alone.
     pub(super) fn left_chat(&self, cx: &App) -> Option<LeftChat> {
         let (chat, _) = self.chat.as_ref()?;
         chat.read(cx).command.is_none().then(|| LeftChat {
@@ -319,7 +296,6 @@ impl Launcher {
         })
     }
 
-    /// Ctrl+S / Cmd+S: pick a part of the screen to go with the next question.
     pub(super) fn chat_screen(
         &mut self,
         _: &ChatScreen,
@@ -332,8 +308,6 @@ impl Launcher {
         }
     }
 
-    /// Ask for files to go with the next question. The dialog takes the focus, so Lamhix
-    /// closes under it and comes back with them.
     pub(super) fn pick_files(&mut self, cx: &mut Context<Self>) {
         let Some(left) = self.left_chat(cx) else {
             return;
@@ -345,7 +319,6 @@ impl Launcher {
             prompt: Some("Add".into()),
         };
         let picked = crate::dialog::open_files(options, cx);
-        // Not a task of the window: on Linux that is gone while it is hidden.
         let app: &mut App = cx;
         app.spawn(async move |cx| {
             let picked = picked.await;
@@ -354,7 +327,6 @@ impl Launcher {
         .detach();
     }
 
-    /// Pasting where a question is typed: copied files and pictures go with it.
     pub(super) fn paste_files(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         if self.chat.is_none() || self.panel.is_some() || self.chat_filter.is_some() {
             return;
@@ -370,7 +342,6 @@ impl Launcher {
                     self.attach(paths.paths().to_vec(), cx);
                     return;
                 }
-                // Copied text may come with a picture of itself.
                 ClipboardEntry::String(text) if !text.text.trim().is_empty() => return,
                 ClipboardEntry::Image(image) => {
                     picture.get_or_insert(image);
@@ -397,7 +368,6 @@ impl Launcher {
         .detach();
     }
 
-    /// The conversations in the list: all, or those in which the words looked for are.
     pub(super) fn listed_chats(&self, cx: &App) -> Vec<Entity<Chat>> {
         let all = crate::chat::all(cx).iter();
         let query = self.chat_filter.as_ref();
@@ -407,7 +377,6 @@ impl Launcher {
             .collect()
     }
 
-    /// Ctrl+F / Cmd+F: look for a conversation.
     pub(super) fn find_chat(&mut self, _: &FindChat, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat.is_none() || self.panel.is_some() {
             return;
@@ -415,7 +384,6 @@ impl Launcher {
         if self.chat_filter.is_none() {
             let input = cx.new(|cx| TextInput::new("Find a chat…", input_colours, cx));
             let typed = cx.subscribe(&input, |this, _, _: &InputEdited, cx| {
-                // The test runners in scripts/test read this line.
                 log::debug!("{} conversations found", this.listed_chats(cx).len());
                 cx.notify();
             });
@@ -427,7 +395,6 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Back from looking for a conversation; false if that wasn't going on.
     pub(super) fn stop_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let found = self.chat_filter.take().is_some();
         if found {
@@ -437,7 +404,6 @@ impl Launcher {
         found
     }
 
-    /// Enter while looking for a conversation: the first one found.
     pub(super) fn open_found_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((input, _)) = &self.chat_filter else {
             return false;
@@ -472,7 +438,6 @@ impl Launcher {
             && let PanelMode::Rename(input) = &panel.mode
         {
             let name = input.read(cx).text().to_string();
-            // Left as it was: it goes on being named after what is said in it.
             if name != panel.item.title {
                 crate::chat::rename(chat, &name, cx);
                 log::info!("conversation renamed");
@@ -482,7 +447,6 @@ impl Launcher {
     }
 }
 
-/// What can be done with the last answer, the likeliest first.
 pub(super) fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
     let Some(answer) = chat.answer().map(|answer| answer.trim().to_string()) else {
         return Vec::new();
@@ -496,7 +460,6 @@ pub(super) fn chat_actions(chat: &Chat) -> Vec<(String, Action)> {
     replace.into_iter().chain([copy, paste]).collect()
 }
 
-/// What can be done with a chat as a whole.
 fn whole_chat_actions(chat: &Chat) -> Vec<(String, Action)> {
     let pin = if chat.pinned { "Unpin" } else { "Pin to top" };
     [
@@ -513,7 +476,6 @@ fn ai_settings() -> (String, Action) {
     ("AI settings…".into(), settings)
 }
 
-/// What the action is for, as a row would be.
 pub(super) fn answer_item(action: &Action) -> Item {
     Item::new("ai-answer", "the answer", action.clone())
 }

@@ -1,9 +1,3 @@
-//! What other apps copy on Wayland, for the clipboard history. There an app can read the
-//! clipboard only while it has the keyboard, except through the "data control" protocols
-//! made for clipboard tools: the desktop then says when something is copied, and by which
-//! kinds it can be had. sway, Hyprland and KDE have one of the two; GNOME has neither, so
-//! there, and on X11, `x11_clipboard` does it.
-
 use std::io::Read as _;
 use std::os::fd::AsFd as _;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -26,9 +20,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
     zwlr_data_control_offer_v1::{self as wlr_offer, ZwlrDataControlOfferV1},
 };
 
-/// How long an app may take to hand over what it copied.
 const PATIENCE: Duration = Duration::from_secs(2);
-/// More than this is left alone.
 pub const LARGEST: u64 = 64 * 1024 * 1024;
 pub const TEXT: [&str; 4] = [
     "text/plain;charset=utf-8",
@@ -37,20 +29,16 @@ pub const TEXT: [&str; 4] = [
     "STRING",
 ];
 pub const PICTURE: &str = "image/png";
-/// Password managers offer this kind too, to say that it is one.
 pub const SECRET: &str = "x-kde-passwordManagerHint";
 
-/// What was copied last.
 #[derive(Default)]
 pub struct Copied {
-    /// Goes up with every copy, once it was read.
     token: u32,
     secret: bool,
     item: Option<ClipboardItem>,
 }
 
 impl Copied {
-    /// Something new was copied: `None` when it is neither text nor a picture.
     pub fn put(&mut self, item: Option<ClipboardItem>) {
         self.token = self.token.wrapping_add(1);
         self.secret = false;
@@ -63,7 +51,6 @@ impl Copied {
     }
 }
 
-/// Set once, when it is first asked for: `None` where the desktop can't do it.
 static COPIED: OnceLock<Option<Arc<Mutex<Copied>>>> = OnceLock::new();
 
 fn copied<T>(read: impl FnOnce(&Copied) -> T) -> Option<T> {
@@ -79,7 +66,6 @@ fn copied<T>(read: impl FnOnce(&Copied) -> T) -> Option<T> {
     Some(read(&copied.as_ref()?.lock().unwrap()))
 }
 
-/// Changes with every copy; `None` where that can't be told.
 pub fn token() -> Option<u32> {
     copied(|copied| copied.token)
 }
@@ -88,7 +74,6 @@ pub fn is_private() -> bool {
     copied(|copied| copied.secret).unwrap_or(false)
 }
 
-/// Text or a picture, whichever was copied.
 pub fn read() -> Option<ClipboardItem> {
     copied(|copied| copied.item.clone()).flatten()
 }
@@ -106,7 +91,6 @@ fn watch() -> anyhow::Result<Arc<Mutex<Copied>>> {
             .bind::<ZwlrDataControlManagerV1, _, _>(&handle, 1..=1, ())?
             .get_data_device(&seat, &handle, ());
     }
-    // What is on the clipboard now comes with this answer. It is no new copy.
     let mut watcher = Watcher::default();
     queue.roundtrip(&mut watcher)?;
     watcher.changed = false;
@@ -123,7 +107,6 @@ fn watch() -> anyhow::Result<Arc<Mutex<Copied>>> {
     Ok(copied)
 }
 
-/// Something copied, which its app hands over in any of the kinds it named.
 struct Offer {
     from: Protocol,
     kinds: Kinds,
@@ -143,7 +126,6 @@ impl Offer {
         }
         connection.flush()?;
         drop(writer);
-        // An app that hangs keeps only this thread waiting.
         let (done, answer) = mpsc::channel();
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -183,7 +165,6 @@ impl Watcher {
             if !std::mem::take(&mut self.changed) {
                 continue;
             }
-            // Nothing is on it when the app that copied was closed.
             let Some(offer) = &self.selection else {
                 continue;
             };
@@ -203,7 +184,6 @@ impl Watcher {
     }
 }
 
-/// The text of what was copied, or the picture where there is none.
 fn take(
     offer: &Offer,
     kinds: &[String],
@@ -226,7 +206,6 @@ fn best_text(kinds: &[String]) -> Option<&'static str> {
         .find(|text| kinds.iter().any(|kind| kind.eq_ignore_ascii_case(text)))
 }
 
-/// The two protocols say the same with different names.
 macro_rules! protocol {
     ($name:ident, $manager:ty, $device:ty, $device_event:ident, $offer:ty, $offer_event:ident) => {
         delegate_noop!(Watcher: ignore $manager);
@@ -248,7 +227,6 @@ macro_rules! protocol {
                         });
                         watcher.changed = true;
                     }
-                    // Text that is only selected.
                     $device_event::Event::PrimarySelection { id: Some(offer) } => offer.destroy(),
                     $device_event::Event::Finished => watcher.finished = true,
                     _ => {}

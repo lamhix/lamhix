@@ -1,6 +1,3 @@
-//! Placing windows of other apps on Windows, and watching for the keys that let the mouse
-//! do it.
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
@@ -45,7 +42,6 @@ fn scale(window: HWND) -> f32 {
     if dpi == 0 { 1. } else { dpi as f32 / 96. }
 }
 
-/// How a window is now.
 fn look(window: HWND) -> Option<Now> {
     let (_, frame) = frames(window)?;
     Some(Now {
@@ -58,7 +54,6 @@ fn look(window: HWND) -> Option<Now> {
     })
 }
 
-/// The window at a point of the screen, that of another app, with the displays.
 pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     // SAFETY: plain questions; the buffer is as long as said.
     unsafe {
@@ -68,7 +63,6 @@ pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
         let mut class = [0u16; 64];
         let length = GetClassNameW(window, &mut class).max(0) as usize;
         let class = String::from_utf16_lossy(&class[..length]);
-        // The desktop and the taskbars.
         let system = [
             "Progman",
             "WorkerW",
@@ -82,12 +76,10 @@ pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     }
 }
 
-/// The window in front before Lamhix, with the displays.
 pub fn in_front() -> Option<(Now, Vec<Display>)> {
     Some((look(crate::native::previous_window())?, displays()))
 }
 
-/// Do what `order` says. Waits for the window, so never on the UI thread.
 pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     let window = match order.window {
         Some(window) => hwnd(window),
@@ -104,7 +96,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         }
         let mut now = look(window).context("The window is gone.")?;
         let displays = displays();
-        // Its own size counts, not that of the screen it fills now.
         let moves = move_windows::moves(order);
         if now.maximized && moves {
             let _ = ShowWindow(window, SW_RESTORE);
@@ -127,7 +118,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
                 }
                 let (_, frame) = frames(window).context("The window is gone.")?;
                 move_windows::came_to(now.window, frame);
-                // The test script reads this line.
                 log::info!(
                     "window moved: {}, wanted {to:?}, is {frame:?}",
                     near(frame, to) || maximized
@@ -139,7 +129,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
                 return Ok(());
             }
             Step::FullScreen => {
-                // Windows has none of its own: F11 is what nearly every app that has one takes.
                 let _ = SetForegroundWindow(window);
                 for _ in 0..100 {
                     if !crate::native::modifiers_held() {
@@ -156,7 +145,6 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
         if order.window.is_none() {
             let _ = SetForegroundWindow(window);
         } else {
-            // In sight, but the keyboard stays where it is.
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
             let _ = SetWindowPos(window, Some(HWND_TOP), 0, 0, 0, 0, flags);
         }
@@ -164,21 +152,16 @@ pub fn carry_out(order: &Order) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether the window is on the display that `place` is on.
 fn on_it(window: HWND, place: Rect, displays: &[Display]) -> bool {
     let whole: Vec<Rect> = displays.iter().map(|display| display.whole).collect();
     let on = |rect| lamhix_core::placement::display_of(rect, &whole);
     frames(window).is_some_and(|(_, frame)| on(frame) == on(place))
 }
 
-/// Give a window its place and size. Where it goes: one that can't be that small is kept on
-/// the screen.
 fn put(window: HWND, place: Rect, displays: &[Display]) -> anyhow::Result<Rect> {
     // SAFETY: plain calls on a window.
     let fixed = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_THICKFRAME.0 == 0;
     let mut to = place;
-    // Twice: on a display with another scale it changes its size by itself after the first.
-    // Then it has the size it can have, and the same again for where that goes.
     for time in 0..4 {
         let (outer, frame) = frames(window).context("The window is gone.")?;
         let larger = frame.width > place.width || frame.height > place.height;
@@ -188,7 +171,6 @@ fn put(window: HWND, place: Rect, displays: &[Display]) -> anyhow::Result<Rect> 
         if fixed || time > 1 {
             to = move_windows::kept_on(frame, place, displays);
         }
-        // One that can't change its size goes to the middle of the place.
         if fixed {
             to.x += (place.width - frame.width).max(0) / 2;
             to.y += (place.height - frame.height).max(0) / 2;
@@ -196,7 +178,6 @@ fn put(window: HWND, place: Rect, displays: &[Display]) -> anyhow::Result<Rect> 
         if near(frame, to) {
             break;
         }
-        // Grow by the invisible border, so what you see lands on the place.
         let moved = unsafe {
             SetWindowPos(
                 window,
@@ -234,23 +215,15 @@ fn press(key: VIRTUAL_KEY) {
 
 const BETWEEN: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 
-/// Win or Alt let go of with nothing pressed between opens the Start menu or a menu of the
-/// app. A key that no program knows is something between.
 pub fn keep_menus_closed() {
     press(BETWEEN);
 }
 
-// ---- the mouse ---------------------------------------------------------------------------
-
-/// Tells the thread that follows the mouse that Ctrl, Alt, Shift or Win went down.
 static KEY_DOWN: OnceLock<mpsc::Sender<()>> = OnceLock::new();
-/// How many other keys were pressed so far.
 static OTHERS: AtomicU32 = AtomicU32::new(0);
-/// The thread with the hook, 0 while there is none.
 static HOOK: AtomicU32 = AtomicU32::new(0);
 static STARTING: Mutex<()> = Mutex::new(());
 
-/// Follow the keys on threads of their own.
 pub fn watch() {
     let _one = STARTING.lock().unwrap_or_else(|err| err.into_inner());
     if KEY_DOWN.get().is_none() {
@@ -259,7 +232,6 @@ pub fn watch() {
         let follow = move || {
             while told.recv().is_ok() {
                 let others = OTHERS.load(Ordering::Relaxed);
-                // Its state is known only after the hook.
                 std::thread::sleep(Duration::from_millis(10));
                 while told.try_recv().is_ok() {}
                 move_windows::follow(|| look_at_keys(others));
@@ -317,7 +289,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     {
         // SAFETY: what this hook is given with HC_ACTION.
         let key = unsafe { *(lparam.0 as *const KBDLLHOOKSTRUCT) }.vkCode as u16;
-        // Shift, Ctrl and Alt, of either side or not told; then Win.
         if matches!(key, 0x10..=0x12 | 0xA0..=0xA5 | 0x5B | 0x5C) {
             let _ = tell.send(());
         } else if key != BETWEEN.0 {
@@ -327,7 +298,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// `others`: how many other keys were pressed when this began.
 fn look_at_keys(others: u32) -> Look {
     // SAFETY: plain questions about the keys and the pointer.
     let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0 as i32) } < 0;
@@ -341,7 +311,6 @@ fn look_at_keys(others: u32) -> Look {
             command: down(VK_LWIN) || down(VK_RWIN),
         },
         at: (at.x, at.y),
-        // AltGr is Ctrl and Alt too, and types letters.
         busy: [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down)
             || OTHERS.load(Ordering::Relaxed) != others
             || down(VK_CONTROL) && down(VK_RMENU),

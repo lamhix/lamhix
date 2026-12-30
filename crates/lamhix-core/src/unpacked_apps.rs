@@ -1,14 +1,9 @@
-//! Apps on Linux that came as an archive, unpacked into `/opt` as their makers say: nothing
-//! adds a menu entry for those. What JetBrains makes describes itself in a file; of the
-//! others, a folder is an app when its program has the same name (`/opt/Postman/Postman`).
-
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use crate::apps::{AppEntry, Launch};
 
-/// The part of JetBrains' `product-info.json` that is of use here.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Product {
@@ -25,13 +20,11 @@ struct Start {
     startup_wm_class: Option<String>,
 }
 
-/// Where archives are unpacked to.
 pub fn folders(home: Option<&Path>) -> Vec<PathBuf> {
     let own = home.map(|home| [home.join(".local/opt"), home.join("opt")]);
     own.into_iter().flatten().chain(["/opt".into()]).collect()
 }
 
-/// The apps in these folders that none of `known`, those with a menu entry, starts.
 pub fn find(folders: &[PathBuf], known: &[AppEntry]) -> Vec<AppEntry> {
     let commands: Vec<PathBuf> = known.iter().filter_map(program).collect();
     let mut found: Vec<AppEntry> = Vec::new();
@@ -54,12 +47,10 @@ pub fn find(folders: &[PathBuf], known: &[AppEntry]) -> Vec<AppEntry> {
             }
         }
     }
-    // Two versions beside each other have the same name: the later one stays.
     found.sort_by(|a, b| b.id.cmp(&a.id));
     found
 }
 
-/// The file that an entry starts, wherever links lead.
 fn program(app: &AppEntry) -> Option<PathBuf> {
     let Launch::Exec { command, .. } = &app.launch else {
         return None;
@@ -106,7 +97,6 @@ fn of_its_name(folder: &Path) -> Option<AppEntry> {
             .iter()
             .any(|kind| named(it, &format!("{name}.{kind}")) || named(it, &format!("icon.{kind}")))
     });
-    // Where Electron apps have it.
     let icon = icon.or_else(|| {
         let usual = [
             "app/icons/icon_128x128.png",
@@ -140,7 +130,6 @@ fn entry(
     })
 }
 
-/// A shell runs the command.
 fn can_be_quoted(path: &str) -> bool {
     !path.contains(['"', '$', '`', '\\', '\n'])
 }
@@ -175,7 +164,6 @@ mod tests {
     fn finds_what_has_no_menu_entry() {
         let dir = tempfile::tempdir().unwrap();
         let opt = dir.path().canonicalize().unwrap();
-        // As Windows writes it, no path can be quoted for a shell.
         if cfg!(windows) {
             return;
         }
@@ -213,7 +201,6 @@ mod tests {
                 terminal: false
             }
         );
-        // Those that have an entry of their own aren't there twice.
         assert_eq!(find(&folders, &found).len(), 1);
     }
 }

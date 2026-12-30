@@ -1,5 +1,3 @@
-//! Settings to and from a file.
-
 use std::time::Instant;
 
 use gpui::{App, Context, PathPromptOptions, Window};
@@ -12,9 +10,6 @@ use crate::catalog::Catalog;
 use crate::dialog;
 
 impl Launcher {
-    /// Show rows under `title` once a file dialog is done. It took the focus, which hid the
-    /// launcher; showing it clears the search, and that edit refreshes the rows, so these
-    /// come after it.
     fn show_after_dialog(
         &mut self,
         window: &mut Window,
@@ -27,7 +22,6 @@ impl Launcher {
         cx.defer_in(window, move |this, _, cx| show(this, cx));
     }
 
-    /// Ask where to save everything the user set up, for another computer.
     pub(super) fn export_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let folder = dirs::desktop_dir()
             .or_else(dirs::home_dir)
@@ -82,7 +76,6 @@ impl Launcher {
         .detach();
     }
 
-    /// Pick a file of settings and show what is in it; Enter then brings it in.
     pub(super) fn import_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let options = PathPromptOptions {
             files: true,
@@ -178,7 +171,6 @@ impl Launcher {
         f(&computer, catalog)
     }
 
-    /// Fill the rows with `lines` under `title` until the user types (like script output).
     fn show_lines(&mut self, title: &str, lines: Vec<String>, cx: &mut Context<Self>) {
         self.output = Some(title.to_string().into());
         self.panel = None;

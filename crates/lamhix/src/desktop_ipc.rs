@@ -1,5 +1,3 @@
-//! Talking to sway (and i3, which speaks the same way) and to Hyprland over their sockets.
-
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -68,7 +66,6 @@ impl Sway {
     }
 }
 
-/// The folder of its sockets.
 #[derive(Clone)]
 pub struct Hyprland(PathBuf);
 
@@ -96,7 +93,6 @@ impl Hyprland {
         Ok(serde_json::from_str(&self.ask(&format!("j/{what}"))?)?)
     }
 
-    /// `old` where its settings are in its own language, `new` where they are in Lua.
     pub fn tell(&self, old: &str, new: &str) -> anyhow::Result<()> {
         let mut answer = self.ask(old)?;
         if answer.trim() != "ok" {

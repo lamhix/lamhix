@@ -1,6 +1,3 @@
-//! Other apps' windows on Windows, for workspaces: whose they are, where they are, and
-//! moving them.
-
 use lamhix_core::AppEntry;
 use lamhix_core::placement::{Rect, display_of};
 use lamhix_core::projects::Project;
@@ -24,7 +21,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, GUID, Interface as _, PWSTR};
 
-/// What Explorer's own windows are grouped under.
 const EXPLORER: &str = "Microsoft.Windows.Explorer";
 
 fn hwnd(id: u64) -> HWND {
@@ -35,7 +31,6 @@ fn rect(r: RECT) -> Rect {
     Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
-/// Windows of other apps, front-most first.
 pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
     let mut folders: Option<Vec<(u64, String)>> = None;
     crate::native::list_windows(apps)
@@ -55,7 +50,6 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
                 window_app_id(handle).or_else(|| process_app_id(pid))
             };
             let app = workspaces::owner(app_id.as_deref(), program.as_deref(), apps);
-            // The frame of a Store app says nothing about which one it is.
             if app.is_none() && (program.is_none() || window.app == "App") {
                 return None;
             }
@@ -88,9 +82,7 @@ pub fn seen(apps: &[AppEntry], projects: &[Project]) -> Vec<Seen> {
         .collect()
 }
 
-/// The id a window is grouped under in the taskbar, where its app set one.
 pub fn window_app_id(window: HWND) -> Option<String> {
-    // System.AppUserModel.ID.
     const APP_ID: PROPERTYKEY = PROPERTYKEY {
         fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
         pid: 5,
@@ -103,7 +95,6 @@ pub fn window_app_id(window: HWND) -> Option<String> {
     }
 }
 
-/// The id of a packaged app's process.
 pub fn process_app_id(pid: u32) -> Option<String> {
     // SAFETY: the buffer is as long as said, and the handle is closed.
     unsafe {
@@ -113,13 +104,11 @@ pub fn process_app_id(pid: u32) -> Option<String> {
         let error =
             GetApplicationUserModelId(process, &mut length, Some(PWSTR(buffer.as_mut_ptr())));
         let _ = CloseHandle(process);
-        // The length counts the zero at the end.
         (error.is_ok() && length > 1)
             .then(|| String::from_utf16_lossy(&buffer[..length as usize - 1]))
     }
 }
 
-/// The folder each Explorer window shows (of its first tab, where there are several).
 fn explorer_folders() -> Vec<(u64, String)> {
     let mut folders = Vec::new();
     // SAFETY: COM is set up on this thread by GPUI; everything frees itself.
@@ -145,7 +134,6 @@ fn explorer_folders() -> Vec<(u64, String)> {
     folders
 }
 
-/// Every display, from left to right.
 pub fn displays() -> Vec<Display> {
     unsafe extern "system" fn collect(
         monitor: HMONITOR,
@@ -187,7 +175,6 @@ pub fn displays() -> Vec<Display> {
     displays
 }
 
-/// A window with its invisible resize border, and what you see of it.
 pub fn frames(window: HWND) -> Option<(Rect, Rect)> {
     let mut outer = RECT::default();
     // SAFETY: both fill a RECT, or fail for a window that is gone.
@@ -204,8 +191,6 @@ pub fn frames(window: HWND) -> Option<(Rect, Rect)> {
     }
 }
 
-/// Bring a window one step nearer to its place; true once it is there. The window may be
-/// busy, so nothing here waits for it: the next look tells what came of it.
 pub fn settle(id: u64, goal: &Goal) -> bool {
     let window = hwnd(id);
     let Some((outer, frame)) = frames(window) else {
@@ -241,7 +226,6 @@ pub fn settle(id: u64, goal: &Goal) -> bool {
         {
             return true;
         }
-        // Grow by the invisible border, so what you see lands on the goal.
         let _ = SetWindowPos(
             window,
             None,
@@ -255,7 +239,6 @@ pub fn settle(id: u64, goal: &Goal) -> bool {
     false
 }
 
-/// Put windows above all others, the last one front-most and in use.
 pub fn raise(ids: &[u64]) {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
     for id in ids {
@@ -265,8 +248,6 @@ pub fn raise(ids: &[u64]) {
             if GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
                 continue;
             }
-            // Only the app in front may put a window on top, but any may keep one there,
-            // and one that was stays above the others afterwards.
             let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
             let _ = SetWindowPos(window, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
         }
