@@ -43,7 +43,7 @@ Result "undo last change" ((Get-Rows "clip ") -eq $all) (Get-Undone)
 & $Exe hide
 
 function Test-Snippet { [bool](Select-String -Path $script:TestSettings -Pattern "^tst = " -Quiet) }
-Send-Lamhix $Exe "" "^,{RIGHT 4}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 400
+Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "add a snippet{ENTER}"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
 Send-LamhixKeys "tst{TAB}Hello{ENTER}"; Start-Sleep -Milliseconds 700
 Result "add a snippet" (Test-Snippet) ""
 Send-LamhixKeys "^z"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\undo-settings.png"

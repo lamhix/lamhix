@@ -38,7 +38,7 @@ permissions	mac	Remove Lamhix from Accessibility, Screen Recording and Full Disk
 login-switch	mac	Type: welcome tour. Press Enter once and turn on "Start at login". Look at Settings › General, then restart the Mac and press the hotkey.	The switch is on in both places, and Lamhix opens.
 first-run	mac	On an account that never had Lamhix, open it.	The tour starts with what to allow, and macOS asks for no folder before you leave that page.
 first-open	mac	Run packaging/macos/disk-image.sh, then mark the image as a browser does: xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" target/lamhix.dmg. Open it, and Lamhix from its window.	macOS says Lamhix was not opened, with Done. Below in Privacy & Security is Open Anyway, as the window shows it.
-ai	all	Choose who answers in Settings > AI and set it up, then type: why is the sky blue?	The answer appears as it is written, and sounds right.
+ai	all	Choose an AI in Settings > AI and set it up, then type: why is the sky blue?	The answer appears as it is written, and sounds right.
 ai-selected	all	Select a sentence with a mistake in an email or a browser, type "fix spelling", press Enter, read it, press Enter.	Only the selected sentence changes, and what you had copied is still on the clipboard.
 convert	all	Take a photo and a video from your phone, select both in the file manager, type: convert files, and make them smaller.	The copies look like the originals, the right way up, and the video plays in a browser and in a chat.
 convert-choose	all	Copy a picture, type: convert files, press Enter, then click Choose files and pick another one.	The other picture is there, and what it can become. Closing the dialog without picking leaves the first one.

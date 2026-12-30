@@ -32,7 +32,7 @@ fi
 press Escape
 
 snippet() { grep -q "^tst = " "$test_settings"; }
-open_with ""; press ctrl+comma; sleep 1; press Right Right Right Right Down Return; sleep 0.5
+open_with ""; press ctrl+comma; sleep 1; type_text "add a snippet"; sleep 0.4; press Return; sleep 0.3; press Return; sleep 0.5
 type_text tst; press Tab; type_text "Hello"; press Return; sleep 0.8
 snippet && result OK "add a snippet" "" || result FAIL "add a snippet" "$(tail -1 "$log")"
 press ctrl+z; sleep 0.6; capture "$out/undo-settings.png" "$log"
