@@ -9,8 +9,9 @@ release takes them as its notes.
 - **Choosing files on a Mac.** The dialog stays open until you are done with it, and Lamhix opens and closes as usual meanwhile.
 - **Files to convert stay.** Closing that dialog without choosing leaves the ones you had.
 - **Quicker on a Mac when nothing is selected.** Converting files and the commands for selected text find that out in about half a second.
-- **Find a setting.** Type in the settings, or press Ctrl+F (Cmd+F on a Mac): it looks in every section, also for other names, such as `dark mode` or `startup`, and for your own snippets, aliases and hotkeys. Enter goes to the setting.
+- **Find a setting.** Type in the settings, or press Ctrl+F (Cmd+F on a Mac): it looks in every section, also for other names, such as `dark mode` or `startup`, and for your own snippets, quicklinks and hotkeys. Enter goes to the setting.
 - **Clean edges on Windows.** The window has no thin frame around it any more, and its corners are round to the end.
+- **Clearer settings.** They open in a larger window, with a page for each thing and what belongs together in one group. Every hotkey is on one page, the look of Lamhix has its own, and the models of the AI say what each is for.
 
 ## 0.3.0
 

@@ -1,8 +1,8 @@
 # Placing windows
 
 Click the window you want to move, open Lamhix, type where it should go and press Enter:
-`left half` in one window and `right half` in another, and they are side by side. All of it is
-in **Settings › Window Places**, where each place can have a hotkey and a short name.
+`left half` in one window and `right half` in another, and they are side by side. The mouse, the
+gap and places of your own are in **Settings › Windows**.
 
 ## The places
 
@@ -25,8 +25,9 @@ once are a [workspace](../README.md#workspaces).
 
 ## Hotkeys
 
-None is taken until you say so. Press Enter on a place in the settings to record one, or choose
-**Set ready hotkeys** for a set of them; those you have already stay as they are.
+None is taken until you say so. Each place can have a hotkey and a short name, in **Settings ›
+Hotkeys** under Window places: press Enter on one to record it, or choose **Set ready hotkeys**
+for a set of them. Those you have already stay as they are.
 
 | On macOS and Windows | |
 |---|---|
@@ -39,12 +40,12 @@ None is taken until you say so. Press Enter on a place in the settings to record
 On Linux the arrows, Enter and Backspace come after Ctrl+Alt+W too, for desktops use them
 otherwise.
 
-A hotkey of a half pressed again gives two thirds, then a third, then a half again. **Same
-hotkey again, next size** turns that off.
+A hotkey of a half pressed again gives two thirds, then a third, then a half again. **Press
+again for the next size** in Settings › Windows turns that off.
 
 ## With the mouse
 
-Choose the keys under **Place windows with the mouse**, one or more: Ctrl, Alt, Shift and Super
+Choose the keys in **Settings › Windows**, one or more: Ctrl, Alt, Shift and Super
 (on macOS Option and Cmd, on Windows Win). Hold them with the pointer over a window, which
 needn't be the one in front, and move the mouse to where the window should be. A shadow shows its
 place with the name of it, and the window goes there when you let go of the keys.
