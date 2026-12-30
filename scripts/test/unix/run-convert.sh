@@ -205,6 +205,11 @@ if [ "$(uname)" = Darwin ]; then
         end tell"
         sleep 2; [ "$(chosen)" -gt "$before" ] && result OK "a file chosen" "" || result FAIL "a file chosen" "$(tail -1 "$log")"
         expect "Lamhix comes back" "launcher" convert-dialog-chosen.png
+        # Closed without choosing: the file from before is still there.
+        before=$(grep -c "conversion opened" "$log"); press ctrl+o; sleep 2
+        osascript -e 'tell application "System Events" to key code 53'; sleep 2
+        expect "none chosen" "launcher" convert-dialog-none.png
+        [ "$(grep -c "conversion opened" "$log")" -gt "$before" ] && result OK "the one from before" "" || result FAIL "the one from before" "see convert-dialog-none.png"
     fi
     "$exe" hide; sleep 1; expect "all closed" "" convert-dialog-closed.png
     [ "$(front)" = "$was" ] && result OK "back to the app before" "$was" || result FAIL "back to the app before" "in front: $(front), before: $was"
