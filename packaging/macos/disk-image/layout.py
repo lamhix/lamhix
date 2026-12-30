@@ -1,11 +1,3 @@
-"""Writes DS_Store: how the window of the disk image looks in Finder.
-
-Only needed after changing something here; disk-image.sh copies the file as it is.
-
-    python3 -m pip install ds_store mac_alias
-    python3 packaging/macos/disk-image/layout.py
-"""
-
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,15 +10,11 @@ from mac_alias import (
     VolumeInfo,
 )
 
-VOLUME = "Lamhix"  # -volname in disk-image.sh
+VOLUME = "Lamhix"
 FOLDER, PICTURE = ".background", "background.tiff"
-# The window with its title bar. The picture goes on below it, so no edge shows when the bar
-# is lower than here.
 WIDTH, HEIGHT = 720, 630
 ICONS = {"Lamhix.app": (160, 168), "Applications": (560, 168)}
 
-# Finder finds the picture by the names in here. The numbers and dates are those of a disk
-# that no longer exists, as in every disk image made from a stored layout.
 made = datetime(2026, 1, 1, tzinfo=timezone.utc)
 picture = Alias(
     volume=VolumeInfo(
@@ -62,8 +50,6 @@ with DSStore.open(str(out), "w+") as store:
         "SidebarWidth": 180,
         "WindowBounds": f"{{{{240, 160}}, {{{WIDTH}, {HEIGHT}}}}}",
     }
-    # No `pBBk` record, the newer way to name the picture: with one, Finder shows no picture
-    # at all since macOS 26.2.
     store["."]["icvp"] = {
         "arrangeBy": "none",
         "backgroundColorBlue": 1.0,

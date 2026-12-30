@@ -1,6 +1,4 @@
 #!/bin/sh
-# Inside Ubuntu 22.04: makes the archive people download, as .github/workflows/release.yml
-# does. The source is in /src, the archive goes to /out; run.sh starts this.
 set -e
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

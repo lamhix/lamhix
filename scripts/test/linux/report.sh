@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The table of run.sh, from the checks.txt in each folder of $1.
 cd "$1" || exit 1
 desktops="dwm i3 xfce sway hyprland kde gnome"
 echo "# Lamhix on Linux"; echo

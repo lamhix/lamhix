@@ -1,13 +1,3 @@
-"""A stand-in for the AIs that Lamhix can ask, so the checks need no account and no network.
-
-    python ai.py serve PORT LOG   answers as Ollama does, on this computer only
-    python ai.py claude LOG       answers as the program of Claude Code does; it is signed out
-                                  while there is a file LOG.signed-out
-
-LOG gets a line of JSON for each question: who was asked, what was said, and how many
-files went with it. A text with "teh" in it comes back with "the".
-"""
-
 import http.server
 import json
 import os
@@ -55,7 +45,6 @@ def note(log, turns, instructions, model=None):
 
 
 def said(turn):
-    """A turn with its files only counted."""
     content, files = turn["content"], len(turn.get("images", []))
     if isinstance(content, list):
         files = sum(part["type"] != "text" for part in content)

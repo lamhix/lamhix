@@ -1,7 +1,3 @@
-# Workspaces: saves the open windows from the launcher, then brings back a workspace of two
-# folders and Calculator after moving one, closing another and minimising the third, and
-# checks where each ends up. Only windows it opened are in that workspace. About 40 seconds.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-workspace.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -48,7 +44,6 @@ function Wait-For([scriptblock]$What, [int]$Seconds = 10) {
     [bool](& $What)
 }
 function Close-Window($Handle) { [LamhixTestMove]::PostMessageW($Handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
-# x, y, width and height within a few pixels.
 function Test-Near([string]$Got, [int[]]$Want) {
     $parts = $Got -split ',' | ForEach-Object { [int]$_ }
     -not (0..3 | Where-Object { [math]::Abs($parts[$_] - $Want[$_]) -gt 3 })
@@ -57,7 +52,6 @@ function Test-Near([string]$Got, [int[]]$Want) {
 $one, $two = "zq-one", "zq-two" | ForEach-Object { (New-Item -ItemType Directory -Force "$Root\target\$_").FullName }
 $calc = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() |
     Where-Object { $_.Path -like "Microsoft.WindowsCalculator*" } | Select-Object -First 1
-# Leave one you have open alone.
 if ($calc -and [LamhixTestMove]::Find($calc.Name) -ne [IntPtr]::Zero) { $calc = $null }
 Start-Lamhix $Exe "$Out\lamhix-workspace.log"
 $utf8 = New-Object Text.UTF8Encoding $false
@@ -65,7 +59,6 @@ $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $displays = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X }, { $_.Bounds.Y })
 $main = 1 + [array]::IndexOf(@($displays | ForEach-Object { $_.Primary }), $true)
 try {
-    # Save what is open, with one folder among it.
     explorer $one
     Wait-For { [LamhixTestMove]::Find("zq-one") -ne [IntPtr]::Zero } | Out-Null
     Start-Sleep -Milliseconds 700
@@ -75,7 +68,6 @@ try {
     Result "save" ($saved -match '(?m)^zqall = \[' -and $saved -match 'folder = "[^"]*target/zq-one"') "workspace-saved.png shows it in the list"
     & $Exe hide
 
-    # A workspace of this script's own windows.
     $spots = "  { app = `"File Explorer`", folder = '$one', display = $main, at = [0, 0, 50, 100] },`n" +
         "  { app = `"File Explorer`", folder = '$two', display = $main, at = [50, 0, 50, 60] },`n"
     if ($calc) { $spots += "  { app = `"$($calc.Name)`", display = $main, maximized = true },`n" }
@@ -99,7 +91,6 @@ try {
     Send-Lamhix $Exe "zqmine" "{ENTER}"
     Check "opens what is closed"
     Start-Sleep 3
-    # Still there once the apps are done moving their windows themselves.
     Check "and stays"
 
     $a, $b = [LamhixTestMove]::Find("zq-one"), [LamhixTestMove]::Find("zq-two")
@@ -112,7 +103,6 @@ try {
     $same = $a -eq [LamhixTestMove]::Find("zq-one")
     Result "keeps open windows" $same "the folder that was open is the same window"
 
-    # The actions: rename, then delete.
     Send-Lamhix $Exe "ws zqmine" "^k"
     Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\workspace-actions.png"
     Send-LamhixKeys "{DOWN}{DOWN}{ENTER}"; Send-LamhixKeys "^a"; Send-LamhixKeys "zqnew"

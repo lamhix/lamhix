@@ -23,8 +23,6 @@ app=$stage/Lamhix.app
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-# GPUI compiles its Metal shaders with a tool only the full Xcode has. Without it they are
-# compiled when Lamhix starts; it looks the same.
 features=
 if ! xcrun metal --version >/dev/null 2>&1; then
   echo "No Metal compiler (Xcode): the shaders will be compiled when Lamhix starts."
@@ -43,18 +41,12 @@ else
 fi
 sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 cp assets/lamhix.icns LICENSE "$app/Contents/Resources/"
-# What the libraries ask to go along with every copy that is given away.
 $install || cargo run -q -p licenses --locked -- "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
-# With a certificate (signing.sh), a new build is the same app to macOS and what you allowed
-# stays allowed. That of the releases is on GitHub and the Mac that made it. The one for a
-# single Mac is no use in a release.
 certificates=("Lamhix Release Signing")
 $install && certificates+=("Lamhix Local Signing")
 signed=false
 for certificate in "${certificates[@]}"; do
   security find-certificate -c "$certificate" >/dev/null 2>&1 || continue
-  # Never with the next one instead: to macOS that is another app, and it would ask again
-  # for everything.
   if ! codesign --force --deep --sign "$certificate" "$app"; then
     echo "Could not sign with \"$certificate\", so nothing was installed or packed. If macOS asked" >&2
     echo "whether codesign may use the key, run this again and choose Always Allow." >&2
@@ -64,7 +56,6 @@ for certificate in "${certificates[@]}"; do
   break
 done
 $signed || codesign --force --deep --sign - "$app"
-# macOS knows the releases by the fingerprint of their certificate.
 if ! $install && [ -e packaging/macos/release.crt ]; then
   fingerprint=$(/usr/bin/openssl x509 -in packaging/macos/release.crt -noout -fingerprint -sha1 |
     sed 's/.*=//; s/://g' | tr A-F a-f)
@@ -74,7 +65,6 @@ if ! $install && [ -e packaging/macos/release.crt ]; then
     *)
       echo "Not signed with the certificate of the releases (packaging/macos/release.crt):" >&2
       echo "after an update to this, macOS would ask everybody for everything again." >&2
-      # A release must have it. For a disk image of your own it doesn't matter.
       [ -z "${LAMHIX_RELEASE:-}" ] || exit 1
       ;;
   esac
@@ -83,13 +73,10 @@ fi
 if $install; then
   apps=/Applications
   pkill -x lamhix || true
-  # Opening the new copy while the old one is still closing fails (error -600).
   for _ in $(seq 50); do
     pgrep -x lamhix >/dev/null || break
     sleep 0.1
   done
-  # The copy it replaces stays here until the next install, without ".app" in its name, or
-  # Spotlight and Launchpad would show two Lamhix.
   previous=$target/macos-previous
   if [ -e "$apps/Lamhix.app" ]; then
     rm -rf "$previous"
@@ -98,8 +85,6 @@ if $install; then
   fi
   mv "$app" "$apps/"
   echo "Lamhix $version is in Applications."
-  # `open` hands our variables on. Those of a test copy would make this one start with the
-  # test copy's data: no paired computers, no pins.
   unset LAMHIX_INSTANCE LAMHIX_SETTINGS LAMHIX_NAME LAMHIX_BIND LAMHIX_WELCOME
   opened=false
   for _ in 1 2 3 4 5; do

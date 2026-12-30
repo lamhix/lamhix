@@ -4,8 +4,6 @@
 #   packaging/macos/disk-image.sh APP DMG
 #   packaging/macos/disk-image.sh           the Lamhix in Applications, to look at the window:
 #                                           open target/lamhix.dmg
-#
-# The picture and the places of the icons are in disk-image/.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 look=$root/packaging/macos/disk-image
@@ -17,7 +15,6 @@ fi
 case $# in
   0)
     app=/Applications/Lamhix.app dmg=$root/target/lamhix.dmg
-    # One that is still open has the same name, and Finder would show its picture for this one.
     for older in /Volumes/Lamhix*; do
       [ ! -d "$older/.background" ] || hdiutil detach "$older"
     done
@@ -33,12 +30,9 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$(dirname "$dmg")" "$stage/.background"
-# ditto keeps the signature as it is.
 ditto "$app" "$stage/Lamhix.app"
 ln -s /Applications "$stage/Applications"
-# One picture for both kinds of screens.
 tiffutil -cathidpicheck "$look/background.png" "$look/background@2x.png" \
   -out "$stage/.background/background.tiff"
 cp "$look/DS_Store" "$stage/.DS_Store"
-# HFS+: the layout names the picture in a way that Finder may not follow on APFS.
 hdiutil create -volname Lamhix -fs HFS+ -srcfolder "$stage" -ov -format UDZO "$dmg"

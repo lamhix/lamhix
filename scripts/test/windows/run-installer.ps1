@@ -1,9 +1,3 @@
-# The installer, the way people meet it: its pages one after another, an update while
-# Lamhix runs, and uninstalling. It installs for real, for you only, and puts back what your
-# own Lamhix had: starting at login, the links of the store, and running (about a minute;
-# its windows open and close by themselves).
-# Needs Inno Setup 6 (or its ISCC.exe in $env:ISCC) and a release build.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-installer.ps1
 param([string]$Out = "", [string]$Dist = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Out) { $Out = "$Root\target\test-shots" }
@@ -88,7 +82,6 @@ public static class Wizard {
 }
 '@
 
-# What there is of your own Lamhix.
 $login = Login-Command
 $link = Link-Command
 $own = @(Get-CimInstance Win32_Process -Filter "Name='lamhix.exe'" | Select-Object ExecutablePath)
@@ -103,7 +96,6 @@ try {
         if ($LASTEXITCODE) { throw "the installer could not be built" }
     }
 
-    # Page by page.
     Start-Process "$Dist\lamhix-9.0.0-windows-x64-setup.exe"
     $pages = 0
     $done = $false
@@ -129,11 +121,9 @@ try {
     Start-Sleep 2
     if (Get-TestLamhix) { Save-LamhixWindow "$Out\installer-lamhix.png" }
 
-    # As `updater.rs` does it, while Lamhix runs, after starting at login was turned off.
     Start-Process $exe "autostart", "off" -Wait -WindowStyle Hidden
     $before = @(Running).ProcessId
     $setup = Start-Process "$Dist\lamhix-9.0.1-windows-x64-setup.exe" $quiet -PassThru
-    # Not -Wait: that would wait for the Lamhix it starts, too.
     $null = $setup.Handle
     $setup.WaitForExit(60000) | Out-Null
     Result "an update" ($setup.ExitCode -eq 0 -and (Get-ItemProperty $entry -ErrorAction SilentlyContinue).DisplayVersion -eq "9.0.1") "the installer says $($setup.ExitCode)"
@@ -147,12 +137,10 @@ try {
     Result "leaves no links" (-not (Test-Path $links)) "$(Link-Command)"
     Result "off the list of apps" (-not (Test-Path $entry)) ""
 
-    # Installed without starting at login, which is then turned on in Lamhix.
     $setup = Start-Process "$Dist\lamhix-9.0.0-windows-x64-setup.exe" ($quiet + '/MERGETASKS="!autostart"') -PassThru
     $null = $setup.Handle
     $setup.WaitForExit(60000) | Out-Null
     Result "not at login" ((Test-Path $exe) -and -not (Login-Command)) "when that is not ticked"
-    # winget installs this way: it is no update, so the tour comes.
     $first = Wait-For { $now = @(Running); $now.Count -eq 1 -and $now[0].CommandLine -match "--hidden" -and $now[0].CommandLine -notmatch "--updated" }
     Result "a silent first install" $first "$(@(Running).CommandLine)"
     Start-Process $exe "autostart", "on" -Wait -WindowStyle Hidden
@@ -162,7 +150,6 @@ try {
     Result "leaves no login entry" ($on -and -not (Login-Command)) "it was turned on in Lamhix"
 }
 finally {
-    # Nothing of the test stays, whatever happened.
     if (Test-Path "$app\unins000.exe") {
         Start-Process "$app\unins000.exe" $quiet -Wait
         Wait-For { -not (Test-Path $app) } | Out-Null
@@ -175,7 +162,6 @@ finally {
         Set-ItemProperty $links "URL Protocol" ""
         Set-Item "$links\shell\open\command" $link
     }
-    # Uninstalling closes every Lamhix.
     "LAMHIX_INSTANCE", "LAMHIX_SETTINGS" | ForEach-Object { Remove-Item "Env:$_" -ErrorAction SilentlyContinue }
     foreach ($copy in $own) {
         if (-not (Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $copy.ExecutablePath })) {

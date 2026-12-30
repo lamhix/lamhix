@@ -1,14 +1,9 @@
-# Taking back what was changed last: a clip that was deleted, the whole history once it was
-# cleared, a snippet, a timer, and the list of it all. Text that was replaced is in run-ai.ps1,
-# and a window that was moved in run-windows.ps1. Half a minute.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-undo.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
 if (-not $Out) { $Out = "$Root\target\test-shots" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = "$Out\lamhix-undo.log"
-# Written empty instead of deleted (see run-clipboard.ps1).
 $data = "$env:APPDATA\lamhix-test"
 New-Item -ItemType Directory -Force $data | Out-Null
 [IO.File]::WriteAllText("$data\clipboard.json", "[]")
@@ -33,7 +28,6 @@ Result "nothing yet" ((Get-Rows "undo ").StartsWith("Nothing to undo")) (Get-Row
 & $Exe hide
 Copy-Text "a first thing"; Copy-Text "a second thing"; Copy-Text "a third thing"
 $all = "a third thing | a second thing | a first thing"
-# The last of the actions deletes the row.
 Send-Lamhix $Exe "clip " "{DOWN}^k{UP}{ENTER}"; Start-Sleep -Milliseconds 500
 Result "delete a clip" ((Get-Rows "clip ") -eq "a third thing | a first thing") (Get-Rows "clip ")
 Save-LamhixWindow "$Out\undo-deleted.png"
@@ -48,7 +42,6 @@ Send-Lamhix $Exe "clip " ""; Start-Sleep -Milliseconds 400
 Result "undo last change" ((Get-Rows "clip ") -eq $all) (Get-Undone)
 & $Exe hide
 
-# A snippet, in the settings: four sections right, past its option to Add, name, text.
 function Test-Snippet { [bool](Select-String -Path $script:TestSettings -Pattern "^tst = " -Quiet) }
 Send-Lamhix $Exe "" "^,{RIGHT 4}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 400
 Send-LamhixKeys "tst{TAB}Hello{ENTER}"; Start-Sleep -Milliseconds 700
@@ -57,7 +50,6 @@ Send-LamhixKeys "^z"; Start-Sleep -Milliseconds 500; Save-LamhixWindow "$Out\und
 Result "in the settings" (-not (Test-Snippet) -and "$(Get-Undone)".EndsWith("Added the snippet ${open}tst$close")) (Get-Undone)
 & $Exe hide
 
-# A timer that was cancelled goes on.
 Send-Lamhix $Exe "timer 20m tea" "{ENTER}"; Start-Sleep -Milliseconds 400; & $Exe hide
 Send-Lamhix $Exe "timer" "{ENTER}"; Start-Sleep -Milliseconds 400; & $Exe hide
 Send-Lamhix $Exe "undo " ""; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\undo-list.png"

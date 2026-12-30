@@ -1,6 +1,3 @@
-# A window with text that can't be selected, for run-screentext.ps1: small English, Arabic on
-# a dark background, and both in one line. (Arabic by code: Windows PowerShell reads this
-# file as ANSI.) Closes by itself after a minute and a half.
 param([string]$Ready)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace W -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'

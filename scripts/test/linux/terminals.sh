@@ -1,9 +1,6 @@
 #!/bin/sh
-# Inside an image, after setup.sh: a terminal for Wayland (foot) and one for X11 (st), which
-# run-interactive.sh pastes in, and a file manager (Thunar) that run-convert.sh selects files in.
 set -e
 . /etc/os-release
-# From its source, as everyone who uses it does.
 make_st() {
     git clone -q https://git.suckless.org/st /tmp/st
     make -s -C /tmp/st clean install >/dev/null 2>&1
@@ -28,7 +25,6 @@ case "$ID $ID_LIKE" in
     ;;
 *arch*)
     pacman -Syu --noconfirm --needed foot thunar >/dev/null
-    # What builds dwm builds it too.
     case " $* " in *" dwm "*) make_st ;; esac
     pacman -Scc --noconfirm >/dev/null
     ;;

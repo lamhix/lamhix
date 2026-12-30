@@ -1,5 +1,3 @@
-# A throwaway window for paste and layout tests: writes its bounds and text to $Out.
-# $Least: no side of it can be shorter.
 param([string]$Out, [int]$Least = 0)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @'

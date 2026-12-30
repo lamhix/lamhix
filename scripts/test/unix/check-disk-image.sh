@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# macOS: makes a disk image with packaging/macos/disk-image.sh and looks at what is in it.
-# How its window looks is for run-by-hand.sh.
-#   bash scripts/test/unix/check-disk-image.sh          # with the release build
-#   bash scripts/test/unix/check-disk-image.sh FILE.dmg # one that is already made
 set -uo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/common.sh"
 [ "$(uname)" = Darwin ] || { echo "SKIP disk image: only on macOS"; exit 0; }
 failed=0
-check() { # $1 = name, rest = command
+check() {
     local name="$1"; shift
     if "$@" >/dev/null 2>&1; then echo "OK $name"; else echo "FAIL $name"; failed=1; fi
 }
@@ -34,13 +30,10 @@ fi
 check "the app is whole" codesign --verify --deep --strict "$mount/Lamhix.app"
 check "Applications leads there" test "$(readlink "$mount/Applications")" = /Applications
 check "the window has its layout" cmp "$mount/.DS_Store" "$root/packaging/macos/disk-image/DS_Store"
-# One picture for ordinary screens and one for Retina.
 check "the picture is there twice" test \
     "$(tiffutil -info "$mount/.background/background.tiff" 2>/dev/null | grep -c "Image Width")" = 2
 check "the layout names the picture" grep -q "/.background/background.tiff" "$mount/.DS_Store"
-# With this record, Finder shows no picture since macOS 26.2.
 check "nothing hides the picture" test "$(LC_ALL=C grep -c pBBk "$mount/.DS_Store")" = 0
-# The layout names the disk: with another name, Finder looks for the picture elsewhere.
 check "the disk is called Lamhix" test \
     "$(diskutil info "$mount" | sed -n 's/^ *Volume Name: *//p')" = Lamhix
 exit $failed

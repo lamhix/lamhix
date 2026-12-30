@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Goes through scripts/test/by-hand.tsv with you: says what to do and what should happen,
-# and writes down your answer for the report. You can stop and go on later; what you have
-# answered is not asked again (--again starts over).
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 answers="$out/by-hand.tsv"
@@ -9,9 +6,8 @@ answers="$out/by-hand.tsv"
 touch "$answers"
 if [ "$(uname)" = Darwin ]; then here=mac key=Cmd; else here=linux key=Ctrl; fi
 
-ask() { # $1 = question; sets $reply
+ask() {
     printf '%s ' "$1"
-    # From the terminal: the list below is on the standard input.
     IFS= read -r reply </dev/tty || { echo; exit 0; }
 }
 
@@ -24,7 +20,6 @@ install_build() {
         cp "$exe" "$root/packaging/linux/lamhix.desktop" "$root/packaging/linux/install.sh" "$stage/"
         cp "$root/assets/lamhix-256.png" "$stage/lamhix.png"
         pkill -x lamhix 2>/dev/null; sleep 1
-        # An update leaves start at login as it is.
         LAMHIX_UPDATING=1 sh "$stage/install.sh"
         (unset LAMHIX_INSTANCE; cd; nohup "${XDG_BIN_HOME:-$HOME/.local/bin}/lamhix" --hidden >/dev/null 2>&1 &)
     fi

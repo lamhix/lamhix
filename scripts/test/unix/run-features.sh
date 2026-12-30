@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# More checks that need key presses, on macOS and Linux: copying an answer, the clipboard
-# history, short names, hotkeys, ending a program, updating an extension of the store, the
-# welcome tour, and copying between two computers (two copies of
-# Lamhix on this one, over 127.0.0.1 only). About two minutes; nothing to click.
-#
-# Leave the keyboard and the mouse alone while it runs. It uses the clipboard and puts the
-# text that was on it back. The permissions and tools are those of run-interactive.sh, and
-# on Linux xclip, xsel or wl-clipboard.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 one_run_at_a_time
@@ -14,7 +6,6 @@ copied_before=$(clipboard)
 log="$out/lamhix-features.log"
 rm -f "$data/lamhix-test/clipboard.json"
 
-# Notes as the store had it once, to see Lamhix bring it up to date.
 old="$out/old-store"; rm -rf "$old"; mkdir -p "$old/notes"
 python3 - "$root/crates/lamhix-core/src/store.json" "$old/notes" <<'PY'
 import json, pathlib, re, sys
@@ -35,14 +26,12 @@ last_results() { grep -F "results for \"$1\": " "$log" | tail -1 | sed 's/.*": /
 open_with "6*7"; press Return; sleep 0.6
 [ "$(clipboard)" = 42 ] && result OK "copy an answer" "6*7 put 42 on the clipboard" || result FAIL "copy an answer" "the clipboard has: $(clipboard)"
 
-# A click beside the window hides it, the first time it opens and after that.
-beside() { # $1 = the log
+beside() {
     local x y; read -r _ _ x y _ <<<"$(grep -o 'window at .*' "$1" | tail -1)"
     click $((${x%.*} - 40)) $((${y%.*} + 200)); sleep 1
 }
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     stays=; other=
-    # A click on an empty desktop changes nothing in i3 and dwm, so there is a window there.
     if [ "$(uname)" = Linux ] && command -v mousepad >/dev/null; then
         "$exe" hide; mousepad --disable-server >/dev/null 2>&1 & other=$!; sleep 3
     fi
@@ -52,7 +41,6 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     done
     [ -z "$stays" ] && result OK "a click beside it" "hides it, three times" || result FAIL "a click beside it" "after it:$stays"
     "$exe" hide; [ -z "$other" ] || kill "$other" 2>/dev/null
-    # An app that opens right after it has the keyboard, also where nothing else was open.
     if [ -n "$other" ]; then
         without=0; sleep 0.5
         for _ in 1 2 3 4 5; do
@@ -65,8 +53,6 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     fi
 fi
 
-# On macOS as an app too, opened once more while it runs: that is how Finder and the Dock
-# show it, and a click beside it hides it then as well.
 if [ "$(uname)" = Darwin ]; then (
     app="$root/target/again/Lamhix.app"; rm -rf "$app"; mkdir -p "$app/Contents/MacOS"
     cp "$exe" "$app/Contents/MacOS/lamhix"
@@ -84,9 +70,8 @@ if [ "$(uname)" = Darwin ]; then (
   || result FAIL "opened from Finder" "shown and hidden: $(cat "$out/again.txt")"
 fi
 
-# GNOME tells no app what others copy.
 sees_copies=true; ! grep -q "copies are seen only while" "$log" || sees_copies=false
-copied() { # like result, for what needs to see copies
+copied() {
     if [ "$1" = FAIL ] && ! $sees_copies; then result SKIP "$2" "this desktop hides copies from other apps"
     else result "$@"; fi
 }
@@ -100,13 +85,11 @@ fi
 open_with "clip "; capture "$out/features-clipboard.png" "$log"
 got=$(last_results "clip ")
 [[ "$got" == "second copied text | first copied text"* ]] && result OK "clipboard history" "$got" || copied FAIL "clipboard history" "it lists: $got"
-# The second action copies without pasting.
 press Down ctrl+k Down Return; sleep 0.8
 [ "$(clipboard)" = "first copied text" ] && result OK "copy from it" "the older text is on the clipboard again" || copied FAIL "copy from it" "the clipboard has: $(clipboard)"
 if [ "$(uname)" = Darwin ]; then
     osascript -e "set the clipboard to (read (POSIX file \"$root/assets/lamhix-256.png\") as «class PNGf»)"; sleep 2
     grep -q "copied image: 256 x 256" "$log" && result OK "a copied image" "it is in the history" || result FAIL "a copied image" "no 'copied image: 256 x 256' in the log"
-    # An app empties the clipboard first, and may take a while to put something there.
     osascript -l JavaScript -e "ObjC.import('AppKit'); const board = \$.NSPasteboard.generalPasteboard; board.clearContents; delay(1.2); board.setStringForType('copied slowly', 'public.utf8-plain-text')" >/dev/null; sleep 1.5
     grep -q "copied slowly" "$data/lamhix-test/clipboard.json" && result OK "a slow copy" "it is in the history" || result FAIL "a slow copy" "it is not in $data/lamhix-test/clipboard.json"
 fi
@@ -114,11 +97,9 @@ open_with "clear clipboard history"; press Return Return; sleep 1
 grep -q "clipboard history cleared" "$log" && ! grep -q "first copied" "$data/lamhix-test/clipboard.json" 2>/dev/null \
     && result OK "clear the history" "nothing of it is left on the disk" || result FAIL "clear the history" "see $data/lamhix-test/clipboard.json"
 
-# The last two actions are Set hotkey and Set short name.
 open_with "stamp"; press ctrl+k Up Return; type_text "qq"; press Return; sleep 0.5
 open_with "qq"; got=$(last_results "qq")
 [[ "$got" == stamp* ]] && result OK "short name" "qq finds stamp first" || result FAIL "short name" "qq finds: $got"
-# With a space after it, the page it is for opens and the rest is typed there.
 open_with "clipboard history"; press ctrl+k Up Return; type_text "hh"; press Return; sleep 0.5
 open_with ""; type_text "hh zz"; sleep 0.5; capture "$out/features-name.png" "$log"
 grep -qF 'results for "clip zz": ' "$log" && result OK "and a space" "hh zz is clip zz" || result FAIL "and a space" "$(grep "results for" "$log" | tail -1)"
@@ -127,7 +108,6 @@ grep -qF 'results for "clip zz": ' "$log" && result OK "and a space" "hh zz is c
 if grep -q "no hotkeys on this desktop" "$log"; then
     result SKIP "hotkeys" "apps can't have them on this desktop"
 else
-    # The third opens it only if the second closed it.
     before=$(grep -c "first frame" "$log")
     chord F11; sleep 1; chord F11; sleep 1; chord F11; sleep 1
     opened=$(($(grep -c "first frame" "$log") - before)); "$exe" hide; sleep 0.5
@@ -135,14 +115,12 @@ else
         || result FAIL "open, then close" "three presses opened it $opened times, not two"
     open_with "f downloads"; press ctrl+k Up Up Return; sleep 0.5; chord F10; sleep 0.8
     capture "$out/features-hotkey.png" "$log"; press Escape; "$exe" hide
-    # One that only opens Lamhix: a snippet would land in the terminal.
     open_with "search files"; press ctrl+k Up Up Return; sleep 0.5; chord F9; sleep 0.8; press Escape; "$exe" hide
     grep -qE '^"mode:files" = ".*F9"' "$test_settings" && result OK "set a hotkey" "from the actions, saved at once" \
         || result FAIL "set a hotkey" "no mode:files in $test_settings"
     chord F9; sleep 1
     grep -q "hotkey for mode:files$" "$log" && result OK "use it" "it works with Lamhix closed" || result FAIL "use it" "no 'hotkey for mode:files' in the log"
     "$exe" hide
-    # An app that says it was opened, which linux/try.sh installs.
     if [ -n "${PROBE:-}" ]; then
         open_with "hotkey probe"; press ctrl+k Up Up Return; sleep 0.5; chord F8; sleep 0.8; press Escape; "$exe" hide
         rm -f "$PROBE"; chord F8; sleep 2
@@ -167,20 +145,16 @@ wait $server 2>/dev/null
 
 "$exe" hide; pkill -f -- "$exe --hidden"
 
-# The welcome tour of a new install, in a data folder of its own.
 (
     export LAMHIX_INSTANCE=test-welcome LAMHIX_WELCOME=1
     rm -rf "$data/lamhix-test-welcome"
     log="$out/lamhix-welcome.log"; start_lamhix "$log"
-    # On macOS the first page is about what it asks you to allow.
     if [ "$(uname)" = Darwin ]; then
         capture "$out/features-permissions.png" "$log"
         beside "$log"; hidden=$([ "$(shown)" = false ] && echo yes)
     fi
-    # It opens by itself. Opened again it goes on where it was, and the log says where it is.
     "$exe" hide; sleep 0.5; "$exe" show; sleep 1; capture "$out/features-welcome.png" "$log"
     cp "$test_settings" "$out/welcome-settings.toml"
-    # Seven steps on macOS, six elsewhere.
     for page in 2 3 4 5 6 7 8 9; do
         press Return; sleep 0.6
         grep -q "welcome tour done" "$log" && break
@@ -190,8 +164,6 @@ wait $server 2>/dev/null
     grep -q "welcome tour done" "$log" && { [ "$(uname)" != Darwin ] || [ "$hidden" = yes ]; }
 ) && result OK "welcome tour" "Enter goes through all of it" || result FAIL "welcome tour" "no 'welcome tour done' in lamhix-welcome.log, or on macOS a click beside it didn't hide it"
 
-# What's new, the first time it opens after an update, with the lines of CHANGELOG.md from a
-# stand-in for GitHub. Once it is read, the next start doesn't show it.
 (
     export LAMHIX_INSTANCE=test-news LAMHIX_WELCOME=1 LAMHIX_UPDATE_API=http://127.0.0.1:18767
     python3 "$root/scripts/test/release.py" 18767 & release=$!
@@ -211,8 +183,6 @@ elif grep -q '^"mode:clipboard" = ' "$out/welcome-settings.toml"; then
     result OK "ready hotkeys" "$(grep -E '^("mode:clipboard"|"cmd:|mouse_keys)' "$out/welcome-settings.toml" | paste -sd ' ' -)"
 else result FAIL "ready hotkeys" "$(grep -E "no ready hotkey" "$out/lamhix-welcome.log" | paste -sd ' ' -)"; fi
 
-# Two computers: "Desk" is the test copy, "Laptop" a second one that doesn't send, as both see
-# the same clipboard.
 second="$root/target/second/lamhix"; mkdir -p "${second%/*}"; cp "$exe" "$second"
 desk_settings="$test_settings"; laptop_settings="$root/target/laptop/settings.toml"
 rm -rf "${laptop_settings%/*}" "$root/target/backups"; mkdir -p "${laptop_settings%/*}"
@@ -228,7 +198,7 @@ laptop() { LAMHIX_INSTANCE=test2 LAMHIX_SETTINGS="$laptop_settings" "$second" "$
 export LAMHIX_BIND=127.0.0.1 RUST_LOG=lamhix=debug,lamhix_core=info,lamhix_link=debug
 LAMHIX_NAME=Desk desk --hidden 2>"$desk_log" & LAMHIX_NAME=Laptop laptop --hidden 2>"$laptop_log" &
 sleep 6
-wait_for() { # $1 = log, $2 = what it should say, $3 = seconds
+wait_for() {
     local i
     for ((i = 0; i < $3 * 5; i++)); do grep -qE -- "$2" "$1" && return 0; sleep 0.2; done
     return 1
@@ -245,15 +215,12 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
     laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; capture "$out/features-other.png" "$laptop_log"
     got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
     [[ "$got" == *"a text from the desk"* ]] && result OK "the other's list" "Tab in the clipboard history shows it" || copied FAIL "the other's list" "$got"
-    # What is taken from there is the last copy here too: on the clipboard, and first in the
-    # list. The second action copies without pasting.
     laptop hide; copy "a text from here"; sleep 2
     laptop search "clip "; sleep 0.8; press Tab; sleep 0.6; press Down ctrl+k Down Return; sleep 1.5
     laptop search "clip "; sleep 0.8; capture "$out/features-taken.png" "$laptop_log"; laptop hide
     got=$(grep -o 'results for "clip ": .*' "$laptop_log" | tail -1)
     [ "$(clipboard)" = "a text from the desk" ] && [[ "$got" == *': a text from the desk | a text from here'* ]] \
         && result OK "take it from there" "it is the last copy here too" || copied FAIL "take it from there" "the clipboard has: $(clipboard); $got"
-    # Files come over when they are asked for, and once. Linux sends none.
     if [ "$(uname)" = Darwin ]; then
         note="$out/a note.txt"; echo "from the desk" >"$note"
         for time in 1 2; do
@@ -265,8 +232,6 @@ if wait_for "$laptop_log" "paired with Desk" 10 && wait_for "$desk_log" "paired 
         [ "$(grep -c "it is here already" "$laptop_log")" = 1 ] && result OK "the same file again" "it isn't sent twice" || result FAIL "the same file again" "see lamhix-laptop.log"
         rm -f "$note"
     fi
-    # The same snippets and scripts on both, and nothing else: chosen on Desk first, in the file,
-    # then on Laptop, in the settings.
     laptop hide
     { echo 'keep_alike = ["snippets", "scripts"]'; grep -v "^accent" "$desk_settings"; } >"$desk_settings.new"; mv "$desk_settings.new" "$desk_settings"
     printf '#!/usr/bin/env bash\n# @lamhix.title From The Desk\necho hello\n' >"${desk_settings%/*}/scripts/desk.sh"

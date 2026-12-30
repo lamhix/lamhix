@@ -1,21 +1,16 @@
 #!/bin/sh
-# Inside an image: installs the desktops named, a virtual screen, and the tools that the
-# checks press keys and take pictures with. The names of the packages differ, nothing else.
 set -e
 . /etc/os-release
 has() { case " $wanted " in *" $1 "*) return 0 ;; esac; return 1; }
 wanted="$*"
 add() { packages="$packages $*"; }
 packages=
-# From its source, as everyone who uses it does.
 make_dwm() {
     git clone -q https://git.suckless.org/dwm /tmp/dwm
     make -s -C /tmp/dwm clean install >/dev/null 2>&1
     rm -rf /tmp/dwm
 }
 
-# What makes an Arch Linux with Hyprland an Omarchy: its settings, shortcuts and shell. All of
-# its packages would be 10 GB of apps, a boot screen and a login screen.
 settings_of_omarchy() {
     from=https://pkgs.omarchy.org/stable/x86_64
     mkdir /tmp/omarchy
