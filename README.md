@@ -206,6 +206,7 @@ Gemini, or Ollama on your own computer. Until then nothing is sent. [More](docs/
 | Your own | Any app, command, folder, snippet or script can have a hotkey that works in every app |
 | Ctrl+Z (Cmd+Z) | Undo what you last deleted or changed in Lamhix |
 | Ctrl+, (Cmd+,) | Settings |
+| Ctrl+F (Cmd+F) in the settings | Find a setting. Typing does it too |
 | Esc | Close |
 | The arrow at the top left | Back to the search, from the clipboard history, a chat and other pages |
 
@@ -232,6 +233,9 @@ The gear at the right of the search field opens them inside the launcher: the ho
 at login, web search engine, light or dark theme or the system's, an accent colour, how high
 on the screen it opens, clipboard history, snippets, quicklinks and extensions. Every change
 applies at once.
+
+To find one, type there: `dark mode`, `startup` or `gap` looks in every section, and in your
+own snippets, aliases and hotkeys. Enter goes to the setting, where Enter changes it.
 
 All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Support/lamhix`,
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your

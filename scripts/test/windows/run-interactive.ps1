@@ -84,6 +84,16 @@ if (-not $StoreOnly) {
     Send-LamhixKeys "{ESC}"; & $Exe hide
     $saved = Select-String -Path $script:TestSettings -Pattern '^tst = "Hello from settings"' -Quiet
     Result "settings screen" $saved "a snippet added there is in settings.toml; interactive-settings.png shows it"
+    # Finding a setting: two words that are only other names for the theme, Enter goes to it,
+    # and Enter, Down and Enter there choose the dark one.
+    Send-Lamhix $Exe "" "^,"; Send-LamhixKeys "night mode"; Start-Sleep -Milliseconds 500
+    Save-LamhixWindow "$Out\interactive-find-setting.png"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
+    $found = Select-String -Path $log -Pattern 'found "Theme" in General' -Quiet
+    if ($found) { Send-LamhixKeys "{ENTER}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 500 }
+    & $Exe hide
+    $saved = Select-String -Path $script:TestSettings -Pattern '^theme = "dark"' -Quiet
+    Result "find a setting" ([bool]($found -and $saved)) "`"night mode`" goes to the theme, and Enter changes it"
     # Its place on the screen, the seventh option: up to the top with the arrow keys, there
     # the next time too, and Backspace takes it to the usual one.
     function Get-Top { $at = Select-String -Path $log -Pattern "window at \S+ (\S+)" | Select-Object -Last 1; [double]$at.Matches[0].Groups[1].Value }
