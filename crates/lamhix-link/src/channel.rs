@@ -310,6 +310,12 @@ impl Sender {
         Ok(())
     }
 
+    /// Nothing more is sent. The receiver goes on: ending a connection while the other side
+    /// is still sending takes from it what it has not read yet.
+    pub fn finish(&self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Write);
+    }
+
     /// End the connection, for the receiver too.
     pub fn close(&self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);

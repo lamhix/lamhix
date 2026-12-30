@@ -5,6 +5,8 @@ release takes them as its notes.
 
 ## Next
 
+- **Removing a paired computer.** The other one learns of it also when it is sending something at that moment.
+
 ## 0.3.0
 
 - **Pairing is steadier.** Two computers keep each other from the moment the code is typed.
