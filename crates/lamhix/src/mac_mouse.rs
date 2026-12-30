@@ -8,10 +8,9 @@ use std::time::Duration;
 
 use gpui::Window;
 use lamhix_core::gesture::Held;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::move_windows::{self, Look};
-use crate::objc::send;
+use crate::objc::{Id, send, send_rect, set_frame};
 
 type Ref = *mut c_void;
 type TapCallback = extern "C" fn(proxy: Ref, kind: u32, event: Ref, user: Ref) -> Ref;
@@ -197,16 +196,41 @@ fn look(keys: u32) -> Look {
 /// Have clicks go to what is behind `window`, and show it while Lamhix is hidden, as it is
 /// whenever its search is closed.
 pub fn let_mouse_through(window: &Window) {
-    let handle = HasWindowHandle::window_handle(window).map(|handle| handle.as_raw());
-    let Ok(RawWindowHandle::AppKit(handle)) = handle else {
+    let Some(view) = crate::native::mac_view(window) else {
         return;
     };
     // SAFETY: the view of a window of ours, on the UI thread; null answers to everything.
     unsafe {
-        let window = send(handle.ns_view.as_ptr(), c"window", 0);
+        let window = send(view, c"window", 0);
         send(window, c"setIgnoresMouseEvents:", 1);
         send(window, c"setCanHide:", 0);
         send(window, c"setHasShadow:", 0);
         send(window, c"orderFrontRegardless", 0);
+    }
+}
+
+/// Put the window of `view` over all of its display. macOS keeps one with a title bar, also
+/// one that can't be seen, below the menu bar: the shadow was that much too low.
+///
+/// Not while GPUI works on a window: it hears at once that this one moved.
+///
+/// # Safety
+/// `view` is that of an open window of ours, and this is the main thread.
+pub unsafe fn cover_display(view: Id) {
+    /// No title bar and no edges, and still a panel that doesn't bring Lamhix to the front.
+    const BARE_PANEL: usize = 1 << 7;
+    // SAFETY: up to the caller; a window that is on no display is left alone.
+    unsafe {
+        let window = send(view, c"window", 0);
+        let display = send(window, c"screen", 0);
+        if display.is_null() {
+            return;
+        }
+        send(window, c"setStyleMask:", BARE_PANEL);
+        let whole = send_rect(display, c"frame");
+        set_frame(window, whole);
+        // The test script reads this line.
+        let is = send_rect(window, c"frame");
+        log::info!("shadow over the display: {}, {is:?}", is == whole);
     }
 }
