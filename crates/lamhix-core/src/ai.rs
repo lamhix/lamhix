@@ -64,6 +64,14 @@ impl Provider {
         }
     }
 
+    pub fn source(self) -> &'static str {
+        match self {
+            Self::OpenAi => "OpenAI API",
+            Self::Claude => "Claude API",
+            other => other.title(),
+        }
+    }
+
     pub fn access(self) -> Access {
         match self {
             Self::ChatGpt => Access::SignIn,
@@ -84,6 +92,22 @@ impl Provider {
             Self::ChatGpt | Self::Ollama => None,
         }
     }
+}
+
+pub fn added<'a>(
+    listed: impl Iterator<Item = &'a str>,
+    chosen: Option<Provider>,
+    commands: impl Iterator<Item = &'a str>,
+) -> Vec<Provider> {
+    let listed = listed.filter_map(Provider::by_id).chain(chosen);
+    let in_use = commands.filter_map(|text| Some(Choice::parse(text)?.provider));
+    let mut added = Vec::new();
+    for provider in listed.chain(in_use) {
+        if !added.contains(&provider) {
+            added.push(provider);
+        }
+    }
+    added
 }
 
 pub const PREFIX: &str = "ai ";

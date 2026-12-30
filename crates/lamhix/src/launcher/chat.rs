@@ -203,7 +203,7 @@ impl Launcher {
         };
         let who = match provider {
             Provider::ChatGpt => "Using ChatGPT plan",
-            other => other.title(),
+            other => other.source(),
         };
         Some(match model.as_str() {
             "" => who.into(),
