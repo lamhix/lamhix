@@ -1,12 +1,16 @@
 use std::io::{BufRead, BufReader, Read, Write as _};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs as _};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use lamhix_core::ai::{self, Ask, Event, Model, Provider, Request};
 
 use super::claude_code;
+
+const OLLAMA_IS_OFF: &str = "Ollama isn't running. Start it and ask again.";
 
 pub struct Answer {
     pub events: Receiver<Event>,
@@ -54,6 +58,21 @@ pub fn send(ask: Ask, secret: String) -> Answer {
     }
 }
 
+fn closed_on_this_computer(url: &str) -> bool {
+    const LONG_ENOUGH: Duration = Duration::from_millis(250);
+    let address = url
+        .split("://")
+        .nth(1)
+        .and_then(|rest| rest.split('/').next());
+    let Some(Ok(places)) = address.map(|address| address.to_socket_addrs()) else {
+        return false;
+    };
+    let places: Vec<SocketAddr> = places.collect();
+    places.iter().all(|place| {
+        place.ip().is_loopback() && TcpStream::connect_timeout(place, LONG_ENOUGH).is_err()
+    })
+}
+
 fn call(provider: Provider, request: &Request) -> Result<(u16, ureq::Body), String> {
     let agent = crate::net::thinker();
     let answer = match &request.body {
@@ -75,7 +94,7 @@ fn call(provider: Provider, request: &Request) -> Result<(u16, ureq::Body), Stri
     let answer = answer.map_err(|err| {
         log::warn!("{} was not reached: {err}", provider.id());
         match provider {
-            Provider::Ollama => "Ollama isn't running. Start it and ask again.".into(),
+            Provider::Ollama => OLLAMA_IS_OFF.into(),
             _ => format!("{} can't be reached. Are you online?", provider.title()),
         }
     })?;
@@ -178,6 +197,9 @@ pub fn models(provider: Provider, secret: &str) -> Result<Vec<Model>, String> {
     let Some(request) = ai::models_request(provider, secret) else {
         return Ok(ai::models(provider, ""));
     };
+    if provider == Provider::Ollama && closed_on_this_computer(&request.url) {
+        return Err(OLLAMA_IS_OFF.into());
+    }
     let (status, body) = call(provider, &request)?;
     let said = text(body);
     if !(200..300).contains(&status) {
@@ -189,8 +211,21 @@ pub fn models(provider: Provider, secret: &str) -> Result<Vec<Model>, String> {
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
+    use std::time::Instant;
 
     use super::*;
+
+    #[test]
+    fn tells_at_once_that_nothing_listens() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        assert!(!closed_on_this_computer(&url));
+        drop(listener);
+        let asked = Instant::now();
+        assert!(closed_on_this_computer(&url));
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(!closed_on_this_computer("http://192.0.2.1:11434/api"));
+    }
 
     fn serve(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
