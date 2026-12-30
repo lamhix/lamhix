@@ -4,7 +4,7 @@
 //! the clipboard is put back.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, ClipboardEntry, Global};
 use lamhix_core::convert;
@@ -179,7 +179,9 @@ async fn copied(cx: &mut AsyncApp) -> Option<Selected> {
     }
     let token = native::clipboard_token();
     native::copy_keystroke();
-    for _ in 0..60 {
+    // By the clock: macOS stretches short pauses while Lamhix is hidden.
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(600) {
         pause(cx, 10).await;
         if native::clipboard_token() == token {
             continue;
