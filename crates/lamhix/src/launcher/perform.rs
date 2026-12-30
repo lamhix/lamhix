@@ -928,7 +928,8 @@ fn replace_selection(text: String, cx: &mut App) {
 
 /// Wait until the keys of the hotkey that got us here are up (at most a second).
 pub(crate) async fn keys_released(cx: &gpui::AsyncApp) {
-    for _ in 0..100 {
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(1) {
         if !native::modifiers_held() {
             break;
         }

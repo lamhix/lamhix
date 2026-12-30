@@ -187,7 +187,12 @@ if [ "$(uname)" = Darwin ]; then
     }
     chosen() { grep -c "files to convert: 1" "$log"; }
     was=$(front); copy_file "$files/photo.png"
-    open_with "convert files"; press Return; sleep 1; press ctrl+o; sleep 3
+    # Nothing is selected in the app in front, which it has to find out quickly.
+    before=$(grep -c "conversion opened" "$log"); open_with "convert files"; press Return
+    for ((i = 0; i < 60; i++)); do [ "$(grep -c "conversion opened" "$log")" -gt "$before" ] && break; sleep 0.1; done
+    took=$(awk -F'[T:Z ]' '/run ConvertFiles/ { from = $2 * 3600 + $3 * 60 + $4 } /conversion opened/ { till = $2 * 3600 + $3 * 60 + $4 } END { print till - from }' "$log")
+    [ "$took" -ge 0 ] && [ "$took" -le 2 ] && result OK "nothing selected" "after about $took s" || result FAIL "nothing selected" "after about $took s"
+    sleep 1; press ctrl+o; sleep 3
     expect "the dialog stays" "dialog" convert-dialog.png
     [[ "$(front)" =~ ^[Ll]amhix$ ]] && result OK "the dialog has the keys" "" || result FAIL "the dialog has the keys" "in front: $(front)"
     "$exe" search "6*7"; sleep 2; expect "Lamhix over the dialog" "dialog launcher" convert-dialog-over.png
