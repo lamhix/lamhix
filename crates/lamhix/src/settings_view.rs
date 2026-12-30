@@ -201,6 +201,7 @@ pub struct SettingsView {
     recording: Option<Recording>,
     placing: Option<Placing>,
     map_at: Rc<Cell<Bounds<Pixels>>>,
+    came_from: Option<Section>,
     editor: Option<Editor>,
     line: Option<LineEditor>,
     armed: Option<String>,
@@ -304,6 +305,7 @@ impl SettingsView {
             recording: None,
             placing: None,
             map_at: Rc::default(),
+            came_from: None,
             editor: None,
             line: None,
             armed: None,
@@ -981,6 +983,7 @@ impl SettingsView {
     fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.search.update(cx, |search, cx| search.clear(cx));
         self.section = section;
+        self.came_from = None;
         self.editor = None;
         self.line = None;
         self.picker = None;
@@ -1323,10 +1326,20 @@ impl SettingsView {
         } else if self.picker.take().is_some() || self.armed.take().is_some() {
         } else if self.editor.take().is_some() || self.line.take().is_some() {
             window.focus(&self.focus, cx);
+        } else if let Some(section) = self.came_from {
+            self.set_section(section, cx);
+            let mut rows = self.rows(cx).into_iter();
+            let row = rows.position(|row| matches!(row, Row::HotkeysFor(_)));
+            self.select(row.unwrap_or(0), cx);
         } else {
             cx.emit(Close(None));
         }
         cx.notify();
+    }
+
+    fn goes_back_inside(&self, cx: &App) -> bool {
+        let inside = self.editor.is_some() || self.line.is_some() || self.came_from.is_some();
+        inside && !self.is_searching(cx)
     }
 
     fn activate(&mut self, _: &Activate, window: &mut Window, cx: &mut Context<Self>) {
@@ -1462,7 +1475,9 @@ impl SettingsView {
                 cx.notify();
             }
             Row::HotkeysFor(title) => {
+                let from = self.section;
                 self.set_section(Section::Hotkeys, cx);
+                self.came_from = Some(from);
                 self.unfold(title);
                 let mut rows = self.rows(cx).into_iter();
                 let fold = rows.position(|row| matches!(row, Row::Fold(of, _) if of == title));
@@ -3196,21 +3211,35 @@ impl SettingsView {
         .into_any_element()
     }
 
+    fn editor_title(&self) -> Option<&'static str> {
+        let editor = self.editor.as_ref()?;
+        Some(match (editor.table, &editor.old) {
+            ("places", None) => "New place",
+            ("places", Some(_)) => "Change place",
+            ("ai_commands", None) => "New AI command",
+            ("ai_commands", Some(_)) => "Change AI command",
+            ("snippets", None) => "New snippet",
+            ("snippets", Some(_)) => "Change snippet",
+            (_, None) => "New quicklink",
+            (_, Some(_)) => "Change quicklink",
+        })
+    }
+
+    fn line_title(&self) -> Option<SharedString> {
+        let line = self.line.as_ref()?;
+        Some(match &line.what {
+            LineFor::ShortName(_, title) => format!("Short name for {title}").into(),
+            LineFor::Code => "Type a code".into(),
+            LineFor::NotFrom => "Never from these apps".into(),
+            LineFor::AiKey(_) => "Add a key".into(),
+        })
+    }
+
     fn render_editor(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editor = self.editor.as_ref()?;
         let snippets = editor.table == "snippets";
         let ai = editor.table == "ai_commands";
         let place = editor.table == "places";
-        let title = match (&editor.old, snippets) {
-            (None, _) if place => "New place",
-            (Some(_), _) if place => "Change place",
-            (None, _) if ai => "New AI command",
-            (Some(_), _) if ai => "Change AI command",
-            (None, true) => "New snippet",
-            (None, false) => "New quicklink",
-            (Some(_), true) => "Change snippet",
-            (Some(_), false) => "Change quicklink",
-        };
         let text_label = match editor.table {
             "snippets" => "Text",
             "ai_commands" => "What to do",
@@ -3242,7 +3271,6 @@ impl SettingsView {
                 .border_1()
                 .border_color(rgba(theme::get().selected_border))
                 .bg(rgba(theme::get().footer))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
                         .flex()
@@ -3297,19 +3325,13 @@ impl SettingsView {
 
     fn render_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.line.as_ref()?;
-        let short_name;
-        let (title, label, hint, save) = match &line.what {
-            LineFor::ShortName(_, title) => {
-                short_name = format!("Short name for {title}");
-                (
-                    short_name.as_str(),
-                    "Short name",
-                    "Type it in Lamhix and Enter does it. Empty removes it.",
-                    "Save",
-                )
-            }
+        let (label, hint, save) = match &line.what {
+            LineFor::ShortName(..) => (
+                "Short name",
+                "Type it in Lamhix and Enter does it. Empty removes it.",
+                "Save",
+            ),
             LineFor::Code => (
-                "Type a code",
                 "Six digits",
                 if line.busy.is_some() {
                     "Looking for the computer that shows this code. If your system asks whether \
@@ -3325,14 +3347,12 @@ impl SettingsView {
                 },
             ),
             LineFor::NotFrom => (
-                "Never from these apps",
                 "Apps",
                 "Their names with commas between them. What you copy in them is not sent to \
                  your other computers.",
                 "Save",
             ),
             LineFor::AiKey(provider) => (
-                "Add a key",
                 provider.title(),
                 "It is tried first, then kept with your system's passwords.",
                 if line.busy.is_some() {
@@ -3361,11 +3381,6 @@ impl SettingsView {
                 .border_1()
                 .border_color(rgba(theme::get().selected_border))
                 .bg(rgba(theme::get().footer))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title.to_string()),
-                )
                 .child(input_field(label, &line.input))
                 .child(
                     div()
@@ -3653,8 +3668,12 @@ impl Render for SettingsView {
             .items_center()
             .gap_2()
             .child(
-                back_arrow("settings-back")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Close(None)))),
+                back_arrow("settings-back").on_click(cx.listener(|this, _, window, cx| {
+                    match this.goes_back_inside(cx) {
+                        true => this.back(&Back, window, cx),
+                        false => cx.emit(Close(None)),
+                    }
+                })),
             )
             .child(
                 div()
@@ -3767,14 +3786,23 @@ impl Render for SettingsView {
                 .text_color(rgb(theme::get().warn))
                 .child(notice)
         });
+        let inner = self
+            .editor_title()
+            .map(SharedString::from)
+            .or_else(|| self.line_title());
+        let alone = inner.is_some();
+        let goes_back = self.goes_back_inside(cx);
         let (title, help) = match (searching, found.len()) {
-            (false, _) => (self.section.title(), self.section.help()),
+            (false, _) => match inner {
+                Some(inner) => (inner, self.section.title()),
+                None => (self.section.title().into(), self.section.help()),
+            },
             (true, 0) => (
-                "Nothing found",
+                "Nothing found".into(),
                 "No setting has all of these words. Try fewer, or another one.",
             ),
             (true, _) => (
-                "Found",
+                "Found".into(),
                 "Enter goes to the setting, where you can change it.",
             ),
         };
@@ -3786,22 +3814,36 @@ impl Render for SettingsView {
             .pt_4()
             .child(
                 div()
-                    .px_6()
+                    .pl(px(if goes_back { 16. } else { 24. }))
+                    .pr_6()
                     .pb_4()
                     .flex()
-                    .flex_col()
-                    .gap_0p5()
+                    .items_start()
+                    .gap_2()
+                    .when(goes_back, |heading| {
+                        heading.child(back_arrow("inner-back").on_click(
+                            cx.listener(|this, _, window, cx| this.back(&Back, window, cx)),
+                        ))
+                    })
                     .child(
                         div()
-                            .text_size(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::get().muted))
-                            .child(help),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_size(px(18.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(theme::get().muted))
+                                    .child(help),
+                            ),
                     ),
             )
             .children(problem)
@@ -3830,7 +3872,9 @@ impl Render for SettingsView {
                             .map(|(ix, found)| self.render_found(ix, found, cx))
                             .collect::<Vec<_>>(),
                     )
-                    .children((0..rows.len()).map(|ix| self.render_row(ix, &rows, cx))),
+                    .when(!alone, |list| {
+                        list.children((0..rows.len()).map(|ix| self.render_row(ix, &rows, cx)))
+                    }),
             );
 
         let hint = |label: &'static str, key: &'static str| {
