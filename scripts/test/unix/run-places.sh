@@ -152,6 +152,11 @@ JS
     }
     by_name "center third"
     with_mouse "$out/places-shadow.png" 10 50; check "mouse to the left" "0 0 50 100"
+    if $mac; then
+        # Its shadow is drawn over all of the display, the menu bar too, or it is too low.
+        shadow=$(grep "shadow over the display" "$log" | tail -1 | sed 's/^\[[^]]*\] //')
+        [[ "$shadow" == *"display: true"* ]] && result OK "its shadow" "$shadow" || result FAIL "its shadow" "${shadow:-nothing in the log}"
+    fi
     with_mouse "" 90 50 50 50 12 50 50 50 90 50; check "there and back" "50 0 50 100"
     with_mouse "" 32 50; check "nearer the middle" "0 0 67 100"
     with_mouse "$out/places-shadow-corner.png" 90 90; check "to a corner" "50 50 50 50"

@@ -79,18 +79,43 @@ pub unsafe fn send3(to: Id, name: &CStr, a: usize, b: usize, c: usize) -> Id {
     }
 }
 
+#[repr(C)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Give a window its frame: x, y, width, height, from the bottom left of the main display.
+///
+/// # Safety
+/// `window` is null or an NSWindow, and this is the main thread.
+pub unsafe fn set_frame(window: Id, [x, y, width, height]: [f64; 4]) {
+    let frame = Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    // SAFETY: up to the caller.
+    unsafe {
+        let send: unsafe extern "C" fn(Id, Id, Rect, bool) =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        send(
+            window,
+            sel_registerName(c"setFrame:display:".as_ptr()),
+            frame,
+            true,
+        )
+    }
+}
+
 /// `[to name]` for a method that returns an NSRect: x, y, width, height.
 ///
 /// # Safety
 /// `to` is an object that has such a method.
 pub unsafe fn send_rect(to: Id, name: &CStr) -> [f64; 4] {
-    #[repr(C)]
-    struct Rect {
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-    }
     // Intel returns what doesn't fit two registers through its own entry point.
     #[cfg(target_arch = "x86_64")]
     let entry = objc_msgSend_stret as *const c_void;

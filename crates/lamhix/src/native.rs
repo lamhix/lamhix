@@ -51,7 +51,7 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
 
 /// The `NSView` that `window` draws in.
 #[cfg(target_os = "macos")]
-fn mac_view(window: &Window) -> Option<crate::objc::Id> {
+pub fn mac_view(window: &Window) -> Option<crate::objc::Id> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr()),
