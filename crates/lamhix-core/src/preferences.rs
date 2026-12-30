@@ -59,7 +59,7 @@ impl Section {
             Section::Computers => "My Computers",
             Section::Ai => "AI",
             Section::Clipboard => "Clipboard",
-            Section::Windows => "Windows",
+            Section::Windows => "Window Layout",
             Section::Snippets => "Snippets",
             Section::Aliases => "Quicklinks",
             Section::Extensions => "Extensions",

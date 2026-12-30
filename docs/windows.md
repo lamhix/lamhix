@@ -2,7 +2,7 @@
 
 Click the window you want to move, open Lamhix, type where it should go and press Enter:
 `left half` in one window and `right half` in another, and they are side by side. The mouse, the
-gap and places of your own are in **Settings › Windows**.
+gap and places of your own are in **Settings › Window Layout**.
 
 ## The places
 
@@ -41,11 +41,11 @@ On Linux the arrows, Enter and Backspace come after Ctrl+Alt+W too, for desktops
 otherwise.
 
 A hotkey of a half pressed again gives two thirds, then a third, then a half again. **Press
-again for the next size** in Settings › Windows turns that off.
+again for the next size** in Settings › Window Layout turns that off.
 
 ## With the mouse
 
-Choose the keys in **Settings › Windows**, one or more: Ctrl, Alt, Shift and Super
+Choose the keys in **Settings › Window Layout**, one or more: Ctrl, Alt, Shift and Super
 (on macOS Option and Cmd, on Windows Win). Hold them with the pointer over a window, which
 needn't be the one in front, and move the mouse to where the window should be. A shadow shows its
 place with the name of it, and the window goes there when you let go of the keys.

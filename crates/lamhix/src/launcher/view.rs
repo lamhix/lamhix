@@ -451,7 +451,7 @@ pub(super) fn mode_label(query: &str) -> Option<&'static str> {
     }
     [
         (clipboard::PREFIX, "Clipboard"),
-        (open_windows::PREFIX, "Windows"),
+        (open_windows::PREFIX, "Open windows"),
         (files::PREFIX, "Files"),
         (files::FOLDERS_PREFIX, "Folders"),
         (bookmarks::PREFIX, "Bookmarks"),
