@@ -278,20 +278,20 @@ impl Launcher {
         let wish = self.conversion.as_ref().map(|(it, _)| it.read(cx).wish);
         // Something was typed before the files were there.
         let wish = wish.filter(|_| convert::understood(self.input.read(cx).text()).is_some());
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
             prompt: Some("Convert".into()),
-        });
+        };
+        let picked = crate::dialog::open_files(options, cx);
         // Not a task of the window: on Linux that is gone while it is hidden.
         let app: &mut App = cx;
         app.spawn(async move |cx| {
             let picked = picked.await;
             cx.update(|cx| {
-                let files = match picked {
-                    Ok(Ok(Some(files))) => files,
-                    _ => return super::show(std::time::Instant::now(), cx),
+                let Some(files) = picked else {
+                    return super::show(std::time::Instant::now(), cx);
                 };
                 Self::show_conversion(files, wish, cx);
             });

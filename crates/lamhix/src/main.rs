@@ -31,6 +31,7 @@ mod desktop_ipc;
 #[cfg(target_os = "linux")]
 mod desktop_keys;
 mod devices;
+mod dialog;
 mod drawing;
 #[cfg(target_os = "linux")]
 mod emoji_font;

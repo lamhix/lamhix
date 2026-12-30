@@ -36,7 +36,10 @@ pub fn set_visible(window: &Window, visible: bool, cx: &mut App) {
             // you were in stays active, as with Spotlight, so focus and pastes go back there.
             window.activate_window();
         } else {
-            cx.hide();
+            // A dialog that asks for a file would go with it.
+            if !crate::dialog::is_open() {
+                cx.hide();
+            }
             // Hidden with the app alone, macOS would show the window again by itself as soon
             // as someone opens Lamhix from Finder or the Dock, and nothing here would know.
             // Not within this call: GPUI hears of it at once, and is busy with it.
