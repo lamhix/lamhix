@@ -77,6 +77,8 @@ const CONTEXT: &str = "Launcher";
 const CHAT_CONTEXT: &str = "Chat";
 const WIDTH: f32 = 720.;
 const HEIGHT: f32 = 468.;
+const SETTINGS_WIDTH: f32 = 960.;
+const SETTINGS_HEIGHT: f32 = 660.;
 const MARGIN: f32 = 8.;
 const ROW_HEIGHT: f32 = 48.;
 const ICON_SIZE: f32 = 30.;
@@ -433,32 +435,57 @@ pub fn prewarm(cx: &mut App) {
     }
 }
 
-fn top_on(display: &dyn PlatformDisplay) -> LauncherTop {
+fn top_on(display: &dyn PlatformDisplay, height: f32) -> LauncherTop {
     let sides =
         |bounds: Bounds<Pixels>| (f32::from(bounds.origin.y), f32::from(bounds.size.height));
     let (screen, visible) = (display.bounds(), display.visible_bounds());
-    LauncherTop::new(sides(screen), sides(visible), HEIGHT, MARGIN)
+    LauncherTop::new(sides(screen), sides(visible), height, MARGIN)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+    Search,
+    Settings,
+}
+
+impl Shows {
+    fn size(self, display: Option<&dyn PlatformDisplay>) -> (f32, f32) {
+        if self == Shows::Search {
+            return (WIDTH, HEIGHT);
+        }
+        let room = display.map(|display| display.visible_bounds().size);
+        let within = |wanted: f32, room: Option<Pixels>, least: f32| {
+            let room = room.map_or(wanted, |room| f32::from(room) - 2. * MARGIN);
+            wanted.min(room).max(least)
+        };
+        (
+            within(SETTINGS_WIDTH, room.map(|room| room.width), WIDTH),
+            within(SETTINGS_HEIGHT, room.map(|room| room.height), HEIGHT),
+        )
+    }
 }
 
 fn home_on(
     display: Option<DisplayId>,
     level: Option<u32>,
+    shows: Shows,
     cx: &App,
 ) -> (Bounds<Pixels>, Option<DisplayId>) {
     let display = display
         .and_then(|id| cx.find_display(id))
         .or_else(|| cx.primary_display());
     let id = display.as_ref().map(|display| display.id());
-    let mut bounds = Bounds::centered(id, size(px(WIDTH), px(HEIGHT)), cx);
+    let (width, height) = shows.size(display.as_deref());
+    let mut bounds = Bounds::centered(id, size(px(width), px(height)), cx);
     if let Some(display) = display {
-        bounds.origin.y = px(top_on(&*display).at(level));
+        bounds.origin.y = px(top_on(&*display, height).at(level));
     }
     (bounds, id)
 }
 
 pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
     let display = window.display(cx).map(|display| display.id());
-    let (bounds, display) = home_on(display, level, cx);
+    let (bounds, display) = home_on(display, level, Shows::Settings, cx);
     window.set_bounds(bounds, display);
     log_place(bounds, native::display_origin(display), window);
     #[cfg(target_os = "macos")]
@@ -470,7 +497,7 @@ pub fn preview_level(level: Option<u32>, window: &mut Window, cx: &mut App) {
 
 pub fn usual_level(window: &Window, cx: &App) -> u32 {
     let display = window.display(cx).or_else(|| cx.primary_display());
-    display.map_or(0, |display| top_on(&*display).usual_level())
+    display.map_or(0, |display| top_on(&*display, HEIGHT).usual_level())
 }
 
 pub fn can_choose_level() -> bool {
@@ -491,7 +518,7 @@ fn kind(cx: &App) -> WindowKind {
         let screen = cx.displays().into_iter().next();
         let place = level.zip(screen).map(|(level, screen)| {
             let height = screen.bounds().size.height;
-            let top = px(top_on(&*screen).at(Some(level))) - screen.bounds().origin.y;
+            let top = px(top_on(&*screen, HEIGHT).at(Some(level))) - screen.bounds().origin.y;
             let zero = px(0.);
             match level > 50 {
                 true => (Anchor::TOP, (top, zero, zero, zero)),
@@ -526,7 +553,7 @@ fn open(requested_at: Instant, show: bool, cx: &mut App) {
     if show {
         look_again(cx);
     }
-    let (bounds, _) = home_on(None, crate::config::get(cx).open_at, cx);
+    let (bounds, _) = home_on(None, crate::config::get(cx).open_at, Shows::Search, cx);
 
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -848,6 +875,7 @@ impl Launcher {
         (self.home, self.display) = home_on(
             native::display_under_pointer(),
             crate::config::get(cx).open_at,
+            Shows::Search,
             cx,
         );
         self.rise(window, cx);
@@ -917,6 +945,9 @@ impl Launcher {
         self.schedule_trim(cx);
         if native::CAN_HIDE {
             native::set_visible(window, false, cx);
+            if self.settings.take().is_some() {
+                self.fit(window, cx);
+            }
         } else {
             #[cfg(all(unix, not(target_os = "macos")))]
             crate::x11_keyboard::give_back(window);
@@ -1161,6 +1192,23 @@ impl Launcher {
         self.launch(self.selected, window, cx);
     }
 
+    fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shows = match self.settings {
+            Some(_) => Shows::Settings,
+            None => Shows::Search,
+        };
+        let display = window.display(cx).map(|display| display.id());
+        let display = display.or(self.display);
+        self.rise = None;
+        (self.home, self.display) = home_on(display, crate::config::get(cx).open_at, shows, cx);
+        window.set_bounds(self.home, self.display);
+        log_place(self.home, native::display_origin(self.display), window);
+        #[cfg(target_os = "macos")]
+        if self.visible {
+            self.watch_outside(window, cx);
+        }
+    }
+
     fn open_settings(
         &mut self,
         at: Option<&'static str>,
@@ -1175,6 +1223,7 @@ impl Launcher {
             window,
             |this, _, close: &SettingsClose, window, cx| {
                 this.settings = None;
+                this.fit(window, cx);
                 if let Some(query) = close.0 {
                     this.input.update(cx, |input, cx| input.set_text(query, cx));
                 }
@@ -1183,6 +1232,7 @@ impl Launcher {
             },
         );
         self.settings = Some((view, closed));
+        self.fit(window, cx);
         log::info!("settings opened");
         cx.notify();
     }
@@ -1221,6 +1271,7 @@ impl Launcher {
         self.grid = None;
         if let Some((settings, _)) = self.settings.take() {
             settings.update(cx, |settings, cx| settings.stop_recording(cx));
+            self.fit(window, cx);
         }
         if let Some((intro, _)) = self.intro.take() {
             intro.update(cx, |intro, cx| intro.stop_recording(cx));
@@ -1244,7 +1295,9 @@ impl Launcher {
     fn open_intro(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.panel = None;
         self.armed = None;
-        self.settings = None;
+        if self.settings.take().is_some() {
+            self.fit(window, cx);
+        }
         self.tour_paused = None;
         let view = cx.new(|cx| WelcomeView::new(page, window, cx));
         let events = cx.subscribe_in(
