@@ -4,8 +4,8 @@
 #
 # tools/release sets the version and the sum.
 cask "lamhix" do
-  version "0.2.1"
-  sha256 "9077dbba59056b4d96dee18dc87ff9636934deb52c7c74d82c4b12981ce2e0be"
+  version "0.3.0"
+  sha256 "9ea128fa298dab633df1a70e1e1377e392d8a6cb9a92da6177de6e01ced54f27"
 
   url "https://github.com/lamhix/lamhix/releases/download/v#{version}/lamhix-#{version}-macos-universal.dmg"
   name "Lamhix"
