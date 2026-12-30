@@ -844,45 +844,59 @@ pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
     (0..displays.len()).max_by_key(|i| fit(&displays[*i]))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LauncherTop {
-    usual: f32,
-    lowest: f32,
-    highest: f32,
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Home {
+    pub up: Option<f32>,
+    pub across: Option<f32>,
 }
 
-impl LauncherTop {
-    pub const STEP: u32 = 5;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    usual: f32,
+    none: f32,
+    full: f32,
+}
 
-    pub fn new(
-        (screen_top, screen_height): (f32, f32),
-        (visible_top, visible_height): (f32, f32),
-        window_height: f32,
-        margin: f32,
-    ) -> Self {
-        let middle = screen_top + screen_height / 2.;
-        let lowest = visible_top + visible_height - window_height - margin;
+impl Slide {
+    pub const STEP: f32 = 5.;
+
+    pub fn up(screen: (f32, f32), visible: (f32, f32), height: f32, margin: f32) -> Self {
+        let lowest = (visible.0 + visible.1 - height - margin).max(visible.0);
         Self {
-            usual: middle.min(lowest).max(visible_top),
-            lowest: lowest.max(visible_top),
-            highest: (visible_top + margin).min(lowest).max(visible_top),
+            usual: (screen.0 + screen.1 / 2.).min(lowest).max(visible.0),
+            none: lowest,
+            full: (visible.0 + margin).min(lowest),
         }
     }
 
-    pub fn at(&self, level: Option<u32>) -> f32 {
-        let Some(level) = level else {
+    pub fn across(screen: (f32, f32), visible: (f32, f32), width: f32, margin: f32) -> Self {
+        let rightmost = (visible.0 + visible.1 - width - margin).max(visible.0);
+        let leftmost = (visible.0 + margin).min(rightmost);
+        Self {
+            usual: (screen.0 + (screen.1 - width) / 2.).clamp(leftmost, rightmost),
+            none: leftmost,
+            full: rightmost,
+        }
+    }
+
+    pub fn at(&self, percent: Option<f32>) -> f32 {
+        let Some(percent) = percent else {
             return self.usual;
         };
-        let up = level.min(100) as f32 / 100.;
-        (self.lowest - (self.lowest - self.highest) * up).round()
+        let part = percent.clamp(0., 100.) / 100.;
+        (self.none + (self.full - self.none) * part).round()
     }
 
-    pub fn usual_level(&self) -> u32 {
-        let room = self.lowest - self.highest;
-        match room > 0. {
-            true => ((self.lowest - self.usual) / room * 100.).round() as u32,
-            false => 0,
+    pub fn percent(&self, at: f32) -> f32 {
+        let room = self.full - self.none;
+        match room.abs() >= 1. {
+            true => ((at - self.none) / room * 100.).clamp(0., 100.),
+            false => 0.,
         }
+    }
+
+    pub fn usual(&self) -> f32 {
+        self.percent(self.usual)
     }
 }
 
@@ -971,20 +985,35 @@ mod tests {
     }
 
     fn launcher_top(top: f32, height: f32, visible_top: f32, visible_height: f32) -> f32 {
-        LauncherTop::new((top, height), (visible_top, visible_height), 468., 8.).at(None)
+        Slide::up((top, height), (visible_top, visible_height), 468., 8.).at(None)
     }
 
     #[test]
     fn the_launcher_goes_from_the_bottom_to_the_top() {
-        let top = LauncherTop::new((0., 1080.), (25., 985.), 468., 8.);
-        let at = [0, 50, 100, 300].map(|level| top.at(Some(level)));
+        let top = Slide::up((0., 1080.), (25., 985.), 468., 8.);
+        let at = [0., 50., 100., 300.].map(|percent| top.at(Some(percent)));
         assert_eq!(at, [534., 284., 33., 33.]);
-        assert_eq!(top.usual_level(), 0);
-        let top = LauncherTop::new((0., 2160.), (0., 2112.), 468., 8.);
-        assert_eq!(top.usual_level(), 34);
-        assert!((top.at(Some(34)) - top.at(None)).abs() < 10.);
-        let top = LauncherTop::new((0., 480.), (0., 440.), 468., 8.);
-        assert_eq!((top.at(Some(70)), top.usual_level()), (0., 0));
+        assert_eq!(top.usual(), 0.);
+        let top = Slide::up((0., 2160.), (0., 2112.), 468., 8.);
+        assert_eq!(top.usual().round(), 34.);
+        assert_eq!(top.at(Some(top.usual())), top.at(None));
+        let top = Slide::up((0., 480.), (0., 440.), 468., 8.);
+        assert_eq!((top.at(Some(70.)), top.usual()), (0., 0.));
+    }
+
+    #[test]
+    fn the_launcher_goes_from_side_to_side() {
+        let left = Slide::across((1920., 1920.), (1920., 1920.), 720., 8.);
+        let at = [None, Some(0.), Some(50.), Some(100.)].map(|percent| left.at(percent));
+        assert_eq!(at, [2520., 1928., 2520., 3112.]);
+        assert_eq!(left.usual(), 50.);
+        for wanted in [1928., 2101., 2777., 3112.] {
+            let kept = (left.percent(wanted) * 10.).round() / 10.;
+            assert!((left.at(Some(kept)) - wanted).abs() <= 1., "{wanted}");
+        }
+        assert_eq!(left.percent(9000.), 100.);
+        let narrow = Slide::across((0., 640.), (0., 640.), 720., 8.);
+        assert_eq!((narrow.at(None), narrow.at(Some(100.))), (0., 0.));
     }
 
     #[test]

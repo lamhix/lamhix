@@ -3,16 +3,16 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, ScrollHandle, SharedString, Subscription, Task, Window, actions, canvas,
-    div, img, prelude::*, px, relative, rgb, rgba,
+    AnyElement, App, AppContext as _, Bounds, Context, CursorStyle, Entity, EventEmitter,
+    FocusHandle, Focusable, FontWeight, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Subscription, Task,
+    Window, actions, canvas, div, img, point, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, sign_in::USAGE_URL};
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
 use lamhix_core::find_setting::{self, Texts};
 use lamhix_core::items::Glyph;
-use lamhix_core::placement::{self, Area};
+use lamhix_core::placement::{self, Area, Home, Slide};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
@@ -142,9 +142,11 @@ const APPS: &str = "Apps and commands";
 const AI: &str = "AI";
 const PLACES: &str = "Window places";
 
-struct Raising {
-    level: u32,
-    by_mouse: bool,
+struct Placing {
+    across: f32,
+    up: f32,
+    moved: bool,
+    grabbed: Option<Point<Pixels>>,
 }
 
 struct Recording {
@@ -197,8 +199,8 @@ pub struct SettingsView {
     doc: Result<Document, String>,
     picker: Option<Picker>,
     recording: Option<Recording>,
-    raising: Option<Raising>,
-    line_at: Rc<Cell<Bounds<Pixels>>>,
+    placing: Option<Placing>,
+    map_at: Rc<Cell<Bounds<Pixels>>>,
     editor: Option<Editor>,
     line: Option<LineEditor>,
     armed: Option<String>,
@@ -300,8 +302,8 @@ impl SettingsView {
             doc,
             picker: None,
             recording: None,
-            raising: None,
-            line_at: Rc::default(),
+            placing: None,
+            map_at: Rc::default(),
             editor: None,
             line: None,
             armed: None,
@@ -813,47 +815,139 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn level(&self) -> Option<u32> {
-        match &self.raising {
-            Some(raising) => Some(raising.level),
-            None => prefs::level(self.doc.as_ref().ok()?, "open_at"),
+    fn home(&self) -> Home {
+        let level = |key| prefs::level(self.doc.as_ref().ok()?, key);
+        Home {
+            up: level("open_at"),
+            across: level("open_across"),
         }
     }
 
-    fn raise(&mut self, level: u32, by_mouse: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let level = level.min(100);
-        if self.raising.is_none() || self.level() != Some(level) {
-            crate::launcher::preview_level(Some(level), window, cx);
-        }
-        self.raising = Some(Raising { level, by_mouse });
+    fn begin_placing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((across, up)) = crate::launcher::slides_here(window, cx) else {
+            return;
+        };
+        let home = self.home();
+        self.placing = Some(Placing {
+            across: home.across.unwrap_or(across.usual()),
+            up: home.up.unwrap_or(up.usual()),
+            moved: false,
+            grabbed: None,
+        });
+        crate::launcher::show_where_it_opens(home, false, window, cx);
+        log::info!("choosing where to open");
         cx.notify();
     }
 
-    fn raise_by(&mut self, steps: i32, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(raising) = &self.raising else {
+    fn place_at(&mut self, across: f32, up: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(placing) = &mut self.placing else {
+            return;
+        };
+        let (across, up) = (across.clamp(0., 100.), up.clamp(0., 100.));
+        if (across, up) == (placing.across, placing.up) {
+            return;
+        }
+        (placing.across, placing.up, placing.moved) = (across, up, true);
+        let dragged = placing.grabbed.is_some();
+        let (up, across) = (Some(up), Some(across));
+        crate::launcher::show_where_it_opens(Home { up, across }, dragged, window, cx);
+        cx.notify();
+    }
+
+    fn place_by(
+        &mut self,
+        right: i32,
+        higher: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(placing) = &self.placing else {
             return false;
         };
-        let step = placement::LauncherTop::STEP;
-        let level = (raising.level / step) as i32 + steps;
-        self.raise(level.max(0) as u32 * step, false, window, cx);
+        let moved = |from: f32, steps: i32| match steps {
+            0 => from,
+            steps => ((from / Slide::STEP).round() + steps as f32) * Slide::STEP,
+        };
+        let (across, up) = (moved(placing.across, right), moved(placing.up, higher));
+        self.place_at(across, up, window, cx);
         true
     }
 
-    fn raise_to(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
-        let line = self.line_at.get();
-        let along = ((x - line.origin.x) / line.size.width).clamp(0., 1.);
-        self.raise((along * 100.).round() as u32, true, window, cx);
+    fn grab(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let slides = crate::launcher::slides_here(window, cx);
+        let (Some(placing), Some((across, up))) = (&mut self.placing, slides) else {
+            return;
+        };
+        let corner = point(
+            px(across.at(Some(placing.across))),
+            px(up.at(Some(placing.up))),
+        );
+        placing.grabbed = Some(crate::launcher::pointer_on_screen(at, window, cx) - corner);
+        cx.notify();
     }
 
-    fn keep_level(&mut self, level: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
-        self.raising = None;
-        self.write(cx, |doc| prefs::set_level(doc, "open_at", level));
-        crate::launcher::preview_level(self.level(), window, cx);
+    fn drag_to(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        const PULL_TO_THE_MIDDLE: f32 = 8.;
+        let grabbed = self.placing.as_ref().and_then(|placing| placing.grabbed);
+        let slides = crate::launcher::slides_here(window, cx);
+        let (Some(grabbed), Some((across, up))) = (grabbed, slides) else {
+            return;
+        };
+        let corner = crate::launcher::pointer_on_screen(at, window, cx) - grabbed;
+        let (left, middle) = (f32::from(corner.x), across.at(None));
+        let left = match (left - middle).abs() < PULL_TO_THE_MIDDLE {
+            true => middle,
+            false => left,
+        };
+        let (across, up) = (across.percent(left), up.percent(corner.y.into()));
+        self.place_at(across, up, window, cx);
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        if let Some(placing) = &mut self.placing {
+            placing.grabbed = None;
+        }
+        cx.notify();
+    }
+
+    fn keep_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(placing) = self.placing.take() else {
+            return;
+        };
+        if placing.moved {
+            let middle = crate::launcher::slides_here(window, cx).map(|(across, _)| across.usual());
+            let across = Some(placing.across)
+                .filter(|across| middle.is_none_or(|middle| (across - middle).abs() > 0.05));
+            self.write(cx, |doc| {
+                prefs::set_level(doc, "open_at", Some(placing.up));
+                prefs::set_level(doc, "open_across", across);
+            });
+        }
+        crate::launcher::back_to_settings(window, cx);
+        cx.notify();
+    }
+
+    fn use_usual_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.placing = None;
+        self.write(cx, |doc| {
+            prefs::set_level(doc, "open_at", None);
+            prefs::set_level(doc, "open_across", None);
+        });
+        crate::launcher::back_to_settings(window, cx);
+    }
+
+    fn stop_placing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.placing.take().is_none() {
+            return false;
+        }
+        crate::launcher::back_to_settings(window, cx);
+        cx.notify();
+        true
     }
 
     fn undo_here(&mut self, _: &UndoHere, window: &mut Window, cx: &mut Context<Self>) {
-        let level = self.level();
-        self.raising = None;
+        let home = self.home();
+        let placing = self.placing.take().is_some();
         if let Some(undone) = crate::undo::run_here(self.opened, cx) {
             self.read_again();
             self.notice = Some(format!("Undone: {undone}").into());
@@ -861,8 +955,8 @@ impl SettingsView {
             self.selected = self.selected.min(self.rows(cx).len().saturating_sub(1));
             cx.notify();
         }
-        if self.level() != level {
-            crate::launcher::preview_level(self.level(), window, cx);
+        if placing || self.home() != home {
+            crate::launcher::back_to_settings(window, cx);
         }
     }
 
@@ -1056,7 +1150,7 @@ impl SettingsView {
     ) {
         let keys = &event.keystroke;
         let held = &keys.modifiers;
-        let busy = self.picker.is_some() || self.raising.is_some() || self.recording.is_some();
+        let busy = self.picker.is_some() || self.placing.is_some() || self.recording.is_some();
         let command = held.platform || held.control != held.alt || held.function;
         let option = cfg!(target_os = "macos") && held.alt && !held.control && !held.platform;
         if !self.focus.is_focused(window) || busy || (command && !option) {
@@ -1092,9 +1186,7 @@ impl SettingsView {
 
     fn close_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stop_recording(cx);
-        if self.raising.take().is_some() {
-            crate::launcher::preview_level(self.level(), window, cx);
-        }
+        self.stop_placing(window, cx);
         self.editor = None;
         self.line = None;
         self.picker = None;
@@ -1157,7 +1249,7 @@ impl SettingsView {
 
     fn up(&mut self, _: &Up, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_empty_search(window, cx);
-        if self.step_found(-1, cx) || self.raise_by(1, window, cx) {
+        if self.step_found(-1, cx) || self.place_by(0, 1, window, cx) {
         } else if let Some(picker) = &mut self.picker {
             let count = picker.options.len();
             picker.selected = (picker.selected + count - 1) % count;
@@ -1170,7 +1262,7 @@ impl SettingsView {
 
     fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Self>) {
         self.leave_empty_search(window, cx);
-        if self.step_found(1, cx) || self.raise_by(-1, window, cx) {
+        if self.step_found(1, cx) || self.place_by(0, -1, window, cx) {
         } else if let Some(picker) = &mut self.picker {
             picker.selected = (picker.selected + 1) % picker.options.len();
             picker.scroll.scroll_to_item(picker.selected);
@@ -1195,7 +1287,7 @@ impl SettingsView {
             window.focus(&next, cx);
             return;
         }
-        if self.picker.is_some() || self.line.is_some() || self.raise_by(1, window, cx) {
+        if self.picker.is_some() || self.line.is_some() || self.place_by(1, 0, window, cx) {
             return;
         }
         let mut after = Section::all().cycle();
@@ -1212,7 +1304,7 @@ impl SettingsView {
             self.next_section(&NextSection, window, cx);
             return;
         }
-        if self.picker.is_some() || self.line.is_some() || self.raise_by(-1, window, cx) {
+        if self.picker.is_some() || self.line.is_some() || self.place_by(-1, 0, window, cx) {
             return;
         }
         let mut before = Section::all().take_while(|section| *section != self.section);
@@ -1224,8 +1316,7 @@ impl SettingsView {
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
         if self.recording.is_some() {
             self.stop_recording(cx);
-        } else if self.raising.take().is_some() {
-            crate::launcher::preview_level(self.level(), window, cx);
+        } else if self.stop_placing(window, cx) {
         } else if self.is_searching(cx) {
             self.search.update(cx, |search, cx| search.clear(cx));
             window.focus(&self.focus, cx);
@@ -1244,8 +1335,8 @@ impl SettingsView {
             self.open_found(self.found, window, cx);
             return;
         }
-        if let Some(raising) = &self.raising {
-            self.keep_level(Some(raising.level), window, cx);
+        if self.placing.is_some() {
+            self.keep_place(window, cx);
             return;
         }
         if let Some(picker) = self.picker.take_if(|picker| picker.several) {
@@ -1358,10 +1449,7 @@ impl SettingsView {
                     });
                     cx.notify();
                 }
-                Kind::Level => {
-                    let usual = crate::launcher::usual_level(window, cx);
-                    self.raise(self.level().unwrap_or(usual), false, window, cx);
-                }
+                Kind::Level => self.begin_placing(window, cx),
                 Kind::Hotkey { .. } => self.record(None, None, cx),
             },
             Row::Shortcut(shortcut) if !shortcut.gone => self.record(Some(shortcut.id), None, cx),
@@ -1476,7 +1564,7 @@ impl SettingsView {
             Some(Row::Field(Field {
                 kind: Kind::Level, ..
             })) => {
-                self.keep_level(None, window, cx);
+                self.use_usual_place(window, cx);
                 return;
             }
             Some(Row::Entry(name, _)) => name,
@@ -2062,6 +2150,53 @@ pub(crate) fn press_the_keys(first: Option<&str>) -> impl IntoElement {
         })
 }
 
+struct SmallScreen {
+    screen: (f32, f32),
+    launcher: (f32, f32),
+}
+
+fn small_screen(window: &Window, cx: &App) -> Option<SmallScreen> {
+    const WIDTH: f32 = 300.;
+    let screen = window.display(cx).or_else(|| cx.primary_display())?;
+    let screen = screen.bounds().size;
+    let scale = WIDTH / f32::from(screen.width).max(1.);
+    let own = (crate::launcher::WIDTH, crate::launcher::HEIGHT);
+    Some(SmallScreen {
+        screen: (WIDTH, f32::from(screen.height) * scale),
+        launcher: (own.0 * scale, own.1 * scale),
+    })
+}
+
+fn key_button(
+    id: &'static str,
+    label: &'static str,
+    key: &'static str,
+    main: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let t = theme::get();
+    div()
+        .id(id)
+        .px_3()
+        .h(px(28.))
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .rounded(px(7.))
+        .cursor_pointer()
+        .map(|button| match main {
+            true => button
+                .bg(rgba(t.selected))
+                .border_1()
+                .border_color(rgba(t.selected_border))
+                .text_color(rgb(t.accent)),
+            false => button
+                .text_color(rgb(t.muted))
+                .hover(|button| button.bg(rgba(theme::get().hover))),
+        })
+        .child(label)
+        .child(keycap(key))
+}
+
 fn value_button(label: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex_none()
@@ -2162,100 +2297,181 @@ fn label_block(label: impl Into<SharedString>, help: impl Into<SharedString>) ->
 }
 
 impl SettingsView {
-    fn render_level(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme::get();
-        let chosen = self.level();
-        let level = chosen.unwrap_or_else(|| crate::launcher::usual_level(window, cx));
-        let (line_at, this) = (self.line_at.clone(), cx.entity());
-        let held = matches!(&self.raising, Some(raising) if raising.by_mouse);
-        let follow = canvas(
-            move |bounds, _, _| line_at.set(bounds),
+    fn follow_the_mouse(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let grabbed = matches!(&self.placing, Some(placing) if placing.grabbed.is_some());
+        let this = cx.entity();
+        canvas(
+            |_, _, _| {},
             move |_, _, window, _| {
-                if !held {
+                if !grabbed {
                     return;
                 }
                 let moved = this.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
-                        moved.update(cx, |this, cx| this.raise_to(event.position.x, window, cx));
-                    }
-                });
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
-                    if phase.capture() {
-                        this.update(cx, |this, cx| {
-                            let level = this.level();
-                            this.keep_level(level, window, cx);
+                        moved.update(cx, |this, cx| match event.pressed_button {
+                            Some(MouseButton::Left) => this.drag_to(event.position, window, cx),
+                            _ => this.let_go(cx),
                         });
                     }
                 });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase.capture() {
+                        this.update(cx, |this, cx| this.let_go(cx));
+                    }
+                });
             },
-        );
-        let part = relative(level as f32 / 100.);
-        let line = div()
-            .id("level")
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn put_on_map(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let map = self.map_at.get();
+        let Some(small) = small_screen(window, cx) else {
+            return;
+        };
+        let part = |at: Pixels, start: Pixels, all: Pixels, own: f32| {
+            let room = f32::from(all) - own;
+            (f32::from(at - start) - own / 2.) / room.max(1.) * 100.
+        };
+        let across = part(at.x, map.origin.x, map.size.width, small.launcher.0);
+        let down = part(at.y, map.origin.y, map.size.height, small.launcher.1);
+        self.place_at(across, 100. - down, window, cx);
+    }
+
+    fn render_map(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = theme::get();
+        let placing = self.placing.as_ref()?;
+        let small = small_screen(window, cx)?;
+        let ((width, height), (own_width, own_height)) = (small.screen, small.launcher);
+        let map_at = self.map_at.clone();
+        let left = (width - own_width) * placing.across / 100.;
+        let top = (height - own_height) * (1. - placing.up / 100.);
+        let map = div()
+            .id("map")
             .relative()
-            .w(px(150.))
-            .h(px(28.))
-            .flex()
-            .items_center()
+            .w(px(width))
+            .h(px(height))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgba(t.border))
+            .bg(rgba(t.keycap))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    window.focus(&this.focus, cx);
-                    this.raise_to(event.position.x, window, cx);
+                    this.put_on_map(event.position, window, cx);
                 }),
             )
-            .child(follow.absolute().size_full())
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    this.put_on_map(event.position, window, cx);
+                }
+            }))
             .child(
-                div()
-                    .w_full()
-                    .h(px(4.))
-                    .rounded_full()
-                    .bg(rgba(t.border))
-                    .child(div().h_full().w(part).rounded_full().bg(rgb(t.accent))),
+                canvas(move |bounds, _, _| map_at.set(bounds), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
             )
             .child(
                 div()
                     .absolute()
-                    .left(part)
-                    .ml(px(-7.))
-                    .size(px(14.))
-                    .rounded_full()
-                    .bg(rgb(t.accent))
-                    .border_2()
-                    .border_color(rgb(match self.raising.is_some() {
-                        true => t.text,
-                        false => t.panel_solid,
-                    })),
+                    .left(px(left))
+                    .top(px(top))
+                    .w(px(own_width))
+                    .h(px(own_height))
+                    .rounded(px(4.))
+                    .bg(rgb(t.accent)),
             );
-        let label = match chosen {
-            Some(level) => format!("{level}%"),
-            None => "Usual".to_string(),
-        };
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(line)
-            .child(
-                div()
-                    .w(px(44.))
-                    .text_right()
-                    .text_color(rgb(t.muted))
-                    .child(label),
-            )
+        Some(map.into_any_element())
     }
 
-    fn render_row(
-        &self,
-        ix: usize,
-        rows: &[Row],
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_placing(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme::get();
+        let dragged = crate::launcher::can_be_dragged();
+        let grabbed = matches!(&self.placing, Some(placing) if placing.grabbed.is_some());
+        let (title, help) = match dragged {
+            true => (
+                "Drag Lamhix to where it should open",
+                "Take it with the mouse from anywhere here, or move it with the arrow keys.",
+            ),
+            false => (
+                "Choose where Lamhix opens",
+                "Drag the small window over the screen, or move it with the arrow keys.",
+            ),
+        };
+        let map = match dragged {
+            true => None,
+            false => self.render_map(window, cx),
+        };
+        let stay = |_: &MouseDownEvent, _: &mut Window, cx: &mut App| cx.stop_propagation();
+        div()
+            .id("placing")
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_5()
+            .when(dragged, |all| {
+                all.cursor(match grabbed {
+                    true => CursorStyle::ClosedHand,
+                    false => CursorStyle::OpenHand,
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        this.grab(event.position, window, cx);
+                    }),
+                )
+                .child(self.follow_the_mouse(cx))
+            })
+            .children(map)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(18.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(div().text_color(rgb(t.muted)).child(help)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        key_button("place-cancel", "Cancel", "Esc", false)
+                            .on_mouse_down(MouseButton::Left, stay)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.stop_placing(window, cx);
+                            })),
+                    )
+                    .child(
+                        key_button("place-usual", "Usual place", "backspace", false)
+                            .on_mouse_down(MouseButton::Left, stay)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.use_usual_place(window, cx);
+                            })),
+                    )
+                    .child(
+                        key_button("place-keep", "Keep it here", "enter", true)
+                            .on_mouse_down(MouseButton::Left, stay)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.keep_place(window, cx);
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_row(&self, ix: usize, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
         let row = &rows[ix];
         let first = matches!(row, Row::Fold(..))
             || !matches!(ix.checked_sub(1).map(|before| &rows[before]), Some(row) if !matches!(row, Row::Heading(_)));
@@ -2324,7 +2540,16 @@ impl SettingsView {
                     (Kind::Hotkey { .. }, Some(doc)) => {
                         hotkey_caps(&prefs::current(doc, field)).into_any_element()
                     }
-                    (Kind::Level, Some(_)) => self.render_level(window, cx).into_any_element(),
+                    (Kind::Level, Some(_)) => {
+                        let label = match self.home() == Home::default() {
+                            true => "Usual place",
+                            false => "Your place",
+                        };
+                        let row = div().flex().items_center().gap_3();
+                        row.child(div().text_color(rgb(theme::get().muted)).child(label))
+                            .child(link_text("Move", theme::get().accent))
+                            .into_any_element()
+                    }
                     _ => div().into_any_element(),
                 };
                 let help = if self.recording_for(None) && matches!(field.kind, Kind::Hotkey { .. })
@@ -2336,8 +2561,6 @@ impl SettingsView {
                 {
                     "Opens Spotlight until you turn that off in System Settings > Keyboard > \
                      Keyboard Shortcuts > Spotlight."
-                } else if matches!(field.kind, Kind::Level) && self.raising.is_some() {
-                    "Arrow keys move it, Enter keeps it there. Backspace: its usual place."
                 } else {
                     field.help
                 };
@@ -3060,40 +3283,15 @@ impl SettingsView {
             .justify_end()
             .gap_2()
             .child(
-                div()
-                    .id("editor-cancel")
-                    .px_3()
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .text_color(rgb(theme::get().muted))
-                    .hover(|b| b.bg(rgba(theme::get().hover)))
-                    .on_click(cx.listener(|this, _, window, cx| this.back(&Back, window, cx)))
-                    .child("Cancel")
-                    .child(keycap("Esc")),
+                key_button("editor-cancel", "Cancel", "Esc", false)
+                    .on_click(cx.listener(|this, _, window, cx| this.back(&Back, window, cx))),
             )
             .child(
-                div()
-                    .id("editor-save")
-                    .px_3()
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .bg(rgba(theme::get().selected))
-                    .border_1()
-                    .border_color(rgba(theme::get().selected_border))
-                    .text_color(rgb(theme::get().accent))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.activate(&Activate, window, cx)),
-                    )
-                    .child(save)
-                    .child(keycap("enter")),
+                key_button("editor-save", save, "enter", true).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.activate(&Activate, window, cx);
+                    },
+                )),
             )
     }
 
@@ -3407,9 +3605,34 @@ impl SettingsView {
     }
 }
 
+impl SettingsView {
+    fn with_keys_bound(&self, cx: &mut Context<Self>) -> gpui::Div {
+        div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::up))
+            .on_action(cx.listener(Self::down))
+            .on_action(cx.listener(Self::activate))
+            .on_action(cx.listener(Self::back))
+            .on_action(cx.listener(Self::next_section))
+            .on_action(cx.listener(Self::prev_section))
+            .on_action(cx.listener(Self::remove))
+            .on_action(cx.listener(Self::undo_here))
+            .on_action(cx.listener(Self::search))
+            .on_key_down(cx.listener(Self::type_to_search))
+            .size_full()
+            .flex()
+            .flex_col()
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.scale = window.scale_factor();
+        if self.placing.is_some() {
+            let placing = self.render_placing(window, cx);
+            return self.with_keys_bound(cx).child(placing);
+        }
         let searching = self.is_searching(cx);
         let found = match searching {
             true => self.find(cx),
@@ -3607,7 +3830,7 @@ impl Render for SettingsView {
                             .map(|(ix, found)| self.render_found(ix, found, cx))
                             .collect::<Vec<_>>(),
                     )
-                    .children((0..rows.len()).map(|ix| self.render_row(ix, &rows, window, cx))),
+                    .children((0..rows.len()).map(|ix| self.render_row(ix, &rows, cx))),
             );
 
         let hint = |label: &'static str, key: &'static str| {
@@ -3653,22 +3876,7 @@ impl Render for SettingsView {
                     .child(hint("Back", "Esc")),
             );
 
-        div()
-            .key_context(CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::up))
-            .on_action(cx.listener(Self::down))
-            .on_action(cx.listener(Self::activate))
-            .on_action(cx.listener(Self::back))
-            .on_action(cx.listener(Self::next_section))
-            .on_action(cx.listener(Self::prev_section))
-            .on_action(cx.listener(Self::remove))
-            .on_action(cx.listener(Self::undo_here))
-            .on_action(cx.listener(Self::search))
-            .on_key_down(cx.listener(Self::type_to_search))
-            .size_full()
-            .flex()
-            .flex_col()
+        self.with_keys_bound(cx)
             .child(header)
             .child(div().h(px(1.)).bg(rgba(theme::get().divider)))
             .child(

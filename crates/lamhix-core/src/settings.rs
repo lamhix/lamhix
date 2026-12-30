@@ -45,7 +45,8 @@ pub struct Settings {
     pub ai_command_models: BTreeMap<String, String>,
     pub ai_web: Option<bool>,
     pub keep_chats: Option<bool>,
-    pub open_at: Option<u32>,
+    pub open_at: Option<f32>,
+    pub open_across: Option<f32>,
     pub auto_update: Option<bool>,
 }
 
@@ -79,6 +80,7 @@ impl Default for Settings {
             ai_web: None,
             keep_chats: None,
             open_at: None,
+            open_across: None,
             auto_update: None,
         }
     }
@@ -107,9 +109,10 @@ theme = "system"
 # The accent colour: olive, blue, purple, rose, teal, amber.
 accent = "olive"
 
-# How high Lamhix opens, in percent: 0 is the bottom of the screen, 100 the top. Unset means
-# its usual place, from the middle down.
+# Where Lamhix opens, in percent. Up: 0 is the bottom of the screen, 100 the top; across: 0 is
+# the left side, 100 the right. Unset means its usual place, in the middle.
 # open_at = 80
+# open_across = 50
 
 # Keep a history of the text, images and files you copy (type "clip " to search it).
 # Copies that password managers mark as secret are skipped.
