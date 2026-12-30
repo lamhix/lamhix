@@ -37,6 +37,12 @@ impl Fake {
             (path.to_owned(), text.replace("\r\n", "\n"))
         };
         let mut files: BTreeMap<_, _> = files::PACKAGES.into_iter().map(here).collect();
+        // Whatever is out by now, here it is 0.2.0.
+        let out = files[files::CASK].split("version \"").nth(1).unwrap();
+        let out = out.split('"').next().unwrap().to_owned();
+        for text in files.values_mut() {
+            *text = text.replace(&out, "0.2.0");
+        }
         let cask = files::without_notes(&files[files::CASK]);
         files.extend([here("packaging/arch/lamhix.install")]);
         files.insert("Cargo.toml".into(), "version = \"0.2.0\"\n".into());
