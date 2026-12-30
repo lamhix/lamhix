@@ -1,10 +1,8 @@
 //! Asking for a file with the dialog of the system.
 //!
-//! On macOS that dialog is a window of Lamhix, and so are two things to look after. Lamhix
-//! has to be the app in front, or the dialog is behind the others and gets no keys. And the
-//! launcher, which the dialog takes the keyboard from, must hide alone: hiding the whole app
-//! takes the dialog with it, which then comes back and hides the launcher at every try to
-//! open it.
+//! On macOS that dialog is a window of Lamhix. The launcher, which it takes the keyboard
+//! from, must hide alone: hiding the whole app takes the dialog with it, which then comes
+//! back and hides the launcher at every try to open it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,6 +23,7 @@ struct Asking;
 impl Asking {
     fn new(cx: &App) -> Self {
         OPEN.fetch_add(1, Ordering::Relaxed);
+        // The dialog would open behind the windows of the app in front.
         #[cfg(target_os = "macos")]
         cx.activate(true);
         #[cfg(not(target_os = "macos"))]
