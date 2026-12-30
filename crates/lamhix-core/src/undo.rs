@@ -254,7 +254,7 @@ const LISTS: &[(&str, &str)] = &[
 ];
 
 pub fn settings_title(differences: &[Difference], name: impl Fn(&str) -> String) -> String {
-    if let Some(title) = one_change(differences) {
+    if let Some(title) = change_of_ais(differences).or_else(|| one_change(differences)) {
         return title;
     }
     for (list, called) in LISTS {
@@ -285,6 +285,22 @@ pub fn settings_title(differences: &[Difference], name: impl Fn(&str) -> String)
         [one] => format!("Changed the setting {}", one.path.join(".")),
         many => format!("Changed {} settings", many.len()),
     }
+}
+
+fn change_of_ais(differences: &[Difference]) -> Option<String> {
+    let mut docs = [Document::new(), Document::new()];
+    for one in differences {
+        if ["ai", "ai_added"].contains(&one.path[0].as_str()) {
+            prefs::put_text(&mut docs[0], &one.path, one.before.as_deref());
+            prefs::put_text(&mut docs[1], &one.path, one.after.as_deref());
+        }
+    }
+    let [before, after] = docs.map(|doc| prefs::added_ais(&doc));
+    if let Some(new) = after.iter().rfind(|ai| !before.contains(ai)) {
+        return (after.len() > before.len()).then(|| format!("Added {}", new.source()));
+    }
+    let gone = before.iter().find(|ai| !after.contains(ai))?;
+    Some(format!("Removed {}", gone.source()))
 }
 
 fn one_change(differences: &[Difference]) -> Option<String> {
@@ -326,6 +342,13 @@ mod tests {
             title("theme = \"dark\"", "theme = \"light\""),
             "Theme: Dark → Light"
         );
+        let one = "ai = \"claude-code\"\n";
+        let two = "ai = \"claude-code\"\nai_added = [\"claude-code\", \"claude\"]\n";
+        assert_eq!(title("", one), "Added Claude Code");
+        assert_eq!(title(one, two), "Added Claude API");
+        let left = "ai = \"claude\"\nai_added = [\"claude\"]\n";
+        assert_eq!(title(two, left), "Removed Claude Code");
+        assert_eq!(title(one, ""), "Removed Claude Code");
         let kept = "[snippets]\nsig = \"Best\"\n";
         assert_eq!(title(kept, "[snippets]\n"), "Removed the snippet “sig”");
         assert_eq!(title("", kept), "Added the snippet “sig”");
