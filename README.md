@@ -237,7 +237,8 @@ The gear at the right of the search field opens them, and every change applies a
 | Appearance | The theme, the accent colour and where Lamhix opens |
 | Hotkeys | Every hotkey and short name, in one place |
 | My Computers | What your computers share |
-| AI, Clipboard, Windows, Snippets, Quicklinks, Extensions | A page for each of these |
+| Window Layout | Moving windows with the mouse, the gap between them, places of your own |
+| AI, Clipboard, Snippets, Quicklinks, Extensions | A page for each of these |
 
 To find one, type there: `dark mode`, `startup` or `gap` looks in every section, and in your
 own snippets, quicklinks and hotkeys. Enter goes to the setting, where Enter changes it.
@@ -311,7 +312,7 @@ and press Enter. Two windows side by side: `left half` in one, `right half` in t
 All of them are in **Settings › Hotkeys** under Window places: give the ones you use a hotkey
 there, or add a ready set with one press. The same hotkey again goes on to the next size.
 
-**With the mouse.** Choose the keys in **Settings › Windows**, such as Ctrl+Alt. Hold them over a
+**With the mouse.** Choose the keys in **Settings › Window Layout**, such as Ctrl+Alt. Hold them over a
 window and move the mouse to a side of the screen, a corner or the top: a shadow shows the
 place, and the window goes there when you let go. It works on macOS, Windows, and Linux with
 X11. [More](docs/windows.md).
