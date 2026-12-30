@@ -56,7 +56,6 @@ mod windows_impl {
     pub fn command() -> Option<String> {
         let mut text = [0u16; 1024];
         let mut bytes = size_of_val(&text) as u32;
-        // SAFETY: `bytes` is the size of `text`, which outlives the call.
         let read = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -83,7 +82,6 @@ mod windows_impl {
 
     fn set(key: PCWSTR, name: Option<PCWSTR>, value: &str) -> anyhow::Result<()> {
         let wide: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: the length is that of `wide`, which outlives the call.
         let result = unsafe {
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,

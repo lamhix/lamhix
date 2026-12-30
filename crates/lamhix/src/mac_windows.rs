@@ -48,7 +48,6 @@ impl Owned {
 
 impl Drop for Owned {
     fn drop(&mut self) {
-        // SAFETY: made by a Create or Copy function, not null (see `new`).
         unsafe { CFRelease(self.0) }
     }
 }
@@ -60,13 +59,11 @@ const SIZE: u32 = 2;
 
 impl Element {
     fn app(pid: i32) -> Option<Self> {
-        // SAFETY: makes an element for any number.
         Owned::new(unsafe { AXUIElementCreateApplication(pid) }).map(Self)
     }
 
     fn get(&self, name: &str) -> Option<Owned> {
         let mut value = std::ptr::null_mut();
-        // SAFETY: `value` is ours to release when the call says it worked.
         let error =
             unsafe { AXUIElementCopyAttributeValue(self.0.0, objc::string(name), &mut value) };
         (error == 0).then(|| Owned::new(value)).flatten()
@@ -77,13 +74,11 @@ impl Element {
     }
 
     fn text(&self, name: &str) -> String {
-        // SAFETY: any CoreFoundation value is an object too.
         self.get(name)
             .map_or_else(String::new, |value| unsafe { text(value.0) })
     }
 
     fn is(&self, name: &str) -> bool {
-        // SAFETY: both are valid objects.
         self.get(name)
             .is_some_and(|value| unsafe { CFEqual(value.0, kCFBooleanTrue) })
     }
@@ -91,8 +86,6 @@ impl Element {
     fn pair(&self, name: &str, kind: u32) -> Option<[f64; 2]> {
         let value = self.get(name)?;
         let mut pair = [0f64; 2];
-        // SAFETY: only an AXValue is read, and one of another kind says no; a CGPoint or
-        // CGSize fills the two doubles.
         unsafe {
             (CFGetTypeID(value.0) == AXValueGetTypeID()
                 && AXValueGetValue(value.0, kind, pair.as_mut_ptr().cast()))
@@ -101,12 +94,10 @@ impl Element {
     }
 
     fn set(&self, name: &str, value: Id) -> bool {
-        // SAFETY: `value` is an object that outlives the call.
         unsafe { AXUIElementSetAttributeValue(self.0.0, objc::string(name), value) == 0 }
     }
 
     fn set_flag(&self, name: &str, on: bool) -> bool {
-        // SAFETY: constants of the system.
         self.set(name, unsafe {
             if on { kCFBooleanTrue } else { kCFBooleanFalse }
         })
@@ -114,13 +105,11 @@ impl Element {
 
     fn set_pair(&self, name: &str, kind: u32, pair: [i32; 2]) -> bool {
         let pair = pair.map(f64::from);
-        // SAFETY: copies the two doubles of a CGPoint or CGSize.
         let value = Owned::new(unsafe { AXValueCreate(kind, pair.as_ptr().cast()) });
         value.is_some_and(|value| self.set(name, value.0))
     }
 
     fn perform(&self, action: &str) {
-        // SAFETY: an action it doesn't have is an error.
         unsafe { AXUIElementPerformAction(self.0.0, objc::string(action)) };
     }
 
@@ -156,7 +145,6 @@ thread_local! {
 const TIMEOUT: f32 = 0.25;
 
 fn set_timeout() {
-    // SAFETY: on the system-wide element, it holds for all of this process's calls.
     unsafe {
         if let Some(all) = Owned::new(AXUIElementCreateSystemWide()) {
             AXUIElementSetMessagingTimeout(all.0, TIMEOUT);
@@ -169,20 +157,16 @@ fn own_pid() -> i32 {
 }
 
 pub fn workspace() -> Id {
-    // SAFETY: a class method without arguments.
     unsafe { send(class(c"NSWorkspace"), c"sharedWorkspace", 0) }
 }
 
 pub fn pid_of(app: Id) -> i32 {
-    // SAFETY: `app` is an NSRunningApplication or null; a pid_t comes back in the low bits.
     unsafe { send(app, c"processIdentifier", 0) as usize as i32 }
 }
 
 fn front_to_back() -> Vec<i32> {
     const ON_SCREEN: u32 = 1;
     const WITHOUT_DESKTOP: u32 = 1 << 4;
-    // SAFETY: a CFArray of CFDictionary with CFNumber values, which are also an NSArray of
-    // NSDictionary with NSNumber.
     unsafe {
         let Some(list) = Owned::new(CGWindowListCopyWindowInfo(ON_SCREEN | WITHOUT_DESKTOP, 0))
         else {
@@ -206,7 +190,6 @@ fn front_to_back() -> Vec<i32> {
 pub fn permission_question() -> bool {
     const ON_SCREEN: u32 = 1;
     let _pool = objc::Pool::new();
-    // SAFETY: as in `front_to_back`; the name is a CFString, which is an NSString.
     unsafe {
         Owned::new(CGWindowListCopyWindowInfo(ON_SCREEN, 0)).is_some_and(|list| {
             items(list.0).into_iter().any(|window| {
@@ -224,7 +207,6 @@ pub fn list() -> Vec<OpenWindow> {
     let _pool = objc::Pool::new();
     set_timeout();
     let order = front_to_back();
-    // SAFETY: an NSArray of NSRunningApplication, whose methods these are.
     let mut apps: Vec<(i32, String)> = unsafe {
         items(send(workspace(), c"runningApplications", 0))
             .into_iter()
@@ -242,7 +224,6 @@ pub fn list() -> Vec<OpenWindow> {
             let Some(windows) = Element::app(pid).and_then(|app| app.get("AXWindows")) else {
                 continue;
             };
-            // SAFETY: an array of elements; each is kept past the array by retaining it.
             let windows = unsafe {
                 items(windows.0)
                     .into_iter()
@@ -261,7 +242,6 @@ pub fn list() -> Vec<OpenWindow> {
                 } else {
                     title
                 };
-                // SAFETY: both are elements.
                 let same = before
                     .iter()
                     .find(|old| unsafe { CFEqual(old.window.0.0, window.0.0) });
@@ -308,7 +288,6 @@ fn activate(pid: i32) {
         return;
     }
     const IGNORING_OTHER_APPS: usize = 1 << 1;
-    // SAFETY: null for a pid that is gone.
     unsafe {
         let app = send(
             class(c"NSRunningApplication"),
@@ -329,7 +308,6 @@ pub fn close(id: u64) {
 
 pub fn remember_front() {
     let _pool = objc::Pool::new();
-    // SAFETY: a method without arguments.
     let front = pid_of(unsafe { send(workspace(), c"frontmostApplication", 0) });
     if front > 0 && front != own_pid() {
         STATE.with_borrow_mut(|state| state.previous = Some(front));
@@ -337,7 +315,6 @@ pub fn remember_front() {
 }
 
 pub fn displays() -> Vec<Display> {
-    // SAFETY: an NSArray of NSScreen, whose methods return an NSRect.
     let mut displays: Vec<Display> = unsafe {
         let screens = items(send(class(c"NSScreen"), c"screens", 0));
         let main = screens
@@ -379,7 +356,6 @@ fn put(app: &Element, window: &Element, to: Rect) -> bool {
 }
 
 pub fn bundle_of(pid: i32) -> Option<String> {
-    // SAFETY: null, which answers null to everything, for a pid that is gone.
     let path = unsafe {
         let app = send(
             class(c"NSRunningApplication"),
@@ -465,7 +441,6 @@ pub use crate::mac_mouse::{stop, watch};
 
 fn number_of(pid: i32, window: Element) -> u64 {
     STATE.with_borrow_mut(|state| {
-        // SAFETY: both are elements.
         let same = |known: &&Known| unsafe { CFEqual(known.window.0.0, window.0.0) };
         if let Some(known) = state.known.iter().find(same) {
             return known.id;
@@ -491,7 +466,6 @@ fn look(pid: i32, window: Element) -> Option<Now> {
 pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
     let _pool = objc::Pool::new();
     set_timeout();
-    // SAFETY: what the call gives is ours to release where it says it worked.
     let there = unsafe {
         let all = Owned::new(AXUIElementCreateSystemWide())?;
         let mut there = std::ptr::null_mut();
@@ -499,7 +473,6 @@ pub fn under((x, y): (i32, i32)) -> Option<(Now, Vec<Display>)> {
         Element((error == 0).then(|| Owned::new(there)).flatten()?)
     };
     let mut pid = 0;
-    // SAFETY: fills a number.
     unsafe { AXUIElementGetPid(there.0.0, &mut pid) };
     if pid == own_pid() {
         return None;

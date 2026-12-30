@@ -14,13 +14,11 @@ pub fn tell() -> bool {
     let chosen = std::env::var("GDK_SCALE").ok().as_deref().and_then(chosen);
     let scale = chosen.unwrap_or_else(|| fitting(screen));
     log::info!("no Xft.dpi here: scale {scale} for {screen:?}");
-    // SAFETY: the program has just started, with no other thread that reads the environment.
     unsafe { std::env::set_var(SCALE, scale.to_string()) };
     true
 }
 
 pub fn forget() {
-    // SAFETY: nothing runs yet beside GPUI's own threads, which wait for work.
     unsafe { std::env::remove_var(SCALE) };
 }
 

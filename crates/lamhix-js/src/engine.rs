@@ -172,8 +172,6 @@ impl Engine {
 fn run_job(ctx: &Ctx<'_>) -> bool {
     use rquickjs::qjs;
     let mut of = std::ptr::null_mut();
-    // SAFETY: `ctx` is alive and borrowed on this thread, the only one with this engine, so
-    // its runtime is too. `of` is only written to.
     let ran = unsafe {
         let runtime = qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
         qjs::JS_ExecutePendingJob(runtime, &mut of)

@@ -118,7 +118,6 @@ mod mac {
     pub fn is_allowed(permission: Permission) -> bool {
         match permission {
             Permission::Control => crate::native::accessibility_allowed(),
-            // SAFETY: no arguments; it only looks.
             Permission::Screen => unsafe { CGPreflightScreenCaptureAccess() },
             Permission::Files => dirs::home_dir().is_some_and(|home| {
                 std::fs::File::open(home.join("Library/Application Support/com.apple.TCC/TCC.db"))
@@ -146,7 +145,6 @@ mod mac {
             }
             Permission::Screen => {
                 std::thread::spawn(|| {
-                    // SAFETY: no arguments.
                     unsafe { CGRequestScreenCaptureAccess() };
                     std::thread::sleep(std::time::Duration::from_secs(1));
                     if !crate::mac_windows::permission_question() {
@@ -198,7 +196,6 @@ mod mac {
             kind: 0,
             data: std::ptr::null_mut(),
         };
-        // SAFETY: the bytes are copied, and what is made is given back.
         unsafe {
             let made = AECreateDesc(
                 BUNDLE_ID,

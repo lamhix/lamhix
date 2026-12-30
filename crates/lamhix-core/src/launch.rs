@@ -84,7 +84,6 @@ fn browser() -> Option<std::path::PathBuf> {
     use windows::core::{PWSTR, w};
     let mut path = [0u16; 1024];
     let mut len = path.len() as u32;
-    // SAFETY: `path` and `len` outlive the call, which writes at most `len` characters.
     unsafe {
         AssocQueryStringW(
             ASSOCF_IS_PROTOCOL,

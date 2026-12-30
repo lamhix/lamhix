@@ -30,7 +30,6 @@ struct Com;
 
 impl Com {
     fn new() -> Self {
-        // SAFETY: undone on drop, on the same thread as it is kept on the stack.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self
     }
@@ -38,7 +37,6 @@ impl Com {
 
 impl Drop for Com {
     fn drop(&mut self) {
-        // SAFETY: set up in `new`.
         unsafe { CoUninitialize() };
     }
 }
@@ -56,7 +54,6 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
     }
     let mut pids = vec![0u32; 4096];
     let mut bytes = 0u32;
-    // SAFETY: the buffer is as long as said.
     let ok = unsafe {
         K32EnumProcesses(
             pids.as_mut_ptr(),
@@ -84,12 +81,10 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
 
 fn windows_of(app: &AppEntry, pids: &[u32]) -> Vec<HWND> {
     unsafe extern "system" fn collect(window: HWND, into: LPARAM) -> BOOL {
-        // SAFETY: the list below, which outlives the call.
         unsafe { &mut *(into.0 as *mut Vec<HWND>) }.push(window);
         true.into()
     }
     let mut windows: Vec<HWND> = Vec::new();
-    // SAFETY: plain questions about windows; one that is gone answers nothing.
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&raw mut windows as isize));
         windows.retain(|&window| {
@@ -117,7 +112,6 @@ pub fn has_windows(app: &AppEntry, pids: &[u32]) -> bool {
 
 pub fn ask_to_close(app: &AppEntry, pids: &[u32]) {
     for window in windows_of(app, pids) {
-        // SAFETY: a message without anything to keep alive.
         if let Err(err) = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) } {
             log::warn!("could not ask {} to close: {err}", app.name);
         }
@@ -127,7 +121,6 @@ pub fn ask_to_close(app: &AppEntry, pids: &[u32]) {
 fn package(app: &AppEntry) -> Option<(String, String, PathBuf)> {
     let (family, id) = app.id.rsplit('\\').next()?.split_once('!')?;
     let wide = HSTRING::from(family);
-    // SAFETY: the buffers are as long as said, and the names point into the second.
     unsafe {
         let (mut count, mut length) = (0u32, 0u32);
         let _ = GetPackagesByPackageFamily(&wide, &mut count, None, &mut length, None);
@@ -162,7 +155,6 @@ pub fn can_run_as_admin(app: &AppEntry) -> bool {
 
 pub fn run_as_admin(app: &AppEntry) -> anyhow::Result<()> {
     let _com = Com::new();
-    // SAFETY: the menu is destroyed after its last use; a verb by name, and nothing else.
     let result = unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(app.id.as_str()), None)?;
         let commands: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject)?;
@@ -204,7 +196,6 @@ pub fn start_uninstaller(file: &str, arguments: &str) -> anyhow::Result<()> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    // SAFETY: the strings outlive the call.
     unless_cancelled(unsafe { ShellExecuteExW(&mut info) })
 }
 
@@ -253,7 +244,6 @@ fn installed() -> Vec<Installed> {
         (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY),
         (HKEY_CURRENT_USER, REG_SAM_FLAGS(0)),
     ] {
-        // SAFETY: the key is closed after its last use, the buffer as long as said.
         unsafe {
             let mut key = HKEY::default();
             let path = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall");
@@ -284,7 +274,6 @@ fn entry(key: HKEY) -> Option<Installed> {
     let text = |value: PCWSTR| {
         let mut buffer = [0u16; 2048];
         let mut bytes = size_of_val(&buffer) as u32;
-        // SAFETY: the buffer is as long as said; what comes back ends with a zero.
         let error = unsafe {
             let into = Some(buffer.as_mut_ptr().cast());
             RegGetValueW(
@@ -305,7 +294,6 @@ fn entry(key: HKEY) -> Option<Installed> {
     };
     let set = |value: PCWSTR| {
         let (mut number, mut bytes) = (0u32, size_of::<u32>() as u32);
-        // SAFETY: room for the one number.
         let error = unsafe {
             let into = Some((&raw mut number).cast());
             RegGetValueW(

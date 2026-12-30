@@ -78,7 +78,6 @@ pub fn stop() {
     TURN.fetch_add(1, Ordering::Relaxed);
     let run_loop = RUN_LOOP.load(Ordering::Relaxed);
     if run_loop != 0 {
-        // SAFETY: the loop of a thread that takes this down before it ends.
         unsafe { CFRunLoopStop(run_loop as Ref) };
     }
 }
@@ -100,7 +99,6 @@ fn tap(turn: usize) {
             std::thread::sleep(Duration::from_secs(5));
             continue;
         }
-        // SAFETY: the callback is a function that lives as long as the program.
         let tap = unsafe {
             CGEventTapCreate(
                 SESSION_TAP,
@@ -116,7 +114,6 @@ fn tap(turn: usize) {
         }
         std::thread::sleep(Duration::from_secs(5));
     };
-    // SAFETY: both are ours until they are released, after the loop has ended.
     unsafe {
         let source = CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
         let run_loop = CFRunLoopGetCurrent();
@@ -139,7 +136,6 @@ extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
     if [DISABLED_BY_TIMEOUT, DISABLED_BY_USER_INPUT].contains(&kind) {
         let tap = TAP.load(Ordering::Relaxed);
         if tap != 0 {
-            // SAFETY: there until its thread takes it down from here.
             unsafe { CGEventTapEnable(tap as Ref, true) };
         }
     } else if let Some(tell) = KEY.get() {
@@ -149,12 +145,10 @@ extern "C" fn on_event(_proxy: Ref, kind: u32, event: Ref, _user: Ref) -> Ref {
 }
 
 fn keys_pressed() -> u32 {
-    // SAFETY: a plain question.
     unsafe { CGEventSourceCounterForEventType(SESSION, KEY_DOWN) }
 }
 
 fn look(keys: u32) -> Look {
-    // SAFETY: plain questions; the event is released once it has told where the pointer is.
     unsafe {
         let flags = CGEventSourceFlagsState(SESSION);
         let down = |flag: u32| flags & 1 << flag != 0;
@@ -184,7 +178,6 @@ pub fn let_mouse_through(window: &Window) {
     let Some(view) = crate::native::mac_view(window) else {
         return;
     };
-    // SAFETY: the view of a window of ours, on the UI thread; null answers to everything.
     unsafe {
         let window = send(view, c"window", 0);
         send(window, c"setIgnoresMouseEvents:", 1);
@@ -196,7 +189,6 @@ pub fn let_mouse_through(window: &Window) {
 
 pub unsafe fn cover_display(view: Id) {
     const BARE_PANEL: usize = 1 << 7;
-    // SAFETY: up to the caller; a window that is on no display is left alone.
     unsafe {
         let window = send(view, c"window", 0);
         let display = send(window, c"screen", 0);

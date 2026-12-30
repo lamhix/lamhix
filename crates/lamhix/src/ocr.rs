@@ -135,13 +135,10 @@ mod mac {
 
     pub fn read_file(path: &Path) -> anyhow::Result<String> {
         let _pool = Pool::new();
-        // SAFETY: what is made there is gone before the pool is.
         unsafe { recognize(path) }
     }
 
     unsafe fn recognize(path: &Path) -> anyhow::Result<String> {
-        // SAFETY: the methods exist since macOS 10.15 (GPUI needs that too), except the
-        // ones checked for; a missing class is null, which answers null to everything.
         unsafe {
             let url = send(
                 class(c"NSURL"),
@@ -180,7 +177,6 @@ mod mac {
     }
 
     unsafe fn choose_languages(request: Id) {
-        // SAFETY: as in `recognize`; the array holds NSStrings.
         unsafe {
             if !responds(request, c"supportedRecognitionLanguagesAndReturnError:") {
                 return;

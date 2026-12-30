@@ -5,7 +5,6 @@ use crate::mac_windows::{bundle_of, pid_of, workspace};
 use crate::objc::{self, Id, class, items, send, send3, string};
 
 fn running(pid: u32) -> Id {
-    // SAFETY: null for a pid that is gone, which answers null to everything.
     unsafe {
         send(
             class(c"NSRunningApplication"),
@@ -21,7 +20,6 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
     if id.ends_with("/finder.app") {
         return Vec::new();
     }
-    // SAFETY: an NSArray of NSRunningApplication.
     let pids: Vec<i32> = unsafe {
         items(send(workspace(), c"runningApplications", 0))
             .into_iter()
@@ -38,7 +36,6 @@ pub fn processes(app: &AppEntry) -> Vec<u32> {
 pub fn ask_to_quit(pids: &[u32]) {
     let _pool = objc::Pool::new();
     for &pid in pids {
-        // SAFETY: a method without arguments.
         unsafe { send(running(pid), c"terminate", 0) };
     }
 }
@@ -47,7 +44,6 @@ pub fn end(pids: &[u32]) -> anyhow::Result<()> {
     let _pool = objc::Pool::new();
     let mut ended = pids.is_empty();
     for &pid in pids {
-        // SAFETY: a method without arguments that returns a BOOL, in the low byte.
         ended |= unsafe { send(running(pid), c"forceTerminate", 0) as usize & 0xff != 0 };
     }
     anyhow::ensure!(ended, "macOS did not allow it");
@@ -67,7 +63,6 @@ pub fn uninstaller(app: &AppEntry) -> Option<Uninstall> {
 pub fn move_to_trash(path: &str) -> anyhow::Result<()> {
     let _pool = objc::Pool::new();
     let mut error: Id = std::ptr::null_mut();
-    // SAFETY: the error is only written where there is one, and freed with the pool.
     let moved = unsafe {
         let url = send(class(c"NSURL"), c"fileURLWithPath:", string(path) as usize);
         let files = send(class(c"NSFileManager"), c"defaultManager", 0);
@@ -81,7 +76,6 @@ pub fn move_to_trash(path: &str) -> anyhow::Result<()> {
             & 0xff
             != 0
     };
-    // SAFETY: an NSError or null.
     let why = unsafe { objc::text(send(error, c"localizedDescription", 0)) };
     anyhow::ensure!(moved, "{why}");
     log::info!("moved {path} to the Trash");
