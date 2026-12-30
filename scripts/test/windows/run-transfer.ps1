@@ -1,7 +1,3 @@
-# Export Settings and Import Settings: saves the test settings to a file through the save
-# dialog, changes them as if on another computer, brings the file back in, and checks what
-# came, what stayed and what was backed up. Takes about 25 seconds.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-transfer.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -17,7 +13,6 @@ function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     if (-not $Ok) { $script:fails++ }
     "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
 }
-# The dialogs start with the file's name selected.
 function Pick-File([string]$Command) {
     Send-Lamhix $Exe $Command "{ENTER}"; Start-Sleep -Milliseconds 1800
     Send-LamhixKeys $file; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1200
@@ -32,7 +27,6 @@ $bundle = if ($saved) { [IO.File]::ReadAllText($file) | ConvertFrom-Json }
 Result "export" ($saved -and $bundle.settings -and @($bundle.files.PSObject.Properties.Name -like "scripts/*").Count -gt 0) "transfer-exported.png lists what is in the file"
 & $Exe hide
 
-# "Another computer": other settings, one script of its own and one that differs.
 $script = (Get-ChildItem "$Root\target\scripts" -Filter *.ps1 | Select-Object -First 1).FullName
 $original = [IO.File]::ReadAllText($script)
 [IO.File]::WriteAllText($script, "echo changed", $utf8)

@@ -1,7 +1,3 @@
-# Turning files into another kind: every kind from a terminal, then in the window with files
-# that were copied, files selected in Explorer, several at once, and a size to stay under.
-# FFmpeg is fetched for the test copy (about two minutes).
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-convert.ps1
 param([string]$Exe = "", [string]$Out = "", [switch]$NoScreen)
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -16,7 +12,6 @@ function Result([string]$Name, [bool]$Ok, [string]$Detail) {
     if (-not $Ok) { $script:fails++ }
     "{0,-4} {1,-24} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
 }
-# From a terminal: its words, and its exit code in $script:code. What it logs isn't shown.
 function Convert-Files([string[]]$Words) {
     $ErrorActionPreference = "Continue"
     $env:RUST_LOG = "off"
@@ -24,7 +19,6 @@ function Convert-Files([string[]]$Words) {
     $script:code = $LASTEXITCODE
     $told -join " "
 }
-# Whether a file begins (or, from $At on, goes on) with these letters.
 function Test-Start([string]$File, [string]$Letters, [int]$At = 0) {
     if (-not (Test-Path $File)) { return $false }
     $bytes = [IO.File]::ReadAllBytes($File)
@@ -36,7 +30,6 @@ function Wait-File([string]$File, [int]$Seconds = 20) {
     Test-Path $File
 }
 
-# A tone, a photo with noise in it, a table, subtitles and a letter.
 $sound = New-Object IO.MemoryStream
 $write = New-Object IO.BinaryWriter $sound
 $count = 44100 * 6
@@ -67,7 +60,6 @@ $entry = New-Object IO.StreamWriter ($zip.CreateEntry("word/document.xml").Open(
 $entry.Write('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Dear Sara,</w:t></w:r></w:p></w:body></w:document>')
 $entry.Dispose(); $zip.Dispose()
 
-# What takes FFmpeg says so, and gets it only when it is told to.
 $own = "$env:APPDATA\lamhix-test\ffmpeg"
 Remove-Item -Recurse -Force $own -ErrorAction SilentlyContinue
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
@@ -81,7 +73,6 @@ if (-not (Test-Path $ffmpeg)) { $ffmpeg = "ffmpeg" }
 & $ffmpeg -loglevel error -nostdin -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=25" -f lavfi -i "sine=440:d=25" -c:v libx264 -preset ultrafast -b:v 9M -c:a aac "$files\film.mov"
 & $ffmpeg -loglevel error -nostdin -y -f lavfi -i "testsrc2=s=640x360:r=25:d=2" -c:v libx264 "$files\short.mov"
 
-# Each: a file, what is asked, the copy, and how that begins.
 foreach ($case in @(
     @("photo.png", "to jpg", "photo.jpg", ([char]0xFF + [char]0xD8), 0),
     @("photo.png", "to webp", "photo.webp", "WEBP", 8),
@@ -120,7 +111,6 @@ Result "the letter is in it" ($code -eq 0 -and (Get-Content -Raw "$files\again.t
 Result "the original stays" ((Get-FileHash "$files\photo.png").Hash -eq $before) ""
 if ($NoScreen) { if ($script:fails) { exit 1 }; "All passed"; exit 0 }
 
-# In the window. What was on the clipboard is put back at the end.
 $clip = [System.Windows.Forms.Clipboard]::GetText()
 Get-ChildItem $files -Exclude photo.png, film.mov, short.mov, tone.wav | Remove-Item -Recurse
 Start-Lamhix $Exe $log
@@ -136,12 +126,10 @@ Send-LamhixKeys "webp under 200 kb"
 Save-LamhixWindow "$Out\convert-choose.png"
 Send-LamhixKeys "{ENTER}"
 Result "typed in the window" ((Wait-File "$files\photo.webp") -and (Get-Item "$files\photo.webp").Length -le 200000) "webp under 200 kb"
-# The arrow at the top goes back to the search, which stays open.
 Use-LamhixMouse 26 31; Send-LamhixKeys "6*7"; Save-LamhixWindow "$Out\convert-arrow.png"
 Result "the arrow back" (((Get-Content $log -Encoding UTF8) -join "`n") -match '(?s)back with the arrow.*results for "6\*7": 42') "to the search"
 Send-LamhixKeys "{ESC}{ESC}"
 
-# Those selected in Explorer, and the clipboard as it was.
 [System.Windows.Forms.Clipboard]::SetText("kept")
 $window = (New-Object -ComObject Shell.Application)
 Start-Process explorer "/select,`"$files\short.mov`""
@@ -160,7 +148,6 @@ Save-LamhixWindow "$Out\convert-video.png"
 Send-LamhixKeys "{ESC}{ESC}"
 $there.Quit()
 
-# Several at once, and a long one that is left alone and then stopped.
 Set-Clipboard -Path "$files\film.mov", "$files\short.mov"
 Send-Lamhix $Exe "convert files" "{ENTER}"
 Start-Sleep -Milliseconds 700

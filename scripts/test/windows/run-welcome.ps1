@@ -1,7 +1,3 @@
-# The welcome tour on a new install: change the hotkey that opens Lamhix, change the one that is
-# ready for the clipboard history, and use it right away. A new data folder each time, removed at the end.
-# Presses keys and clicks only while the test copy is in front (about 25 seconds).
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-welcome.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -20,7 +16,6 @@ function Result([string]$Name, [bool]$Ok, [string]$Detail) {
 }
 function Settings-Have([string]$Line) { (Get-Content $script:TestSettings -Encoding UTF8) -contains $Line }
 function Press([string]$Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 900 }
-# Points are for a window of this size, whatever the display's scale.
 function Click-At([double]$X, [double]$Y) {
     $r = New-Object LamhixTestWin+R
     [LamhixTestWin]::GetWindowRect([LamhixTestWin]::GetForegroundWindow(), [ref]$r) | Out-Null
@@ -28,7 +23,6 @@ function Click-At([double]$X, [double]$Y) {
 }
 
 Start-Lamhix $Exe $log
-# It opened by itself, maybe behind: closed and opened again, it is in front.
 Press "^%+{F11}"
 if (-not (Test-LamhixInFront)) { Press "^%+{F11}" }
 Save-LamhixWindow "$Out\welcome-first.png"

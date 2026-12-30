@@ -1,7 +1,3 @@
-# "Copy Text From Screen": drags over a window with English, Arabic and mixed text and checks
-# what is copied, then cancels with Esc. Needs Windows' Arabic and English text recognition.
-# Takes about 30 seconds, moves the pointer, and puts the last text you copied back.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-screentext.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }

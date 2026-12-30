@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# The one line that installs Lamhix (packaging/linux/get.sh), on every distribution, in
-# containers on this computer: from a release made here and signed with a key of its own, that
-# it installs, updates and removes, and that it refuses what somebody changed. It needs
-# Docker, and works on Windows (Git Bash), macOS and Linux. Nothing is sent anywhere.
-#
-#   bash scripts/test/linux/run-get.sh                   # the archive run.sh made last
-#   bash scripts/test/linux/run-get.sh FILE.tar.gz       # another one
-#   ONLY="arch fedora" bash scripts/test/linux/run-get.sh
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
 path() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf %s "$1"; fi; }
@@ -19,7 +11,6 @@ if [ "${1:-}" != --inside ]; then
     out="$root/target/test-linux/get"; mkdir -p "$out"
     names=
     for name in ${ONLY:-ubuntu-22.04 ubuntu-24.04 ubuntu-26.04 debian fedora arch manjaro opensuse}; do
-        # run.sh makes these images; what it hasn't made yet isn't tried.
         docker image inspect "lamhix-test:$name" >/dev/null 2>&1 || { echo "SKIP $name: no lamhix-test:$name"; continue; }
         names="$names $name"
         docker run --rm -v "$(path "$root"):/src:ro" -v "$(path "$archive"):/archive.tar.gz:ro" --entrypoint bash \
@@ -37,11 +28,10 @@ if [ "${1:-}" != --inside ]; then
     exit $failed
 fi
 
-check() { # $1 = name, rest = command
+check() {
     local name="$1" said; shift
     if said=$("$@" 2>&1); then echo "OK $name"; else echo "FAIL $name"; echo "$said" | tail -4 | sed 's/^/     /'; fi
 }
-# What a desktop has and these images may not.
 if ! command -v curl || ! command -v openssl; then
     if command -v apt-get; then apt-get update -qq; apt-get install -y -qq --no-install-recommends curl openssl
     elif command -v dnf; then dnf install -y -q curl openssl
@@ -54,15 +44,14 @@ work=$(mktemp -d); chmod 755 "$work"; cd "$work" || exit 1
 openssl genpkey -algorithm ed25519 -out mine.pem; openssl genpkey -algorithm ed25519 -out other.pem
 id=12345678
 public() { { printf 'Ed%s' $id; openssl pkey -in "$1" -pubout -outform DER | tail -c 32; } | base64 -w0; }
-sign() { # $1 = the key, $2 = the file
+sign() {
     openssl dgst -blake2b512 -binary "$2" >hash
     openssl pkeyutl -sign -inkey "$1" -rawin -in hash -out raw
     printf 'untrusted comment: test\n%s\ntrusted comment: test\n' "$({ printf 'ED%s' $id; cat raw; } | base64 -w0)" >"$2.minisig"
 }
-# The script as people get it, with the key of these tests in place of the real one.
 real=$(sed -n '2p' /src/crates/lamhix-core/src/update.pub | tr -d '\r')
 sed -e 's/\r$//' -e "s|^$real\$|$(public mine.pem)|" /src/packaging/linux/get.sh >get.sh
-release() { # $1 = its folder
+release() {
     mkdir -p "$1/latest/download" "$1/download/v$version"
     cp /archive.tar.gz "$1/download/v$version/$file"
     { echo "$(printf '%064d' 0)  lamhix-$version-windows-x64-setup.exe"
@@ -81,8 +70,7 @@ for _ in $(seq 50); do curl -fs http://127.0.0.1:8000/get.sh >/dev/null && break
 
 home=/home/ann; [ -d $home ] || useradd -m ann
 as() { setpriv --reuid ann --regid "$(id -g ann)" --init-groups env HOME=$home USER=ann "$@"; }
-# The line itself, with what comes after `sh`.
-line() { # $1 = the release, rest = for sh
+line() {
     local from="$1"; shift
     # shellcheck disable=SC2016
     as LAMHIX_RELEASES="http://127.0.0.1:8000/$from" sh -c \
@@ -91,7 +79,7 @@ line() { # $1 = the release, rest = for sh
 bin=$home/.local/bin/lamhix
 entry=$home/.local/share/applications/lamhix.desktop
 login=$home/.config/autostart/lamhix.desktop
-refuses() { # $1 = the release, $2 = what it says
+refuses() {
     local said; said=$(line "$1" 2>&1); local code=$?
     echo "$said"; [ $code != 0 ] && [ ! -e $bin ] && [ ! -e $entry ] && echo "$said" | grep -q "$2"
 }

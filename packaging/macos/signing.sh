@@ -3,14 +3,6 @@
 #
 #   packaging/macos/signing.sh             for the builds of this Mac, once on each
 #   packaging/macos/signing.sh --release   for the releases, once and for all
-#
-# macOS remembers what you allowed (your folders, Accessibility, the network) by an app's
-# signature. Without a certificate every build is a new app to it, and it asks again.
-# build.sh uses the certificates when they are there. Neither replaces Apple's: the first
-# open of a download still needs Open Anyway.
-#
-# To remove one: Keychain Access > My Certificates > Lamhix Local Signing, or Lamhix Release
-# Signing.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 repository=lamhix/lamhix
@@ -67,12 +59,10 @@ basicConstraints = critical, CA:false
 keyUsage = critical, digitalSignature
 extendedKeyUsage = critical, codeSigning
 CONFIG
-# The system's openssl: what a newer one writes, the keychain can't read.
 /usr/bin/openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days "$days" -config "$dir/config" \
   -keyout "$dir/key" -out "$dir/certificate" 2>/dev/null
 PASSWORD=$password /usr/bin/openssl pkcs12 -export -inkey "$dir/key" -in "$dir/certificate" \
   -name "$name" -out "$dir/both.p12" -passout env:PASSWORD
-# Only codesign may use the key, and it can't be taken out of the keychain again.
 security import "$dir/both.p12" -P "$password" -T /usr/bin/codesign -x >/dev/null
 
 if $release; then

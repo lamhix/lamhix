@@ -1,5 +1,3 @@
-// Types snippet keywords into its own text box, the way a person would, and checks what
-// the box ends up with. Built and run by run-expand.ps1; writes the results to args[0].
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,9 +17,7 @@ static class ExpandTest {
         var up = new INPUT { type = 1, ki = new KEYBDINPUT { vk = vk, scan = scan, flags = flags | 2 } };
         SendInput(2, new[] { down, up }, Marshal.SizeOf(typeof(INPUT)));
     }
-    // A fast typist: 40 ms a key.
     static void Text(string s) {
-        // "\u0001" first: press real keys (US positions) instead of sending characters.
         bool keys = s.StartsWith("\u0001");
         foreach (char c in keys ? s.Substring(1) : s) {
             if (!keys) Send(0, c, 4);
@@ -43,7 +39,6 @@ static class ExpandTest {
     [STAThread]
     static void Main(string[] args) {
         string today = DateTime.Now.ToString("yyyy-MM-dd");
-        // typed, wanted; "\b" is a backspace key
         var cases = new List<string[]> {
             new[] { "warm up", "warm up" },
             new[] { "hi ;zqsig", "hi ;zqsig" },
@@ -64,7 +59,7 @@ static class ExpandTest {
         var timer = new Timer { Interval = 1200 };
         timer.Tick += (s, e) => {
             if (step == 0) {
-                Send(0x12, 0, 0); // Alt: lets this app take the foreground
+                Send(0x12, 0, 0);
                 SetForegroundWindow(form.Handle);
                 box.Focus();
                 output.AppendLine("foreground: " + (GetForegroundWindow() == form.Handle) + ", layout " + GetKeyboardLayout(0).ToString("x"));

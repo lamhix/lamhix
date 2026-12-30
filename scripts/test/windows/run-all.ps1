@@ -1,7 +1,3 @@
-# Every check in one go, on Windows. Run from the repository root:
-#   powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-all.ps1
-# Static checks, the release build, all visual cases and the key-press checks (in their own
-# test window). Writes target\test-report.md. Exit code 1 if anything failed.
 param([switch]$SkipInteractive)
 $Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 Set-Location $Root
@@ -9,9 +5,7 @@ $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$Root\tar
 $out = "$Root\target\test-shots"
 New-Item -ItemType Directory -Force $out | Out-Null
 $steps = @(); $failed = $false
-# Step logs in UTF-8 (Windows PowerShell's redirection writes UTF-16 otherwise).
 $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
-# Native programs' error output is plain text in the logs, not PowerShell error records.
 $ErrorActionPreference = 'Continue'
 
 
@@ -35,8 +29,6 @@ Step "extension tests" { cargo test -p lamhix-js }
 Step "release tests" { cargo test -p release -p sign-release }
 Step "app tests" { cargo test -p lamhix }
 Step "release build" { cargo build --release -p lamhix }
-# Python runs the store's extensions without the window, and puts them where the pictures
-# need them. (Windows has a "python" that only opens the Microsoft Store.)
 Remove-Item -Recurse -Force "$out\store" -ErrorAction SilentlyContinue
 if ((python --version 2>$null) -match "^Python 3") {
     Step "store extensions" { python "$Root\scripts\test\unix\store.py" "$target\release\lamhix.exe" "$out\store" }
@@ -60,7 +52,6 @@ if (-not $SkipInteractive) {
     }
     Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
     Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
-    # Without Inno Setup there is no installer to build.
     if ($env:ISCC -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6") -or (Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6")) {
         Step "installer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-installer.ps1" -Out $out }
     }

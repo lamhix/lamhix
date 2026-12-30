@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Says what this computer still needs for the test runs and how to get it. Installs
-# nothing itself. Exit code 1 if something is missing without which nothing can be built.
 set -uo pipefail
 missing=0
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -16,7 +14,6 @@ have python3 && good "python3" || want "The extensions of the store can't be tri
 
 if [ "$(uname)" = Darwin ]; then
     xcode-select -p >/dev/null 2>&1 && good "Command Line Tools" || need "Command Line Tools" "xcode-select --install"
-    # A picture of one pixel; without the permission it fails.
     if screencapture -x -R0,0,1,1 /tmp/lamhix-probe.png 2>/dev/null && [ -s /tmp/lamhix-probe.png ]; then
         good "Pictures of the screen"
     else
@@ -24,7 +21,6 @@ if [ "$(uname)" = Darwin ]; then
             "System Settings > Privacy & Security > Screen Recording: allow the terminal, then open it again"
     fi
     rm -f /tmp/lamhix-probe.png
-    # Shift alone changes nothing in the app in front.
     osascript -e 'tell application "System Events" to key code 56' >/dev/null 2>&1 && good "Key presses" \
         || want "The key presses won't run" \
             "System Settings > Privacy & Security > Accessibility: allow the terminal, then open it again"

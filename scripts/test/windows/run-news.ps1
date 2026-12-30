@@ -1,7 +1,3 @@
-# What's new, the first time Lamhix opens after an update, with the lines of CHANGELOG.md from
-# a stand-in for GitHub (scripts\test\release.py, needs Python). Once it is read, the next
-# start doesn't show it. Presses a key only while the test copy is in front (about 20 seconds).
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-news.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }

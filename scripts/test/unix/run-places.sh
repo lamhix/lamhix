@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Placing windows on Linux and macOS: by name, by hotkey (and again for the next size), on
-# the squares, with the mouse while keys are held, minimized, full screen, on another
-# desktop. It opens a text editor (Mousepad, on a Mac TextEdit) on a file of its own. About a
-# minute.
-#
-# Leave the keyboard and the mouse alone while it runs. It needs the tools of
-# run-interactive.sh; macOS: Accessibility for the terminal and for the tested copy.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 mac=false; [ "$(uname)" = Darwin ] && mac=true
@@ -35,25 +28,22 @@ finish() {
 if $mac; then open -a TextEdit "$files/moved.txt"; else mousepad "$files/moved.txt" >/dev/null 2>&1 & fi
 sleep 3
 dwm=false; pgrep -x dwm >/dev/null && dwm=true
-# Out of its layout: dwm moves what floats.
 ! $dwm || { xdotool key alt+shift+space; sleep 0.5; }
 
 lines() { grep -cE "window (moved|minimized|full screen|back in)|could not move" "$log"; }
-# What became of the last one, once there is a line more than $1.
 told() {
     local i
     for ((i = 0; i < 25; i++)); do [ "$(lines)" -gt "$1" ] && break; sleep 0.2; done
     [ "$(lines)" -gt "$1" ] && grep -E "window (moved|minimized|full screen|back in)|could not move" "$log" | tail -1 | sed 's/^\[[^]]*\] //'
 }
-by_name() { # $1 = what to type; sets $line
+by_name() {
     local before; before=$(lines)
     "$exe" hide; sleep 0.3; "$exe" search "$1"; sleep 0.8; press Return
     line=$(told "$before")
 }
 numbers() { sed 's/.*is Rect { x: \(-*[0-9]*\), y: \(-*[0-9]*\), width: \([0-9]*\), height: \([0-9]*\).*/\1 \2 \3 \4/' <<<"$line"; }
 wide=0; high=0
-# Where it is, in percent of the maximized window: left top width height, one off at most.
-check() { # $1 = name, $2 = the four numbers
+check() {
     local is; is=$(numbers | awk -v x="$left" -v y="$top" -v w="$wide" -v h="$high" \
         'NF == 4 && w > 0 { printf "%.0f %.0f %.0f %.0f", ($1 - x) * 100 / w, ($2 - y) * 100 / h, $3 * 100 / w, $4 * 100 / h }')
     if [[ "$line" == *"moved: true"* ]] && awk -v a="$is" -v b="$2" 'BEGIN { split(a, p, " "); split(b, q, " ");
@@ -67,7 +57,6 @@ read -r left top wide high <<<"$(numbers)"
 result OK "maximize" "$left $top $wide $high"
 by_name "left half"; check "left half" "0 0 50 100"
 by_name "center third"; check "center third" "33 0 33 100"
-# Smaller than the editor can be: it still ends where the screen does.
 by_name "far corner"
 if numbers | awk -v x="$left" -v y="$top" -v w="$wide" -v h="$high" 'NF != 4 { exit 1 }
     { right = $1 + $3 - x - w; bottom = $2 + $4 - y - h; exit !(right * right <= 100 && bottom * bottom <= 100) }'
@@ -91,12 +80,11 @@ else
     done
 fi
 
-by_name "place window on grid" # there is no line before the squares are chosen
+by_name "place window on grid"
 capture "$out/places-grid.png" "$log" 2>/dev/null
 before=$(lines); press Right Right Return; line=$(told "$before")
 [[ "$line" == *"moved: true"* ]] && result OK "on the squares" "$line" || result FAIL "on the squares" "${line:-nothing in the log}"
 
-# With the mouse, where apps may know which keys are down.
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     result SKIP "with the mouse" "Wayland tells no app which keys are held"
 else
@@ -127,8 +115,7 @@ function run(argv) {
 }
 JS
     held="ctrl alt"; other=""
-    # Holds $held over the window's middle and goes to each place in turn, then presses $other.
-    with_mouse() { # $1 = a picture before letting go, or "", then places in percent of the screen
+    with_mouse() {
         local x y w h before picture=$1 to=(); before=$(lines); shift
         read -r x y w h <<<"$(numbers)"
         x=$((x + w / 2)); y=$((y + h / 2))
@@ -153,14 +140,12 @@ JS
     by_name "center third"
     with_mouse "$out/places-shadow.png" 10 50; check "mouse to the left" "0 0 50 100"
     if $mac; then
-        # Its shadow is drawn over all of the display, the menu bar too, or it is too low.
         shadow=$(grep "shadow over the display" "$log" | tail -1 | sed 's/^\[[^]]*\] //')
         [[ "$shadow" == *"display: true"* ]] && result OK "its shadow" "$shadow" || result FAIL "its shadow" "${shadow:-nothing in the log}"
     fi
     with_mouse "" 90 50 50 50 12 50 50 50 90 50; check "there and back" "50 0 50 100"
     with_mouse "" 32 50; check "nearer the middle" "0 0 67 100"
     with_mouse "$out/places-shadow-corner.png" 90 90; check "to a corner" "50 50 50 50"
-    # From a quarter and from a half: the middle has one size.
     with_mouse "" 50 50; middle=$(numbers); with_mouse "" 10 50; with_mouse "" 50 50
     [ -n "$middle" ] && [ "$(numbers)" = "$middle" ] && awk -v x="$left" -v w="$wide" '{ off = $1 + $3 / 2 - x - w / 2; exit !(off * off <= 100 && $3 < w * 9 / 10) }' <<<"$middle" \
         && result OK "the middle" "$middle both times" || result FAIL "the middle" "$middle, then $(numbers)"
@@ -171,7 +156,6 @@ JS
     with_mouse "" 50 92; [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "the bottom puts it back" "$line" \
         || result FAIL "the bottom puts it back" "${line:-nothing in the log}"
 
-    # Only one key, chosen while Lamhix runs.
     sed 's/^mouse_keys = .*/mouse_keys = "Shift"/' "$test_settings" >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
     sleep 2; by_name "center third"; held=shift
     with_mouse "" 10 50; check "with one key" "0 0 50 100"
@@ -182,7 +166,6 @@ JS
 fi
 
 by_name "toggle full screen"; first=$line
-# macOS takes its time with it, on a desktop of its own.
 if $mac; then sleep 2; else sleep 1; fi
 if ! $mac; then if [ -n "${WAYLAND_DISPLAY:-}" ]; then grim "$out/places-full.png"; else maim "$out/places-full.png"; fi 2>/dev/null; fi
 by_name "toggle full screen"
@@ -190,14 +173,12 @@ by_name "toggle full screen"
 if $mac; then sleep 2; else sleep 1; fi
 
 if ! $mac; then
-    # KDE begins with only one.
     ! pgrep -x kwin_wayland >/dev/null || gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
         --method org.kde.KWin.VirtualDesktopManager.createDesktop 1 Two >/dev/null 2>&1
     by_name "next desktop"; first=$line
     case "$first" in
     *"1 desktops on"*)
         by_name "previous desktop"
-        # GNOME takes an empty one away, and then this is the first.
         [[ "$line" == *"-1 desktops on"* || "${XDG_CURRENT_DESKTOP:-}$line" == *GNOME*"no desktop on that side"* ]] \
             && result OK "another desktop" "and back" || result FAIL "another desktop" "back: ${line:-nothing in the log}" ;;
     *"no desktop on that side"*) result OK "another desktop" "there is only one, and Lamhix says so" ;;

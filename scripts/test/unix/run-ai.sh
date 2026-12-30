@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Asking the AI, on macOS and Linux: a question and one more, copying the answer, several
-# conversations, a command on selected text and what it changes, writing something new, a
-# picture and a part of the screen with a question, other models, and Claude Code. Those who
-# answer are made up (scripts/test/ai.py), so it needs no account and sends nothing. About
-# two minutes.
-#
-# It opens a text file in your text editor and changes it: leave the keyboard and the mouse
-# alone. The permissions and tools are those of run-interactive.sh, and python3.
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 one_run_at_a_time
@@ -14,20 +6,19 @@ copied_before=$(clipboard)
 log="$out/lamhix-ai.log"; asked="$out/ai-asked.jsonl"; : >"$asked"
 fake="$root/scripts/test/ai.py"; port=18766
 python3 "$fake" serve $port "$asked" & server=$!
-# The stand-in for Claude Code is found first.
 bin="$out/ai-bin"; mkdir -p "$bin"
 printf '#!/bin/sh\nexec python3 "%s" claude "%s" "$@"\n' "$fake" "$asked" >"$bin/claude"; chmod +x "$bin/claude"
 export OLLAMA_HOST="127.0.0.1:$port" PATH="$bin:$PATH"
 kept="$data/lamhix-test/chats.json"; rm -f "$kept"
 start_lamhix "$log"
 
-answers_with() { # $1 = who answers from now on; the settings are read when Lamhix opens
+answers_with() {
     "$exe" hide
     { echo "ai = \"$1\""; grep -v '^ai = ' "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
     sleep 1.5
 }
 answered() { grep -c "the AI answered: " "$log"; }
-wait_for_answer() { # $1 = how many there should be by then
+wait_for_answer() {
     local i; for ((i = 0; i < 50; i++)); do [ "$(answered)" -ge "$1" ] && return 0; sleep 0.2; done; return 1
 }
 last_asked() { tail -1 "$asked"; }
@@ -44,7 +35,6 @@ answers_with ollama
 wait_for_answer 1; sleep 0.5; capture "$out/ai-answer.png" "$log"
 [ "$(answered)" = 1 ] && last_asked | grep -q '"why is the sky blue"' && result OK "a question" "asked and answered" \
     || result FAIL "a question" "$(grep "the AI" "$log" | tail -1)"
-# A part of the answer, and of what is typed: its first line is 142 below the top.
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     mouse_in_lamhix "$log" 245 142 2; capture "$out/ai-word.png" "$log"; press ctrl+c; sleep 0.5; word=$(clipboard)
     mouse_in_lamhix "$log" 208 142 700 175; capture "$out/ai-part.png" "$log"; press ctrl+c; sleep 0.5; part=$(clipboard)
@@ -65,7 +55,6 @@ press Return; sleep 0.8
 press Return; sleep 0.8
 [ "$(grep -c "conversation opened" "$log")" = 2 ] && result OK "go on with it" "the last conversation comes back" \
     || result FAIL "go on with it" "see ai-again.png"
-# The arrow at the top goes back to the search, which stays open.
 if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     mouse_in_lamhix "$log" 26 31 1; type_text "6*7"; sleep 0.4; capture "$out/ai-back.png" "$log"
     grep -A9 "back with the arrow" "$log" | grep -q 'results for "6\*7": 42'  && result OK "the arrow back" "from a chat to the search" \
@@ -73,7 +62,6 @@ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
     "$exe" search "ai"; sleep 1; press Return; sleep 0.8
 fi
 
-# Another conversation, and between the two in the list on the left.
 opened() { grep -c "conversation opened" "$log"; }
 press ctrl+n; sleep 0.6; capture "$out/ai-new.png" "$log"
 type_text "name three planets"; press Return; wait_for_answer 3; sleep 0.5; capture "$out/ai-chats.png" "$log"
@@ -85,7 +73,6 @@ type_text "and in winter"; press Return; wait_for_answer 4; sleep 0.5
     || result FAIL "the other chat" "$(last_asked)"
 "$exe" hide
 
-# They are there after a restart, and gone once deleted.
 start_lamhix "$log"
 printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"; answers_with ollama
 "$exe" search "ai"; sleep 1; press Return; sleep 0.8; capture "$out/ai-kept.png" "$log"
@@ -103,20 +90,16 @@ grep -q "undone: Deleted the chat" "$log" && grep -q "and in winter" "$kept" && 
 press ctrl+k Up Return Return; sleep 0.8
 "$exe" hide
 
-# A command on the text selected in an editor, and the answer in its place.
 text="$out/ai-text.txt"; echo "teh sky is blue" >"$text"
-# One that a run before left open would have its old text.
 close_text() { [ "$(uname)" != Darwin ] || osascript -e 'tell application "TextEdit" to close (every document whose name is "ai-text.txt") saving no' >/dev/null 2>&1; }
 close_text
 if [ "$(uname)" = Darwin ]; then open -e "$text"; else "${TEXT_EDITOR:-xdg-open}" "$text" >/dev/null 2>&1 & fi
 sleep 5
-in_editor() { # $1 = a letter, pressed with Ctrl, or Cmd on macOS
+in_editor() {
     if [ "$(uname)" = Darwin ]; then osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down" >/dev/null
     elif [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl "$1" -m ctrl; else xdotool key "ctrl+$1"; fi
     sleep 0.6
 }
-# The commands for the selected text: by their hotkey, or by name where a hotkey is the
-# desktop's to give.
 commands_for_text() {
     in_editor a
     if [ -n "${WAYLAND_DISPLAY:-}" ]; then "$exe" search "ai on"; sleep 1; press Return; else chord F10; fi
@@ -134,14 +117,12 @@ else
     grep -q "changes shown: 2," "$log" && result OK "what changed" "the word that went and the one that came" \
         || result FAIL "what changed" "$(grep "changes shown" "$log" | tail -1)"
     press Return; sleep 2
-    # The first time, GNOME asks whether Lamhix may press keys.
     if [ -n "${ANSWER_GNOME:-}" ] && [ "${XDG_CURRENT_DESKTOP:-}" = GNOME ] && [ ! -f "$data/lamhix-test/paste-token" ]; then
         press Tab; type_text " "; press Tab Tab Return; sleep 2.5
     fi
     in_editor s; sleep 0.5
     if grep -q "the sky is blue" "$text"; then
         result OK "replace it" "the file has the answer"
-        # While the new text is selected, the old one can take its place.
         in_editor a; "$exe" search "undo last"; sleep 1; press Return; sleep 2; in_editor s; sleep 0.5
         grep -q "teh sky is blue" "$text" && result OK "undo it" "the file is as it was" \
             || result FAIL "undo it" "the file says: $(head -c 80 "$text"); $(tail -1 "$log")"
@@ -149,7 +130,6 @@ else
     else result FAIL "replace it" "the file says: $(head -c 80 "$text"); $(grep "could not paste\|replaced" "$log" | tail -1)"; fi
 fi
 
-# With nothing to begin with it writes, and that goes where the cursor is.
 before=$(answered)
 "$exe" search "write with ai"; sleep 1; press Return; sleep 0.8
 type_text "a short note"; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-write.png" "$log"
@@ -158,7 +138,6 @@ if grep -q "Here is a note" "$text"; then result OK "write" "it is in the file"
 elif grep -q "this desktop would ask each time" "$log"; then result SKIP "write" "this GNOME can't remember the answer to its question"
 else result FAIL "write" "the file says: $(head -c 80 "$text"); $(last_asked)"; fi
 
-# A picture goes with a question, and another model can answer it.
 copied_picture="$root/assets/lamhix-256.png"
 copy_picture "$copied_picture"; before=$(answered)
 "$exe" search "ai"; sleep 1; press Return; sleep 0.6; press ctrl+n; sleep 0.4; press ctrl+v; sleep 1.5
@@ -173,7 +152,6 @@ press ctrl+k Up Up Up Return; sleep 0.5; type_text " of circles"; capture "$out/
 press ctrl+k Up Up Return; sleep 0.8; capture "$out/ai-pinned.png" "$log"
 grep -q ' of circles"' "$kept" && grep -q '"pinned":true' "$kept" && result OK "name and pin a chat" "both are kept" \
     || result FAIL "name and pin a chat" "$(grep "conversation" "$log" | tail -2 | tr '\n' ' ')"
-# A right-click on a chat has only what is about all of it: rename, pin, settings, delete.
 read -r _ _ x y _ <<<"$(grep -o 'window at .*' "$log" | tail -1)"
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then result SKIP "right-click a chat" "no program may click on Wayland"; else
     click $((${x%.*} + 90)) $((${y%.*} + 146)) right; sleep 0.6; capture "$out/ai-right-click.png" "$log"; press Down Return; sleep 0.8
@@ -184,7 +162,6 @@ grep -q "conversations found" "$log" && [ "$(grep "conversations found" "$log" |
     && result OK "find a chat" "by a word in it" || result FAIL "find a chat" "$(grep "conversations found" "$log" | tail -1)"
 "$exe" hide
 
-# A part of the screen with a question. Elsewhere it is picked in the desktop's own dialog.
 if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     before=$(answered)
     "$exe" search "ai screen"; sleep 1; press Return; sleep 1
@@ -192,7 +169,6 @@ if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     capture "$out/ai-screen.png" "$log"; type_text "what is this"; press Return; wait_for_answer $((before + 1)); sleep 0.5
     grep -q "a part of the screen to ask about" "$log" && last_asked | grep -q '"what is this", "files": 1' && result OK "the screen" "the part goes with the question" \
         || result FAIL "the screen" "$(grep "screen" "$log" | tail -1) $(last_asked)"
-    # From the chat: what is typed stays, and so does the chat, also when nothing is picked.
     type_text "and this"; capture "$out/ai-screen-button.png" "$log"; press ctrl+s; sleep 1.5; press Escape; sleep 1.5; press ctrl+s; sleep 1.5
     xdotool mousemove 200 200 mousedown 1; sleep 0.2; xdotool mousemove 350 300; sleep 0.2; xdotool mousemove 500 400 mouseup 1; sleep 2
     capture "$out/ai-screen-more.png" "$log"; press Return; wait_for_answer $((before + 2)); sleep 0.5
@@ -203,8 +179,6 @@ else
     result SKIP "the screen" "a part of it is picked by hand here"
 fi
 
-# Where Claude Code is missing, Lamhix installs it and lets it sign in. The installer is
-# made up: curl gives it for claude.ai, and works as ever for the rest.
 mv "$bin/claude" "$bin/claude.kept"; hash -r
 if [ -n "$(command -v claude)" ] || ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" \
     "$HOME/.bun/bin/claude" /opt/homebrew/bin/claude /usr/local/bin/claude /usr/bin/claude >/dev/null 2>&1; then
@@ -240,13 +214,11 @@ wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-claude.png" "$log"
 [ "$(answered)" = $((before + 1)) ] && last_asked | grep -q -- "--print" && result OK "Claude Code" "its program was asked" \
     || result FAIL "Claude Code" "$(grep "the AI" "$log" | tail -1)"
 
-# With the web, the pages it is from are below the answer.
 { echo 'ai_web = true'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"; "$exe" hide; sleep 1.5
 before=$(answered); "$exe" search "ai how is the weather"; sleep 1; press Return; wait_for_answer $((before + 1)); sleep 0.5; capture "$out/ai-web.png" "$log"
 last_asked | grep -q "WebSearch" && grep -q "sources: 2" "$log" && result OK "the web" "with the pages it is from" \
     || result FAIL "the web" "$(grep "sources:" "$log" | tail -1) $(last_asked)"
 
-# Both again in the dark, to look at.
 "$exe" hide; { echo 'theme = "dark"'; cat "$test_settings"; } >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
 "$exe" search "ai"; sleep 1; press Return; sleep 0.8; capture "$out/ai-dark-chats.png" "$log"; "$exe" hide; sleep 0.5
 commands_for_text; capture "$out/ai-dark-text.png" "$log"; "$exe" hide

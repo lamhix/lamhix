@@ -1,8 +1,3 @@
-# Quit, restart, force quit and uninstall from the action panel, on an app this script makes:
-# it stays in the background when its window closes, or asks before closing. It gets a Start
-# menu entry and an uninstaller that only writes a file; both are removed at the end.
-# "Run as administrator" makes Windows ask you, so try that by hand. About a minute.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-apps.ps1
 param([string]$Exe = "", [string]$Out = "")
 . "$PSScriptRoot\capture.ps1"
 if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
@@ -52,17 +47,13 @@ Set-ItemProperty $key UninstallString "`"$app`" --uninstall /all"
 
 function Get-Demo { Get-Process zqdemo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app } }
 function Get-DemoWindow { Get-Demo | Where-Object { $_.MainWindowTitle -eq "zqdemo window" } }
-# Waits for its window, and for it to have come to the front, or it would cover Lamhix.
 function Wait-DemoWindow { $there = Wait-For { Get-DemoWindow }; Start-Sleep -Seconds 1; $there }
-# Opens the actions of the app and goes to one, by where it is in the list.
-# While it runs: Open, Run as administrator, Quit completely, Restart, Force quit.
 function Send-Action([int]$Downs, [string]$Shot, [string]$Enter = "{ENTER}") {
     Send-Lamhix $Exe "zqdemo" ("^k" + "{DOWN}" * $Downs)
     if ($Shot) { Start-Sleep -Milliseconds 250; Save-LamhixWindow "$Out\$Shot.png" }
     if ($Enter) { Send-LamhixKeys $Enter }
 }
 try {
-    # Windows adds it to its list of apps a moment later.
     $listed = Wait-For { (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | Where-Object Name -eq "zqdemo" } 15
     if (-not $listed) { throw "Windows doesn't list the test app: run this from a normal terminal" }
     Start-Lamhix $Exe "$Out\lamhix-apps.log"

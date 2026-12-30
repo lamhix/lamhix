@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Stands in for GitHub: whatever version is asked for, its notes are the newest ones of CHANGELOG.md.
-
-    python3 scripts/test/release.py PORT
-
-Lamhix asks it with LAMHIX_UPDATE_API=http://127.0.0.1:PORT. It has no files to download, so
-nothing is ever installed from it.
-"""
 import http.server
 import json
 import pathlib

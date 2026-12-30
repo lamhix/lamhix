@@ -1,9 +1,3 @@
-"""A keyboard for a Wayland desktop that has none. wtype brings one for a moment and takes
-it away again, which no real one does, so this one stays: `keyboard.py serve` plugs it in,
-and `keyboard.py -M ctrl k -m ctrl` presses keys on it with the arguments of wtype. sway and
-Hyprland take it as a virtual keyboard, KDE as its own "fake input", GNOME as that of a
-remote desktop."""
-
 import array
 import os
 import socket
@@ -13,26 +7,21 @@ import time
 
 RUNTIME = os.environ["XDG_RUNTIME_DIR"]
 SOCKET = f"{RUNTIME}/keyboard"
-# Their names, their X11 numbers, and those on a real keyboard.
 NAMED = {
     "Return": (0xFF0D, 28), "Down": (0xFF54, 108), "Up": (0xFF52, 103), "Right": (0xFF53, 106), "Left": (0xFF51, 105),
     "Tab": (0xFF09, 15), "Escape": (0xFF1B, 1), "Delete": (0xFFFF, 111), "BackSpace": (0xFF08, 14), "ctrl": (0xFFE3, 29),
     "shift": (0xFFE1, 42), "alt": (0xFFE9, 56), "logo": (0xFFEB, 125), "F7": (0xFFC4, 65), "F8": (0xFFC5, 66), "F9": (0xFFC6, 67),
     "F10": (0xFFC7, 68), "F11": (0xFFC8, 87),
 }
-# The rows of a US keyboard, by the number of their first key.
 ROWS = {2: "1234567890-=", 16: "qwertyuiop[]", 30: "asdfghjkl;'`", 43: "\\zxcvbnm,./", 57: " "}
 ROWS = {c: first + at for first, row in ROWS.items() for at, c in enumerate(row)}
-# What Shift makes of them: typed with it, for desktops drop keys that no keyboard has.
 SHIFTED = dict(zip('~!@#$%^&*()_+{}|:"<>?', "`1234567890-=[]\\;',./"))
 SHIFTED.update((c.upper(), c) for c in ROWS if c.isalpha())
-# As X11 counts the modifiers that are held.
 HELD = {"shift": ("Shift", 1), "ctrl": ("Control", 4), "alt": ("Mod1", 8), "logo": ("Mod4", 64)}
 LETTERS = [chr(c) for c in (*range(0x20, 0x7F), *range(0x621, 0x63B), *range(0x641, 0x64B), *range(0x660, 0x66A))]
 
 
 class Wayland:
-    """As much of the protocol as a keyboard needs: requests out, the list of globals in."""
 
     def __init__(self):
         self.wire = socket.socket(socket.AF_UNIX)
@@ -82,7 +71,6 @@ class Wayland:
         return mine, version
 
     def alive(self):
-        """Reads what the desktop says, for it to have room for more."""
         self.wire.setblocking(False)
         try:
             return self.wire.recv(65536) != b""
@@ -100,8 +88,6 @@ class Virtual:
         self.me = wayland.new()
         wayland.send(manager, 0, "uu", seat, self.me)
         symbols = {**{name: f"0x{sym:x}" for name, (sym, _) in NAMED.items()}, **{c: f"U{ord(c):04X}" for c in LETTERS if c not in SHIFTED}}
-        # Hotkeys go by the place of a key, so those of a real keyboard are where they are on
-        # one, and the others where it has none.
         places = {**{name: code for name, (_, code) in NAMED.items()}, **ROWS}
         spare = iter(sorted(set(range(1, 248)) - set(places.values()), reverse=True))
         self.codes = {name: places.get(name) or next(spare) for name in symbols}

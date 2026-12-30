@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Every check in one go, for macOS and Linux. Run from the repository root:
-#   bash scripts/test/unix/run-all.sh              # static checks, build, all visual cases
-#   bash scripts/test/unix/run-all.sh --interactive # also the key-press checks (see below)
-#   bash scripts/test/unix/run-all.sh --all         # those too, and one file to send at the end
-# Writes target/test-report.md: what passed, what failed, the log numbers and where the
-# screenshots are. Exit code 1 if anything failed. The file to send has pictures that show
-# your apps, files and open windows, so look before you send it. It asks nothing: what only a
-# person can judge is in run-by-hand.sh, for before a release.
-#
-# --interactive pastes into a text file it opens (see run-interactive.sh), so keep your
-# hands off the keyboard while it runs. macOS: allow Screen Recording (and, with
-# --interactive, Accessibility) for the terminal. Linux: maim or imagemagick; xdotool/wtype.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/common.sh"
@@ -21,7 +9,7 @@ steps=()
 failed=0
 all=false; [[ " $* " == *" --all "* ]] && all=true
 
-step() { # $1 = name, rest = command
+step() {
     local name="$1"; shift
     local logfile="$out/step-${name// /-}.log"
     printf '▶ %s… ' "$name"
@@ -29,7 +17,6 @@ step() { # $1 = name, rest = command
         echo ok; steps+=("| $name | ✅ | |")
     else
         echo FAILED; failed=1
-        # The line that says what failed, or else the last one.
         local why; why=$(grep -m1 "^FAIL" "$logfile" || tail -1 "$logfile")
         steps+=("| $name | ❌ | \`${why//|//}\` (see ${logfile#$root/}) |")
     fi
@@ -43,8 +30,6 @@ fi
 echo
 
 features=()
-# GPUI compiles its Metal shaders with Xcode's `metal` tool. Without Xcode (or with its
-# licence not yet accepted) build them at run time instead; the window looks the same.
 if [ "$(uname)" = Darwin ] && ! xcrun -f metal >/dev/null 2>&1; then
     echo "No Metal compiler (Xcode): building with gpui_platform/runtime_shaders"
     features=(--features gpui_platform/runtime_shaders)
@@ -62,7 +47,6 @@ if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
     echo "The rest needs the release build. See target/test-shots/step-release-build.log"
     exit 1
 fi
-# From an earlier run.
 rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log" "$out/step-undo.log" "$out/step-converting-files.log"
 rm -rf "$out/store"
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
@@ -81,7 +65,6 @@ if $all || [[ " $* " == *" --interactive "* ]]; then
     step "converting files" bash "$here/run-convert.sh"
 fi
 
-# Contact sheets of the screenshots, if ffmpeg is there.
 if command -v ffmpeg >/dev/null; then
     mkdir -p "$out/sheet"; rm -f "$out/sheet/"*.png; i=0
     for id in $(cat "$root/scripts/test/cases.tsv" "$root/scripts/test/cases-store.tsv" | grep -v '^#' | cut -f1); do

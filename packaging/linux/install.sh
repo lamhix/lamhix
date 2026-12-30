@@ -1,9 +1,4 @@
 #!/bin/sh
-# Install Lamhix for the current user: the program in ~/.local/bin, a menu entry and its
-# icon. Run it from the unpacked folder. `./install.sh --uninstall` removes them.
-#
-# It is the same on every distribution. It looks which one this is, and which desktop, to
-# say what is left to do there; it installs no packages and changes no other settings.
 set -e
 bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -27,31 +22,26 @@ fi
 
 mkdir -p "$bin" "$data/applications" "$data/icons/hicolor/256x256/apps"
 install -m 755 "$here/lamhix" "$bin/lamhix"
-# With the whole path: it works off the PATH too, and KDE knows Lamhix by it.
 sed "s|^Exec=lamhix|Exec=$bin/lamhix|" "$here/lamhix.desktop" >"$data/applications/lamhix.desktop"
 install -m 644 "$here/lamhix.png" "$data/icons/hicolor/256x256/apps/lamhix.png"
-# The Install buttons of the extension store open lamhix:// links.
 update-desktop-database "$data/applications" 2>/dev/null || true
 xdg-mime default lamhix.desktop x-scheme-handler/lamhix 2>/dev/null || true
-# An update (LAMHIX_UPDATING) leaves start-at-login as you set it.
 [ -n "$LAMHIX_UPDATING" ] || "$bin/lamhix" autostart on >/dev/null 2>&1 || true
 echo "Lamhix installed in $bin."
 
-# What starts it when you sign in: desktops do by themselves, bare window managers don't.
 desktop="$XDG_CURRENT_DESKTOP"
 [ -n "$desktop" ] || for name in dwm i3 sway Hyprland; do
     ! pgrep -x -u "$(id -u)" "$name" >/dev/null 2>&1 || desktop=$name
 done
 start="$bin/lamhix --hidden" config="${XDG_CONFIG_HOME:-$HOME/.config}"
 by_itself() {
-    # systemd does it for some of them, Omarchy for one.
     systemctl --user -q is-active xdg-desktop-autostart.target 2>/dev/null && return
     case "$desktop" in
     i3) command -v dex >/dev/null && grep -qs "^exec.* dex " "$config/i3/config" "$HOME/.i3/config" ;;
     dwm | sway | Hyprland | "") return 1 ;;
     esac
 }
-add() { # $1 = the file, $2 = the line
+add() {
     if grep -qsF "$start" "$1"; then echo "It starts when you sign in."; return; fi
     printf 'To start it when you sign in, add this line to %s:\n    %s\n' "$1" "$2"
 }
@@ -79,7 +69,6 @@ dwm) echo "If Alt+Space doesn't open it, dwm has its own use for it: press Ctrl+
 *GNOME*) echo "Alt+Space is taken by GNOME here: press Ctrl+, in Lamhix to pick another hotkey." ;;
 esac
 
-# Desktops have all it needs; next to a bare window manager some may be missing.
 needs=
 missing="$(ldd "$bin/lamhix" 2>&1 | awk '/=> not found/ { print $1 }' | sort -u | tr '\n' ' ')"
 case "$missing" in
@@ -90,7 +79,6 @@ case "$missing" in
     *) needs="$needs libxkbcommon-x11" ;;
     esac ;;
 esac
-# Lamhix draws with Vulkan or OpenGL. Mesa has both, also for computers without a graphics card.
 drawing=
 for file in /usr/share/vulkan/icd.d/*.json /etc/vulkan/icd.d/*.json \
     /usr/share/glvnd/egl_vendor.d/*.json /etc/glvnd/egl_vendor.d/*.json /run/opengl-driver/share/*/*.d/*.json; do
@@ -103,7 +91,6 @@ if [ -z "$drawing" ]; then
     *) needs="$needs mesa-vulkan-drivers" ;;
     esac
 fi
-# What pastes into other apps on X11.
 [ -n "$WAYLAND_DISPLAY" ] || command -v xdotool >/dev/null || needs="$needs xdotool"
 case "$distribution" in
 *debian*) with="sudo apt install" ;;
@@ -131,8 +118,6 @@ case ":$PATH:" in
     *) run="$bin/lamhix"; echo "Note: $bin is not on your PATH." ;;
 esac
 
-# Open it, as the installer on Windows does, in place of one that runs already. It goes on
-# when this terminal is closed. (After an update Lamhix does this itself.)
 if [ -z "$LAMHIX_UPDATING" ] && pkill -x -u "$(id -u)" lamhix 2>/dev/null; then
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         pgrep -x -u "$(id -u)" lamhix >/dev/null 2>&1 || break
