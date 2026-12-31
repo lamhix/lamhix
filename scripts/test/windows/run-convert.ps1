@@ -1,17 +1,9 @@
 param([string]$Exe = "", [string]$Out = "", [switch]$NoScreen)
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
+. "$PSScriptRoot\common.ps1"
+Start-Part "convert"
 $files = "$Root\target\test-convert"
 Remove-Item -Recurse -Force $files -ErrorAction SilentlyContinue
 New-Item -ItemType Directory $files | Out-Null
-$log = "$Out\lamhix-convert.log"
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-24} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
 function Convert-Files([string[]]$Words) {
     $ErrorActionPreference = "Continue"
     $env:RUST_LOG = "off"
@@ -60,7 +52,7 @@ $entry = New-Object IO.StreamWriter ($zip.CreateEntry("word/document.xml").Open(
 $entry.Write('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Dear Sara,</w:t></w:r></w:p></w:body></w:document>')
 $entry.Dispose(); $zip.Dispose()
 
-$own = "$env:APPDATA\lamhix-test\ffmpeg"
+$own = "$data\ffmpeg"
 Remove-Item -Recurse -Force $own -ErrorAction SilentlyContinue
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     $told = Convert-Files "$files\tone.wav", "to", "mp3"
@@ -109,14 +101,12 @@ Copy-Item "$files\letter.pdf" "$files\again.pdf"
 $told = Convert-Files "$files\again.pdf", "to", "text"
 Result "the letter is in it" ($code -eq 0 -and (Get-Content -Raw "$files\again.txt") -match "Dear Sara") ""
 Result "the original stays" ((Get-FileHash "$files\photo.png").Hash -eq $before) ""
-if ($NoScreen) { if ($script:fails) { exit 1 }; "All passed"; exit 0 }
-
-$clip = [System.Windows.Forms.Clipboard]::GetText()
+if ($NoScreen) { Stop-Part }
+$copiedBefore = $Clip::GetText()
 Get-ChildItem $files -Exclude photo.png, film.mov, short.mov, tone.wav | Remove-Item -Recurse
-Start-Lamhix $Exe $log
 try {
 Set-Clipboard -Path "$files\photo.png"
-Send-Lamhix $Exe "to jpg" ""
+Open-Lamhix "to jpg" ""
 Save-LamhixWindow "$Out\convert-row.png"
 Send-LamhixKeys "{ENTER}"
 Result "copied, to jpg" (Wait-File "$files\photo.jpg") ""
@@ -126,11 +116,10 @@ Send-LamhixKeys "webp under 200 kb"
 Save-LamhixWindow "$Out\convert-choose.png"
 Send-LamhixKeys "{ENTER}"
 Result "typed in the window" ((Wait-File "$files\photo.webp") -and (Get-Item "$files\photo.webp").Length -le 200000) "webp under 200 kb"
-Use-LamhixMouse 26 31; Send-LamhixKeys "6*7"; Save-LamhixWindow "$Out\convert-arrow.png"
-Result "the arrow back" (((Get-Content $log -Encoding UTF8) -join "`n") -match '(?s)back with the arrow.*results for "6\*7": 42') "to the search"
+Test-ArrowBack
 Send-LamhixKeys "{ESC}{ESC}"
 
-[System.Windows.Forms.Clipboard]::SetText("kept")
+$Clip::SetText("kept")
 $window = (New-Object -ComObject Shell.Application)
 Start-Process explorer "/select,`"$files\short.mov`""
 $there = $null
@@ -138,18 +127,20 @@ for ($i = 0; $i -lt 40 -and -not $there; $i++) {
     Start-Sleep -Milliseconds 250
     $there = $window.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $files } | Select-Object -First 1
 }
-Start-Sleep 1
-[LamhixTestWin]::SetForegroundWindow([IntPtr]$there.HWND) | Out-Null; Start-Sleep -Milliseconds 500
-Send-Lamhix $Exe "to gif" "{ENTER}"
-Result "selected in Explorer" (Wait-File "$files\short.gif") ""
-Result "the clipboard stays" ([System.Windows.Forms.Clipboard]::GetText() -eq "kept") ""
+$there.Document.SelectItem($there.Document.Folder.ParseName("short.mov"), 29)
+[void](Wait-For { $there.Document.SelectedItems().Count -eq 1 })
+[void](Wait-For { [LamhixTestWin]::SetForegroundWindow([IntPtr]$there.HWND); Start-Sleep -Milliseconds 300; [LamhixTestWin]::GetForegroundWindow() -eq [IntPtr]$there.HWND })
+$chosen = "$($there.Document.SelectedItems().Count) selected, in front: $([LamhixTestWin]::GetForegroundWindow() -eq [IntPtr]$there.HWND)"
+Open-Lamhix "to gif" "{ENTER}"
+Result "selected in Explorer" (Wait-File "$files\short.gif") $chosen
+Result "the clipboard stays" ($Clip::GetText() -eq "kept") ""
 Start-Sleep -Milliseconds 700
 Save-LamhixWindow "$Out\convert-video.png"
 Send-LamhixKeys "{ESC}{ESC}"
 $there.Quit()
 
 Set-Clipboard -Path "$files\film.mov", "$files\short.mov"
-Send-Lamhix $Exe "convert files" "{ENTER}"
+Open-Lamhix "convert files" "{ENTER}"
 Start-Sleep -Milliseconds 700
 Save-LamhixWindow "$Out\convert-several.png"
 Send-LamhixKeys "webm"
@@ -166,8 +157,6 @@ Result "stopped" (-not (Get-Process ffmpeg -ErrorAction SilentlyContinue) -and -
 Send-LamhixKeys "{ESC}{ESC}"
 }
 finally {
-    if ($clip) { [System.Windows.Forms.Clipboard]::SetText($clip) } else { [System.Windows.Forms.Clipboard]::Clear() }
-    Get-TestLamhix | Stop-Process -Force
+    if ($copiedBefore) { $Clip::SetText($copiedBefore) } else { $Clip::Clear() }
 }
-if ($script:fails) { "$($script:fails) failed"; exit 1 }
-"All passed"
+Stop-Part

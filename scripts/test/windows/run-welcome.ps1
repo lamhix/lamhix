@@ -1,51 +1,56 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
-$log = "$Out\lamhix-welcome.log"
-$env:LAMHIX_INSTANCE = "test-welcome"
+. "$PSScriptRoot\common.ps1"
+Start-Part "welcome"
+$seen = "$env:APPDATA\lamhix-test-welcome"
+if (Test-Path $seen) { Remove-Item -Recurse -Force $seen }
+$own = "$Root\target\welcome-settings.toml"
+[IO.File]::WriteAllText($own, (Get-Settings).Replace("F11", "F9"), $utf8)
+$tour = "$Out\lamhix-tour.log"; $news = "$Out\lamhix-news.log"
+Hide-Lamhix; Use-Copy (Copy-Another) "test-welcome" $own "^%+{F9}"
 $env:LAMHIX_WELCOME = "1"
-$data = "$env:APPDATA\lamhix-test-welcome"
-Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Settings-Have([string]$Line) { (Get-Content $script:TestSettings -Encoding UTF8) -contains $Line }
-function Press([string]$Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys); Start-Sleep -Milliseconds 900 }
 function Click-At([double]$X, [double]$Y) {
     $r = New-Object LamhixTestWin+R
     [LamhixTestWin]::GetWindowRect([LamhixTestWin]::GetForegroundWindow(), [ref]$r) | Out-Null
     Click-Lamhix ([int](($r.Rt - $r.L) * $X)) ([int](($r.B - $r.T) * $Y))
 }
 
-Start-Lamhix $Exe $log
-Press "^%+{F11}"
-if (-not (Test-LamhixInFront)) { Press "^%+{F11}" }
+Start-Lamhix $tour "Tour"
+Send-Keys "^%+{F9}"
+if (-not (Test-LamhixInFront)) { Send-Keys "^%+{F9}" }
 Save-LamhixWindow "$Out\welcome-first.png"
 Send-LamhixKeys "{ENTER}"
 Save-LamhixWindow "$Out\welcome-keys.png"
-Result "ready hotkeys" ((Settings-Have '"mode:clipboard" = "Alt+Super+V"') -and (Settings-Have '"cmd:aiscreen" = "Alt+Super+A"') -and (Settings-Have 'mouse_keys = "Ctrl+Alt"')) "welcome-keys.png shows them"
+Result "ready hotkeys" ((Test-Settings '"mode:clipboard" = "Alt+Super+V"') -and (Test-Settings '"cmd:aiscreen" = "Alt+Super+A"') -and (Test-Settings 'mouse_keys = "Ctrl+Alt"')) "welcome-keys.png shows them"
 Click-At 0.88 0.425
 Save-LamhixWindow "$Out\welcome-press.png"
-Send-LamhixKeys "^%+{F11}"
+Send-LamhixKeys "^%+{F9}"
 Save-LamhixWindow "$Out\welcome-taken.png"
-Result "taken by Lamhix" (-not (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F11"')) "welcome-taken.png says so"
+Result "taken by Lamhix" (-not (Test-Settings '"mode:clipboard" = "Ctrl+Alt+Shift+F9"')) "welcome-taken.png says so"
 Send-LamhixKeys "^%+{F10}"
 Save-LamhixWindow "$Out\welcome-set.png"
-Result "set in the tour" (Settings-Have '"mode:clipboard" = "Ctrl+Alt+Shift+F10"') "saved as soon as it is pressed"
+Result "set in the tour" (Test-Settings '"mode:clipboard" = "Ctrl+Alt+Shift+F10"') "saved as soon as it is pressed"
 Start-Sleep -Milliseconds 900
-Press "^%+{F10}"
+Send-Keys "^%+{F10}"
 Save-LamhixWindow "$Out\welcome-used.png"
-$used = Select-String -Path $log -Pattern "hotkey for mode:clipboard$" -Quiet
+$used = (Read-Log $tour) -match "(?m)hotkey for mode:clipboard$"
 Result "used right away" ($used -and (Test-LamhixInFront)) "welcome-used.png shows the history, and the way back to the tour"
-Result "tour not again" (Select-String -Path "$data\welcome.json" -Pattern '"tour": true' -Quiet) "left to use Lamhix: the next start doesn't show it"
-& $Exe hide
+Result "tour not again" (Select-String -Path "$seen\welcome.json" -Pattern '"tour": true' -Quiet) "left to use Lamhix: the next start doesn't show it"
+Hide-Lamhix; Stop-Lamhix
 
-Get-TestLamhix | Stop-Process -Force
-Start-Sleep -Milliseconds 500
-Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
-if ($script:fails) { exit 1 }
+if ($python = Find-Python) {
+    $port = 18767
+    $server = Start-Process $python -PassThru -WindowStyle Hidden -ArgumentList "`"$Root\scripts\test\release.py`" $port"
+    Wait-Port $port
+    $env:LAMHIX_UPDATE_API = "http://127.0.0.1:$port"
+    [IO.File]::WriteAllText("$seen\welcome.json", '{"tour": true, "version": "0.1.0"}')
+    Start-Lamhix $news "News"
+    Send-Keys "^%+{F9}"; Save-LamhixWindow "$Out\welcome-news.png"
+    $shown = (Read-Log $news) -match "what's new in .*: [1-9]\d* notes"
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 300
+    $read = (Read-Log $news) -match "what's new in .* read" -and -not (Select-String -Path "$seen\welcome.json" -Pattern '"0.1.0"' -Quiet)
+    Result "what's new" ($shown -and $read) "after an update, once: welcome-news.png"
+    Hide-Lamhix; Stop-Lamhix
+    Stop-Process -Id $server.Id -Force
+}
+Stop-Part

@@ -1,12 +1,11 @@
 param([string]$Out = "", [string]$Dist = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Out) { $Out = "$Root\target\test-shots" }
+. "$PSScriptRoot\common.ps1"
 if (-not $Dist) { $Dist = "$Root\target\test-installer" }
-New-Item -ItemType Directory -Force $Out, $Dist | Out-Null
+New-Item -ItemType Directory -Force $Dist | Out-Null
 $release = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release" } else { "$Root\target\release" }
 $iscc = @($env:ISCC, "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
     Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if (-not $iscc) { "SKIP Inno Setup 6 isn't here"; exit 0 }
+if (-not $iscc) { Skip "installer" "Inno Setup 6 isn't here"; exit 0 }
 
 $app = "$env:LOCALAPPDATA\Programs\Lamhix"
 $exe = "$app\lamhix.exe"
@@ -14,7 +13,7 @@ $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Lamhix.lnk"
 $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $links = "HKCU:\Software\Classes\lamhix"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F0B8E-3D52-4A7B-9E61-2B8F4C7D9A15}_is1"
-if (Test-Path $app) { "SKIP Lamhix is installed in $app, and this would remove it"; exit 0 }
+if (Test-Path $app) { Skip "installer" "Lamhix is installed in $app, and this would remove it"; exit 0 }
 
 $env:LAMHIX_INSTANCE = "test-installer"
 $env:LAMHIX_SETTINGS = "$Dist\settings.toml"
@@ -24,16 +23,6 @@ $script:TestExe = $exe
 
 $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Wait-For([scriptblock]$What, [int]$Seconds = 20) {
-    $until = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $until) { if (& $What) { return $true }; Start-Sleep -Milliseconds 250 }
-    [bool](& $What)
-}
 function Login-Command { (Get-ItemProperty $run -ErrorAction SilentlyContinue).Lamhix }
 function Link-Command { if (Test-Path "$links\shell\open\command") { (Get-Item "$links\shell\open\command").GetValue("") } }
 function Running { Get-CimInstance Win32_Process -Filter "Name='lamhix.exe'" | Where-Object { $_.ExecutablePath -eq $exe } }
@@ -54,7 +43,6 @@ public static class Wizard {
   [StructLayout(LayoutKind.Sequential)] struct LamhixRect { public int L, T, R, B; }
   static string Name(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
   static string Text(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
-  // The installer of Lamhix, not another one that is open.
   public static IntPtr Find() {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, p) => { if (IsWindowVisible(h) && Name(h) == "TWizardForm" && Text(h).Contains("Lamhix")) found = h; return found == IntPtr.Zero; }, IntPtr.Zero);
@@ -69,7 +57,6 @@ public static class Wizard {
     }, IntPtr.Zero);
     return found;
   }
-  // What the button that goes on says, or nothing.
   public static string Next(IntPtr wizard) { var b = Button(wizard); return b == IntPtr.Zero ? "" : Text(b).Replace("&", ""); }
   public static void Press(IntPtr wizard) { PostMessage(Button(wizard), 0xF5, IntPtr.Zero, IntPtr.Zero); }
   public static void Save(IntPtr h, string file) {
@@ -169,4 +156,4 @@ finally {
         }
     }
 }
-if ($script:fails) { exit 1 }
+exit [int]($script:fails -gt 0)

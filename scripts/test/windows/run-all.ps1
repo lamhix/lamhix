@@ -1,4 +1,4 @@
-param([switch]$SkipInteractive)
+﻿param([switch]$SkipInteractive)
 $Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 Set-Location $Root
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$Root\target" }
@@ -8,7 +8,6 @@ $steps = @(); $failed = $false
 $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
 $ErrorActionPreference = 'Continue'
 
-
 function Step([string]$Name, [scriptblock]$Command) {
     $logfile = "$out\step-$($Name -replace ' ', '-').log"
     Write-Host -NoNewline "> $Name... "
@@ -16,7 +15,9 @@ function Step([string]$Name, [scriptblock]$Command) {
     if ($LASTEXITCODE -eq 0) { Write-Host "ok"; $script:steps += "| $Name | ✅ | |" }
     else {
         Write-Host "FAILED"; $script:failed = $true
-        $last = (Get-Content $logfile -Tail 1) -replace '\|', '/'
+        $why = Get-Content $logfile | Where-Object { $_ -match "^FAIL" } | Select-Object -First 1
+        if (-not $why) { $why = Get-Content $logfile -Tail 1 }
+        $last = $why -replace '\|', '/'
         $script:steps += "| $Name | ❌ | ``$last`` (see target\test-shots\$(Split-Path $logfile -Leaf)) |"
     }
 }
@@ -29,33 +30,22 @@ Step "extension tests" { cargo test -p lamhix-js }
 Step "release tests" { cargo test -p release -p sign-release }
 Step "app tests" { cargo test -p lamhix }
 Step "release build" { cargo build --release -p lamhix }
-Remove-Item -Recurse -Force "$out\store" -ErrorAction SilentlyContinue
+Get-ChildItem $out -Include *.png, step-part-*.log, results.tsv -File -Recurse | Remove-Item
+if (Test-Path "$out\store") { Remove-Item -Recurse -Force "$out\store" }
 if ((python --version 2>$null) -match "^Python 3") {
     Step "store extensions" { python "$Root\scripts\test\unix\store.py" "$target\release\lamhix.exe" "$out\store" }
 }
-Step "visual cases" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-visual.ps1" -Out $out }
-if (-not $SkipInteractive) {
-    Step "key-press checks" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-interactive.ps1" -Out $out }
-    Step "hotkeys" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-hotkeys.ps1" -Out $out }
-    Step "screen text" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-screentext.ps1" -Out $out }
-    Step "transfer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-transfer.ps1" -Out $out }
-    Step "app actions" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-apps.ps1" -Out $out }
-    Step "placing windows" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-windows.ps1" -Out $out }
-    Step "undo" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-undo.ps1" -Out $out }
-    Step "converting files" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-convert.ps1" -Out $out }
-    Step "workspaces" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-workspace.ps1" -Out $out }
-    Step "welcome tour" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-welcome.ps1" -Out $out }
-    Step "clipboard" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-clipboard.ps1" -Out $out }
-    if ((python --version 2>$null) -match "^Python 3") {
-        Step "what's new" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-news.ps1" -Out $out }
-        Step "ask the AI" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-ai.ps1" -Out $out }
-    }
-    Step "devices" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-devices.ps1" -Out $out }
-    Step "snippet keywords" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-expand.ps1" }
-    if ($env:ISCC -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6") -or (Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6")) {
-        Step "installer" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-installer.ps1" -Out $out }
-    }
+$parts = @()
+foreach ($line in Get-Content -Encoding utf8 "$Root\scripts\test\parts.tsv") {
+    $id, $title = $line -split "`t"
+    if (Test-Path "$PSScriptRoot\run-$id.ps1") { $parts += [pscustomobject]@{ Id = $id; Title = $title } }
 }
+$env:LAMHIX_TEST_RUN = "$PID"
+foreach ($part in $parts) {
+    if ($SkipInteractive -and $part.Id -ne "visual") { continue }
+    Step "part $($part.Id)" { powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-$($part.Id).ps1" -Out $out }
+}
+Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Resolve-Path "$target\release\lamhix.exe").Path } | Stop-Process -Force
 
 $report = @("# Lamhix test report", "",
     "- When: $(Get-Date -Format 'yyyy-MM-dd HH:mm')",
@@ -72,11 +62,12 @@ if (Test-Path "$out\results.tsv") {
         $report += "| [$id](test-shots/$id.png) | $mark $status | $want | $($got -replace '\|', '/') |"
     }
 }
-if (Test-Path "$out\step-key-press-checks.log") {
-    $report += @("", "## Key presses", "", '```') + (Get-Content "$out\step-key-press-checks.log" | Where-Object { $_ -match "^(OK|FAIL)" }) + '```'
+foreach ($part in $parts) {
+    $lines = Get-Content "$out\step-part-$($part.Id).log" -ErrorAction SilentlyContinue | Where-Object { $_ -match "^(OK|FAIL|LOOK|SKIP|STOP) " }
+    if ($lines) { $report += @("", "## $($part.Title)", "", '```') + $lines + '```' }
 }
 $report += @("", "## Log", "", '```') +
-    (Select-String -Path "$out\lamhix.log" -Pattern "apps from cache|scanned|icons in|bookmarks|indexed|exchange rates|first frame" |
+    (Select-String -Path "$out\lamhix-start.log" -Pattern "apps from cache|scanned|icons in|bookmarks|indexed|exchange rates|first frame" |
         Select-Object -Last 12 | ForEach-Object { $_.Line -replace '^\[[^\]]*\] ', '' }) + '```'
 $report | Set-Content -Encoding utf8 "$Root\target\test-report.md"
 Write-Output "Report: target\test-report.md"
