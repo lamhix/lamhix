@@ -1,19 +1,6 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-26} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Wait-For([scriptblock]$What, [int]$Seconds = 10) {
-    $until = (Get-Date).AddSeconds($Seconds)
-    while (-not (& $What) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
-    [bool](& $What)
-}
-
+. "$PSScriptRoot\common.ps1"
+Start-Part "apps"
 $dir = (New-Item -ItemType Directory -Force "$Root\target\zq-app").FullName
 $app = "$dir\zqdemo.exe"
 Get-Process zqdemo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app } | Stop-Process -Force
@@ -26,7 +13,6 @@ static class P {
     if (a.Length > 0 && a[0] == "--uninstall") { File.WriteAllText(dir + "uninstalled.txt", string.Join(" ", a)); return; }
     var f = new Form { Text = "zqdemo window", Width = 420, Height = 200 };
     f.FormClosing += (s, e) => {
-      // While this file is there it asks, as an editor with unsaved work would.
       if (File.Exists(dir + "asks.txt")) { File.WriteAllText(dir + "asked.txt", ""); e.Cancel = true; }
     };
     f.FormClosed += (s, e) => File.WriteAllText(dir + "closed.txt", "");
@@ -49,15 +35,17 @@ function Get-Demo { Get-Process zqdemo -ErrorAction SilentlyContinue | Where-Obj
 function Get-DemoWindow { Get-Demo | Where-Object { $_.MainWindowTitle -eq "zqdemo window" } }
 function Wait-DemoWindow { $there = Wait-For { Get-DemoWindow }; Start-Sleep -Seconds 1; $there }
 function Send-Action([int]$Downs, [string]$Shot, [string]$Enter = "{ENTER}") {
-    Send-Lamhix $Exe "zqdemo" ("^k" + "{DOWN}" * $Downs)
+    Open-Lamhix "zqdemo" ("^k" + "{DOWN}" * $Downs)
     if ($Shot) { Start-Sleep -Milliseconds 250; Save-LamhixWindow "$Out\$Shot.png" }
     if ($Enter) { Send-LamhixKeys $Enter }
 }
 try {
     $listed = Wait-For { (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | Where-Object Name -eq "zqdemo" } 15
     if (-not $listed) { throw "Windows doesn't list the test app: run this from a normal terminal" }
-    Start-Lamhix $Exe "$Out\lamhix-apps.log"
-    Send-Lamhix $Exe "zqdemo" "{ENTER}"
+    $scans = Get-Count "scanned \d+ apps"
+    Open-Lamhix "" "^r"
+    [void](Wait-For { (Get-Count "scanned \d+ apps") -gt $scans })
+    Open-Lamhix "zqdemo" "{ENTER}"
     $opened = Wait-DemoWindow
     Result "found and opened" $opened "a new Start menu entry"
     if (-not $opened) { throw "the test app isn't in Lamhix's list" }
@@ -66,7 +54,7 @@ try {
     $gone = Wait-For { -not (Get-Demo) } 9
     Result "quit completely" ($gone -and (Test-Path "$dir\closed.txt")) "its window was asked first, then what stayed was ended"
 
-    Send-Lamhix $Exe "zqdemo" "{ENTER}"; Wait-DemoWindow | Out-Null
+    Open-Lamhix "zqdemo" "{ENTER}"; Wait-DemoWindow | Out-Null
     $before = (Get-Demo).Id
     Send-Action 3
     $again = Wait-For { $now = Get-DemoWindow; $now -and $now.Id -ne $before } 12
@@ -87,7 +75,7 @@ try {
     Send-LamhixKeys "{ENTER}"
     Result "force quit" ($waits -and (Wait-For { -not (Get-Demo) } 5)) "only on the second Enter"
 
-    Send-Lamhix $Exe "zqdemo" "^k{UP}{ENTER}"
+    Open-Lamhix "zqdemo" "^k{UP}{ENTER}"
     Start-Sleep -Milliseconds 300
     Save-LamhixWindow "$Out\apps-uninstall.png"
     $waits = -not (Test-Path "$dir\uninstalled.txt")
@@ -98,10 +86,8 @@ try {
 } finally {
     Get-Demo | Stop-Process -Force
     Remove-Item $link, $key -Force -ErrorAction SilentlyContinue
-    & $Exe hide
-    Get-TestLamhix | Stop-Process -Force
+    Hide-Lamhix
     Start-Sleep -Milliseconds 300
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
-Get-Content -Encoding utf8 "$Out\lamhix-apps.log" | Select-String "app_control|WARN|ERROR" | ForEach-Object { $_.Line -replace "^\[\S+ ", "[" }
-exit $script:fails
+Stop-Part

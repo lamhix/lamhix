@@ -1,21 +1,7 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
-$log = "$Out\lamhix-clipboard.log"
-$Clip = [System.Windows.Forms.Clipboard]
+. "$PSScriptRoot\common.ps1"
+Start-Part "clipboard"
 $copiedBefore = $Clip::GetText()
-$data = "$env:APPDATA\lamhix-test"
-New-Item -ItemType Directory -Force $data | Out-Null
-[IO.File]::WriteAllText("$data\clipboard.json", "[]")
-Start-Lamhix $Exe $log
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Last-Results { $m = Select-String -Path $log -Pattern "results for .*" -Encoding UTF8 | Select-Object -Last 1; $m.Matches[0].Value }
 
 $picture = New-Object System.Drawing.Bitmap 1600, 900
 $g = [System.Drawing.Graphics]::FromImage($picture)
@@ -23,16 +9,17 @@ $g.Clear([System.Drawing.Color]::SteelBlue)
 $g.FillEllipse([System.Drawing.Brushes]::Gold, 500, 150, 600, 600)
 $g.DrawString("Lamhix", (New-Object System.Drawing.Font "Segoe UI", 90), [System.Drawing.Brushes]::White, 40, 40)
 $g.Dispose()
+Open-Lamhix "6*7" "{ENTER}"; Start-Sleep -Milliseconds 600
+Result "copy an answer" ($Clip::GetText() -eq "42") "6*7 put 42 on the clipboard"
 $Clip::SetText("fn main() {`r`n    println!(`"copied`");`r`n}"); Start-Sleep -Milliseconds 900
 $files = New-Object System.Collections.Specialized.StringCollection
 [void]$files.Add("$Root\README.md"); [void]$files.Add("$Root\docs")
 $Clip::SetFileDropList($files); Start-Sleep -Milliseconds 900
 $Clip::SetImage($picture); Start-Sleep 2
 
-Send-Lamhix $Exe "clip " ""; Use-LamhixMouse 26 31; Send-LamhixKeys "6*8"
-Result "the arrow back" ((Last-Results) -match '"6\*8": 48') (Last-Results)
-Send-Lamhix $Exe "clip " ""
-Result "all three kept" ((Last-Results) -match "Image 1600 . 900 \| 2 files: README.md, docs \| fn main") (Last-Results)
+Open-Lamhix "clip " ""; Test-ArrowBack
+Open-Lamhix "clip " ""
+Result "all three kept" ((Get-Rows "clip ") -match "Image 1600 . 900 \| 2 files: README.md, docs \| fn main") (Get-Rows "clip ")
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
 Result "image on disk" ($stored.Count -eq 3) "$($stored.Count) files, $([int](($stored | Measure-Object Length -Sum).Sum / 1KB)) KB"
 Start-Sleep -Milliseconds 300
@@ -41,53 +28,51 @@ Send-LamhixKeys "{DOWN}"; Save-LamhixWindow "$Out\clipboard-files.png"
 Send-LamhixKeys "{DOWN}"; Save-LamhixWindow "$Out\clipboard-text.png"
 
 Send-LamhixKeys "^k{UP}{UP}{ENTER}"
-Send-Lamhix $Exe "clip " ""
-Result "pin to top" ((Last-Results) -match '"clip ": fn main') (Last-Results)
+Open-Lamhix "clip " ""
+Result "pin to top" ((Get-Rows "clip ") -match "^fn main") (Get-Rows "clip ")
 Save-LamhixWindow "$Out\clipboard-pinned.png"
 
 $secret = New-Object System.Windows.Forms.DataObject
 $secret.SetText("hunter2 from a browser")
 $secret.SetData("CanIncludeInClipboardHistory", (New-Object IO.MemoryStream (,[byte[]](0, 0, 0, 0))))
 $Clip::SetDataObject($secret, $true, 20, 50); Start-Sleep -Milliseconds 900
-Send-Lamhix $Exe "clip " ""
+Open-Lamhix "clip " ""
 $kept = [IO.File]::ReadAllText("$data\clipboard.json")
-Result "password not kept" ($kept -notmatch "hunter2" -and $kept -match "fn main") (Last-Results)
+Result "password not kept" ($kept -notmatch "hunter2" -and $kept -match "fn main") (Get-Rows "clip ")
 
 $Clip::SetText("something else"); Start-Sleep -Milliseconds 900
-Send-Lamhix $Exe "clip image" "^k{DOWN}{ENTER}"; Start-Sleep 1
+Open-Lamhix "clip image" "^k{DOWN}{ENTER}"; Start-Sleep 1
 $back = $Clip::GetImage()
 $same = $back -and $back.Width -eq 1600 -and $back.Height -eq 900 -and
     $back.GetPixel(800, 450).ToArgb() -eq [System.Drawing.Color]::Gold.ToArgb() -and
     $back.GetPixel(5, 895).ToArgb() -eq [System.Drawing.Color]::SteelBlue.ToArgb()
 Result "image back" ([bool]$same) "$($back.Width) x $($back.Height), formats: $($Clip::GetDataObject().GetFormats() -join ', ')"
-Send-Lamhix $Exe "clip readme" "^k{DOWN}{ENTER}"; Start-Sleep 1
+Open-Lamhix "clip readme" "^k{DOWN}{ENTER}"; Start-Sleep 1
 $list = $Clip::GetFileDropList()
 Result "files back" ($list.Count -eq 2 -and $list[0] -eq "$Root\README.md") "$list"
 
-Send-Lamhix $Exe "clip " ""
-Result "no doubles" (([regex]::Matches((Last-Results), "Image 1600")).Count -eq 1) (Last-Results)
-Send-Lamhix $Exe "clip image" "^k{UP}{ENTER}"; Start-Sleep 1
+Open-Lamhix "clip " ""
+Result "no doubles" (([regex]::Matches((Get-Rows "clip "), "Image 1600")).Count -eq 1) (Get-Rows "clip ")
+Open-Lamhix "clip image" "^k{UP}{ENTER}"; Start-Sleep 1
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
 Result "kept to undo it" ($stored.Count -eq 3) "$($stored.Count) image files"
-Send-Lamhix $Exe "undo " "^k{UP}{ENTER}"; Start-Sleep 1
+Open-Lamhix "undo " "^k{UP}{ENTER}"; Start-Sleep 1
 $stored = @(Get-ChildItem "$data\clipboard" -Filter *.png)
 Result "delete" ($stored.Count -eq 0) "$($stored.Count) image files left"
 
-$settings = "clipboard_history = false`n" + [IO.File]::ReadAllText($script:TestSettings)
-[IO.File]::WriteAllText($script:TestSettings, $settings); Start-Sleep 1
+Set-Setting "clipboard_history = false"; Start-Sleep 1
 $before = [IO.File]::ReadAllText("$data\clipboard.json")
-Send-Lamhix $Exe "clear clipboard history" "{ENTER}{ENTER}"; Start-Sleep 1
+Open-Lamhix "clear clipboard history" "{ENTER}{ENTER}"; Start-Sleep 1
 $after = [IO.File]::ReadAllText("$data\clipboard.json")
 Result "clear while off" ($before -match "something else" -and $after -notmatch "something else|README" -and $after -match "fn main") "$($before.Length), then $($after.Length) characters"
-& $Exe hide
+Hide-Lamhix
 
-[IO.File]::WriteAllText($script:TestSettings, "clipboard_history = false`ntheme = dark`n"); Start-Sleep 1
-Send-Lamhix $Exe "clip " ""; & $Exe hide; Start-Sleep 1
+Save-Settings "clipboard_history = false`ntheme = dark`n"; Start-Sleep 1
+Open-Lamhix "clip " ""; Hide-Lamhix; Start-Sleep 1
 $Clip::SetText("copied after the mistake"); Start-Sleep -Milliseconds 900
 $kept = [IO.File]::ReadAllText("$data\clipboard.json")
-$told = Select-String -Path $log -Pattern "settings.toml: " -Quiet
+$told = Test-Log "settings.toml: "
 Result "mistake in settings" ($told -and $kept -notmatch "after the mistake") "said so: $told"
 
 if ($copiedBefore) { $Clip::SetText($copiedBefore) }
-Get-TestLamhix | Stop-Process -Force
-if ($script:fails) { exit 1 }
+Stop-Part

@@ -1,8 +1,5 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
+. "$PSScriptRoot\common.ps1"
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class LamhixPlace {
@@ -15,27 +12,12 @@ public static class LamhixPlace {
   public static R Frame(IntPtr h) { R r; DwmGetWindowAttribute(h, 9, out r, 16); return r; }
 }
 '@
-$log = "$Out\lamhix-windows.log"
-$state = "$Out\testform-windows.txt"
-Remove-Item $state -ErrorAction SilentlyContinue
-Start-Lamhix $Exe $log
-$text = [IO.File]::ReadAllText($script:TestSettings)
-$text = "mouse_keys = `"Ctrl+Alt`"`n$text`n[hotkeys]`n`"layout:left`" = `"Ctrl+Alt+Shift+F7`"`n[places]`n`"Far Corner`" = `"90 90 10 10`"`n"
-[IO.File]::WriteAllText($script:TestSettings, $text, (New-Object Text.UTF8Encoding $false))
-Send-Lamhix $Exe "" ""; & $Exe hide
+Start-Part "places"
+Save-Settings "mouse_keys = `"Ctrl+Alt`"`n$(Get-Settings)`n[hotkeys]`n`"layout:left`" = `"Ctrl+Alt+Shift+F7`"`n[places]`n`"Far Corner`" = `"90 90 10 10`"`n"
+Open-Lamhix "" ""; Hide-Lamhix
 
-$form = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\testform.ps1`" -Out `"$state`" -Least 240"
-for ($i = 0; $i -lt 30 -and -not (Test-Path $state); $i++) { Start-Sleep -Milliseconds 300 }
-$handle = (Get-Process -Id $form.Id).MainWindowHandle
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-24} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Focus-Form {
-    [LamhixTestWin]::SetForegroundWindow($handle) | Out-Null; Start-Sleep -Milliseconds 250
-    if ([LamhixTestWin]::GetForegroundWindow() -ne $handle) { throw "The test window is not in front; stopping before any key is pressed." }
-}
+Start-Form 240
+$handle = $script:formWindow
 $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 function Get-Place {
     $r = [LamhixPlace]::Frame($handle)
@@ -51,31 +33,23 @@ function Test-Place([string]$Name, [int[]]$Want) {
     }
     Result $Name (-not $off) "is $($is -join ' '), wanted $($Want -join ' ') percent"
 }
-function By-Name([string]$Name) { Focus-Form; Send-Lamhix $Exe $Name "{ENTER}" }
-function Settings-Text { [IO.File]::ReadAllText($script:TestSettings) }
+function By-Name([string]$Name) { Focus-Form; Open-Lamhix $Name "{ENTER}" }
 $first = Get-Place
 $before = [System.Windows.Forms.Cursor]::Position
 $ctrl, $alt, $escape = 0x11, 0x12, 0x1B
 function Key([byte]$Key, [switch]$Up) { [LamhixPlace]::keybd_event($Key, 0, $(if ($Up) { 2 } else { 0 }), [UIntPtr]::Zero); Start-Sleep -Milliseconds 40 }
-function Pointer([int]$X, [int]$Y) { [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point $X, $Y; Start-Sleep -Milliseconds 25 }
-function Save-Screen([string]$Path) {
-    $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap $all.Width, $all.Height
-    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($all.X, $all.Y, 0, 0, $bmp.Size)
-    $bmp.Save($Path)
-}
 $held = @($ctrl, $alt)
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
 function With-Mouse([int[][]]$Moves, [string]$Shot, [switch]$Stop) {
     $r = [LamhixPlace]::Frame($handle)
     $x, $y = (($r.L + $r.Rt) / 2), (($r.T + $r.B) / 2)
-    Pointer $x $y
+    Set-Pointer $x $y
     foreach ($key in $held) { Key $key }
     Start-Sleep -Milliseconds 80
     foreach ($move in $Moves) {
         $toX, $toY = ($screen.X + $screen.Width * $move[0] / 100), ($screen.Y + $screen.Height * $move[1] / 100)
-        foreach ($i in 1..8) { Pointer ($x + ($toX - $x) * $i / 8) ($y + ($toY - $y) * $i / 8) }
+        foreach ($i in 1..8) { Set-Pointer ($x + ($toX - $x) * $i / 8) ($y + ($toY - $y) * $i / 8) }
         $x, $y = $toX, $toY
         Start-Sleep -Milliseconds 60
     }
@@ -111,10 +85,10 @@ By-Name "left half"; By-Name "right third"; By-Name "undo last"; Test-Place "und
 By-Name "undo last"; Test-Place "undo one more" $first
 
 Focus-Form
-With-Mouse @(, @(10, 50)) "$Out\windows-shadow.png"; Test-Place "mouse to the left" 0, 0, 50, 100
+With-Mouse @(, @(10, 50)) "$Out\places-shadow.png"; Test-Place "mouse to the left" 0, 0, 50, 100
 With-Mouse @(@(90, 50), @(50, 50), @(12, 50), @(50, 50), @(90, 50)); Test-Place "there and back" 50, 0, 50, 100
 With-Mouse @(, @(68, 50)); Test-Place "nearer the middle" 33, 0, 67, 100
-With-Mouse @(, @(90, 90)) "$Out\windows-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
+With-Mouse @(, @(90, 90)) "$Out\places-shadow-corner.png"; Test-Place "to a corner" 50, 50, 50, 50
 With-Mouse @(, @(50, 50)); Start-Sleep -Milliseconds 400; $middle = Get-Place
 With-Mouse @(, @(10, 50)); With-Mouse @(, @(50, 50)); Test-Place "the middle" $middle
 Result "in the middle" ([math]::Abs($middle[0] * 2 + $middle[2] - 100) -le 2 -and $middle[2] -lt 90) "$middle"
@@ -125,38 +99,36 @@ With-Mouse @(, @(50, 92)); Test-Place "the bottom again" $first
 With-Mouse @(, @(10, 50)) -Stop; Test-Place "Esc leaves it" $first
 With-Mouse @(); Test-Place "without moving" $first
 
-$both = Settings-Text
-[IO.File]::WriteAllText($script:TestSettings, $both.Replace('mouse_keys = "Ctrl+Alt"', 'mouse_keys = "Shift"'), (New-Object Text.UTF8Encoding $false))
-Send-Lamhix $Exe "" ""; & $Exe hide; Focus-Form
+Set-Setting 'mouse_keys = "Shift"'
+Open-Lamhix "" ""; Hide-Lamhix; Focus-Form
 $held = @(0x10)
 With-Mouse @(, @(90, 50)); Test-Place "with one key" 50, 0, 50, 100
 With-Mouse @(, @(10, 50)) -Stop; Test-Place "another key meanwhile" 50, 0, 50, 100
 
 By-Name "place window on grid"
-Save-LamhixWindow "$Out\windows-grid.png"
+Save-LamhixWindow "$Out\places-grid.png"
 Send-LamhixKeys "{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}+{LEFT}"
 Send-LamhixKeys "{ENTER}"; Test-Place "on the squares" 50, 0, 42, 100
 
 By-Name "save this window"; Start-Sleep -Milliseconds 500
 Send-LamhixKeys "Reading"
-Save-LamhixWindow "$Out\windows-save.png"
+Save-LamhixWindow "$Out\places-save.png"
 Send-LamhixKeys "{ENTER}"
-Result "a place is kept" ((Settings-Text) -match 'Reading = "50 0 42 100"') ""
-Save-LamhixWindow "$Out\windows-settings-own.png"
+Result "a place is kept" ((Get-Settings) -match 'Reading = "50 0 42 100"') ""
+Save-LamhixWindow "$Out\places-settings-own.png"
 By-Name "left half"; Start-Sleep -Milliseconds 300
 By-Name "reading"; Test-Place "a place of your own" 50, 0, 42, 100
 
-& $Exe hide; Focus-Form
-Send-Lamhix $Exe "lamhix settings" "{ENTER}"
-Send-LamhixKeys "gap around windows{ENTER}"; Start-Sleep -Milliseconds 300
-Save-LamhixWindow "$Out\windows-settings.png"
+Hide-Lamhix; Focus-Form
+Open-Setting "gap around windows"; Start-Sleep -Milliseconds 300
+Save-LamhixWindow "$Out\places-settings.png"
 Send-LamhixKeys "{ENTER}{DOWN}{DOWN}{ENTER}"
-Result "gap" ((Settings-Text) -match '(?m)^window_gap = 16\r?$') ""
+Result "gap" ((Get-Settings) -match '(?m)^window_gap = 16\r?$') ""
 Send-LamhixKeys "ready hotkeys{ENTER}"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
-Result "ready hotkeys" ((Settings-Text) -match '"layout:right" = "Ctrl\+Alt\+ArrowRight"' -and (Settings-Text) -match '"layout:left" = "Ctrl\+Alt\+Shift\+F7"') "the one that was there stays"
+Result "ready hotkeys" ((Get-Settings) -match '"layout:right" = "Ctrl\+Alt\+ArrowRight"' -and (Get-Settings) -match '"layout:left" = "Ctrl\+Alt\+Shift\+F7"') "the one that was there stays"
 Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}"
-Save-LamhixWindow "$Out\windows-settings-list.png"
-& $Exe hide; Focus-Form
+Save-LamhixWindow "$Out\places-settings-list.png"
+Hide-Lamhix; Focus-Form
 [System.Windows.Forms.SendKeys]::SendWait("^%{RIGHT}"); Start-Sleep -Milliseconds 700
 $r = [LamhixPlace]::Frame($handle); $gap = [math]::Round(16 * $scale)
 Result "with the gap" ([math]::Abs($work.Right - $r.Rt - $gap) -le 2 -and [math]::Abs($r.T - $work.Y - $gap) -le 2 -and [math]::Abs($r.L - $work.X - $work.Width / 2 - $gap / 2) -le 2) "$($r.L) $($r.T) $($r.Rt) $($r.B)"
@@ -168,8 +140,6 @@ Result "in two steps" ([math]::Abs(($r.L + $r.Rt) / 2 - $work.X - $work.Width / 
 finally {
     Key $alt -Up; Key $ctrl -Up; Key 0x10 -Up
     [System.Windows.Forms.Cursor]::Position = $before
-    Stop-Process -Id $form.Id -Force -ErrorAction SilentlyContinue
-    Get-TestLamhix | Stop-Process -Force
+    Stop-Form
 }
-if ($script:fails) { "$($script:fails) failed"; exit 1 }
-"All passed"
+Stop-Part

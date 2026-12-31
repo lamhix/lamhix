@@ -1,8 +1,5 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
+. "$PSScriptRoot\common.ps1"
 if (-not ("LamhixTestMove" -as [type])) {
     Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Text;
@@ -19,7 +16,6 @@ public static class LamhixTestMove {
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int n);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int r, int n);
-  // The visible window whose title starts with this.
   public static IntPtr Find(string title) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => {
@@ -33,16 +29,6 @@ public static class LamhixTestMove {
 }
 '@
 }
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-function Wait-For([scriptblock]$What, [int]$Seconds = 10) {
-    $until = (Get-Date).AddSeconds($Seconds)
-    while (-not (& $What) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 150 }
-    [bool](& $What)
-}
 function Close-Window($Handle) { [LamhixTestMove]::PostMessageW($Handle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
 function Test-Near([string]$Got, [int[]]$Want) {
     $parts = $Got -split ',' | ForEach-Object { [int]$_ }
@@ -53,8 +39,7 @@ $one, $two = "zq-one", "zq-two" | ForEach-Object { (New-Item -ItemType Directory
 $calc = (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() |
     Where-Object { $_.Path -like "Microsoft.WindowsCalculator*" } | Select-Object -First 1
 if ($calc -and [LamhixTestMove]::Find($calc.Name) -ne [IntPtr]::Zero) { $calc = $null }
-Start-Lamhix $Exe "$Out\lamhix-workspace.log"
-$utf8 = New-Object Text.UTF8Encoding $false
+Start-Part "workspace"
 $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $displays = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X }, { $_.Bounds.Y })
 $main = 1 + [array]::IndexOf(@($displays | ForEach-Object { $_.Primary }), $true)
@@ -62,18 +47,18 @@ try {
     explorer $one
     Wait-For { [LamhixTestMove]::Find("zq-one") -ne [IntPtr]::Zero } | Out-Null
     Start-Sleep -Milliseconds 700
-    Send-Lamhix $Exe "ws zqall" "{ENTER}"; Start-Sleep -Milliseconds 700
+    Open-Lamhix "ws zqall" "{ENTER}"; Start-Sleep -Milliseconds 700
     Save-LamhixWindow "$Out\workspace-saved.png"
-    $saved = [IO.File]::ReadAllText($script:TestSettings)
-    Result "save" ($saved -match '(?m)^zqall = \[' -and $saved -match 'folder = "[^"]*target/zq-one"') "workspace-saved.png shows it in the list"
-    & $Exe hide
+    $saved = (Get-Settings)
+    Result "save" ($saved -match '(?m)^zqall = \[' -and $saved -match 'folder = .*target[/\\]+zq-one') "workspace-saved.png shows it in the list"
+    Hide-Lamhix
 
     $spots = "  { app = `"File Explorer`", folder = '$one', display = $main, at = [0, 0, 50, 100] },`n" +
         "  { app = `"File Explorer`", folder = '$two', display = $main, at = [50, 0, 50, 60] },`n"
     if ($calc) { $spots += "  { app = `"$($calc.Name)`", display = $main, maximized = true },`n" }
     [IO.File]::AppendAllText($script:TestSettings, "`n", $utf8)
-    $text = [IO.File]::ReadAllText($script:TestSettings) -replace '(?m)^\[workspaces\]', "[workspaces]`nzqmine = [`n$($spots -replace '\$', '$$')]"
-    [IO.File]::WriteAllText($script:TestSettings, $text, $utf8)
+    $text = (Get-Settings) -replace '(?m)^\[workspaces\]', "[workspaces]`nzqmine = [`n$($spots -replace '\$', '$$')]"
+    Save-Settings $text
     $half = [int]($work.Width / 2)
     $left = $work.X, $work.Y, $half, $work.Height
     $right = ($work.X + $half), $work.Y, ($work.Width - $half), [int]($work.Height * 0.6)
@@ -88,7 +73,7 @@ try {
         $a, $b = [LamhixTestMove]::Find("zq-one"), [LamhixTestMove]::Find("zq-two")
         Result $When $all "after $took ms: $([LamhixTestMove]::Frame($a)) and $([LamhixTestMove]::Frame($b)), wanted $($left -join ',') and $($right -join ',')"
     }
-    Send-Lamhix $Exe "zqmine" "{ENTER}"
+    Open-Lamhix "zqmine" "{ENTER}"
     Check "opens what is closed"
     Start-Sleep 3
     Check "and stays"
@@ -98,31 +83,29 @@ try {
     Close-Window $b
     if ($calc) { [LamhixTestMove]::ShowWindow([LamhixTestMove]::Find($calc.Name), 6) | Out-Null }
     Start-Sleep -Milliseconds 800
-    Send-Lamhix $Exe "ws zqmine" "{ENTER}"
+    Open-Lamhix "ws zqmine" "{ENTER}"
     Check "puts them back"
     $same = $a -eq [LamhixTestMove]::Find("zq-one")
     Result "keeps open windows" $same "the folder that was open is the same window"
 
-    Send-Lamhix $Exe "ws zqmine" "^k"
+    Open-Lamhix "ws zqmine" "^k"
     Start-Sleep -Milliseconds 300; Save-LamhixWindow "$Out\workspace-actions.png"
     Send-LamhixKeys "{DOWN}{DOWN}{ENTER}"; Send-LamhixKeys "^a"; Send-LamhixKeys "zqnew"
     Save-LamhixWindow "$Out\workspace-rename.png"
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 300
-    $now = [IO.File]::ReadAllText($script:TestSettings)
+    $now = (Get-Settings)
     Result "rename" ($now -match '(?m)^zqnew = \[' -and $now -notmatch '(?m)^zqmine = \[') ""
-    Send-Lamhix $Exe "ws zqnew" "^k"; Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 300
-    $now = [IO.File]::ReadAllText($script:TestSettings)
+    Open-Lamhix "ws zqnew" "^k"; Send-LamhixKeys "{DOWN}{DOWN}{DOWN}{ENTER}"; Start-Sleep -Milliseconds 300
+    $now = (Get-Settings)
     Result "delete" ($now -notmatch 'zqnew' -and $now -match 'zqall') "the other one is still there"
 }
 finally {
-    & $Exe hide
+    Hide-Lamhix
     foreach ($title in @("zq-one", "zq-two") + $(if ($calc) { $calc.Name })) {
         $window = [LamhixTestMove]::Find($title)
         if ($window -ne [IntPtr]::Zero) { Close-Window $window }
     }
-    Get-TestLamhix | Stop-Process -Force
     Start-Sleep -Milliseconds 500
     Remove-Item "$Root\target\zq-one", "$Root\target\zq-two" -ErrorAction SilentlyContinue
 }
-Get-Content "$Out\lamhix-workspace.log" | Select-String "lamhix::workspace\]" | ForEach-Object { $_.Line -replace '^\[[^ ]* ', '[' }
-if ($script:fails) { exit 1 }
+Stop-Part

@@ -1,46 +1,37 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
+. "$PSScriptRoot\common.ps1"
 $file = "$Root\target\test-transfer.lamhix"
 $backups = "$Root\target\backups"
 Remove-Item $file -ErrorAction SilentlyContinue
 Remove-Item -Recurse -Force $backups -ErrorAction SilentlyContinue
-Start-Lamhix $Exe "$Out\lamhix-transfer.log"
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-22} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
+Start-Part "transfer"
 function Pick-File([string]$Command) {
-    Send-Lamhix $Exe $Command "{ENTER}"; Start-Sleep -Milliseconds 1800
+    Open-Lamhix $Command "{ENTER}"; Start-Sleep -Milliseconds 1800
     Send-LamhixKeys $file; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1200
 }
-$utf8 = New-Object Text.UTF8Encoding $false
-$before = [IO.File]::ReadAllText($script:TestSettings)
+$before = (Get-Settings)
 
 Pick-File "export settings"
 Save-LamhixWindow "$Out\transfer-exported.png"
 $saved = Test-Path $file
 $bundle = if ($saved) { [IO.File]::ReadAllText($file) | ConvertFrom-Json }
 Result "export" ($saved -and $bundle.settings -and @($bundle.files.PSObject.Properties.Name -like "scripts/*").Count -gt 0) "transfer-exported.png lists what is in the file"
-& $Exe hide
+Hide-Lamhix
 
 $script = (Get-ChildItem "$Root\target\scripts" -Filter *.ps1 | Select-Object -First 1).FullName
 $original = [IO.File]::ReadAllText($script)
 [IO.File]::WriteAllText($script, "echo changed", $utf8)
 [IO.File]::WriteAllText("$Root\target\scripts\own.ps1", "echo own", $utf8)
-[IO.File]::WriteAllText($script:TestSettings, "hotkey = `"Ctrl+Alt+Shift+F11`"`naccent = `"rose`"`n[snippets]`nzqown = `"stays`"`n", $utf8)
-Send-Lamhix $Exe "" ""; & $Exe hide
+Save-Settings ("hotkey = `"Ctrl+Alt+Shift+F11`"`naccent = `"rose`"`n[snippets]`nzqown = `"stays`"`n")
+Open-Lamhix "" ""; Hide-Lamhix
 
 Pick-File "import settings"
 Save-LamhixWindow "$Out\transfer-import.png"
-$untouched = [IO.File]::ReadAllText($script:TestSettings) -match "rose"
+$untouched = (Get-Settings) -match "rose"
 Result "asks first" $untouched "transfer-import.png shows what is in it"
 Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 800
 Save-LamhixWindow "$Out\transfer-imported.png"
-$now = [IO.File]::ReadAllText($script:TestSettings)
+$now = (Get-Settings)
 $names = [regex]::Matches($before, '(?m)^\s*"?([\w-]+)"?\s*=') | ForEach-Object { $_.Groups[1].Value }
 $gone = @($names | Where-Object { $now -notmatch [regex]::Escape($_) })
 Result "settings came" ($names.Count -gt 3 -and $gone.Count -eq 0) "$($names.Count) names, missing: $($gone -join ', ')"
@@ -51,7 +42,6 @@ Result "backup" (@($old | Where-Object { [IO.File]::ReadAllText($_.FullName) -ma
 
 Pick-File "import settings"
 Send-LamhixKeys "{ESC}"
-Send-Lamhix $Exe "2+2" ""
+Open-Lamhix "2+2" ""
 Result "works after" (Test-LamhixInFront) ""
-Get-TestLamhix | Stop-Process -Force
-if ($script:fails) { exit 1 }
+Stop-Part

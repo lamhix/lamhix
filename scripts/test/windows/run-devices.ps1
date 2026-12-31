@@ -1,33 +1,13 @@
 param([string]$Exe = "", [string]$Out = "")
-. "$PSScriptRoot\capture.ps1"
-if (-not $Exe) { $Exe = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\release\lamhix.exe" } else { "$Root\target\release\lamhix.exe" } }
-if (-not $Out) { $Out = "$Root\target\test-shots" }
-New-Item -ItemType Directory -Force $Out | Out-Null
-$Clip = [System.Windows.Forms.Clipboard]
+. "$PSScriptRoot\common.ps1"
+Start-Part "devices"
 $copiedBefore = $Clip::GetText()
-$script:fails = 0
-function Result([string]$Name, [bool]$Ok, [string]$Detail) {
-    if (-not $Ok) { $script:fails++ }
-    "{0,-4} {1,-24} {2}" -f ($(if ($Ok) { "OK" } else { "FAIL" })), $Name, $Detail
-}
-
-New-Item -ItemType Directory -Force "$Root\target\second" | Out-Null
-$secondExe = "$Root\target\second\lamhix.exe"
-Get-Process lamhix -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $secondExe } | Stop-Process -Force
-Start-Sleep -Milliseconds 500
-Copy-Item $Exe $secondExe -Force
-$desk = @{ Exe = (Resolve-Path $Exe).Path; Name = "Desk"; Instance = "test"; Keys = "^%+{F11}"; Settings = "$Root\target\test-settings.toml"; Log = "$Out\lamhix-desk.log" }
-$laptop = @{ Exe = $secondExe; Name = "Laptop"; Instance = "test2"; Keys = "^%+{F10}"; Settings = "$Root\target\laptop\settings.toml"; Log = "$Out\lamhix-laptop.log" }
-Remove-Item "$Root\target\laptop", "$Root\target\backups" -Recurse -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force "$Root\target\laptop", "$Root\target\scripts" | Out-Null
-foreach ($one in $desk, $laptop) {
-    $one.Data = "$env:APPDATA\lamhix-$($one.Instance)"
-    Remove-Item "$($one.Data)\devices.json", "$($one.Data)\sync.json", "$($one.Data)\clipboard*.json", "$($one.Data)\shared-files.json", "$($one.Data)\received", "$($one.Data)\clipboard" -Recurse -ErrorAction SilentlyContinue
-}
-$base = [IO.File]::ReadAllText("$Root\scripts\test\settings.toml")
-[IO.File]::WriteAllText($desk.Settings, $base)
+$desk = @{ Exe = $Exe; Name = "Desk"; Instance = "test"; Keys = "^%+{F11}"; Settings = "$Root\target\test-settings.toml"; Log = $log; Data = $data }
+$laptop = @{ Exe = Copy-Another; Name = "Laptop"; Instance = "test2"; Keys = "^%+{F10}"; Settings = "$Root\target\laptop\settings.toml"; Log = "$Out\lamhix-laptop.log"; Data = "$env:APPDATA\lamhix-test2" }
+foreach ($old in "$Root\target\laptop", "$Root\target\backups", $laptop.Data) { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+New-Item -ItemType Directory -Force "$Root\target\laptop" | Out-Null
+$base = Get-Settings
 [IO.File]::WriteAllText($laptop.Settings, ("clipboard_history = false`nshare_copies = false`n" + ($base -replace "F11", "F10")))
-$env:LAMHIX_BIND = "127.0.0.1"
 $work = "$Root\target\devices-test"
 Remove-Item $work -Recurse -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$work\project\inner\empty" | Out-Null
@@ -38,33 +18,21 @@ Add-Type -Namespace Lamhix -Name Halt -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int length);
 '@
 
-function Use-Copy($One) { $script:TestExe = $One.Exe; $env:LAMHIX_INSTANCE = $One.Instance; $env:LAMHIX_SETTINGS = $One.Settings; $env:LAMHIX_NAME = $One.Name }
-function Start-Copy($One) {
-    Use-Copy $One
-    $env:RUST_LOG = "lamhix=debug,lamhix_core=info,lamhix_link=debug"
-    Start-Process -FilePath $One.Exe -ArgumentList "--hidden" -RedirectStandardError $One.Log -WindowStyle Hidden
-}
-function Stop-Copy($One) { Use-Copy $One; Get-TestLamhix | Stop-Process -Force; Start-Sleep -Milliseconds 500 }
+function Switch-To($One) { Use-Copy $One.Exe $One.Instance $One.Settings $One.Keys }
+function Start-Laptop { Switch-To $laptop; Start-Lamhix $laptop.Log $laptop.Name }
 function Open-Copy($One, [string]$Query, [string]$Keys) {
-    foreach ($other in $desk, $laptop) { Use-Copy $other; & $other.Exe hide }
-    Use-Copy $One
-    [System.Windows.Forms.SendKeys]::SendWait($One.Keys); Start-Sleep -Milliseconds 400
-    & $One.Exe search $Query; Start-Sleep -Milliseconds 600
-    if ($Keys) { Send-LamhixKeys $Keys }
-}
-function Read-Log($One) {
-    $stream = New-Object IO.FileStream $One.Log, "Open", "Read", "ReadWrite"
-    $text = (New-Object IO.StreamReader $stream, ([Text.Encoding]::UTF8)).ReadToEnd(); $stream.Close(); $text
+    foreach ($other in $desk, $laptop) { Switch-To $other; Hide-Lamhix }
+    Switch-To $One; Open-Lamhix $Query $Keys
 }
 function Wait-Log($One, [string]$Pattern, [int]$From = 0, [double]$Seconds = 6) {
     for ($i = 0; $i -lt $Seconds * 5; $i++) {
-        $text = Read-Log $One
+        $text = Read-Log $One.Log
         if ($text.Length -gt $From -and $text.Substring($From) -match $Pattern) { return $true }
         Start-Sleep -Milliseconds 200
     }
     $false
 }
-function Last-Results($One) { $all = [regex]::Matches((Read-Log $One), "results for .*"); if ($all.Count) { $all[$all.Count - 1].Value.Trim() } }
+function Get-Newest($One) { "$(@((Read-Log $One.Log) -split "`n" -match "results for ")[-1])" -replace '^.*?(?=results for )', '' }
 function Copy-This($What) { $Clip::SetDataObject($What, $true, 20, 50) }
 function Copy-Files([string[]]$Paths) {
     $list = New-Object System.Collections.Specialized.StringCollection; $list.AddRange($Paths)
@@ -83,21 +51,20 @@ function Received {
 }
 
 try {
-    foreach ($one in $desk, $laptop) { Stop-Copy $one; Start-Copy $one }
-    Start-Sleep 6
+    Start-Laptop
 
     Open-Copy $desk "paste from other" ""
-    Result "alone, no command" ((Last-Results $desk) -notmatch "Paste from Other Computer") (Last-Results $desk)
+    Result "alone, no command" ((Get-Newest $desk) -notmatch "Paste from Other Computer") (Get-Newest $desk)
 
     Open-Copy $desk "connect another computer" "{ENTER}{ENTER}"
     Start-Sleep -Milliseconds 500
     Save-LamhixWindow "$Out\devices-code.png"
-    $code = if ((Read-Log $desk) -match "code (\d{6}) at") { $Matches[1] }
+    $code = if ((Read-Log $desk.Log) -match "code (\d{6}) at") { $Matches[1] }
     $wrong = if ($code -eq "111111") { "222222" } else { "111111" }
     Open-Copy $laptop "connect another computer" "{ENTER}{DOWN}{ENTER}"
     Save-LamhixWindow "$Out\devices-type.png"
     Send-LamhixKeys "$wrong 127.0.0.1{ENTER}"
-    Result "wrong code" (Wait-Log $laptop "not paired: ") $(if ((Read-Log $laptop) -match "not paired: .*") { $Matches[0].Trim() })
+    Result "wrong code" (Wait-Log $laptop "not paired: ") $(if ((Read-Log $laptop.Log) -match "not paired: .*") { $Matches[0].Trim() })
     Save-LamhixWindow "$Out\devices-wrong.png"
     Send-LamhixKeys "^a$code 127.0.0.1{ENTER}"
     $paired = (Wait-Log $laptop "paired with Desk") -and (Wait-Log $desk "paired with Laptop")
@@ -109,16 +76,16 @@ try {
     Result "text arrives" $got ""
     Copy-This "second from the desk"; [void](Wait-Log $laptop "20 characters from Desk")
     Open-Copy $laptop "clip " ""
-    Result "opens on this computer" ((Last-Results $laptop) -notmatch "from the desk") (Last-Results $laptop)
+    Result "opens on this computer" ((Get-Newest $laptop) -notmatch "from the desk") (Get-Newest $laptop)
     Save-LamhixWindow "$Out\devices-list-own.png"
     Send-LamhixKeys "{TAB}"
-    Result "Tab, the other's list" ((Last-Results $laptop) -match "second from the desk \| first from the desk") (Last-Results $laptop)
+    Result "Tab, the other's list" ((Get-Newest $laptop) -match "second from the desk \| first from the desk") (Get-Newest $laptop)
     Save-LamhixWindow "$Out\devices-list-other.png"
     Send-LamhixKeys "{DOWN}^k{UP}{UP}{ENTER}"; Start-Sleep -Milliseconds 400
     Open-Copy $laptop "clip " "{TAB}"
-    Result "pin there" ((Last-Results $laptop) -match ": first from the desk \| second") (Last-Results $laptop)
+    Result "pin there" ((Get-Newest $laptop) -match ": first from the desk \| second") (Get-Newest $laptop)
 
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Copy-Secret "a secret password"; Start-Sleep 1
     Open-Copy $desk "password" "{ENTER}"; Start-Sleep 1
     $made = $Clip::GetText()
@@ -126,8 +93,8 @@ try {
     Open-Copy $desk "" ""
     Copy-This "from an app that is left out"; Start-Sleep 1
     [IO.File]::WriteAllText($desk.Settings, $base); Open-Copy $desk "" ""
-    $leftOut = (Read-Log $desk) -match "an app that is left out stays here"
-    Result "stays here" ((Read-Log $laptop).Substring($from) -notmatch "characters from Desk" -and $leftOut) "secret, made password ($($made.Length) characters), app left out"
+    $leftOut = (Read-Log $desk.Log) -match "an app that is left out stays here"
+    Result "stays here" ((Read-Log $laptop.Log).Substring($from) -notmatch "characters from Desk" -and $leftOut) "secret, made password ($($made.Length) characters), app left out"
 
     $form = New-Object System.Windows.Forms.Form -Property @{ Text = "Paste here"; TopMost = $true; Size = "400,160"; StartPosition = "CenterScreen" }
     $box = New-Object System.Windows.Forms.TextBox -Property @{ Dock = "Fill"; Multiline = $true }
@@ -160,7 +127,7 @@ try {
 
     $picture = New-Object System.Drawing.Bitmap 1600, 900
     $draw = [System.Drawing.Graphics]::FromImage($picture); $draw.Clear("OliveDrab"); $draw.FillEllipse([System.Drawing.Brushes]::White, 500, 150, 600, 600); $draw.Dispose()
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Copy-This $picture
     Result "image arrives" (Wait-Log $laptop "an image of 1600 x 900 from Desk" $from) ""
     Copy-Secret "copied on this one"; Front
@@ -175,7 +142,7 @@ try {
     1..50 | ForEach-Object { [IO.File]::WriteAllText("$work\project\$_.txt", "file $_") }
     $note = "$work\" + [string][char]0x645 + [char]0x644 + [char]0x641 + ".txt"
     [IO.File]::WriteAllText($note, "a note")
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Copy-Files "$work\project", $note
     $named = Wait-Log $laptop "the names of 2 files from Desk" $from
     Start-Sleep -Milliseconds 500
@@ -189,19 +156,19 @@ try {
         [IO.Path]::GetFileName($got[1]) -eq [IO.Path]::GetFileName($note) -and [IO.File]::ReadAllText($got[1]) -eq "a note"
     Result "files pasted" ($whole -and $got[0] -like "$($laptop.Data)*" -and $Clip::ContainsFileDropList()) "$($got.Count) copied; on the clipboard: $($Clip::ContainsFileDropList()); $((Why) -join '; ')"
 
-    $from = (Read-Log $laptop).Length; Front
+    $from = (Read-Log $laptop.Log).Length; Front
     Open-Copy $laptop "clip " "{TAB}{DOWN 2}{ENTER}"; Wait-Paste
     $again = @($script:pasted)
-    Result "files pasted again" ($again.Count -eq 2 -and $again[0] -eq $got[0] -and (Read-Log $laptop).Substring($from) -match "it is here already") "$((Why) -join '; ')"
+    Result "files pasted again" ($again.Count -eq 2 -and $again[0] -eq $got[0] -and (Read-Log $laptop.Log).Substring($from) -match "it is here already") "$((Why) -join '; ')"
 
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Copy-Files "$work\project\inner\big.bin"; [void](Wait-Log $laptop "the names of 1 files from Desk" $from)
     Copy-Secret "copied on this one"
-    Use-Copy $desk; $process = Get-TestLamhix; $halted = $process.Handle
+    Switch-To $desk; $process = Get-TestLamhix; $halted = $process.Handle
     foreach ($stop in $true, $false) {
         Front
         Open-Copy $laptop "clip " "{TAB}{DOWN}"
-        $from = (Read-Log $laptop).Length
+        $from = (Read-Log $laptop.Log).Length
         [void][Lamhix.Halt]::NtSuspendProcess($halted)
         try {
             Send-LamhixKeys "{ENTER}"; Start-Sleep 4
@@ -223,26 +190,26 @@ try {
     }
     Result "nothing left behind" (@(Get-ChildItem "$($laptop.Data)\received").Count -eq 2) "$(@(Get-ChildItem "$($laptop.Data)\received").Count) folders of files"
 
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Copy-Files "$work\project\1.txt"; [void](Wait-Log $laptop "the names of 1 files from Desk" $from)
     Remove-Item "$work\project\1.txt"; Front
     Open-Copy $laptop "clip " "{TAB}{DOWN}{ENTER}"
     $said = Wait-Log $laptop "could not get 1.txt: .*" $from
-    Result "file is gone" ($said -and $null -eq $script:pasted) $(if ((Read-Log $laptop) -match "could not get 1.txt: .*") { $Matches[0].Trim() })
+    Result "file is gone" ($said -and $null -eq $script:pasted) $(if ((Read-Log $laptop.Log) -match "could not get 1.txt: .*") { $Matches[0].Trim() })
     $form.Close()
 
-    Stop-Copy $laptop
+    Switch-To $laptop; Stop-Lamhix
     Copy-Item $laptop.Log "$Out\lamhix-laptop-before.log"
     Copy-This "while it was away"; Start-Sleep 1
-    Start-Copy $laptop
+    Start-Laptop
     $late = Wait-Log $laptop "17 characters from Desk" 0 30
     Start-Sleep -Milliseconds 500
     Result "delivered later" ($late -and (Received) -match "while it was away" -and (Received) -match "first from the desk") ""
 
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Open-Copy $desk "pause or resume sharing" "{ENTER}"; Start-Sleep 1
     Copy-This "while paused"; Start-Sleep 1
-    Result "paused" ((Read-Log $laptop).Substring($from) -notmatch "characters from Desk" -and [IO.File]::ReadAllText($desk.Settings) -match "share_copies = false") ""
+    Result "paused" ((Read-Log $laptop.Log).Substring($from) -notmatch "characters from Desk" -and [IO.File]::ReadAllText($desk.Settings) -match "share_copies = false") ""
 
     $deskScript = "$Root\target\scripts\desk.ps1"; $laptopScript = "$Root\target\laptop\scripts\desk.ps1"
     [IO.File]::WriteAllText($deskScript, "# @lamhix.title From The Desk`nWrite-Output hello`n")
@@ -250,14 +217,14 @@ try {
     Open-Copy $desk "cmd" ""; Start-Sleep 1
     $theirs = [IO.File]::ReadAllText($laptop.Settings) -replace '(?m)^sig = .*', "sig = `"From the laptop`"`nmine = `"only on the laptop`""
     [IO.File]::WriteAllText($laptop.Settings, "accent = `"teal`"`n$theirs")
-    $from = (Read-Log $laptop).Length
+    $from = (Read-Log $laptop.Log).Length
     Open-Copy $laptop "connect another computer" "{ENTER}"
     Send-LamhixKeys "{DOWN 3}{ENTER}{DOWN}{ENTER}{DOWN 6}{ENTER}"; Save-LamhixWindow "$Out\devices-alike.png"
     $came = Wait-Log $laptop "from another computer: .*scripts/desk.ps1" $from; Start-Sleep 1
     $here = [IO.File]::ReadAllText($desk.Settings); $there = [IO.File]::ReadAllText($laptop.Settings)
     Result "the same settings" ($here -match '(?m)^mine = ' -and $here -notmatch 'teal' -and $there -match "Best regards" -and $there -notmatch "From the laptop") "the snippets are, the colour isn't"
     Open-Copy $laptop "from the desk" ""
-    Result "the same scripts" ($came -and (Last-Results $laptop) -match "From The Desk") (Last-Results $laptop)
+    Result "the same scripts" ($came -and (Get-Newest $laptop) -match "From The Desk") (Get-Newest $laptop)
     [IO.File]::WriteAllText($laptop.Settings, ($there -replace '(?m)^mine = .*\r?\n', ""))
     Remove-Item $laptopScript -ErrorAction SilentlyContinue
     Open-Copy $laptop "cmd" ""; Start-Sleep 2
@@ -269,12 +236,11 @@ try {
     Start-Sleep 2
     $left = @($desk, $laptop | ForEach-Object { Get-ChildItem $_.Data -Filter "clipboard-*.json"; Get-ChildItem "$($_.Data)\clipboard" -Directory -ErrorAction SilentlyContinue; Get-ChildItem $_.Data -Filter "shared-files.json" }).Count
     Open-Copy $desk "paste from other" ""
-    Result "removed on both" ($left -eq 0 -and (Received) -eq "" -and (Last-Results $desk) -notmatch "Paste from Other Computer") "$left lists left; $(Last-Results $desk)"
+    Result "removed on both" ($left -eq 0 -and (Received) -eq "" -and (Get-Newest $desk) -notmatch "Paste from Other Computer") "$left lists left; $(Get-Newest $desk)"
 }
 finally {
-    foreach ($one in $desk, $laptop) { Stop-Copy $one }
-    Remove-Item $secondExe -ErrorAction SilentlyContinue
+    Switch-To $laptop; Stop-Lamhix
     Remove-Item $work, "$Root\target\laptop", "$Root\target\backups", "$($laptop.Data)\received" -Recurse -ErrorAction SilentlyContinue
     if ($copiedBefore) { $Clip::SetText($copiedBefore) }
 }
-if ($script:fails) { exit 1 }
+Stop-Part
