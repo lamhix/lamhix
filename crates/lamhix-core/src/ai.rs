@@ -92,6 +92,16 @@ impl Provider {
             Self::ChatGpt | Self::Ollama => None,
         }
     }
+
+    pub fn small_model(self) -> Option<&'static str> {
+        match self {
+            Self::OpenAi => Some("gpt-6-luna"),
+            Self::Claude => Some("claude-haiku-5-5"),
+            Self::Gemini => Some("gemini-3.5-flash-lite"),
+            Self::ClaudeCode => Some("haiku"),
+            Self::ChatGpt | Self::Ollama => None,
+        }
+    }
 }
 
 pub fn added<'a>(
@@ -108,6 +118,14 @@ pub fn added<'a>(
         }
     }
     added
+}
+
+pub fn smallest(models: &[Model]) -> Option<&Model> {
+    let names = ["luna", "nano", "mini", "flash-lite", "haiku"];
+    names.iter().find_map(|small| {
+        let named = |model: &&Model| format!("-{}-", model.id).contains(&format!("-{small}-"));
+        models.iter().find(named)
+    })
 }
 
 pub const PREFIX: &str = "ai ";
