@@ -91,6 +91,14 @@ fn offered() -> impl Iterator<Item = &'static commands::Spec> {
         .filter(|spec| spec.id != COMMAND && !matches!(spec.target, Target::Run(Command::Place(_))))
 }
 
+fn volume(level: f64) -> Item {
+    let level = level.clamp(0., 100.).round() as u8;
+    let set = Action::Run(Command::SetVolume(level));
+    Item::new("cmd:setvolume", format!("Volume: {level}%"), set)
+        .subtitle("The sound of the computer")
+        .glyph(Glyph::Text("♪".into()))
+}
+
 fn holds_apps(placement: Placement) -> bool {
     matches!(
         placement,
@@ -122,6 +130,8 @@ pub fn instructions(doc: &Document, starts_at_login: bool, apps: &[&str]) -> Str
 - {{"quit": "an app"}}: close an app
 - {{"timer": "25m tea"}}: start a timer that long, with its name if they gave one. Only for a length of time, not for an hour of the day
 - {{"save_windows": "work"}}: keep the windows open now under that name, to open them together again
+- {{"run": "..."}}: one of the commands below, by its name in English. "Volume Up" and "Volume Down" change it by a tenth, and take "times": 1 for a bit or when they don't say, 3 for a lot, up to 10
+- {{"volume": 50}}: the sound at that level, from 0 to 100. Only when they say where it should end: half is 50, the loudest is 100
 - {{"run": "..."}}: one of the commands below, by its name in English. "Volume Up" and "Volume Down" change it by a tenth, and take "times": 1 for a bit or when they don't say, 3 for a lot, up to 10
 {guide}
 
@@ -178,6 +188,7 @@ pub struct Wanted {
     times: Option<f64>,
     timer: Option<String>,
     save_windows: Option<String>,
+    volume: Option<f64>,
     #[serde(flatten)]
     change: WantedChange,
 }
@@ -265,6 +276,9 @@ impl Wanted {
     fn step(&self, doc: &mut Document, here: &mut Here) -> Result<Step, String> {
         if let Some(name) = &self.open {
             return self.open(name.trim(), doc, here);
+        }
+        if let Some(level) = self.volume {
+            return Ok(Step::Run(Box::new(volume(level)), 1));
         }
         if let Some(name) = &self.window {
             let (title, placement) = place_named(name.trim(), doc)?;
@@ -782,6 +796,18 @@ mod tests {
         assert_eq!(steps[0], "Toggle Mute");
         assert_eq!(steps[1], "Open Clipboard History");
         assert_eq!(problems.len(), 9, "{problems:?}");
+    }
+
+    #[test]
+    fn the_volume_goes_to_a_level() {
+        let (steps, problems) = titles(
+            r#"{"steps": [{"volume": 50}, {"volume": 33.0}, {"volume": 400}, {"volume": 0}]}"#,
+        );
+        assert_eq!(
+            steps,
+            ["Volume: 50%", "Volume: 33%", "Volume: 100%", "Volume: 0%"]
+        );
+        assert!(problems.is_empty(), "{problems:?}");
     }
 
     #[test]

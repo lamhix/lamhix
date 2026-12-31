@@ -264,6 +264,7 @@ of them does only that one. If something is missing, it asks: type your answer a
 | `do open the clipboard history with alt v` | Its hotkey, and what had these keys until now |
 | `do mute and lock the screen` | Toggle Mute, Lock Screen |
 | `do start a 20 minute timer called tea` | Start a 20:00 timer |
+| `do set the volume to 30` | Volume: 30% |
 
 It opens and closes apps, puts their windows in place, opens websites and folders, starts
 timers, opens and saves workspaces, runs Lamhix's own commands, and changes everything in the

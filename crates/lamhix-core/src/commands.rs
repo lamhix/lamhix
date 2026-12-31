@@ -13,6 +13,7 @@ pub enum Command {
     EmptyTrash,
     VolumeUp,
     VolumeDown,
+    SetVolume(u8),
     ToggleMute,
     ToggleDarkMode,
     Quit,
@@ -54,6 +55,7 @@ impl Command {
                 | Self::EmptyTrash
                 | Self::VolumeUp
                 | Self::VolumeDown
+                | Self::SetVolume(_)
                 | Self::ToggleMute
                 | Self::ToggleDarkMode
         )
@@ -691,6 +693,13 @@ mod platform {
 
     use anyhow::Context as _;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+    use windows::Win32::Media::Audio::{
+        IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
     use windows::Win32::System::Power::SetSuspendState;
     use windows::Win32::System::Registry::{
         HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
@@ -749,9 +758,21 @@ mod platform {
             }
             Command::VolumeUp => press(VK_VOLUME_UP, 5),
             Command::VolumeDown => press(VK_VOLUME_DOWN, 5),
+            Command::SetVolume(level) => set_volume(level).context("setting the volume"),
             Command::ToggleMute => press(VK_VOLUME_MUTE, 1),
             Command::ToggleDarkMode => toggle_dark_mode(),
             _ => unreachable!("checked by run_system"),
+        }
+    }
+
+    fn set_volume(level: u8) -> windows::core::Result<()> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let speakers = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let volume: IAudioEndpointVolume = speakers.Activate(CLSCTX_ALL, None)?;
+            volume.SetMasterVolumeLevelScalar(f32::from(level) / 100., std::ptr::null())
         }
     }
 
@@ -861,6 +882,7 @@ mod platform {
             Command::VolumeDown => osascript(
                 "set volume output volume ((output volume of (get volume settings)) - 10)",
             ),
+            Command::SetVolume(level) => osascript(&format!("set volume output volume {level}")),
             Command::ToggleMute => {
                 osascript("set volume output muted (not (output muted of (get volume settings)))")
             }
@@ -908,6 +930,9 @@ mod platform {
             Command::VolumeDown => shell(
                 "wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%- || pactl set-sink-volume @DEFAULT_SINK@ -10%",
             ),
+            Command::SetVolume(level) => shell(&format!(
+                "wpctl set-volume @DEFAULT_AUDIO_SINK@ {level}% || pactl set-sink-volume @DEFAULT_SINK@ {level}%",
+            )),
             Command::ToggleMute => shell(
                 "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || pactl set-sink-mute @DEFAULT_SINK@ toggle",
             ),
