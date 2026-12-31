@@ -125,26 +125,25 @@ pub fn instructions(doc: &Document, starts_at_login: bool, apps: &[&str]) -> Str
     format!(
         r#"You turn what somebody typed into steps for Lamhix, a launcher app on their computer. They write in any language, in any order and with typing mistakes: work out what they mean. Answer with one JSON object and nothing else: {{"steps": [...]}}, with one object for each step, in the order they said. Each step is one of these:
 
-- {{"open": "..."}}: open or switch to an app by its name in the list of apps below, or a website by its address, or a folder of theirs by its name on the disk, such as "Downloads", or something else they have by the name they wrote. With "at" the window of the app also goes to a place: {{"open": "...", "at": "left"}}. This also moves an app that is open already
+- {{"open": "..."}}: open or switch to an app by its name in the list of apps below, or a website by its address, or a folder of theirs, or something else they have by the name they wrote. With "at" the window of the app also goes to a place: {{"open": "...", "at": "left"}}. This also moves an app that is open already. The usual folders are always "Downloads", "Documents", "Pictures", "Videos" and "Desktop", in English, however they are called
 - {{"window": "left"}}: put the window they are in now at a place. Only when they name no app: with an app it is "open" and "at"
 - {{"quit": "an app"}}: close an app
-- {{"timer": "25m tea"}}: start a timer that long, with its name if they gave one. Only for a length of time, not for an hour of the day
-- {{"save_windows": "work"}}: keep the windows open now under that name, to open them together again
-- {{"run": "..."}}: one of the commands below, by its name in English. "Volume Up" and "Volume Down" change it by a tenth, and take "times": 1 for a bit or when they don't say, 3 for a lot, up to 10
+- {{"timer": "25m tea"}}: start a timer that long, with its name if they gave one, in their words. Only for a length of time, not for an hour of the day. {{"timer": ""}} shows the timers that run now, to stop one
+- {{"save_windows": "the name they gave"}}: keep the windows open now under that name, to open them together again
 - {{"volume": 50}}: the sound at that level, from 0 to 100. Only when they say where it should end: half is 50, the loudest is 100
 - {{"run": "..."}}: one of the commands below, by its name in English. "Volume Up" and "Volume Down" change it by a tenth, and take "times": 1 for a bit or when they don't say, 3 for a lot, up to 10
 {guide}
 
-Places for "at" and "window": {for_apps}, or "x y width height" in percent of the screen. Only for "window": {only_in_front}. On the left is "left" and on the right is "right", the halves. A corner or a third is only for those who say so.
+Places for "at" and "window": {for_apps}, or "x y width height" in percent of the screen. Only for "window": {only_in_front}. On the left is "left" and on the right is "right", the halves. A corner or a third is only for those who say so: "عاليسار" and "عاليمين" are only "left" and "right", never "topleft" and "topright", which are "فوق عاليسار" and "فوق عاليمين".
 
 Commands for "run":
 {commands}
 
 Apps, those they use most first: {apps}
 
-"The browser", "my mail" and the like mean the first app in the list that is one. "theme" is only how Lamhix looks, and dark mode of the computer is only the command "Toggle Dark Mode": one of the two, never both. A command does its work by itself, so open no page for it first.
+"The browser", "my mail" and the like mean the first app in the list that is one. "theme" is only how Lamhix looks, and dark mode of the computer is only the command "Toggle Dark Mode": one of the two, never both. A command does its work by itself, so open no page for it first. You don't know which hotkeys they have: who asks what one is gets {{"run": "Lamhix Settings"}}.
 
-Do only what they ask for and never make up a step or a value. Where they ask for something that none of these can do, add "cannot" beside "steps" with one short sentence, in their language, that says so: {{"steps": [...], "cannot": "..."}}. Where you need to know more, add "ask" with a question of at most twelve words, in their language: {{"steps": [...], "ask": "..."}}. If nothing can be done, "steps" is empty. Say only what matters for what they want: no advice and nothing about steps you did take. When they answer a question of yours, the answer completes what they typed first.
+A name or a text they give to something new stays as they wrote it, letter by letter: never translate it. Do only what they ask for and never make up a step or a value. Where they ask for something that none of these can do, add "cannot" beside "steps" with one short sentence, in their language, that says so: {{"steps": [...], "cannot": "..."}}. Where you need to know more, add "ask" with a question of at most twelve words, in their language: {{"steps": [...], "ask": "..."}}. If nothing can be done, "steps" is empty. Say only what matters for what they want: no advice and nothing about steps you did take. When they answer a question of yours, the answer completes what they typed first.
 
 Examples:
 put my browser on the left and turn it down a bit
@@ -238,7 +237,10 @@ impl Answer {
             if self.steps[..at].contains(one) {
                 continue;
             }
-            match one.step(&mut doc, here).map(|step| step.after(&mut steps)) {
+            match one
+                .step(&mut doc, here, &mut problems)
+                .map(|step| step.after(&mut steps))
+            {
                 Ok(step) if step.opens_page() && steps.iter().any(Step::opens_page) => {
                     problems.push(format!("{} has to wait: one page at a time.", step.title()));
                 }
@@ -273,9 +275,14 @@ fn place_named(name: &str, doc: &Document) -> Result<(String, Placement), String
 }
 
 impl Wanted {
-    fn step(&self, doc: &mut Document, here: &mut Here) -> Result<Step, String> {
+    fn step(
+        &self,
+        doc: &mut Document,
+        here: &mut Here,
+        left_out: &mut Vec<String>,
+    ) -> Result<Step, String> {
         if let Some(name) = &self.open {
-            return self.open(name.trim(), doc, here);
+            return self.open(name.trim(), doc, here, left_out);
         }
         if let Some(level) = self.volume {
             return Ok(Step::Run(Box::new(volume(level)), 1));
@@ -300,6 +307,17 @@ impl Wanted {
         if let Some(name) = &self.run {
             return self.run(name.trim(), here);
         }
+        if self
+            .timer
+            .as_deref()
+            .is_some_and(|length| length.trim().is_empty())
+        {
+            let all = Action::SetQuery("timer ".into());
+            let item = Item::new("timer:all", "Timers", all)
+                .subtitle("Those that run now. Enter on one cancels it")
+                .glyph(Glyph::Text("⏱".into()));
+            return Ok(Step::Run(Box::new(item), 1));
+        }
         if let Some(length) = &self.timer {
             let started = crate::timers::answers(&format!("timer {length}"), &[], 0);
             let started = started.into_iter().next();
@@ -322,7 +340,13 @@ impl Wanted {
         adjust::apply(&self.change, doc, here).map(Step::Change)
     }
 
-    fn open(&self, name: &str, doc: &Document, here: &mut Here) -> Result<Step, String> {
+    fn open(
+        &self,
+        name: &str,
+        doc: &Document,
+        here: &mut Here,
+        left_out: &mut Vec<String>,
+    ) -> Result<Step, String> {
         let is_app = here.apps.iter().any(|app| fold(&app.name) == fold(name));
         let address = crate::web::address(name).filter(|_| !is_app);
         let item = match address {
@@ -340,7 +364,11 @@ impl Wanted {
                 Ok(Step::Arrange(app, title, placement))
             }
             Action::Launch(app) => Err(format!("{} can't be opened at {title}.", app.name)),
-            _ => Err(format!("{} isn't an app to place.", item.title)),
+            _ => {
+                let title = &item.title;
+                left_out.push(format!("Only apps have a place. {title} opens as usual."));
+                Ok(Step::Run(Box::new(item), 1))
+            }
         }
     }
 
@@ -792,9 +820,10 @@ mod tests {
                 {"run": "Toggle Mute"}
             ]}"#,
         );
-        assert_eq!(steps.len(), 2, "{steps:?} {problems:?}");
-        assert_eq!(steps[0], "Toggle Mute");
-        assert_eq!(steps[1], "Open Clipboard History");
+        assert_eq!(
+            steps,
+            ["Open example.com", "Toggle Mute", "Open Clipboard History"]
+        );
         assert_eq!(problems.len(), 9, "{problems:?}");
     }
 
@@ -808,6 +837,13 @@ mod tests {
             ["Volume: 50%", "Volume: 33%", "Volume: 100%", "Volume: 0%"]
         );
         assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn a_timer_without_a_length_shows_them_all() {
+        let (steps, _) = plan(r#"{"steps": [{"timer": " "}]}"#);
+        assert_eq!(steps[0].title(), "Open Timers");
+        assert!(steps[0].opens_page());
     }
 
     #[test]

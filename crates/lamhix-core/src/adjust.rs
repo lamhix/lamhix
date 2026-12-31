@@ -63,7 +63,9 @@ fn values(field: &Field) -> String {
                 "open_across" => ("left", "right"),
                 _ => ("bottom", "top"),
             };
-            format!("a number from 0 ({least}) to 100 ({most}), \"\" for the usual place")
+            format!(
+                "a number from 0 ({least}) over 50 (middle) to 100 ({most}), \"\" for the usual place"
+            )
         }
         Kind::Hotkey { .. } => "keys".into(),
     }
@@ -97,7 +99,9 @@ pub fn guide(doc: &Document, starts_at_login: bool) -> String {
 - {{"model": "a model of the AI that answers questions"}} or {{"effort": "low, medium, high, xhigh or max"}}: how it answers
 - {{"extension": "its name", "to": true or false}}: add or remove an extension. One you don't know may still be in the store: write its name as they did
 
-In these, "to": "" takes the thing away. Keys are written like "Ctrl+Shift+K", with {PRIMARY}, and then a letter, a digit, F1 to F24, Space, Enter, Tab, Backspace, Up, Down, Left or Right. In two steps: "Ctrl+K{THEN}V". A key for an AI, and connecting another computer, are only done by hand in the settings: say so."#,
+Where Lamhix opens has two numbers: at the top in the middle is "open_at" 100 and "open_across" 50, two steps.
+
+In these, "to": "" takes the thing away. Keys are written like "Ctrl+Shift+K", with {PRIMARY}, and then a letter, a digit, F1 to F24, Space, Enter, Tab, Backspace, Up, Down, Left or Right. In two steps: "Ctrl+K{THEN}V". People also spell keys by their sound: "الت في" is Alt+V, "كنترول شفت سي" is Ctrl+Shift+C, "الت و تو" is Alt+2. A key for an AI, and connecting another computer, are only done by hand in the settings: say so."#,
         settings.join("\n"),
     )
 }
