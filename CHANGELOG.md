@@ -5,6 +5,8 @@ release takes them as its notes.
 
 ## Next
 
+## 0.3.1
+
 - **Removing a paired computer.** The other one learns of it also when it is sending something at that moment.
 - **Choosing files on a Mac.** The dialog stays open until you are done with it, and Lamhix opens and closes as usual meanwhile.
 - **Files to convert stay.** Closing that dialog without choosing leaves the ones you had.
