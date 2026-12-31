@@ -140,7 +140,13 @@ Send-LamhixKeys "{ENTER}"; Start-Sleep -Seconds 5; Save-LamhixWindow "$Out\ai-si
 Result "sign in to Claude Code" ((Read-Log).Contains("signed in to Claude Code") -and -not (Test-Path "$script:asked.signed-out")) "with its own sign-in"
 Remove-Item "$script:asked.signed-out" -ErrorAction SilentlyContinue
 
-Set-Answers "claude-code"
+Set-Setting 'ai_added = ["ollama"]'; Set-Answers "ollama"
+Open-Setting "add an ai"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-add.png"
+Send-LamhixKeys "{DOWN 3}{ENTER}"; Start-Sleep 1
+Result "add a second AI" ((Get-Settings) -match '(?m)^ai_added = .*"claude-code"' -and (Get-Settings) -match '(?m)^ai = "ollama"') "the first one still answers"
+Start-Sleep 2; Open-Setting "model for questions"; Send-LamhixKeys "{ENTER}"; Start-Sleep 1.5; Save-LamhixWindow "$Out\ai-several.png"
+Send-LamhixKeys "{UP}{ENTER}"; Start-Sleep -Milliseconds 700; Save-LamhixWindow "$Out\ai-several-chosen.png"
+Result "a model of the other" ((Get-Settings) -match '(?m)^ai = "claude-code"') "one list has the models of both"
 $before = Get-Answers
 Open-Lamhix "ai why is the sky blue" "{ENTER}"; Wait-Answer ($before + 1); Save-LamhixWindow "$Out\ai-claude.png"
 Result "Claude Code" ((Get-Answers) -eq $before + 1 -and (Get-LastAsked).Contains("--print")) "its program was asked"

@@ -175,7 +175,15 @@ EOF
     rm -f "$bin/curl" "$bin/installer" "$asked.signed-out"
 fi
 
-answers_with claude-code
+set_setting 'ai_added = ["ollama"]'; answers_with ollama
+open_setting "add an ai"; press Return; sleep 0.5; capture "$out/ai-add.png" "$log"
+press Down Down Down Return; sleep 1
+grep -qE '^ai_added = .*"claude-code"' "$test_settings" && grep -q '^ai = "ollama"' "$test_settings" && result OK "add a second AI" "the first one still answers" \
+    || result FAIL "add a second AI" "$(grep "^ai" "$test_settings" | paste -sd ' ' -)"
+sleep 2; open_setting "model for questions"; press Return; sleep 1.5; capture "$out/ai-several.png" "$log"
+press Up Return; sleep 0.8; capture "$out/ai-several-chosen.png" "$log"
+grep -q '^ai = "claude-code"' "$test_settings" && result OK "a model of the other" "one list has the models of both" \
+    || result FAIL "a model of the other" "$(grep "^ai" "$test_settings" | paste -sd ' ' -)"
 before=$(answered)
 open_with "ai why is the sky blue"; press Return; wait_for_answer $((before + 1)); capture "$out/ai-claude.png" "$log"
 [ "$(answered)" = $((before + 1)) ] && last_asked | grep -q -- "--print" && result OK "Claude Code" "its program was asked" \
