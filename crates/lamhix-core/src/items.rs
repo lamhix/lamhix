@@ -24,6 +24,8 @@ pub enum Action {
     DeleteClip(String),
     Undo(Option<u64>),
     ForgetChanges,
+    WorkOut(String),
+    Steps(Vec<crate::steps::Step>),
     PinClip(String, bool),
     OpenWorkspace(String),
     SaveWorkspace(String),
@@ -90,6 +92,8 @@ impl Action {
             Self::Forget(_) => "reset",
             Self::Undo(_) => "undo",
             Self::ForgetChanges => "clear",
+            Self::WorkOut(_) => "work it out",
+            Self::Steps(_) => "do it",
             Self::CloseWindow(_) => "close",
             Self::SetHotkey(_) | Self::AddHotkeyStep(_) | Self::SetName(_) => "set",
             Self::RemoveHotkey(_) | Self::RemoveExtension(_) => "remove",
@@ -162,6 +166,11 @@ impl Item {
             highlight: true,
             ..Self::new(&app.id, &app.name, Action::Launch(Box::new(app.clone())))
         }
+    }
+
+    pub fn with_id(mut self, id: String) -> Self {
+        self.id = id;
+        self
     }
 
     pub fn kind(mut self, kind: &'static str) -> Self {

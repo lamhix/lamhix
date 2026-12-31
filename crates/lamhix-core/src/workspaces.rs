@@ -208,7 +208,7 @@ pub fn capture(seen: &[Seen], displays: &[Display]) -> Vec<Spot> {
         .collect()
 }
 
-fn percent(frame: Rect, work: Rect) -> [f64; 4] {
+pub fn percent(frame: Rect, work: Rect) -> [f64; 4] {
     let part =
         |length: i32, of: i32| (f64::from(length) * 10_000. / f64::from(of.max(1))).round() / 100.;
     [

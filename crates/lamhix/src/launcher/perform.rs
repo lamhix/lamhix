@@ -6,6 +6,7 @@ use lamhix_core::ai::commands;
 use lamhix_core::clipboard::{self, Clip, ClipImage};
 use lamhix_core::commands::Command;
 use lamhix_core::preferences as prefs;
+use lamhix_core::steps::{self, Asked, Plan, Step};
 use lamhix_core::undo::Kind;
 use lamhix_core::{Action, Glyph, Item, plugins};
 
@@ -25,6 +26,68 @@ impl Launcher {
             let chat = crate::chat::about(command, text, cx);
             self.open_chat(chat, cx);
         }
+    }
+
+    fn work_out(&mut self, text: &str, cx: &mut Context<Self>) {
+        if matches!(self.doing, Some((_, Plan::Waiting))) {
+            return;
+        }
+        let typed = self.input.read(cx).text().to_owned();
+        self.doing = Some((typed, Plan::Waiting));
+        let said = match &self.asked {
+            Some(asked) => asked.answered(text),
+            None => text.to_string(),
+        };
+        let plan = crate::steps::work_out(&said, cx);
+        self.working_out = Some(cx.spawn(async move |this, cx| {
+            let plan = plan.await;
+            this.update(cx, |this, cx| {
+                match plan {
+                    Plan::Asks(question) => {
+                        this.doing = None;
+                        this.asked = Some(Asked { said, question });
+                        this.input
+                            .update(cx, |input, cx| input.set_text(steps::PREFIX, cx));
+                    }
+                    plan => {
+                        if matches!(plan, Plan::Understood(..)) {
+                            this.asked = None;
+                        }
+                        if let Some((_, now)) = &mut this.doing {
+                            *now = plan;
+                        }
+                    }
+                }
+                this.refresh(cx);
+            })
+            .ok();
+        }));
+        self.refresh(cx);
+    }
+
+    fn do_steps(&mut self, steps: Vec<Step>, window: &mut Window, cx: &mut Context<Self>) {
+        let changes: Vec<_> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Change(change) => Some(change.clone()),
+                _ => None,
+            })
+            .collect();
+        let nothing_else = changes.len() == steps.len();
+        let made = match changes.is_empty() {
+            true => Vec::new(),
+            false => crate::adjust::make(changes, cx),
+        };
+        if nothing_else {
+            if let Some((_, plan)) = self.doing.as_mut().filter(|_| !made.is_empty()) {
+                *plan = Plan::Done(made);
+            }
+            self.refresh(cx);
+            return;
+        }
+        (self.doing, self.working_out) = (None, None);
+        self.hide(window, cx);
+        cx.defer(move |cx| crate::steps::run(steps, cx));
     }
 
     fn needs_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -90,6 +153,7 @@ impl Launcher {
         if crate::undo::run_here(self.shown_at, cx).is_none() {
             return;
         }
+        self.doing = None;
         let all = crate::chat::all(cx);
         match place
             .and_then(|place| all.get(place).or(all.last()))
@@ -381,6 +445,14 @@ impl Launcher {
                 self.refresh(cx);
                 return;
             }
+            Action::WorkOut(text) => {
+                self.work_out(text, cx);
+                return;
+            }
+            Action::Steps(steps) => {
+                self.do_steps(steps.clone(), window, cx);
+                return;
+            }
             Action::Replace(text) => {
                 let chat = self.chat.as_ref().map(|(chat, _)| chat.read(cx));
                 if let Some(before) = chat.and_then(|chat| chat.selected()) {
@@ -621,7 +693,26 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
         return;
     };
     log::info!("hotkey for {id}");
-    let result = match &item.action {
+    if item.confirm {
+        search(item.title.clone(), pressed_at, cx);
+        with_launcher(cx, move |launcher, _, cx| launcher.arm(&item.id, cx));
+        return;
+    }
+    match run_item_at(&item, pressed_at, cx) {
+        Ok(()) => catalog::get(cx).update(cx, |catalog, _| catalog.record_launch(id)),
+        Err(err) => failed(
+            format!("Could not {} {}", item.action.verb(), item.title),
+            &err,
+        ),
+    }
+}
+
+pub fn run_item(item: &Item, cx: &mut App) -> anyhow::Result<()> {
+    run_item_at(item, Instant::now(), cx)
+}
+
+fn run_item_at(item: &Item, pressed_at: Instant, cx: &mut App) -> anyhow::Result<()> {
+    match &item.action {
         Action::SetQuery(text) => {
             if is_visible(cx) && typed(cx).as_deref() == Some(text) {
                 hide(cx);
@@ -629,11 +720,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
                 search(text.clone(), pressed_at, cx);
             }
             Ok(())
-        }
-        _ if item.confirm => {
-            search(item.title.clone(), pressed_at, cx);
-            with_launcher(cx, move |launcher, _, cx| launcher.arm(&item.id, cx));
-            return;
         }
         Action::Run(Command::Place(placement)) => {
             if !is_visible(cx) {
@@ -707,13 +793,18 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             run_script_hidden(run.clone(), cx);
             Ok(())
         }
-        Action::Run(_) | Action::Script(_) => {
+        Action::StartTimer(seconds, label) => {
+            crate::timers::start(*seconds, label.clone(), cx);
+            Ok(())
+        }
+        Action::Run(_) | Action::Script(_) | Action::SaveWorkspace(_) => {
             search(String::new(), pressed_at, cx);
+            let item = item.clone();
             with_launcher(cx, move |launcher, window, cx| {
                 let action = item.action.clone();
                 launcher.perform(item, action, window, cx)
             });
-            return;
+            Ok(())
         }
         Action::AskAbout(name) => {
             let shown = is_visible(cx);
@@ -756,13 +847,6 @@ pub fn run_hotkey(id: &str, pressed_at: Instant, cx: &mut App) {
             Ok(())
         }
         other => Err(anyhow::anyhow!("{} has no hotkey", other.verb())),
-    };
-    match result {
-        Ok(()) => catalog::get(cx).update(cx, |catalog, _| catalog.record_launch(id)),
-        Err(err) => failed(
-            format!("Could not {} {}", item.action.verb(), item.title),
-            &err,
-        ),
     }
 }
 

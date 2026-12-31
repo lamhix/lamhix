@@ -58,6 +58,25 @@ impl Command {
                 | Self::ToggleDarkMode
         )
     }
+
+    pub fn opens_page(self) -> bool {
+        matches!(
+            self,
+            Self::OpenSettings(_)
+                | Self::ExportSettings
+                | Self::ImportSettings
+                | Self::ApplyImport
+                | Self::FixLayout
+                | Self::SelectedText
+                | Self::ScreenText
+                | Self::AskScreen
+                | Self::AiWrite
+                | Self::ConvertFiles
+                | Self::WelcomeTour
+                | Self::SavePlace
+                | Self::PlaceOnGrid
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,7 +91,7 @@ pub const ASK_SCREEN: &str = "cmd:aiscreen";
 pub const AI_WRITE: &str = "cmd:aiwrite";
 
 pub fn needs_ai(spec: &Spec) -> bool {
-    [ASK_SCREEN, AI_WRITE].contains(&spec.id)
+    [ASK_SCREEN, AI_WRITE, crate::steps::COMMAND].contains(&spec.id)
 }
 
 pub struct Spec {
@@ -497,6 +516,15 @@ pub const COMMANDS: &[Spec] = &[
         ],
         glyph: "⚙",
         target: Target::Run(Command::OpenSettings(None)),
+        confirm: false,
+    },
+    Spec {
+        id: crate::steps::COMMAND,
+        title: "Do Anything",
+        subtitle: "Say it in your own words and see the steps first. Or type do and a space",
+        keywords: &["do", "ai", "steps", "change a setting"],
+        glyph: "→",
+        target: Target::Mode(crate::steps::PREFIX),
         confirm: false,
     },
     Spec {

@@ -91,6 +91,7 @@ enum Row {
     AddAi,
     AiModel,
     AiEffort,
+    AiDoModel,
     AiUsage,
     AiCommand(Shortcut),
 }
@@ -161,6 +162,7 @@ struct Recording {
 #[derive(Clone)]
 enum ModelFor {
     Questions,
+    Steps,
     Command(String),
 }
 
@@ -473,6 +475,7 @@ impl SettingsView {
                     if !self.efforts().is_empty() {
                         rows.push(Row::AiEffort);
                     }
+                    rows.push(Row::AiDoModel);
                 }
                 rows.push(Row::Heading("Questions"));
                 rows.extend(named(&["ai_web", "keep_chats"]));
@@ -646,7 +649,7 @@ impl SettingsView {
                     }
                     this.ai.insert(provider, ready);
                 });
-                this.show_awaited_models();
+                this.show_awaited_models(cx);
                 cx.notify();
                 let usable = this.is_ready(provider);
                 usable.then(|| crate::ai::models(provider, cx))
@@ -657,7 +660,7 @@ impl SettingsView {
                 this.keep_selected(cx, |this| {
                     this.ai_models.insert(provider, models);
                 });
-                this.show_awaited_models();
+                this.show_awaited_models(cx);
                 cx.notify();
             })
             .ok();
@@ -728,11 +731,11 @@ impl SettingsView {
     fn pick_model(&mut self, what: ModelFor, cx: &mut Context<Self>) {
         self.waiting_for_models = Some(what);
         self.notice = Some("Looking for models…".into());
-        self.show_awaited_models();
+        self.show_awaited_models(cx);
         cx.notify();
     }
 
-    fn show_awaited_models(&mut self) {
+    fn show_awaited_models(&mut self, cx: &App) {
         if self.is_looking() {
             return;
         }
@@ -760,12 +763,13 @@ impl SettingsView {
         }
         let (key, entry, label) = match what {
             ModelFor::Questions => (ANSWERS, None, AI_MODEL.0),
+            ModelFor::Steps => (DOES, None, AI_DO_MODEL.0),
             ModelFor::Command(name) => {
                 options.insert(0, (String::new(), USUAL.to_string()));
                 (COMMAND_MODELS, Some(name), WHO)
             }
         };
-        let now = self.picked_model(entry.as_deref());
+        let now = self.picked_model(key, entry.as_deref(), cx);
         let selected = options.iter().position(|(value, _)| *value == now);
         let selected = selected.unwrap_or(0);
         let scroll = ScrollHandle::new();
@@ -781,10 +785,11 @@ impl SettingsView {
         });
     }
 
-    fn picked_model(&self, command: Option<&str>) -> String {
-        let choice = match command {
-            Some(name) => self.command_ai(name),
-            None => self.for_questions(),
+    fn picked_model(&self, key: &str, command: Option<&str>, cx: &App) -> String {
+        let choice = match (key, command) {
+            (_, Some(name)) => self.command_ai(name),
+            (DOES, _) => self.for_steps(cx),
+            _ => self.for_questions(),
         };
         let choice = choice.map(|choice| Choice {
             effort: None,
@@ -806,6 +811,10 @@ impl SettingsView {
             model: Some(picked).filter(|model| !model.is_empty()),
             effort: None,
         })
+    }
+
+    fn for_steps(&self, cx: &App) -> Option<Choice> {
+        crate::ai::for_steps(self.models_of(self.provider()?), cx)
     }
 
     fn source(&self, provider: Provider) -> Option<&'static str> {
@@ -1235,6 +1244,7 @@ impl SettingsView {
                  api key account sign in",
             ),
             Row::AiModel => (AI_MODEL.0, AI_MODEL.1, "ai"),
+            Row::AiDoModel => (AI_DO_MODEL.0, AI_DO_MODEL.1, "ai steps control"),
             Row::AiEffort => (AI_EFFORT.0, AI_EFFORT.1, "ai effort reasoning thinking"),
             Row::AiUsage => (AI_USAGE.0, AI_USAGE.1, "limits plan chatgpt"),
         };
@@ -1655,6 +1665,7 @@ impl SettingsView {
             },
             Row::AddAi => self.pick_ai_to_add(cx),
             Row::AiModel => self.pick_model(ModelFor::Questions, cx),
+            Row::AiDoModel => self.pick_model(ModelFor::Steps, cx),
             Row::AiEffort => {
                 if let Some(provider) = self.provider() {
                     self.pick_effort(provider, cx);
@@ -2126,6 +2137,7 @@ fn rename_place(doc: &mut Document, old: &str, new: Option<&str>) {
 const AI_ENTRY: &str = "@ai:";
 const ADD_AI: &str = "@add-ai";
 const ANSWERS: &str = "@answers";
+const DOES: &str = "ai_do";
 const COMMAND_MODELS: &str = "ai_command_models";
 const AI_OWN: [&str; 4] = [commands::CHATS, ASK_SCREEN, SELECTED_TEXT, AI_WRITE];
 const GRID: &str = "cmd:gridplace";
@@ -2170,6 +2182,10 @@ const ADD_AI_LABEL: &str = "Add an AI";
 const AI_MODEL: (&str, &str) = (
     "Model for questions",
     "Answers you and changes the text you select. Larger ones know more, smaller ones are faster.",
+);
+const AI_DO_MODEL: (&str, &str) = (
+    "Model for do",
+    "Turns what you type after “do” into steps. A small one is quick and costs little.",
 );
 const AI_EFFORT: (&str, &str) = (
     "How long it thinks",
@@ -3031,6 +3047,10 @@ impl SettingsView {
                 .child(label_block(AI_MODEL.0, AI_MODEL.1))
                 .child(self.model_button(self.for_questions(), cx))
                 .into_any_element(),
+            Row::AiDoModel => base
+                .child(label_block(AI_DO_MODEL.0, AI_DO_MODEL.1))
+                .child(self.model_button(self.for_steps(cx), cx))
+                .into_any_element(),
             Row::AiEffort => {
                 let effort = self.provider().map(|provider| self.effort(provider));
                 let effort = effort.unwrap_or_default();
@@ -3561,8 +3581,8 @@ impl SettingsView {
             .as_ref()
             .ok()
             .and_then(|doc| {
-                if [ANSWERS, COMMAND_MODELS].contains(&picker.key) {
-                    return Some(self.picked_model(picker.entry.as_deref()));
+                if [ANSWERS, DOES, COMMAND_MODELS].contains(&picker.key) {
+                    return Some(self.picked_model(picker.key, picker.entry.as_deref(), cx));
                 }
                 prefs::FIELDS
                     .iter()
@@ -3594,7 +3614,7 @@ impl SettingsView {
                     false => value.eq_ignore_ascii_case(&current),
                 };
                 let from = match picker.key {
-                    ANSWERS | COMMAND_MODELS => Choice::parse(value),
+                    ANSWERS | DOES | COMMAND_MODELS => Choice::parse(value),
                     _ => None,
                 };
                 let source = from.and_then(|choice| self.source(choice.provider));

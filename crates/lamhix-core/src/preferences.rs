@@ -81,8 +81,8 @@ impl Section {
                  to the other and encrypted."
             }
             Section::Ai => {
-                "Ask questions and change the text you select. Only what you send goes to the AI you \
-                 choose here."
+                "Ask questions, change the text you select, and say what you want done after “do”. \
+                 Only what you send goes to the AI you choose here."
             }
             Section::Clipboard => {
                 "The text, images and files you copy. Type clip and a space to search them."
@@ -355,7 +355,7 @@ pub const FIELDS: &[Field] = &[
         section: Section::Ai,
         key: "ai",
         label: "Your AI",
-        help: "Answers questions and changes the text you select.",
+        help: "Answers questions, changes text you select, and works out what you type after “do”.",
         words: "assistant model provider chat who answers",
         kind: Kind::Choice {
             options: ais,
@@ -708,6 +708,9 @@ pub fn remove_ai(doc: &mut DocumentMut, provider: Provider) {
         if of_it(&choice) {
             remove_entry(doc, "ai_command_models", &command);
         }
+    }
+    if get_str(doc, "ai_do").is_some_and(|choice| of_it(&choice)) {
+        set_str(doc, "ai_do", "");
     }
     let mut left = added_ais(doc);
     left.retain(|one| *one != provider);
@@ -1126,16 +1129,19 @@ sig = "Best,\nSam"
 
         let choice = Choice::parse("claude claude-sonnet-5").unwrap();
         choose_model(&mut doc, &choice);
+        set_str(&mut doc, "ai_do", "claude claude-haiku-4-5");
         set_entry(&mut doc, "ai_command_models", None, "fix", "claude");
         set_entry(&mut doc, "ai_command_models", None, "formal", "chatgpt");
         let settings = read(&doc);
         assert_eq!(settings.ai_provider(), Some(Claude));
         assert_eq!(settings.ai_models["claude"], "claude-sonnet-5");
+        assert_eq!(settings.ai_for_steps().unwrap().provider, Claude);
 
         remove_ai(&mut doc, Claude);
         let settings = read(&doc);
         assert_eq!(settings.ais(), [ClaudeCode, ChatGpt]);
         assert_eq!(settings.ai_provider(), Some(ClaudeCode));
+        assert_eq!(settings.ai_for_steps(), None);
         let commands: Vec<&String> = settings.ai_command_models.keys().collect();
         assert_eq!(commands, ["formal"]);
 
