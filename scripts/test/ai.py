@@ -26,6 +26,8 @@ STEPS = {
     "show the clipboard": {"run": "Clipboard History"},
     "shut down": {"run": "Shut Down"},
     "wait for the tea": {"timer": "20m tea"},
+    "which timers": {"timer": ""},
+    "half as loud": {"volume": 50},
 }
 
 

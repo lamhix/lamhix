@@ -66,6 +66,10 @@ press Return; sleep 0.8; is "and it is done" 'theme = "dark"'; press ctrl+z; sle
 typed="do wait for the tea"
 work_out "$typed"; shows "a timer" "$typed" "Start a 20:00 timer"; press Return; sleep 0.8
 open_with "timer"; shows "it runs" "timer" "19:"
+typed="do which timers"
+work_out "$typed"; shows "all timers" "$typed" "Open Timers"
+typed="do half as loud"
+work_out "$typed"; shows "a level of sound" "$typed" "Volume: 50%"
 typed="do pink"
 work_out "$typed"; shows "what can't be" "$typed" "Accent colour can't be “pink”."
 before=$(wc -l <"$asked")
