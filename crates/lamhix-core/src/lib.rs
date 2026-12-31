@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod adjust;
 pub mod ai;
 pub mod apps;
 pub mod bookmarks;
