@@ -271,6 +271,10 @@ timers, opens and saves workspaces, runs Lamhix's own commands, and changes ever
 settings: hotkeys, short names, snippets, quicklinks, extensions. Ctrl+Z (Cmd+Z) takes changed
 settings back. Restarting, shutting down and emptying the trash ask once more.
 
+To leave out the word, turn on **Settings › AI › Without typing “do”**. What you type then also
+has a row that does it, first when it sounds like a request (`open firefox on the left`) and
+below the web search when it doesn't. Nothing goes to the AI until you press Enter on that row.
+
 A small model does this, because it is quick and costs little: Haiku for Claude, for example.
 **Settings › AI › Model for do** chooses another one; the one that answers your questions stays
 as it is. The AI gets what you typed, the names of your apps and what the options are set to. It

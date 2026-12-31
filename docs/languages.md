@@ -88,6 +88,7 @@ folder = ["carpeta"]                # then a space: search folders ("carpeta fot
 workspace = ["espacio"]             # "espacio trabajo": save or open a workspace
 translate = ["traducir"]            # "traducir hola"
 password = ["contraseña"]
+requests = ["abre", "cierra"]       # what a request begins or ends with ("abre firefox")
 
 # For a script that isn't Latin: what each key types, as the US QWERTY key in the
 # same place, so a search typed with your layout still on finds what the keys spelled,

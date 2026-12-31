@@ -67,6 +67,17 @@ $query = "do which timers"
 Work-Out $query; Result-Rows "all timers" $query "Open Timers"
 $query = "do half as loud"
 Work-Out $query; Result-Rows "a level of sound" $query "Volume: 50%"
+$query = "use the dark theme"
+Open-Lamhix $query ""
+Result "without the word" (-not (Get-Rows $query).Contains("Do: ")) (Get-Rows $query)
+Set-Setting "do_without_word = true"
+Open-Lamhix $query ""; Save-LamhixWindow "$Out\do-without-word.png"; Result-Rows "when chosen" $query "Do: use the dark theme"
+Send-Then "{ENTER}"; Start-Sleep -Milliseconds 1500; Result-Rows "its step" $query "Theme: "
+Send-Then "{ENTER}"; Result-Is "and it changes" 'theme = "dark"'; Send-Then "^z"
+$query = "best coffee in amman"
+Open-Lamhix $query ""
+Result "no request" (Get-Rows $query).Contains(" | Do: best coffee") (Get-Rows $query)
+Set-Setting "do_without_word = false"
 $query = "do pink"
 Work-Out $query; Result-Rows "what can't be" $query "Accent colour can't be "
 $before = @(Get-Content $script:asked).Count

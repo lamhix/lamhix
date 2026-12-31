@@ -477,6 +477,10 @@ impl SettingsView {
                     }
                     rows.push(Row::AiDoModel);
                 }
+                if !added.is_empty() {
+                    rows.push(Row::Heading("Do what you type"));
+                    rows.extend(named(&["do_without_word"]));
+                }
                 rows.push(Row::Heading("Questions"));
                 rows.extend(named(&["ai_web", "keep_chats"]));
                 let has_ai = !added.is_empty();

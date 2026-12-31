@@ -70,6 +70,16 @@ typed="do which timers"
 work_out "$typed"; shows "all timers" "$typed" "Open Timers"
 typed="do half as loud"
 work_out "$typed"; shows "a level of sound" "$typed" "Volume: 50%"
+typed="use the dark theme"
+open_with "$typed"
+[[ "$(rows "$typed")" != *"Do: "* ]] && result OK "without the word" "it isn't offered" || result FAIL "without the word" "$(rows "$typed")"
+set_setting 'do_without_word = true'
+open_with "$typed"; capture "$out/do-without-word.png" "$log"; shows "when chosen" "$typed" "Do: use the dark theme"
+press Return; sleep 1.5; shows "its step" "$typed" "Theme: "
+press Return; sleep 0.8; is "and it changes" 'theme = "dark"'; press ctrl+z; sleep 0.8
+open_with "best coffee in amman"
+[[ "$(rows "best coffee in amman")" == *" | Do: best coffee"* ]] && result OK "no request" "the web search is first" || result FAIL "no request" "$(rows "best coffee in amman")"
+set_setting 'do_without_word = false'
 typed="do pink"
 work_out "$typed"; shows "what can't be" "$typed" "Accent colour can't be “pink”."
 before=$(wc -l <"$asked")

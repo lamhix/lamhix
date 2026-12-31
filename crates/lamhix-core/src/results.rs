@@ -34,6 +34,7 @@ pub struct Sources<'a> {
     pub scripts: &'a [crate::script_commands::ScriptCommand],
     pub plugins: &'a [crate::plugins::Plugin],
     pub ai: Option<crate::ai::Provider>,
+    pub do_without_word: bool,
     pub ai_commands: &'a std::collections::BTreeMap<String, String>,
 }
 
@@ -72,6 +73,7 @@ impl<'a> Sources<'a> {
             scripts: &[],
             plugins: &[],
             ai: None,
+            do_without_word: false,
             ai_commands: &NO_ALIASES,
         }
     }
@@ -218,6 +220,8 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items.extend(crate::currency::answer(query, sources.rates));
     items.extend(crate::timers::answers(query, sources.timers, sources.now));
 
+    let answered = !items.is_empty() || convert.is_some();
+
     let mut ranked: Vec<(Item, f32)> = searcher
         .rank_scored(query, sources.apps, sources.frecency, sources.now)
         .into_iter()
@@ -313,6 +317,13 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         items.insert(0, crate::ai::commands::chats());
     }
     items.splice(0..0, convert);
+    let offer = crate::steps::offer(typed).filter(|_| sources.do_without_word);
+    if let Some(offer) = offer.filter(|_| sources.ai.is_some()) {
+        let folded = crate::lang::fold(query);
+        let named = |item: &Item| crate::lang::fold(&item.title).starts_with(&folded);
+        let first = crate::steps::is_request(query) && !answered && !items.iter().any(named);
+        items.insert(if first { 0 } else { items.len() }, offer);
+    }
     if let Some(ask) = crate::ai::offer(typed, sources.ai) {
         let at = if crate::ai::is_question(query) {
             0

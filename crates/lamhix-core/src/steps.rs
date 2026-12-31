@@ -512,6 +512,50 @@ const EXAMPLES: [&str; 3] = [
     "put this window on the left",
 ];
 
+const REQUESTS: [&str; 31] = [
+    "open", "close", "quit", "start", "stop", "restart", "put", "move", "place", "set", "make",
+    "turn", "change", "switch", "use", "lower", "raise", "increase", "decrease", "mute", "unmute",
+    "save", "add", "remove", "delete", "clear", "show", "hide", "remind", "maximize", "center",
+];
+const POLITE: [&str; 12] = [
+    "please", "pls", "can", "could", "you", "i", "want", "to", "ممكن", "بدي", "لو", "سمحت",
+];
+
+pub fn is_request(typed: &str) -> bool {
+    let typed = fold(typed.trim_end_matches(['.', '!', '。']));
+    let words = typed.split_whitespace();
+    let words: Vec<&str> = words.skip_while(|word| POLITE.contains(word)).collect();
+    let (Some(first), Some(last)) = (words.first(), words.last()) else {
+        return false;
+    };
+    let whole = words.join(" ");
+    let theirs = &crate::lang::get().words.requests;
+    let said = |word: &String| match word.is_ascii() {
+        true => first == word || last == word,
+        false => whole != *word && (whole.starts_with(word) || whole.ends_with(word)),
+    };
+    let one = words.len() == 1;
+    match one && whole.is_ascii() || crate::ai::is_question(&typed) {
+        true => false,
+        false => REQUESTS.contains(first) || theirs.iter().any(said),
+    }
+}
+
+pub fn offer(typed: &str) -> Option<Item> {
+    let typed = typed.trim();
+    let sentence = typed.contains(char::is_whitespace) || is_request(typed);
+    (sentence && !crate::ai::is_question(typed)).then(|| to_ask(typed))
+}
+
+fn to_ask(typed: &str) -> Item {
+    row(
+        "do:ask",
+        format!("Do: {typed}"),
+        Action::WorkOut(typed.into()),
+    )
+    .subtitle("The AI works out the steps. You see them before anything is done")
+}
+
 pub fn page(query: &str, has_ai: bool, question: Option<&Asked>) -> Option<Vec<Item>> {
     let rest = asked(query).filter(|_| has_ai)?;
     if let Some(question) = question {
@@ -523,13 +567,7 @@ pub fn page(query: &str, has_ai: bool, question: Option<&Asked>) -> Option<Vec<I
         return Some(vec![answer.subtitle(question.question.clone())]);
     }
     if !rest.is_empty() {
-        let ask = row(
-            "do:ask",
-            format!("Do: {rest}"),
-            Action::WorkOut(rest.into()),
-        );
-        let ask = ask.subtitle("The AI works out the steps. You see them before anything is done");
-        return Some(vec![ask]);
+        return Some(vec![to_ask(rest)]);
     }
     let example = |typed: &str| {
         let (first, others) = typed.split_at(1);
@@ -921,5 +959,68 @@ mod tests {
         let done = ("do x".to_string(), Plan::Problem("Which one?".into()));
         sources.doing = Some(&done);
         assert_eq!(titles("do x", &sources), ["Which one?"]);
+    }
+
+    #[test]
+    fn requests_are_known_by_their_words() {
+        for typed in [
+            "open firefox on the left",
+            "please close word",
+            "افتحلي الكروم",
+            "ممكن تفتحلي الكروم وتسكر الوورد",
+            "حط الكروم عاليسار",
+            "خليه غامق",
+            "öffne firefox links",
+            "chrome'u sola aç",
+            "打开微信",
+            "クロームを開いて",
+        ] {
+            assert!(is_request(typed), "{typed}");
+        }
+        for typed in [
+            "open",
+            "firefox",
+            "opening hours",
+            "best coffee in amman",
+            "احسن مطاعم عمان",
+            "علي محمد",
+            "شغل من البيت",
+            "افتح",
+            "open or closed?",
+            "please",
+            "",
+        ] {
+            assert!(!is_request(typed), "{typed}");
+        }
+    }
+
+    #[test]
+    fn without_the_word_only_when_chosen() {
+        let apps = [app("Firefox"), app("Open Broadcaster")];
+        let frecency = Frecency::default();
+        let mut sources = Sources::new(&apps, &frecency, 0);
+        sources.ai = Some(Provider::Claude);
+        let titles = |query: &str, sources: &Sources| -> Vec<String> {
+            let rows = results::build(&mut Searcher::default(), query, sources);
+            rows.into_iter().map(|row| row.title).collect()
+        };
+        let place = |query: &str, sources: &Sources| {
+            let offer = format!("Do: {query}");
+            titles(query, sources)
+                .iter()
+                .position(|title| *title == offer)
+        };
+        assert_eq!(place("put firefox on the left", &sources), None);
+        sources.do_without_word = true;
+        assert_eq!(place("put firefox on the left", &sources), Some(0));
+        assert_eq!(titles("put firefox on the left", &sources).len(), 3);
+        assert!(place("best coffee in amman", &sources) > Some(0));
+        assert!(place("open broad", &sources) > Some(0));
+        assert!(place("start timer 5m", &sources).is_some());
+        for query in ["firefox", "what is open?", "2 + 2 * 3?", ""] {
+            assert_eq!(place(query, &sources), None, "{query}");
+        }
+        sources.ai = None;
+        assert_eq!(place("put firefox on the left", &sources), None);
     }
 }
