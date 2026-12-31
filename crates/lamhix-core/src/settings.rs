@@ -42,6 +42,7 @@ pub struct Settings {
     pub ai: Option<String>,
     pub ai_added: Vec<String>,
     pub ai_do: Option<String>,
+    pub do_without_word: Option<bool>,
     pub ai_models: BTreeMap<String, String>,
     pub ai_efforts: BTreeMap<String, String>,
     pub ai_commands: BTreeMap<String, String>,
@@ -80,6 +81,7 @@ impl Default for Settings {
             ai_efforts: BTreeMap::new(),
             ai_added: Vec::new(),
             ai_do: None,
+            do_without_word: None,
             ai_commands: BTreeMap::new(),
             ai_command_models: BTreeMap::new(),
             ai_web: None,
@@ -172,6 +174,10 @@ accent = "olive"
 # command and for what you type after "do".
 # ai_added = ["claude-code", "claude", "ollama"]
 # ai_do = "claude-code haiku"
+
+# Offer to do what you type without "do" in front: "open firefox on the left". Nothing goes to
+# the AI until you press Enter. Unset means off.
+# do_without_word = true
 
 # Let it look things up on the web when a question needs it, and show where from. Unset
 # means off. With a key, a search may cost a little more.

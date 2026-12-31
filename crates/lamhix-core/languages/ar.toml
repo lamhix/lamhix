@@ -238,6 +238,7 @@ workspace = ["جلسة"]                           # "جلسة شغل" saves or 
 clipboard = ["حافظة"]                          # "حافظة " shows clipboard history
 translate = ["ترجم"]                           # "ترجم مرحبا"
 password = ["كلمة", "باسورد"]
+requests = ["افتح", "تفتح", "سكر", "تسكر", "اغلق", "اقفل", "طفي", "شغل ال", "شغلي", "حطلي", "حط", "تحط", "خلي", "غير ال", "غيرلي", "بدل ال", "كبر ال", "كبرلي", "صغر ال", "صغرلي", "علي الصوت", "ارفع", "نزل الصوت", "وطي", "اخفض", "اكتم", "ذكرني", "احفظ", "امسح", "شيل", "احذف", "ضيفلي", "اضف", "انقل", "ودي", "جيبلي", "رجع ال", "رجعلي", "وقف ال", "رتبلي", "رتب ال", "اعملي", "اعمل"]
 
 # What each key of the Arabic keyboard types, as the US QWERTY key in the same place,
 # so "ؤاقخةث" (typed with the Arabic layout still on) finds Chrome, and selected text typed

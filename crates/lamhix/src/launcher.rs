@@ -290,6 +290,7 @@ fn sources<'a>(
         scripts: crate::script_runner::list(cx),
         plugins: crate::plugin_host::list(cx),
         ai: settings.ai_provider(),
+        do_without_word: settings.do_without_word.unwrap_or(false),
         ai_commands: &settings.ai_commands,
         ..results::Sources::new(&catalog.apps, &catalog.frecency, now_secs())
     }

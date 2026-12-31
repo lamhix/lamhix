@@ -66,10 +66,11 @@ pub struct Words {
     pub workspace: Vec<String>,
     pub translate: Vec<String>,
     pub password: Vec<String>,
+    pub requests: Vec<String>,
 }
 
 impl Words {
-    fn fields(&mut self) -> [&mut Vec<String>; 15] {
+    fn fields(&mut self) -> [&mut Vec<String>; 16] {
         [
             &mut self.to,
             &mut self.to_prefix,
@@ -86,6 +87,7 @@ impl Words {
             &mut self.workspace,
             &mut self.translate,
             &mut self.password,
+            &mut self.requests,
         ]
     }
 

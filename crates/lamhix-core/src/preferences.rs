@@ -364,6 +364,16 @@ pub const FIELDS: &[Field] = &[
     },
     Field {
         section: Section::Ai,
+        key: "do_without_word",
+        label: "Without typing “do”",
+        help: "Offer to do what you type, first when it sounds like a request, such as open or \
+               close. Nothing goes to the AI until you press Enter. Turned off, only what \
+               starts with do and a space is offered.",
+        words: "do anything steps request command prefix",
+        kind: Kind::Toggle { default: false },
+    },
+    Field {
+        section: Section::Ai,
         key: "ai_web",
         label: "Search the web",
         help: "Let it look things up when a question needs it, and show where from. Not in \

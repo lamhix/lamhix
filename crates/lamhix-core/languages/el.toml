@@ -150,6 +150,7 @@ folder = ["φάκελος", "φάκελοι"]
 workspace = ["χώρος"]
 translate = ["μετάφραση"]
 password = ["κωδικός"]
+requests = ["άνοιξε", "κλείσε", "βάλε", "κάνε", "ξεκίνα", "σταμάτα", "άλλαξε", "αποθήκευσε", "μετακίνησε", "θύμισέ"]
 
 # What each key of the Greek keyboard types, as the US QWERTY key in the same place,
 # so a search typed with the Greek layout still on finds what the keys spelled.
