@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+import re
 import sys
 import time
 
@@ -15,8 +16,32 @@ light(450)
 """
 
 
+STEPS = {
+    "dark theme": {"setting": "theme", "to": "dark"},
+    "no clipboard": {"setting": "clipboard_history", "to": False},
+    "blue": {"setting": "accent", "to": "blue"},
+    "pink": {"setting": "accent", "to": "pink"},
+    "clipboard with ctrl shift y": {"hotkey": "Clipboard History", "to": "Ctrl+Shift+Y"},
+    "lock with ctrl shift y": {"hotkey": "Lock Screen", "to": "ctrl + shift + y"},
+    "show the clipboard": {"run": "Clipboard History"},
+    "shut down": {"run": "Shut Down"},
+    "wait for the tea": {"timer": "20m tea"},
+}
+
+
+def steps(typed):
+    found = [step for words, step in STEPS.items() if words in typed]
+    app = re.search(r"open (\w+) left", typed)
+    if app:
+        found.append({"open": app[1], "at": "left"})
+    ask = {} if found else {"ask": "What should I do?"}
+    return json.dumps({"steps": found, **ask})
+
+
 def answer(turns, web=False):
     last = turns[-1]["content"]
+    if last.startswith("They typed:\n"):
+        return steps(last.split("\n", 1)[1])
     if web:
         pages = "[Weather](https://example.com/weather)\n- [News](https://news.example.org/today)"
         return f"It is sunny.\n\nSources:\n- {pages}"
