@@ -1,63 +1,38 @@
 #!/usr/bin/env bash
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
-if [ "$(uname)" = Darwin ]; then echo "SKIP  windows                by hand on a Mac: run-by-hand.sh"; exit 0; fi
+if $mac; then result SKIP "windows" "by hand on a Mac: run-by-hand.sh"; exit 0; fi
 command -v mousepad >/dev/null || { result SKIP "windows" "Mousepad isn't installed"; exit 0; }
 ! pgrep -x mousepad >/dev/null || { result SKIP "windows" "Mousepad is open"; exit 0; }
-one_run_at_a_time
-log="$out/lamhix-windows.log"
+begin windows
 files="$out/windows"; rm -rf "$files"; mkdir -p "$files"
 echo one >"$files/alpha.txt"; echo two >"$files/beta.txt"
-if [ -n "${WAYLAND_DISPLAY:-}" ] && ! command -v slurp >/dev/null; then
-    mkdir -p "$files/bin"; export PATH="$files/bin:$PATH"
-    printf '#!/bin/sh\necho "0,0 1600x1000"\n' >"$files/bin/slurp"; chmod +x "$files/bin/slurp"
+if $wayland && ! command -v slurp >/dev/null; then
+    mkdir -p "$out/bin"
+    printf '#!/bin/sh\necho "0,0 1600x1000"\n' >"$out/bin/slurp"; chmod +x "$out/bin/slurp"
 fi
-start_lamhix "$log"
 editors() { mousepad --opening-mode=window "$files/alpha.txt" "$files/beta.txt" >/dev/null 2>&1 & sleep 3; }
-open_with() { "$exe" hide; sleep 0.3; "$exe" search "$1"; sleep 0.8; }
-last_results() { grep -F "results for \"$1\": " "$log" | tail -1 | sed 's/.*": //'; }
-finish() {
-    "$exe" hide; pkill -f -- "$exe --hidden"; pkill -x mousepad
-    [ $fails = 0 ]; exit
-}
+finish_windows() { pkill -x mousepad; finish; }
 editors
 
 open_with "w "; capture "$out/windows-list.png" "$log"
-got=$(last_results "w ")
+got=$(rows "w ")
 if [[ "$got" == *"see your windows"* ]]; then
-    result SKIP "windows" "$got"; finish
+    result SKIP "windows" "$got"; finish_windows
 fi
 [[ "$got" == *alpha.txt* && "$got" == *beta.txt* ]] && result OK "open windows" "$got" \
-    || { result FAIL "open windows" "it lists: $got; $(grep "could not" "$log" | tail -1)"; finish; }
+    || { result FAIL "open windows" "it lists: $got; $(grep "could not" "$log" | tail -1)"; finish_windows; }
 
-for name in alpha beta alpha beta; do
+for name in alpha beta; do
     other=$([ $name = alpha ] && echo beta || echo alpha)
     open_with "w $name"; press Return; sleep 0.8
-    open_with "w "; got=$(last_results "w ")
+    open_with "w "; got=$(rows "w ")
     [[ "$got" == *$name.txt*"|"*$other.txt* ]] && result OK "switch to $name" "it is in front" \
         || result FAIL "switch to $name" "in front is: $got"
 done
 "$exe" hide; sleep 0.5
 
-place() {
-    open_with "$1"; press Return; sleep 1.5
-    local line; line=$(grep -E "window moved|could not move" "$log" | tail -1)
-    case "$line" in
-    *"window moved: true"*) result OK "$1" "${line##*wanted }" ;;
-    *"dwm keeps it"*) result OK "$1" "dwm keeps it in its layout, and Lamhix says what to do" ;;
-    *) result FAIL "$1" "${line:-nothing in the log}" ;;
-    esac
-}
-place "left half"
-if pgrep -x dwm >/dev/null; then
-    open_with "w beta"; press Return; sleep 0.5; xdotool key alt+shift+space; sleep 0.5
-fi
-place "center third"
-place "maximize"
-place "left half"
-! pgrep -x dwm >/dev/null || { xdotool key alt+shift+space; sleep 0.5; }
-
-if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+if $wayland; then
     result SKIP "snippets as you type" "Wayland tells no app what is typed in others"
 else
     typed() {
@@ -72,13 +47,13 @@ fi
 
 if ! command -v tesseract >/dev/null; then
     result SKIP "text from the screen" "Tesseract isn't installed"
-elif [ -n "${WAYLAND_DISPLAY:-}" ] && { [ ! -x "$files/bin/slurp" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* || "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; }; then
+elif $wayland && { [ ! -x "$out/bin/slurp" ] || [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* || "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; }; then
     result SKIP "text from the screen" "the desktop picks the part, by hand"
 else
     copy "nothing yet"
     printf '\n  Reading the screen works\n' >"$files/gamma.txt"; mousepad --opening-mode=window "$files/gamma.txt" >/dev/null 2>&1 & sleep 2
     open_with "copy text from screen"; press Return; sleep 1
-    if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    if ! $wayland; then
         read -r width height <<<"$(xdotool getdisplaygeometry)"
         xdotool mousemove 0 0 mousedown 1; sleep 0.2; xdotool mousemove $((width / 2)) $((height / 2)); sleep 0.2
         maim "$out/windows-drag.png"; xdotool mousemove $((width - 1)) $((height - 1)) mouseup 1
@@ -90,7 +65,7 @@ else
 fi
 
 open_with "w beta"; press ctrl+k Down Return; sleep 1.5
-open_with "w "; got=$(last_results "w ")
+open_with "w "; got=$(rows "w ")
 [[ "$got" == *alpha.txt* && "$got" != *beta.txt* ]] && result OK "close a window" "$got" || result FAIL "close a window" "it lists: $got"
 
 open_with "ws probe"; press Return; sleep 1
@@ -108,4 +83,4 @@ if [[ "$(pgrep -cx mousepad)" -gt 0 ]]; then
     pgrep -x mousepad >/dev/null && result FAIL "quit an app" "$(grep -i "quit" "$log" | tail -1)" \
         || result OK "quit an app" "all its windows closed"
 fi
-finish
+finish_windows

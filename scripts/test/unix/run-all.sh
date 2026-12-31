@@ -30,7 +30,7 @@ fi
 echo
 
 features=()
-if [ "$(uname)" = Darwin ] && ! xcrun -f metal >/dev/null 2>&1; then
+if $mac && ! xcrun -f metal >/dev/null 2>&1; then
     echo "No Metal compiler (Xcode): building with gpui_platform/runtime_shaders"
     features=(--features gpui_platform/runtime_shaders)
 fi
@@ -47,23 +47,18 @@ if [[ "${steps[$((${#steps[@]} - 1))]}" == *❌* ]]; then
     echo "The rest needs the release build. See target/test-shots/step-release-build.log"
     exit 1
 fi
-rm -f "$out/results.tsv" "$out/"*.png "$out/step-key-press-checks.log" "$out/step-more-features.log" "$out/step-ask-the-AI.log" "$out/step-placing-windows.log" "$out/step-undo.log" "$out/step-converting-files.log"
-rm -rf "$out/store"
+rm -rf "${out:?}/store"; rm -f "${out:?}/results.tsv" "${out:?}/"*.png "${out:?}/"step-part-*.log
 command -v python3 >/dev/null && step "store extensions" python3 "$here/store.py" "$exe" "$out/store"
 step "version" test "$("$exe" --version)" = "lamhix $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-[ "$(uname)" = Darwin ] && step "disk image" bash "$here/check-disk-image.sh"
+$mac && step "disk image" bash "$here/check-disk-image.sh"
 step "bench" env LAMHIX_INSTANCE=bench "$exe" bench "$out/bench.json"
-step "visual cases" bash "$here/run-visual.sh"
-if $all || [[ " $* " == *" --interactive "* ]]; then
+if $all; then
     echo "Keys are pressed next. Hands off the keyboard after clicking into the text file."
-    step "key-press checks" bash "$here/run-interactive.sh"
-    command -v python3 >/dev/null && step "more features" bash "$here/run-features.sh"
-    command -v python3 >/dev/null && step "ask the AI" bash "$here/run-ai.sh"
-    [ "$(uname)" = Darwin ] || step "windows" bash "$here/run-windows.sh"
-    step "placing windows" bash "$here/run-places.sh"
-    step "undo" bash "$here/run-undo.sh"
-    step "converting files" bash "$here/run-convert.sh"
-fi
+    parts=$(cut -f1 "$root/scripts/test/parts.tsv")
+else parts=visual; fi
+for name in $parts; do
+    [ ! -f "$here/run-$name.sh" ] || step "part $name" bash "$here/run-$name.sh"
+done
 
 if command -v ffmpeg >/dev/null; then
     mkdir -p "$out/sheet"; rm -f "$out/sheet/"*.png; i=0
@@ -101,12 +96,10 @@ fi
             echo "| [$id](test-shots/$id.png) | $mark $status | $want | ${got//|//} |"
         done
     fi
-    for part in "store-extensions:Extensions of the store" "key-press-checks:Key presses" "more-features:More features" "ask-the-AI:Asking the AI" "placing-windows:Placing windows" "undo:Undo" "converting-files:Converting files"; do
-        [ -f "$out/step-${part%%:*}.log" ] || continue
-        echo; echo "## ${part#*:}"; echo; echo '```'
-        grep -E "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-${part%%:*}.log"
-        echo '```'
-    done
+    while IFS=$'\t' read -r name title; do
+        lines=$(grep -hE "^(OK|FAIL|LOOK|STOP|SKIP)" "$out/step-part-$name.log" 2>/dev/null)
+        [ -z "$lines" ] || printf '\n## %s\n\n```\n%s\n```\n' "$title" "$lines"
+    done <"$root/scripts/test/parts.tsv"
     if [ -s "$out/by-hand.tsv" ]; then
         echo; echo "## By hand"; echo
         echo "| Check | Result | Note |"; echo "|---|---|---|"
@@ -123,7 +116,7 @@ fi
     echo
     echo '```'
     grep -hE "apps from cache|scanned|icons in|bookmarks|indexed|exchange rates|first frame" \
-        "$out/lamhix.log" 2>/dev/null | sed 's/^\[[^]]*\] //' | tail -12
+        "$out/lamhix-start.log" 2>/dev/null | sed 's/^\[[^]]*\] //' | tail -12
     echo '```'
     echo
     echo "Screenshots: target/test-shots/"

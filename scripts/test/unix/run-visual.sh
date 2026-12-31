@@ -1,53 +1,43 @@
 #!/usr/bin/env bash
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
-one_run_at_a_time
-log="$out/lamhix.log"
-start_lamhix "$log"
+begin visual
 : >"$out/expectations.txt"
 printf 'id\tstatus\twant\tgot\n' >"$out/results.tsv"
-failed=0
 checked=0
 run_cases() {
+    local line id query want check got first status i
     while IFS= read -r line; do
         line="${line%$'\r'}"
         [[ -z "$line" || "$line" == \#* ]] && continue
         id="${line%%$'\t'*}"; line="${line#*$'\t'}"
-        [[ "$(uname)" != Darwin && "$id" == workspace* ]] && continue
+        ! $mac && [[ "$id" == workspace* ]] && continue
         query="${line%%$'\t'*}"; line="${line#*$'\t'}"
         want="${line%%$'\t'*}"; check=""
         [[ "$line" == *$'\t'* ]] && check="${line#*$'\t'}"
         "$exe" search "$query"
-        sleep 0.7
-        [ "$2" = 0 ] || { wait_for_results "$log" "$query" "$2"; sleep 0.3; }
-        capture "$out/$id.png" "$log"
-        marker="results for \"$query\": "
-        got=$(grep -F -- "$marker" "$log" | tail -1)
-        got="${got#*"$marker"}"
-        first="${got%% | *}"
-        if [ -z "$check" ]; then
-            status=LOOK
-        else
-            checked=$((checked + 1))
-            if printf '%s' "$first" | grep -qiF -- "$check"; then status=OK; else
-                status=FAIL; failed=$((failed + 1))
-                printf 'FAIL %-18s wanted %s, first result %s\n' "$id" "'$check'" "'$first'"
-            fi
+        for ((i = 0; i < $2 * 5; i++)); do
+            sleep 0.2; got=$(rows "$query"); first="${got%% | *}"
+            [ -n "$got" ] && printf '%s' "$first" | grep -qiF -- "$check" && break
+        done
+        sleep 0.3; capture "$out/$id.png" "$log"
+        status=LOOK
+        if [ -n "$check" ]; then
+            checked=$((checked + 1)); status=OK
+            printf '%s' "$first" | grep -qiF -- "$check" \
+                || { status=FAIL; result FAIL "$id" "wanted '$check', first result '$first'"; }
         fi
         printf '%s\t%s\t%s\t%s\n' "$id" "$status" "${check:--}" "$got" >>"$out/results.tsv"
-        "$exe" hide
-        sleep 0.2
         printf '%-18s %s\n' "$id" "$want" >>"$out/expectations.txt"
     done <"$1"
 }
-run_cases "$root/scripts/test/cases.tsv" 0
+window="$out/a window.txt"; echo "a window" >"$window"
+! $mac || { edit_text "$window"; sleep 3; }
+run_cases "$root/scripts/test/cases.tsv" 3
+close_text "a window.txt"
 if [ -d "$out/store" ]; then
-    first_log="$log"; log="$out/lamhix-store.log"
-    start_lamhix "$log" "$out/store"
+    "$exe" hide; cp -R "$out/store/." "$root/target/extensions/"
     run_cases "$root/scripts/test/cases-store.tsv" 10
-    log="$first_log"
 fi
-echo "Checks: $((checked - failed)) of $checked passed. Screenshots in $out; compare each with expectations.txt."
-grep -E "apps from cache|scanned|bookmarks|indexed|exchange rates|first frame" "$log" | tail -12
-pkill -f -- "$exe --hidden" 2>/dev/null || true
-[ "$failed" -eq 0 ]
+echo "Checks: $((checked - fails)) of $checked passed. Screenshots in $out; compare each with expectations.txt."
+finish

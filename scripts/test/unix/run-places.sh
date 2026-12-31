@@ -1,29 +1,20 @@
 #!/usr/bin/env bash
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
-mac=false; [ "$(uname)" = Darwin ] && mac=true
 if ! $mac; then
     command -v mousepad >/dev/null || { result SKIP "places" "Mousepad isn't installed"; exit 0; }
     ! pgrep -x mousepad >/dev/null || { result SKIP "places" "Mousepad is open"; exit 0; }
 fi
-one_run_at_a_time
-log="$out/lamhix-places.log"
+begin places
 files="$out/places"; rm -rf "$files"; mkdir -p "$files"
 echo "This window is moved around by a test." >"$files/moved.txt"
-start_lamhix "$log"
-{
-    printf 'mouse_keys = "Ctrl+Alt"\n'
-    cat "$test_settings"
-    printf '\n[hotkeys]\n"layout:left" = "Ctrl+Alt+Shift+F7"\n[places]\n"Far Corner" = "90 90 10 10"\n'
-} >"$test_settings.new"
-mv "$test_settings.new" "$test_settings"
+set_setting 'mouse_keys = "Ctrl+Alt"'
+printf '\n[hotkeys]\n"layout:left" = "Ctrl+Alt+Shift+F7"\n[places]\n"Far Corner" = "90 90 10 10"\n' >>"$test_settings"
 "$exe" search ""; sleep 1; "$exe" hide
 
-finish() {
-    "$exe" hide; pkill -f -- "$exe --hidden"
-    if $mac; then osascript -e 'tell application "TextEdit" to close (every document whose name is "moved.txt") saving no' >/dev/null 2>&1
-    else pkill -x mousepad; fi
-    [ $fails = 0 ]; exit
+finish_places() {
+    if $mac; then close_text moved.txt; else pkill -x mousepad; fi
+    finish
 }
 if $mac; then open -a TextEdit "$files/moved.txt"; else mousepad "$files/moved.txt" >/dev/null 2>&1 & fi
 sleep 3
@@ -52,7 +43,7 @@ check() {
 }
 
 by_name "maximize window"
-[[ "$line" == *"moved: true"* ]] || { result FAIL "maximize" "${line:-nothing in the log}"; finish; }
+[[ "$line" == *"moved: true"* ]] || { result FAIL "maximize" "${line:-nothing in the log}"; finish_places; }
 read -r left top wide high <<<"$(numbers)"
 result OK "maximize" "$left $top $wide $high"
 by_name "left half"; check "left half" "0 0 50 100"
@@ -71,7 +62,7 @@ if [[ "$line" == *"moved: true"* ]]; then
         && grep -q "undone: Moved a window: left half" "$log" && result OK "undo" "$(numbers)" || result FAIL "undo" "it was at $was: $line"
 fi
 
-if grep -q "no hotkeys on this desktop" "$log"; then
+if ! has_hotkeys; then
     result SKIP "its hotkey" "apps can't have them on this desktop"
 else
     by_name "right half"
@@ -85,7 +76,7 @@ capture "$out/places-grid.png" "$log" 2>/dev/null
 before=$(lines); press Right Right Return; line=$(told "$before")
 [[ "$line" == *"moved: true"* ]] && result OK "on the squares" "$line" || result FAIL "on the squares" "${line:-nothing in the log}"
 
-if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+if $wayland; then
     result SKIP "with the mouse" "Wayland tells no app which keys are held"
 else
     mouse_script="$files/mouse.js"
@@ -156,8 +147,8 @@ JS
     with_mouse "" 50 92; [[ "$line" == *"moved: true"* || "$line" == *"back in the layout"* ]] && result OK "the bottom puts it back" "$line" \
         || result FAIL "the bottom puts it back" "${line:-nothing in the log}"
 
-    sed 's/^mouse_keys = .*/mouse_keys = "Shift"/' "$test_settings" >"$test_settings.new"; mv "$test_settings.new" "$test_settings"
-    sleep 2; by_name "center third"; held=shift
+    set_setting 'mouse_keys = "Shift"'
+    by_name "center third"; held=shift
     with_mouse "" 10 50; check "with one key" "0 0 50 100"
     before=$(grep -c "with the mouse" "$log"); was=$line
     other=Left; with_mouse "" 90 50; other=""
@@ -167,7 +158,7 @@ fi
 
 by_name "toggle full screen"; first=$line
 if $mac; then sleep 2; else sleep 1; fi
-if ! $mac; then if [ -n "${WAYLAND_DISPLAY:-}" ]; then grim "$out/places-full.png"; else maim "$out/places-full.png"; fi 2>/dev/null; fi
+if ! $mac; then if $wayland; then grim "$out/places-full.png"; else maim "$out/places-full.png"; fi 2>/dev/null; fi
 by_name "toggle full screen"
 [[ "$first$line" == *"full screen or back"*"full screen or back"* ]] && result OK "full screen" "and back" || result FAIL "full screen" "$first; $line"
 if $mac; then sleep 2; else sleep 1; fi
@@ -193,4 +184,4 @@ case "$line" in
 *"no minimized windows"*) result OK "minimize" "this desktop has none, and Lamhix says so" ;;
 *) result FAIL "minimize" "${line:-nothing in the log}" ;;
 esac
-finish
+finish_places

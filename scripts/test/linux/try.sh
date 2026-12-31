@@ -169,32 +169,22 @@ else say FAIL "the tour" "$(grep -ho "welcome: .*" /out/tour-first.log /out/tour
 if grep -q "clipboard history is on" /out/tour-first.log; then say OK "clipboard history" "on from the start"
 else say FAIL "clipboard history" "$(grep -o "clipboard history is .*" /out/tour-first.log)"; fi
 
-part() {
-    timeout 420 bash "scripts/test/unix/$2" >"/out/$1.txt" 2>&1
-    grep -E "^(OK|FAIL|SKIP|STOP) " "/out/$1.txt" >>"$checks"
-}
-wanted() { case " ${PARTS:-$1} " in *" $1 "*) return 0 ;; esac; return 1; }
-if wanted visual; then
-    part visual run-visual.sh
-    passed=$(grep "^Checks:" /out/visual.txt | sed 's/ Screenshots.*//')
-    case "$passed" in
-    "") say FAIL "searches" "$(tail -1 /out/visual.txt)" ;;
-    *) if grep -q "^FAIL " /out/visual.txt; then say FAIL "searches" "$passed"; else say OK "searches" "$passed"; fi ;;
-    esac
-fi
-if $keys; then
-    ! wanted keys || part keys run-interactive.sh
-    ! wanted features || part features run-features.sh
-    pkill -x mousepad; sleep 1
-    ! wanted ai || part ai run-ai.sh
-    pkill -x mousepad; sleep 1
-    ! wanted windows || part windows run-windows.sh
-    pkill -x mousepad; sleep 1
-    ! wanted places || part places run-places.sh
-    ! wanted undo || part undo run-undo.sh
-    ! wanted convert || part convert run-convert.sh
-else
-    say SKIP "keys" "$desktop takes none from a program: $(tail -1 /out/keys.log)"
-fi
+export LAMHIX_TEST_RUN=$$
+while read -r name _; do
+    [ -f "scripts/test/unix/run-$name.sh" ] || continue
+    case " ${PARTS:-$name} " in *" $name "*) ;; *) continue ;; esac
+    if [ "$name" != visual ] && ! $keys; then continue; fi
+    timeout 420 bash "scripts/test/unix/run-$name.sh" >"/out/$name.txt" 2>&1 </dev/null
+    [ $? != 124 ] || echo "FAIL  $name                   it took longer than seven minutes" >>"/out/$name.txt"
+    pkill -x mousepad; sleep 0.5
+    if [ "$name" != visual ]; then
+        grep -E "^(OK|FAIL|SKIP|STOP) " "/out/$name.txt" >>"$checks"; continue
+    fi
+    passed=$(sed -n 's/^\(Checks:.*\)\. Screenshots.*/\1/p' /out/visual.txt)
+    if [ -z "$passed" ]; then say FAIL "searches" "$(tail -1 /out/visual.txt)"
+    elif grep -q "^FAIL " /out/visual.txt; then say FAIL "searches" "$passed"; else say OK "searches" "$passed"; fi
+done <scripts/test/parts.tsv
+$keys || say SKIP "keys" "$desktop takes none from a program: $(tail -1 /out/keys.log)"
+pkill -f -- "$LAMHIX --hidden"
 kill $session 2>/dev/null
 grep -c "^FAIL" "$checks"

@@ -2,8 +2,7 @@
 set -uo pipefail
 source "$(dirname "$0")/common.sh"
 command -v python3 >/dev/null || { result SKIP "converting files" "python3 isn't installed"; exit 0; }
-one_run_at_a_time
-log="$out/lamhix-convert.log"
+[ -n "${TERMINAL_ONLY:-}" ] || begin convert
 files="$root/target/test-convert"; rm -rf "$files"; mkdir -p "$files/pick"
 
 python3 - "$files" <<'PY'
@@ -46,7 +45,7 @@ wait_file() {
     return 1
 }
 
-rm -rf "$data/lamhix-test/ffmpeg"
+rm -rf "$kept/ffmpeg"
 if ! command -v ffmpeg >/dev/null; then
     convert "$files/tone.wav" to mp3
     [ $code = 1 ] && [[ "$told" == *--download* ]] && result OK "it needs FFmpeg" "$told" || result FAIL "it needs FFmpeg" "$told"
@@ -54,7 +53,7 @@ fi
 convert --download "$files/tone.wav" to mp3
 [ $code = 0 ] && [ "$(bytes "$files/tone.mp3")" -lt 200000 ] && result OK "sound" "$told" \
     || { result FAIL "sound" "$told"; exit 1; }
-ffmpeg="$data/lamhix-test/ffmpeg/ffmpeg"; [ -x "$ffmpeg" ] || ffmpeg=ffmpeg
+ffmpeg="$kept/ffmpeg/ffmpeg"; [ -x "$ffmpeg" ] || ffmpeg=ffmpeg
 make_film() { "$ffmpeg" -loglevel error -nostdin -y -f lavfi -i "$1" -c:v libx264 -preset ultrafast "$files/$2"; }
 make_film "testsrc2=s=640x360:r=25:d=2" short.mov
 make_film "testsrc2=s=1920x1080:r=30:d=40" film.mov
@@ -104,14 +103,7 @@ convert "$files/photo merged.pdf" to jpg
     && result OK "a picture of each page" "$told" || result FAIL "a picture of each page" "$told"
 [ -z "${TERMINAL_ONLY:-}" ] || { [ $fails = 0 ]; exit; }
 
-copy_file() {
-    if [ "$(uname)" = Darwin ]; then osascript -e "set the clipboard to (POSIX file \"$1\")"
-    elif [ -n "${WAYLAND_DISPLAY:-}" ]; then printf 'file://%s\r\n' "$1" | wl-copy --type text/uri-list
-    else printf 'file://%s\r\n' "$1" | xclip -selection clipboard -t text/uri-list >/dev/null 2>&1; fi
-}
-open_with() { "$exe" hide; sleep 0.3; "$exe" search "$1"; sleep 0.8; }
 find "$files" -maxdepth 1 -type f ! -name photo.png ! -name film.mov ! -name short.mov -delete
-start_lamhix "$log"
 copy_file "$files/photo.png"
 open_with "to jpg"; capture "$out/convert-row.png" "$log"; press Return
 wait_file "$files/photo.jpg" && result OK "copied, to jpg" "" || result FAIL "copied, to jpg" "$(tail -1 "$log")"
@@ -119,21 +111,17 @@ sleep 0.7; capture "$out/convert-done.png" "$log"
 type_text "webp under 90 kb"; capture "$out/convert-choose.png" "$log"; press Return
 wait_file "$files/photo.webp" && [ "$(bytes "$files/photo.webp")" -le 90000 ] \
     && result OK "typed in the window" "webp under 90 kb" || result FAIL "typed in the window" "$(tail -1 "$log")"
-if [ -z "${WAYLAND_DISPLAY:-}" ]; then
-    mouse_in_lamhix "$log" 26 31 1; type_text "6*7"; sleep 0.4; capture "$out/convert-arrow.png" "$log"
-    grep -A9 "back with the arrow" "$log" | grep -q 'results for "6\*7": 42' && result OK "the arrow back" "to the search" \
-        || result FAIL "the arrow back" "see convert-arrow.png"
-fi
+if ! $wayland; then check_arrow_back; fi
 press Escape Escape
 
 cp "$files/short.mov" "$files/pick/"
 selected=
-if [ "$(uname)" = Darwin ]; then
+if $mac; then
     front=$(osascript -e 'id of application (path to frontmost application as text)')
     open -R "$files/pick/short.mov"; sleep 2; selected=yes
 elif command -v thunar >/dev/null; then
     thunar "$files/pick" >/dev/null 2>&1 & sleep 4
-    if [ -n "${WAYLAND_DISPLAY:-}" ]; then wtype -M ctrl a -m ctrl; else xdotool key ctrl+a; fi
+    if $wayland; then wtype -M ctrl a -m ctrl; else xdotool key ctrl+a; fi
     sleep 0.5; capture "$out/convert-pick.png" "$log"; selected=yes
 fi
 if [ -n "$selected" ]; then
@@ -143,7 +131,7 @@ if [ -n "$selected" ]; then
     [ "$(clipboard)" = kept ] && result OK "the clipboard stays" "" || result FAIL "the clipboard stays" "it has: $(clipboard)"
     sleep 0.7; capture "$out/convert-video.png" "$log"
     press Escape Escape
-    if [ "$(uname)" = Darwin ]; then
+    if $mac; then
         osascript -e 'tell application "Finder" to close front window' >/dev/null
         open -b "$front"; sleep 2
     else pkill -xi thunar; fi
@@ -151,7 +139,7 @@ else
     result SKIP "selected files" "Thunar isn't installed"
 fi
 
-if [ "$(uname)" = Darwin ]; then
+if $mac; then
     windows() {
         osascript -l JavaScript -e 'ObjC.import("CoreGraphics");
             const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
@@ -208,5 +196,4 @@ press Return; sleep 0.6; capture "$out/convert-back.png" "$log"
 press Return; sleep 1
 if ! pgrep -x ffmpeg >/dev/null && ! ls "$files" | grep -q "film.*webm\|lamhix"; then result OK "stopped" "nothing half done is left"
 else result FAIL "stopped" "$(ls "$files" | tr '\n' ' ')"; fi
-"$exe" hide; pkill -f -- "$exe --hidden"
-[ $fails = 0 ]
+finish
