@@ -305,8 +305,8 @@ pub const FIELDS: &[Field] = &[
         section: Section::Appearance,
         key: "open_at",
         label: "Place on the screen",
-        help: "Drag Lamhix to where it should open. It opens there on every screen.",
-        words: "position height window top bottom level move drag",
+        help: "Drag Lamhix to where it should open, and make it larger by its edges.",
+        words: "position height window top bottom level move drag size width larger bigger resize",
         kind: Kind::Level,
     },
     Field {
@@ -566,6 +566,17 @@ pub fn level(doc: &DocumentMut, key: &str) -> Option<f32> {
         .as_float()
         .or_else(|| value.as_integer().map(|level| level as f64))?;
     Some(level.clamp(0., 100.) as f32)
+}
+
+pub fn length(doc: &DocumentMut, key: &str) -> Option<f32> {
+    get_number(doc, key).map(|length| length as f32)
+}
+
+pub fn set_length(doc: &mut DocumentMut, key: &str, length: Option<f32>) {
+    match length {
+        Some(length) => set_number(doc, key, length.round() as i64),
+        None => set_level(doc, key, None),
+    }
 }
 
 pub fn set_level(doc: &mut DocumentMut, key: &str, level: Option<f32>) {

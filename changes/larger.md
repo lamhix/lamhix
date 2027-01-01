@@ -1,0 +1,1 @@
+- **Make Lamhix larger.** On the same page, take it by an edge or a corner. On a middle line it grows to both sides and stays there.
