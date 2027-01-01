@@ -10,6 +10,11 @@ const FRECENCY_CAP: f32 = 240.0;
 const PIN_BROWSING: f32 = 100_000.0;
 const PIN_SEARCHING: f32 = 120.0;
 const EXACT: u32 = 40;
+const LONGEST_NAME: usize = 1000;
+
+pub fn is_too_long_for_a_name(query: &str) -> bool {
+    query.len() > LONGEST_NAME
+}
 
 fn whole(query: &str) -> Vec<String> {
     let mut names = vec![query.to_lowercase(), crate::lang::fold(query)];
@@ -241,7 +246,7 @@ impl Searcher {
 
     pub fn match_indices(&mut self, query: &str, name: &str) -> Vec<u32> {
         let query = query.trim();
-        if query.is_empty() {
+        if query.is_empty() || is_too_long_for_a_name(query) {
             return Vec::new();
         }
         let readings = self.take(query);

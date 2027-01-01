@@ -103,6 +103,8 @@ pub fn highlight_query(query: &str) -> &str {
     .unwrap_or(query)
 }
 
+const LONGEST_TITLE: usize = 500;
+
 pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Item> {
     let mut items = build_rows(searcher, query, sources);
     let named = crate::shortcuts::named(query, sources.names, sources);
@@ -111,6 +113,10 @@ pub fn build(searcher: &mut Searcher, query: &str, sources: &Sources) -> Vec<Ite
         items.splice(0..0, named);
     }
     for item in &mut items {
+        if let Some((end, _)) = item.title.char_indices().nth(LONGEST_TITLE) {
+            item.title.truncate(end);
+            item.title.push('…');
+        }
         if item.title.contains('\n') {
             item.title = item.title.replace('\n', " ");
         }
@@ -201,8 +207,12 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     items.extend(crate::currency::answer(query, sources.rates));
     items.extend(crate::timers::answers(query, sources.timers, sources.now));
 
+    let apps = match crate::search::is_too_long_for_a_name(query) {
+        true => &[],
+        false => sources.apps,
+    };
     let mut ranked: Vec<(Item, f32)> = searcher
-        .rank_scored(query, sources.apps, sources.frecency, sources.now)
+        .rank_scored(query, apps, sources.frecency, sources.now)
         .into_iter()
         .map(|(i, score)| (Item::app(&sources.apps[i]), score))
         .collect();
@@ -221,7 +231,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
             &specs,
         ));
         ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
-    } else {
+    } else if !crate::search::is_too_long_for_a_name(query) {
         ranked.extend(commands::matching(
             searcher,
             query,
@@ -351,6 +361,17 @@ pub(crate) mod tests {
             .into_iter()
             .map(|item| item.title)
             .collect()
+    }
+
+    #[test]
+    fn a_long_text_is_only_searched_for_on_the_web() {
+        let apps = [app("Notes")];
+        let many = "notes ".repeat(50_000);
+        let found = titles(&many, &apps);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].starts_with("Search") && found[0].ends_with('…'));
+        assert_eq!(found[0].chars().count(), LONGEST_TITLE + 1);
+        assert_eq!(titles("notes notes", &apps)[0], "Notes");
     }
 
     #[test]
