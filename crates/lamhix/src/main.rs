@@ -177,6 +177,12 @@ fn main() {
         }
         return;
     }
+    #[cfg(target_os = "windows")]
+    if args.iter().any(|arg| arg == autostart::AT_SIGN_IN)
+        && (!autostart::wait_for_desktop() || ipc::is_running())
+    {
+        return;
+    }
 
     let intro = if bench.is_none() {
         welcome_view::startup(updated, tour)
@@ -255,6 +261,7 @@ fn main() {
             .detach();
         tray::init(cx);
         updater::init(cx);
+        autostart::refresh();
         store_list::init(cx);
         links::register();
         if updated {
