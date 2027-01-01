@@ -14,6 +14,9 @@ Open-Lamhix "ai on selected text" "{ENTER}"; Start-Sleep 1; Hide-Lamhix
 Result "choose one first" (Test-Log "settings opened") "its settings open"
 
 Set-Answers "ollama"
+$typed = "$([char]0x0634)$([char]0x0647)"
+Open-Lamhix $typed ""; Save-LamhixWindow "$Out\ai-other-layout.png"; $got = Get-Rows $typed
+Result "ai, typed in Arabic letters" ($got.StartsWith("AI | ") -and -not $got.Contains("Clipboard History")) "found: $got"
 Open-Lamhix "ai why is the sky blue" "{ENTER}"
 Wait-Answer 1; Save-LamhixWindow "$Out\ai-answer.png"
 Result "a question" ((Get-Answers) -eq 1) "asked and answered"

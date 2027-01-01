@@ -16,6 +16,12 @@ grep -q "settings opened" "$log" && result OK "choose one first" "its settings o
 
 printf '[hotkeys]\n"cmd:aitext" = "Ctrl+Alt+Shift+F10"\n' >>"$test_settings"
 answers_with ollama
+open_with "شه"; capture "$out/ai-other-layout.png" "$log"; got=$(rows "شه")
+case "$got" in
+    *"Clipboard History"*) result FAIL "ai, typed in Arabic letters" "$got" ;;
+    "AI | "*) result OK "ai, typed in Arabic letters" "the chats come first" ;;
+    *) result FAIL "ai, typed in Arabic letters" "$got" ;;
+esac
 open_with "ai why is the sky blue"; press Return
 wait_for_answer 1; capture "$out/ai-answer.png" "$log"
 [ "$(answered)" = 1 ] && last_asked | grep -q '"why is the sky blue"' && result OK "a question" "asked and answered" \
