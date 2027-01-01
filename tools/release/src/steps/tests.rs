@@ -40,8 +40,14 @@ impl Fake {
         files.insert("Cargo.toml".into(), "version = \"0.2.0\"\n".into());
         let lock = "\n[[package]]\nname = \"lamhix\"\nversion = \"0.2.0\"\n";
         files.insert("Cargo.lock".into(), lock.into());
-        let changelog = "# New\n\n## Next\n\n- Faster\n\n## 0.2.0\n\n- Old\n";
-        files.insert("CHANGELOG.md".into(), changelog.into());
+        for (path, text) in [
+            ("CHANGELOG.md", "# New\n\n## 0.2.0\n\n- Old\n"),
+            ("changes/README.md", "How to write one"),
+            ("changes/faster.md", "- Faster\n"),
+            ("changes/larger.md", "- Larger\n"),
+        ] {
+            files.insert(path.into(), text.into());
+        }
         fake.put(&format!("{REPO} main"), files);
         fake.put(
             &format!("{TAP} main"),
@@ -131,6 +137,10 @@ impl Fake {
                 let base: usize = text(&body["base_tree"])?.parse()?;
                 let mut files = self.commits.borrow()[base].clone();
                 for file in body["tree"].as_array().unwrap() {
+                    if file.get("sha").is_some_and(Value::is_null) {
+                        files.remove(text(&file["path"])?).unwrap();
+                        continue;
+                    }
                     files.insert(text(&file["path"])?.into(), text(&file["content"])?.into());
                 }
                 self.commits.borrow_mut().push(files);
@@ -311,7 +321,9 @@ fn a_release_goes_everywhere_and_only_once() {
     let main = hub.files(&format!("{REPO} main"));
     assert_eq!(main["Cargo.toml"], "version = \"0.3.0\"\n");
     assert!(main["Cargo.lock"].contains("0.3.0"));
-    assert_eq!(*hub.notes.borrow(), "## What's new\n\n- Faster\n");
+    assert_eq!(*hub.notes.borrow(), "## What's new\n\n- Faster\n- Larger\n");
+    let waiting = main.keys().filter(|path| path.starts_with("changes/"));
+    assert_eq!(waiting.collect::<Vec<_>>(), ["changes/README.md"]);
     assert_eq!(hub.releases.borrow()["v0.3.0"], (false, true));
     let tag = hub.files(&format!("{REPO} v0.3.0"));
     assert_eq!(tag["Cargo.toml"], main["Cargo.toml"]);
@@ -391,10 +403,7 @@ fn it_stops_before_it_changes_anything() {
     assert!(release(&hub, "0.3.0").is_err());
     hub.no_key.set(false);
     let mut files = hub.files(&format!("{REPO} main"));
-    files.insert(
-        "CHANGELOG.md".into(),
-        "# New\n\n## Next\n\n## 0.2.0\n\n- Old\n".into(),
-    );
+    files.retain(|path, _| !path.starts_with("changes/") || path.ends_with("README.md"));
     hub.put(&format!("{REPO} main"), files);
     assert!(release(&hub, "0.3.0").is_err());
     assert_eq!(hub.changes(), 0);

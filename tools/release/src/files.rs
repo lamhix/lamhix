@@ -39,15 +39,27 @@ pub fn section<'a>(changelog: &'a str, heading: &str) -> Option<&'a str> {
     (!text.is_empty()).then_some(text)
 }
 
-pub fn take_next(changelog: &str, version: &str) -> anyhow::Result<String> {
+pub const CHANGES: &str = "changes";
+
+pub fn is_a_change(name: &str) -> bool {
+    name.ends_with(".md") && name != "README.md"
+}
+
+pub fn add_version(changelog: &str, version: &str, changes: &[File]) -> anyhow::Result<String> {
     if section(changelog, version).is_some() {
         return Ok(changelog.into());
     }
+    let lines: Vec<&str> = changes.iter().map(|(_, text)| text.trim()).collect();
+    let lines = lines.join("\n");
     ensure!(
-        section(changelog, "Next").is_some(),
-        "CHANGELOG.md has nothing under Next. Write what's new there first, a line for each"
+        !lines.is_empty(),
+        "Nothing is in {CHANGES}. Write what's new there first, a file for each change"
     );
-    Ok(changelog.replacen("\n## Next\n", &format!("\n## Next\n\n## {version}\n"), 1))
+    let newest = changelog
+        .find("\n## ")
+        .context("no release in CHANGELOG.md")?;
+    let (top, releases) = changelog.split_at(newest);
+    Ok(format!("{top}\n## {version}\n\n{lines}\n{releases}"))
 }
 
 pub const PACKAGES: [&str; 6] = [
@@ -155,15 +167,32 @@ mod tests {
     }
 
     #[test]
-    fn a_release_takes_what_is_under_next() {
-        let text = "# New\n\n## Next\n\n- One\n- Two\n\n## 0.2.0\n\n- Old\n";
-        let new = take_next(text, "0.3.0").unwrap();
-        assert_eq!(section(&new, "0.3.0"), Some("- One\n- Two"));
-        assert_eq!(section(&new, "0.2.0"), Some("- Old"));
-        assert_eq!(section(&new, "Next"), None);
-        assert_eq!(take_next(&new, "0.3.0").unwrap(), new);
-        assert!(take_next(&new, "0.4.0").is_err());
-        assert!(here("CHANGELOG.md").contains("\n## Next\n"));
+    fn a_release_takes_every_change() {
+        let text = "# New\n\n## 0.2.0\n\n- Old\n";
+        let changes =
+            [("one", "- One\n"), ("two", "- Two\n- Three\n")].map(|(a, b)| (a.into(), b.into()));
+        let new = add_version(text, "0.3.0", &changes).unwrap();
+        let wanted = "# New\n\n## 0.3.0\n\n- One\n- Two\n- Three\n\n## 0.2.0\n\n- Old\n";
+        assert_eq!(new, wanted);
+        assert_eq!(add_version(&new, "0.3.0", &changes).unwrap(), new);
+        assert!(add_version(&new, "0.4.0", &[]).is_err());
+    }
+
+    #[test]
+    fn what_comes_next_is_written_apart() {
+        assert!(!here("CHANGELOG.md").contains("\n## Next\n"));
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../changes");
+        for file in std::fs::read_dir(folder).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            if is_a_change(&name) {
+                let text = here(&format!("{CHANGES}/{name}"));
+                let fine = text.trim().lines().all(|line| line.starts_with("- **"));
+                assert!(
+                    fine,
+                    "{name}: every line begins with - and its gist in bold"
+                );
+            }
+        }
     }
 
     #[test]

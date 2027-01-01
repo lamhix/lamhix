@@ -1,11 +1,6 @@
 # What's new in Lamhix
 
-A change that people notice adds its line under Next, in the same pull request. The next
-release takes them as its notes.
-
-## Next
-
-- **Exactly in the middle.** While you choose the place of Lamhix, a line goes down the middle of the screen and one across it. Lamhix is pulled to them and holds on, so it slides along a line without drifting away, until you pull it off.
+What comes with the next release is in [changes](changes).
 
 ## 0.3.1
 

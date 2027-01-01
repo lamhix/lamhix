@@ -35,7 +35,7 @@ can add without a change to Lamhix.
    cargo test --workspace
    ```
 
-5. If people will notice it, add a line under **Next** in [CHANGELOG.md](CHANGELOG.md).
+5. If people will notice it, add a file about it to [changes](changes/README.md).
 6. Open a pull request. Say what changes for the person using Lamhix, on which systems you
    tried it, and add a picture if it can be seen.
 
