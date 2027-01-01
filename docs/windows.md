@@ -1,4 +1,4 @@
-# Placing windows
+# Windows and workspaces
 
 Click the window you want to move, open Lamhix, type where it should go and press Enter:
 `left half` in one window and `right half` in another, and they are side by side. The mouse, the
@@ -21,7 +21,7 @@ Any other place is yours to make. **Place Window on Grid** shows the screen as s
 and hold Shift to take more, and Enter puts the window there. **Save This Window's Place** keeps
 where a window is under a name of yours, which then works like the others. A window that can't be
 as small as its place goes to the edge there, and all of it stays on the screen. Several windows at
-once are a [workspace](../README.md#workspaces).
+once are a [workspace](#workspaces).
 
 ## Hotkeys
 
@@ -67,6 +67,33 @@ only copies.
 
 **Gap around windows** leaves room between the windows you place and at the edges of the screen:
 small, medium or large.
+
+## Switch to a window
+
+Type `w` and a space for a list of the open windows, then a part of
+the title or the app's name, and Enter brings it to the front.
+
+## Workspaces
+
+A workspace is a set of windows that you open together, each in its place:
+
+1. Open the apps you work with and put their windows where you like them.
+2. Type `ws work` (or `جلسة شغل`) and press Enter. That saves them under the name “work”.
+3. Any time later, after a restart too, type `work` and press Enter: Lamhix starts what isn't
+   open and puts every window back in its place.
+
+Make another one for games or studying, with any name. `ws` and a space lists them all, and
+each can have a hotkey.
+
+It remembers each window's app, display, place and size, the folder a File Explorer window
+shows (its first tab), and the project open in VS Code, Cursor, VSCodium, Windsurf or Zed.
+A browser opens, with the tabs it brings back itself. Minimised windows are left out, and
+windows that aren't in the workspace stay as they are. Ctrl+K (Cmd+K) on a workspace saves
+it again with the windows open now, renames or deletes it. On macOS, Lamhix needs the
+Accessibility permission for this.
+
+They are in `settings.toml` under `[workspaces]`, in percent of the display, so they fit
+another resolution and come along to another computer.
 
 ## What differs between systems
 
