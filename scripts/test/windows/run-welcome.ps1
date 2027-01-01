@@ -50,6 +50,10 @@ if ($python = Find-Python) {
     Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 300
     $read = (Read-Log $news) -match "what's new in .* read" -and -not (Select-String -Path "$seen\welcome.json" -Pattern '"0.1.0"' -Quiet)
     Result "what's new" ($shown -and $read) "after an update, once: welcome-news.png"
+    Send-LamhixKeys "check for updates"; Start-Sleep -Milliseconds 600
+    Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 1500; Save-LamhixWindow "$Out\update.png"
+    $log = Read-Log $news; $found = ([regex]::Matches($log, "update: 99\.0\.0 is out")).Count
+    Result "updates" ($found -ge 2 -and $log -match "updates opened") "found at the start, and again when asked: update.png"
     Hide-Lamhix; Stop-Lamhix
     Stop-Process -Id $server.Id -Force
 }
