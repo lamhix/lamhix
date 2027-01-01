@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
@@ -8,16 +10,143 @@ use lamhix_core::update::{self, Install, Os, Release};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const FIRST_CHECK: Duration = Duration::from_secs(60);
+const FIRST_CHECK: Duration = Duration::from_secs(3);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-const IDLE_POLL: Duration = Duration::from_secs(60);
+const WITHOUT_A_NETWORK: Duration = Duration::from_secs(5 * 60);
+const LOOK: Duration = Duration::from_millis(500);
+const HIDDEN_FOR: u32 = 10;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum State {
+    #[default]
+    Unknown,
+    Checking,
+    Latest,
+    Offered {
+        version: String,
+    },
+    FromElsewhere {
+        version: String,
+        page: Option<String>,
+    },
+    Getting {
+        version: String,
+        got: u64,
+        size: u64,
+    },
+    Ready {
+        version: String,
+    },
+    Installing {
+        version: String,
+    },
+    Failed {
+        why: String,
+    },
+}
+
+impl State {
+    pub fn title(&self) -> String {
+        match self {
+            Self::Unknown => format!("Lamhix {VERSION}"),
+            Self::Checking => "Checking for updates…".into(),
+            Self::Latest => "Lamhix is up to date".into(),
+            Self::Offered { version } | Self::FromElsewhere { version, .. } => {
+                format!("Lamhix {version} is out")
+            }
+            Self::Getting { version, .. } => format!("Downloading Lamhix {version}"),
+            Self::Ready { version } => format!("Lamhix {version} is ready"),
+            Self::Installing { version } => format!("Installing Lamhix {version}…"),
+            Self::Failed { .. } => "Could not update Lamhix".into(),
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        const MB: f64 = 1_000_000.;
+        match self {
+            Self::Unknown => "See if there is a newer version.".into(),
+            Self::Checking | Self::Offered { .. } => format!("You have {VERSION}."),
+            Self::Latest => format!("{VERSION} is the latest version."),
+            Self::FromElsewhere { page: None, .. } => {
+                "It comes with the updates of your system.".into()
+            }
+            Self::FromElsewhere { .. } => "This copy was not installed from a release, so it \
+                 can't update itself. The release page has the new one."
+                .into(),
+            Self::Getting { got, size, .. } => format!(
+                "{:.1} of {:.1} MB",
+                *got as f64 / MB,
+                (*size).max(*got) as f64 / MB
+            ),
+            Self::Ready { .. } => {
+                "Lamhix restarts to finish, now or by itself when you close it.".into()
+            }
+            Self::Installing { .. } => "It closes, and opens again by itself.".into(),
+            Self::Failed { why } => {
+                let mut letters = why.chars();
+                let first = letters.next().into_iter().flat_map(char::to_uppercase);
+                first.chain(letters).collect()
+            }
+        }
+    }
+
+    pub fn verb(&self) -> Option<&'static str> {
+        match self {
+            Self::Unknown => Some("Check now"),
+            Self::Latest => Some("Check again"),
+            Self::Offered { .. } => Some("Update now"),
+            Self::FromElsewhere { page: Some(_), .. } => Some("Open the page"),
+            Self::Ready { .. } => Some("Restart now"),
+            Self::Failed { .. } => Some("Try again"),
+            _ => None,
+        }
+    }
+
+    pub fn part(&self) -> Option<f32> {
+        match self {
+            Self::Getting { got, size, .. } => {
+                Some((*got as f32 / (*size).max(1) as f32).clamp(0., 1.))
+            }
+            Self::Ready { .. } | Self::Installing { .. } => Some(1.),
+            _ => None,
+        }
+    }
+
+    pub fn in_short(&self) -> Option<String> {
+        match self {
+            Self::Offered { version } | Self::FromElsewhere { version, .. } => {
+                Some(format!("{version} is out"))
+            }
+            Self::Getting { .. } => {
+                let part = self.part().unwrap_or_default();
+                Some(format!("Updating… {:.0}%", part * 100.))
+            }
+            Self::Ready { .. } => Some("Update ready · Restart".into()),
+            Self::Installing { .. } => Some("Updating…".into()),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Default)]
-struct Updater {
+pub struct Updater {
     busy: bool,
     told: Option<String>,
+    state: State,
+    restart_now: bool,
+    asked: bool,
+    reached: bool,
 }
 impl Global for Updater {}
+
+pub fn state(cx: &App) -> State {
+    let updater = cx.try_global::<Updater>();
+    updater.map(|it| it.state.clone()).unwrap_or_default()
+}
+
+fn set(state: State, cx: &mut App) {
+    cx.default_global::<Updater>().state = state;
+}
 
 pub fn init(cx: &mut App) {
     cx.set_global(Updater::default());
@@ -30,15 +159,35 @@ pub fn init(cx: &mut App) {
         loop {
             let auto = cx.update(|cx| crate::config::get(cx).auto_update.unwrap_or(true));
             check(false, auto, cx).await;
-            cx.background_executor().timer(EVERY).await;
+            let wait = match cx.update(|cx| cx.global::<Updater>().reached) {
+                true => EVERY,
+                false => WITHOUT_A_NETWORK,
+            };
+            cx.background_executor().timer(wait).await;
         }
     })
     .detach();
 }
 
 pub fn check_now(cx: &mut App) {
-    cx.spawn(async move |cx| check(true, true, cx).await)
+    cx.spawn(async move |cx| check(true, false, cx).await)
         .detach();
+}
+
+pub fn go_on(cx: &mut App) {
+    match state(cx) {
+        State::Unknown | State::Latest | State::Failed { .. } => check_now(cx),
+        State::Offered { .. } => cx
+            .spawn(async move |cx| check(true, true, cx).await)
+            .detach(),
+        State::FromElsewhere {
+            page: Some(page), ..
+        } => {
+            lamhix_core::open_target(&page).ok();
+        }
+        State::Ready { .. } => cx.global_mut::<Updater>().restart_now = true,
+        _ => {}
+    }
 }
 
 pub fn announce_updated() {
@@ -49,36 +198,35 @@ pub fn announce_updated() {
 }
 
 async fn check(asked: bool, install: bool, cx: &mut AsyncApp) {
-    let busy = cx.update(|cx| std::mem::replace(&mut cx.global_mut::<Updater>().busy, true));
+    let busy = cx.update(|cx| {
+        let updater = cx.global_mut::<Updater>();
+        updater.asked |= asked;
+        std::mem::replace(&mut updater.busy, true)
+    });
     if busy {
-        if asked {
-            say(
-                "Already checking for updates",
-                "Lamhix will tell you what it finds.",
-            );
-        }
         return;
     }
+    let before = cx.update(|cx| state(cx));
     let outcome = check_inner(asked, install, cx).await;
-    cx.update(|cx| cx.global_mut::<Updater>().busy = false);
-    if let Err(err) = outcome {
+    cx.update(|cx| {
+        let updater = cx.global_mut::<Updater>();
+        updater.busy = false;
+        let asked = std::mem::take(&mut updater.asked);
+        let Err(err) = outcome else { return };
         log::warn!("update: {err:#}");
-        if asked {
-            say("Could not update Lamhix", &format!("{err:#}"));
-        }
-    }
+        let why = format!("{err:#}");
+        set(if asked { State::Failed { why } } else { before }, cx);
+    });
 }
 
 async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::Result<()> {
-    let latest = cx.background_spawn(async { latest() }).await?;
+    cx.update(|cx| set(State::Checking, cx));
+    let latest = cx.background_spawn(async { latest() }).await;
+    cx.update(|cx| cx.global_mut::<Updater>().reached = latest.is_ok());
+    let latest = latest?;
     let Some(release) = latest.filter(|r| update::is_newer(r.version(), VERSION)) else {
         log::info!("update: {VERSION} is the latest");
-        if asked {
-            say(
-                "Lamhix is up to date",
-                &format!("{VERSION} is the latest version."),
-            );
-        }
+        cx.update(|cx| set(State::Latest, cx));
         return Ok(());
     };
     let version = release.version().to_string();
@@ -88,52 +236,50 @@ async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::R
         let told = &mut cx.global_mut::<Updater>().told;
         told.replace(version.clone()).as_deref() != Some(&version)
     });
+    let tell = |text: &str| {
+        if first_time && !asked {
+            crate::native::notify(format!("Lamhix {version} is out"), text.to_string());
+        }
+    };
     if !kind.can_update() {
-        let packaged = kind == Install::LinuxPackage;
-        if asked || first_time {
-            say(
-                &format!("Lamhix {version} is out"),
-                if packaged {
-                    "It comes with the updates of your system."
-                } else {
-                    "This copy was not installed from a release, so it can't update itself. \
-                     The release page has the new one."
-                },
-            );
-        }
-        if asked && !packaged {
-            lamhix_core::open_target(&release.html_url).ok();
-        }
+        let page = (kind != Install::LinuxPackage).then(|| release.html_url.clone());
+        let found = State::FromElsewhere {
+            version: version.clone(),
+            page,
+        };
+        tell(&found.detail());
+        cx.update(|cx| set(found, cx));
         return Ok(());
     }
-    if !install {
-        if first_time {
-            say(
-                &format!("Lamhix {version} is out"),
-                "Type \u{201c}Check for Updates\u{201d} in Lamhix to install it.",
-            );
-        }
+    let auto = cx.update(|cx| crate::config::get(cx).auto_update.unwrap_or(true));
+    if !install && !(asked && auto) {
+        tell("Type \u{201c}Check for Updates\u{201d} in Lamhix to install it.");
+        cx.update(|cx| set(State::Offered { version }, cx));
         return Ok(());
     }
     if last_installed().as_deref() == Some(version.as_str()) {
         bail!("{version} was installed already, but this copy says it is {VERSION}");
     }
-    if asked {
-        say(
-            &format!("Updating Lamhix to {version}"),
-            "It restarts by itself when the update is in place.",
+    let file = get_file(&release, cx).await?;
+    log::info!("update: {version} is here");
+    cx.update(|cx| {
+        cx.global_mut::<Updater>().restart_now = false;
+        set(
+            State::Ready {
+                version: version.clone(),
+            },
+            cx,
         );
-    }
-    let file = cx
-        .background_spawn({
-            let release = release.clone();
-            async move { download(&release, Os::current()) }
-        })
-        .await?;
-    while !cx.update(|cx| !crate::launcher::is_visible(cx) && crate::timers::running(cx).is_empty())
-    {
-        cx.background_executor().timer(IDLE_POLL).await;
-    }
+    });
+    wait_for_a_good_moment(cx).await;
+    cx.update(|cx| {
+        set(
+            State::Installing {
+                version: version.clone(),
+            },
+            cx,
+        )
+    });
     cx.background_spawn({
         let (kind, version) = (kind.clone(), version.clone());
         async move {
@@ -148,8 +294,49 @@ async fn check_inner(asked: bool, install: bool, cx: &mut AsyncApp) -> anyhow::R
     Ok(())
 }
 
-fn say(title: &str, body: &str) {
-    crate::native::notify(title.to_string(), body.to_string());
+async fn get_file(release: &Release, cx: &mut AsyncApp) -> anyhow::Result<PathBuf> {
+    let version = release.version().to_string();
+    let asset = release.asset(&update::asset_name(Os::current(), &version));
+    let size = asset.map_or(0, |asset| asset.size);
+    let got = Arc::new(AtomicU64::new(0));
+    let _follow = cx.spawn({
+        let (version, got) = (version.clone(), got.clone());
+        async move |cx| {
+            loop {
+                let so_far = State::Getting {
+                    version: version.clone(),
+                    got: got.load(Ordering::Relaxed),
+                    size,
+                };
+                cx.update(|cx| {
+                    if state(cx) != so_far {
+                        set(so_far, cx);
+                    }
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+            }
+        }
+    });
+    let release = release.clone();
+    cx.background_spawn(async move { download(&release, Os::current(), &got) })
+        .await
+}
+
+async fn wait_for_a_good_moment(cx: &mut AsyncApp) {
+    let mut hidden_for = 0;
+    while hidden_for < HIDDEN_FOR {
+        cx.background_executor().timer(LOOK).await;
+        let (now, hidden) = cx.update(|cx| {
+            let hidden = !crate::launcher::is_visible(cx) && crate::timers::running(cx).is_empty();
+            (cx.global::<Updater>().restart_now, hidden)
+        });
+        if now {
+            return;
+        }
+        hidden_for = if hidden { hidden_for + 1 } else { 0 };
+    }
 }
 
 pub fn this_install() -> Install {
@@ -246,14 +433,15 @@ fn update_dir() -> anyhow::Result<PathBuf> {
     Ok(dir)
 }
 
-pub fn download(release: &Release, os: Os) -> anyhow::Result<PathBuf> {
-    download_to(&update_dir()?, release, os, update::verify)
+pub fn download(release: &Release, os: Os, got: &AtomicU64) -> anyhow::Result<PathBuf> {
+    download_to(&update_dir()?, release, os, got, update::verify)
 }
 
 fn download_to(
     dir: &Path,
     release: &Release,
     os: Os,
+    got: &AtomicU64,
     verify: impl Fn(&str, &str) -> anyhow::Result<()>,
 ) -> anyhow::Result<PathBuf> {
     let name = update::asset_name(os, release.version());
@@ -280,7 +468,11 @@ fn download_to(
     let part = path.with_file_name(format!("{name}.part"));
     let (_, body) = get(&asset.url, "application/octet-stream")?.into_parts();
     let mut file = std::fs::File::create(&part)?;
-    std::io::copy(&mut body.into_reader(), &mut file).context("download cut short")?;
+    let mut body = Counted {
+        from: body.into_reader(),
+        got,
+    };
+    std::io::copy(&mut body, &mut file).context("download cut short")?;
     file.sync_all()?;
     drop(file);
     let actual = update::sha256_file(&part)?;
@@ -290,6 +482,19 @@ fn download_to(
     }
     std::fs::rename(&part, &path)?;
     Ok(path)
+}
+
+struct Counted<'a, R> {
+    from: R,
+    got: &'a AtomicU64,
+}
+
+impl<R: std::io::Read> std::io::Read for Counted<'_, R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.from.read(into)?;
+        self.got.fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
 }
 
 pub fn put_in_place(kind: &Install, file: &Path, wait: bool) -> anyhow::Result<()> {
@@ -501,7 +706,7 @@ pub fn command_line() -> i32 {
             return Ok(());
         }
         println!("Downloading Lamhix {}…", release.version());
-        let file = download(&release, Os::current())?;
+        let file = download(&release, Os::current(), &AtomicU64::new(0))?;
         put_in_place(&kind, &file, true)?;
         remember_installed(release.version());
         println!("Lamhix {} is installed.", release.version());
@@ -567,8 +772,11 @@ mod tests {
             Ok(())
         };
         let dir = tempfile::tempdir().unwrap();
-        let get =
-            |files: &[(&str, &str)]| download_to(dir.path(), &release(files), Os::Linux, verify);
+        let got = AtomicU64::new(0);
+        let get = |files: &[(&str, &str)]| {
+            got.store(0, Ordering::Relaxed);
+            download_to(dir.path(), &release(files), Os::Linux, &got, verify)
+        };
         let signed = format!("signed {SUMS}");
         let sums = (update::SUMS, SUMS);
 
@@ -579,6 +787,28 @@ mod tests {
 
         let path = get(&[(FILE, "abc"), sums, (update::SIGNATURE, &signed)]).unwrap();
         assert_eq!(std::fs::read(path).unwrap(), b"abc");
+        assert_eq!(got.load(Ordering::Relaxed), 3);
         assert!(get(&[(FILE, "abc"), sums]).is_err());
+    }
+    #[test]
+    fn every_state_says_where_the_update_is() {
+        let version = || "9.0.0".to_string();
+        let getting = |got| State::Getting {
+            version: version(),
+            got,
+            size: 40_000_000,
+        };
+        assert_eq!(getting(10_000_000).detail(), "10.0 of 40.0 MB");
+        assert_eq!(getting(10_000_000).in_short().unwrap(), "Updating… 25%");
+        assert_eq!(getting(50_000_000).part(), Some(1.));
+        assert_eq!(getting(0).verb(), None);
+        assert_eq!(
+            State::Ready { version: version() }.verb(),
+            Some("Restart now")
+        );
+        assert_eq!(State::Latest.in_short(), None);
+        let why = "could not reach GitHub".to_string();
+        assert_eq!(State::Failed { why }.detail(), "Could not reach GitHub");
+        assert!(State::Latest.detail().contains(VERSION));
     }
 }

@@ -86,6 +86,8 @@ impl Render for Launcher {
         let instead = self.render_chat(cx).or_else(|| self.render_conversion(cx));
         let list = if let Some(instead) = instead {
             instead
+        } else if let Some(updates) = self.render_updates(cx) {
+            updates
         } else if count == 0 {
             div()
                 .flex_1()
@@ -129,7 +131,9 @@ impl Render for Launcher {
             .get(self.selected)
             .map(|item| title_case(item.action.verb()));
         let verb = self.chat_verb(cx).or_else(|| self.conversion_verb(cx));
+        let verb = verb.or_else(|| self.updates_verb(cx));
         let primary = match verb {
+            None if self.updates => None,
             Some(verb) => Some(verb.to_string()),
             None if self.on_text.is_some() => Some("Run on selection".into()),
             None => primary,
@@ -137,6 +141,7 @@ impl Render for Launcher {
         let mode = self
             .chat_label(cx)
             .or_else(|| self.conversion_label())
+            .or_else(|| self.updates_label())
             .or_else(|| self.on_text.as_ref().map(|_| "Selected text".into()))
             .or_else(|| self.output.clone())
             .or_else(|| mode_label(&query).map(Into::into))
@@ -213,6 +218,7 @@ impl Render for Launcher {
                     .child(mark(26.))
                     .child(div().text_color(rgb(theme::get().text)).child("Lamhix"))
                     .children(speed)
+                    .children(self.render_update_chip(cx))
                     .children(self.tour_paused.map(|step| self.render_tour_chip(step, cx))),
             )
             .child(

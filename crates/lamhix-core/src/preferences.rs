@@ -321,8 +321,8 @@ pub const FIELDS: &[Field] = &[
         section: Section::General,
         key: "auto_update",
         label: "Update automatically",
-        help: "Install new versions of Lamhix while it is hidden. Check for Updates works \
-               either way.",
+        help: "Look for a new version each time Lamhix starts, and install it while it is \
+               hidden.",
         words: "upgrade version automatic updates",
         kind: Kind::Toggle { default: true },
     },

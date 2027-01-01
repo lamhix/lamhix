@@ -223,6 +223,9 @@ impl Launcher {
     }
 
     pub(super) fn has_actions(&self, cx: &App) -> bool {
+        if self.updates {
+            return false;
+        }
         let conversion = self.conversion.as_ref();
         conversion.is_none_or(|(conversion, _)| !conversion.read(cx).copies().is_empty())
     }
