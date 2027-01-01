@@ -30,6 +30,16 @@ if ! $wayland; then
     mouse_in_lamhix "$log" 60 32 3; press ctrl+c; sleep 0.5; copied=$(clipboard); press Delete
     [ "$word/$copied" = "paint/paint it blue" ] && result OK "select what is typed" "two clicks for a word, three for all" \
         || result FAIL "select what is typed" "the clipboard had: $word/$copied"
+    copy $'apple\nbanana\ncherry'; sleep 0.3; press ctrl+v; sleep 0.5; capture "$out/ai-rows.png" "$log"
+    mouse_in_lamhix "$log" 70 60 2; press ctrl+c; sleep 0.5; word=$(clipboard); press ctrl+a Delete
+    [ "$word" = banana ] && result OK "three lines" "the box grows, and shows each in its own row" \
+        || result FAIL "three lines" "the clipboard has: $word"
+    copy "$(seq 16000)"; sleep 0.3; press ctrl+v; sleep 1; wheel_up_in_lamhix "$log" 70 60 20; capture "$out/ai-thousands.png" "$log"
+    mouse_in_lamhix "$log" 65 32 2; press ctrl+c; sleep 0.5; word=$(clipboard); press ctrl+a Delete
+    [[ "$word" =~ ^[0-9]+$ ]] && [ "$word" -lt 15990 ] && result OK "thousands of lines" "the wheel went up to line $word" \
+        || result FAIL "thousands of lines" "the clipboard has: ${word:0:60}"
+    type_text "$(printf 'many words that go on %.0s' {1..8})to the end"; sleep 0.5; capture "$out/ai-long.png" "$log"; press ctrl+a Delete
+    result LOOK "a long text" "ai-long.png: its end is in sight, and nothing is under the icons"
 fi
 type_text "and at night"; press Return; wait_for_answer 2; capture "$out/ai-more.png" "$log"
 grep -q "the AI answered: That was question 2" "$log" && result OK "one more" "with what was said before" \

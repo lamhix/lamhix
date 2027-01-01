@@ -26,6 +26,16 @@ Send-LamhixKeys "paint it blue"; Use-LamhixMouse 60 32 -Times 2; Save-LamhixWind
 $got = Read-Copied; Start-Sleep -Milliseconds 600
 Use-LamhixMouse 60 32 -Times 3; $all = Read-Copied; Send-LamhixKeys "{DELETE}"
 Result "select what is typed" ($got -eq "paint" -and $all -eq "paint it blue") "the clipboard had: $got, $all"
+$Clip::SetText("apple`r`nbanana`r`ncherry"); Send-LamhixKeys "^v"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-rows.png"
+Use-LamhixMouse 70 60 -Times 2; $got = Read-Copied; Send-LamhixKeys "^a{DELETE}"
+Result "three lines" ($got -eq "banana") "each has its own row; the clipboard has: $got"
+$Clip::SetText((1..16000) -join "`r`n"); Send-LamhixKeys "^v"; Start-Sleep 1
+Use-LamhixMouse 70 60 -WheelUp 20; Save-LamhixWindow "$Out\ai-thousands.png"
+Use-LamhixMouse 65 32 -Times 2; $got = Read-Copied; Send-LamhixKeys "^a{DELETE}"
+Result "thousands of lines" ($got -match '^\d+$' -and [int]$got -lt 15990) "the wheel went up to line $got"
+Send-LamhixKeys (("many words that go on " * 8) + "to the end"); Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\ai-long.png"
+Send-LamhixKeys "^a{DELETE}"
+Look "a long text" "ai-long.png"
 Send-LamhixKeys "and at night"; Send-LamhixKeys "{ENTER}"
 Wait-Answer 2; Save-LamhixWindow "$Out\ai-more.png"
 Result "one more" ((Read-Log).Contains("the AI answered: That was question 2")) "with what was said before"
