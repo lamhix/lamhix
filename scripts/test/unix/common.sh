@@ -261,7 +261,19 @@ mouse_in_lamhix() {
     elif [ $# = 5 ]; then
         xdotool mousemove "$x1" "$y1" sleep 0.1 mousedown 1 sleep 0.1 mousemove "$(((x1 + x2) / 2))" "$(((y1 + y2) / 2))" \
             sleep 0.1 mousemove "$x2" "$y2" sleep 0.1 mouseup 1
+    elif [ "$times" = 0 ]; then xdotool mousemove "$x1" "$y1"
     else xdotool mousemove "$x1" "$y1" sleep 0.1 click --repeat "$times" --delay 60 1; fi
+    sleep 0.3
+}
+
+wheel_up_in_lamhix() {
+    mouse_in_lamhix "$1" "$2" "$3" 0
+    if $mac; then
+        osascript -l JavaScript -e "ObjC.import('CoreGraphics');
+            for (let turn = 0; turn < $4; turn++) {
+                \$.CGEventPost(\$.kCGHIDEventTap, \$.CGEventCreateScrollWheelEvent2(null, 1, 1, 3, 0, 0)); delay(0.03);
+            }" >/dev/null
+    else xdotool click --repeat "$4" --delay 30 4; fi
     sleep 0.3
 }
 
@@ -297,6 +309,7 @@ press() {
                 ctrl+z) script+=$'\n keystroke "z" using command down' ;;
                 ctrl+v) script+=$'\n keystroke "v" using command down' ;;
                 ctrl+c) script+=$'\n keystroke "c" using command down' ;;
+                ctrl+a) script+=$'\n keystroke "a" using command down' ;;
                 ctrl+comma) script+=$'\n keystroke "," using command down' ;;
             esac
             script+=$'\n delay 0.3'
@@ -311,6 +324,7 @@ press() {
                 ctrl+z) wtype -M ctrl z -m ctrl ;;
                 ctrl+v) wtype -M ctrl v -m ctrl ;;
                 ctrl+c) wtype -M ctrl c -m ctrl ;;
+                ctrl+a) wtype -M ctrl a -m ctrl ;;
                 ctrl+comma) wtype -M ctrl , -m ctrl ;;
                 *) wtype -k "$key" ;;
             esac

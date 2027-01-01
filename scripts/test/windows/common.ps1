@@ -168,7 +168,7 @@ function Click-Lamhix([int]$X, [int]$Y, [switch]$Right) {
     [LamhixTestWin]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300
     [System.Windows.Forms.Cursor]::Position = $before
 }
-function Use-LamhixMouse([int]$X, [int]$Y, [int]$ToX = $X, [int]$ToY = $Y, [int]$Times = 1) {
+function Use-LamhixMouse([int]$X, [int]$Y, [int]$ToX = $X, [int]$ToY = $Y, [int]$Times = 1, [int]$WheelUp = 0) {
     if (-not (Test-LamhixInFront)) { Write-Warning "Lamhix is not in front; not clicking"; return }
     $r = New-Object LamhixTestWin+R
     [LamhixTestWin]::GetWindowRect([LamhixTestWin]::GetForegroundWindow(), [ref]$r) | Out-Null
@@ -185,6 +185,7 @@ function Use-LamhixMouse([int]$X, [int]$Y, [int]$ToX = $X, [int]$ToY = $Y, [int]
         if ($X -ne $ToX -or $Y -ne $ToY) { Go 0.3; Go 0.6; Go 1 }
         [LamhixTestWin]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40
     }
+    for ($turn = 0; $turn -lt $WheelUp; $turn++) { [LamhixTestWin]::mouse_event(2048, 0, 0, 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds 20 }
     Start-Sleep -Milliseconds 300
     [System.Windows.Forms.Cursor]::Position = $before
 }
