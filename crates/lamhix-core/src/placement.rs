@@ -848,6 +848,112 @@ pub fn display_of(window: Rect, displays: &[Rect]) -> Option<usize> {
 pub struct Home {
     pub up: Option<f32>,
     pub across: Option<f32>,
+    pub size: Option<(f32, f32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Span {
+    pub start: f32,
+    pub length: f32,
+}
+
+impl Span {
+    pub fn end(self) -> f32 {
+        self.start + self.length
+    }
+
+    fn stretched(self, side: Side, by: f32, room: Span, least: f32, both: bool) -> Self {
+        let (before, after) = (self.start - room.start, room.end() - self.end());
+        let (wanted, free) = match side {
+            Side::Neither => return self,
+            Side::Start => (-by, before),
+            Side::End => (by, after),
+        };
+        let free = if both { before.min(after) } else { free };
+        let sides = if both { 2. } else { 1. };
+        let grown = wanted
+            .min(free.max(0.))
+            .max((least - self.length).min(0.) / sides)
+            .round();
+        let start = match both || side == Side::Start {
+            true => self.start - grown,
+            false => self.start,
+        };
+        Self {
+            start,
+            length: self.length + grown * sides,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Side {
+    Start,
+    #[default]
+    Neither,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edge {
+    pub across: Side,
+    pub down: Side,
+}
+
+impl Edge {
+    pub const ALL: [Self; 8] = {
+        use Side::{End, Neither, Start};
+        const fn edge(across: Side, down: Side) -> Edge {
+            Edge { across, down }
+        }
+        [
+            edge(Start, Neither),
+            edge(End, Neither),
+            edge(Neither, Start),
+            edge(Neither, End),
+            edge(Start, Start),
+            edge(End, End),
+            edge(End, Start),
+            edge(Start, End),
+        ]
+    };
+
+    pub fn near(at: (f32, f32), size: (f32, f32), reach: f32) -> Option<Self> {
+        let side = |at: f32, length: f32| match at {
+            at if at < reach => Side::Start,
+            at if at >= length - reach => Side::End,
+            _ => Side::Neither,
+        };
+        let edge = Self {
+            across: side(at.0, size.0),
+            down: side(at.1, size.1),
+        };
+        (edge.across != Side::Neither || edge.down != Side::Neither).then_some(edge)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub across: Span,
+    pub down: Span,
+}
+
+impl Frame {
+    pub fn stretched(
+        self,
+        edge: Edge,
+        by: (f32, f32),
+        room: Frame,
+        least: (f32, f32),
+        from_the_middle: (bool, bool),
+    ) -> Self {
+        let (across, down) = (edge.across, edge.down);
+        let middle = from_the_middle;
+        Self {
+            across: (self.across).stretched(across, by.0, room.across, least.0, middle.0),
+            down: (self.down).stretched(down, by.1, room.down, least.1, middle.1),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -983,6 +1089,54 @@ mod tests {
         assert!(!across.is_middle(magnet.pull(&across, 560., 1.)));
         assert!(!across.is_middle(magnet.pull(&across, 580., 1.)));
         assert!(across.is_middle(magnet.pull(&across, 590., 1.)));
+    }
+
+    #[test]
+    fn an_edge_moves_and_the_other_one_stays() {
+        let span = |start, length| Span { start, length };
+        let frame = |x, width, y, height| Frame {
+            across: span(x, width),
+            down: span(y, height),
+        };
+        let room = frame(8., 1904., 8., 1024.);
+        let here = frame(100., 720., 200., 468.);
+        let pull = |edge, by, middle| here.stretched(edge, by, room, (720., 468.), middle);
+        let [left, right, top, bottom, top_left, ..] = Edge::ALL;
+        let alone = (false, false);
+        assert_eq!(
+            pull(right, (150., 9.), alone),
+            frame(100., 870., 200., 468.)
+        );
+        assert_eq!(pull(left, (-50., 9.), alone), frame(50., 770., 200., 468.));
+        assert_eq!(pull(left, (-500., 0.), alone), frame(8., 812., 200., 468.));
+        assert_eq!(pull(right, (-90., 0.), alone), here);
+        assert_eq!(pull(top, (9., -92.), alone), frame(100., 720., 108., 560.));
+        assert_eq!(
+            pull(bottom, (0., 5000.), alone),
+            frame(100., 720., 200., 832.)
+        );
+        assert_eq!(
+            pull(top_left, (-10., -20.), alone),
+            frame(90., 730., 180., 488.)
+        );
+        assert_eq!(
+            pull(right, (40., 0.), (true, true)),
+            frame(60., 800., 200., 468.)
+        );
+        assert_eq!(
+            pull(left, (-400., 0.), (true, false)),
+            frame(8., 904., 200., 468.)
+        );
+    }
+
+    #[test]
+    fn the_last_pixel_is_an_edge_too() {
+        let near = |x, y| Edge::near((x, y), (720., 468.), 10.);
+        let edge = |across, down| Some(Edge { across, down });
+        assert_eq!(near(719., 200.), edge(Side::End, Side::Neither));
+        assert_eq!(near(0., 200.), edge(Side::Start, Side::Neither));
+        assert_eq!(near(3., 466.), edge(Side::Start, Side::End));
+        assert_eq!(near(300., 200.), None);
     }
 
     #[test]

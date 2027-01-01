@@ -24,7 +24,7 @@ use gpui::{
     SharedString, Subscription, Task, UniformListScrollHandle, Window, WindowBackgroundAppearance,
     WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, point, px, size,
 };
-use lamhix_core::placement::{Area, Home, Placement, Slide};
+use lamhix_core::placement::{Area, Frame, Home, Placement, Slide, Span};
 use lamhix_core::transfer::Bundle;
 use lamhix_core::workspaces::{self, Spot};
 use lamhix_core::{AppEntry, Item, Searcher, clipboard, now_secs, results, shortcuts};
@@ -452,18 +452,20 @@ enum Shows {
 }
 
 impl Shows {
-    fn size(self, display: Option<&dyn PlatformDisplay>) -> (f32, f32) {
-        if self == Shows::Search {
-            return (WIDTH, HEIGHT);
-        }
+    fn size(self, home: Home, display: Option<&dyn PlatformDisplay>) -> (f32, f32) {
+        let (width, height) = home.size.unwrap_or((WIDTH, HEIGHT));
+        let (width, height) = match self {
+            Shows::Search => (width, height),
+            Shows::Settings => (width.max(SETTINGS_WIDTH), height.max(SETTINGS_HEIGHT)),
+        };
         let room = display.map(|display| display.visible_bounds().size);
         let within = |wanted: f32, room: Option<Pixels>, least: f32| {
             let room = room.map_or(wanted, |room| f32::from(room) - 2. * MARGIN);
             wanted.min(room).max(least)
         };
         (
-            within(SETTINGS_WIDTH, room.map(|room| room.width), WIDTH),
-            within(SETTINGS_HEIGHT, room.map(|room| room.height), HEIGHT),
+            within(width, room.map(|room| room.width), WIDTH),
+            within(height, room.map(|room| room.height), HEIGHT),
         )
     }
 }
@@ -473,7 +475,13 @@ fn chosen_home(cx: &App) -> Home {
     Home {
         up: settings.open_at,
         across: settings.open_across,
+        size: home_size(settings.open_width, settings.open_height),
     }
+}
+
+pub fn home_size(width: Option<f32>, height: Option<f32>) -> Option<(f32, f32)> {
+    let size = (width.unwrap_or(WIDTH), height.unwrap_or(HEIGHT));
+    (width.is_some() || height.is_some()).then_some(size)
 }
 
 fn home_on(
@@ -486,7 +494,7 @@ fn home_on(
         .and_then(|id| cx.find_display(id))
         .or_else(|| cx.primary_display());
     let id = display.as_ref().map(|display| display.id());
-    let (width, height) = shows.size(display.as_deref());
+    let (width, height) = shows.size(home, display.as_deref());
     let mut bounds = Bounds::centered(id, size(px(width), px(height)), cx);
     if let Some(display) = display {
         let (across, up) = slides(&*display, (width, height));
@@ -517,9 +525,28 @@ pub fn back_to_settings(window: &mut Window, cx: &mut App) {
     move_to(chosen_home(cx), Shows::Settings, false, window, cx);
 }
 
-pub fn slides_here(window: &Window, cx: &App) -> Option<(Slide, Slide)> {
+pub fn slides_here(home: Home, window: &Window, cx: &App) -> Option<(Slide, Slide)> {
     let display = window.display(cx).or_else(|| cx.primary_display())?;
-    Some(slides(&*display, (WIDTH, HEIGHT)))
+    let size = Shows::Search.size(home, Some(&*display));
+    Some(slides(&*display, size))
+}
+
+pub fn size_here(home: Home, window: &Window, cx: &App) -> (f32, f32) {
+    let display = window.display(cx).or_else(|| cx.primary_display());
+    Shows::Search.size(home, display.as_deref())
+}
+
+pub fn room_here(window: &Window, cx: &App) -> Option<Frame> {
+    let display = window.display(cx).or_else(|| cx.primary_display())?;
+    let room = display.visible_bounds();
+    let span = |start: Pixels, length: Pixels| Span {
+        start: f32::from(start) + MARGIN,
+        length: f32::from(length) - 2. * MARGIN,
+    };
+    Some(Frame {
+        across: span(room.origin.x, room.size.width),
+        down: span(room.origin.y, room.size.height),
+    })
 }
 
 pub fn where_it_opens(home: Home, window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
@@ -565,7 +592,8 @@ fn kind(cx: &App) -> WindowKind {
         let (mut anchor, mut margin) = (Anchor::default(), (zero, zero, zero, zero));
         if let Some(screen) = cx.displays().into_iter().next() {
             let bounds = screen.bounds();
-            let (across, up) = slides(&*screen, (WIDTH, HEIGHT));
+            let (width, height) = Shows::Search.size(home, Some(&*screen));
+            let (across, up) = slides(&*screen, (width, height));
             if let Some(part) = home.up {
                 let top = px(up.at(Some(part))) - bounds.origin.y;
                 if part > 50. {
@@ -573,14 +601,14 @@ fn kind(cx: &App) -> WindowKind {
                     margin.0 = top;
                 } else {
                     anchor |= Anchor::BOTTOM;
-                    margin.2 = bounds.size.height - top - px(HEIGHT);
+                    margin.2 = bounds.size.height - top - px(height);
                 }
             }
             if let Some(part) = home.across {
                 let left = px(across.at(Some(part))) - bounds.origin.x;
                 if part > 50. {
                     anchor |= Anchor::RIGHT;
-                    margin.1 = bounds.size.width - left - px(WIDTH);
+                    margin.1 = bounds.size.width - left - px(width);
                 } else {
                     anchor |= Anchor::LEFT;
                     margin.3 = left;
