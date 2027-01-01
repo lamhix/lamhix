@@ -358,15 +358,15 @@ impl TextInput {
         if self.most_rows == 1 {
             return std::iter::once(0..self.content.len()).collect();
         }
-        if let Some(wrapped) = &self.wrapped
-            && wrapped.text == self.content
-            && wrapped.width == width
-            && wrapped.font_size == font_size
-        {
-            return wrapped.rows.clone();
+        let width = width.floor();
+        let before = self.wrapped.take();
+        let before = before.filter(|one| one.width == width && one.font_size == font_size);
+        let before = before.unwrap_or_default();
+        if before.text == self.content && !before.rows.is_empty() {
+            return self.wrapped.insert(before).rows.clone();
         }
         let mut wrapper = window.text_system().line_wrapper(font.clone(), font_size);
-        let rows: Rc<[_]> = wrap(&self.content, |line| {
+        let rows: Rc<[_]> = wrap_again(&before.text, &before.rows, &self.content, |line| {
             wrapper
                 .wrap_line(
                     &[LineFragment::text(line)],
@@ -650,6 +650,44 @@ fn wrap(text: &str, mut breaks: impl FnMut(&str) -> Vec<usize>) -> Vec<Range<usi
     rows
 }
 
+fn wrap_again(
+    before: &str,
+    rows: &[Range<usize>],
+    text: &str,
+    breaks: impl FnMut(&str) -> Vec<usize>,
+) -> Vec<Range<usize>> {
+    if rows.is_empty() {
+        return wrap(text, breaks);
+    }
+    let (old, new) = (before.as_bytes(), text.as_bytes());
+    let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let start = new[..same]
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let ends = old[start..].iter().rev().zip(new[start..].iter().rev());
+    let same = ends.take_while(|(a, b)| a == b).count();
+    let tail = &new[new.len() - same..];
+    let line_break = tail.iter().position(|byte| *byte == b'\n');
+    let kept = line_break.map_or(0, |at| same - at);
+    let (old_end, end) = (old.len() - kept, new.len() - kept);
+
+    let first = rows.partition_point(|row| row.start < start);
+    let mut again = rows[..first].to_vec();
+    let changed = wrap(&text[start..end], breaks).into_iter();
+    again.extend(changed.map(|row| row.start + start..row.end + start));
+    if kept > 0 {
+        let after = rows.partition_point(|row| row.start <= old_end);
+        let moved = |at: usize| at - old_end + end;
+        again.extend(
+            rows[after..]
+                .iter()
+                .map(|row| moved(row.start)..moved(row.end)),
+        );
+    }
+    again
+}
+
 fn row_of(rows: &[Range<usize>], index: usize) -> usize {
     rows.partition_point(|row| row.start <= index)
         .saturating_sub(1)
@@ -667,6 +705,7 @@ fn reads_from_the_right(text: &str, row: &Range<usize>) -> bool {
     right_to_left(&text[start..end])
 }
 
+#[derive(Default)]
 struct Wrapped {
     text: SharedString,
     width: Pixels,
@@ -769,10 +808,13 @@ impl Element for TextElement {
         let font_size = text_style.font_size.to_pixels(window.rem_size());
         let input = self.input.clone();
         let layout = window.request_measured_layout(style, move |known, room, window, cx| {
-            let width = known.width.unwrap_or(match room.width {
-                AvailableSpace::Definite(width) => width,
-                _ => px(0.),
-            });
+            let room = match room.width {
+                AvailableSpace::Definite(width) => Some(width),
+                _ => None,
+            };
+            let Some(width) = known.width.or(room) else {
+                return size(px(0.), row_height);
+            };
             let rows = input.update(cx, |input, _| {
                 input.rows(width, &font, font_size, window).len()
             });
@@ -1048,6 +1090,44 @@ mod tests {
         let row = |index| row_of(&rows, index);
         assert_eq!([row(0), row(3), row(4), row(6)], [0, 0, 1, 1]);
         assert_eq!([row(7), row(8), row(10), row(11)], [2, 3, 3, 4]);
+    }
+
+    #[test]
+    fn only_the_changed_lines_are_wrapped_again() {
+        let every_four = |line: &str| (4..line.len()).step_by(4).collect::<Vec<_>>();
+        let texts = [
+            "",
+            "abcdef",
+            "abcdefgh\n",
+            "x\nabcdefgh\n",
+            "x\nabcdefgh\n\n",
+            "x\nabcd\nefgh\n\n",
+            "x\nabcdefghijk\n\n",
+            "x\n\n\n",
+            "\n\n",
+            "\n",
+            "one\ntwo words\nthree",
+            "one\nthree",
+            "three",
+            "three\nthree",
+            "three\nthree\nthree",
+            "three\nthree",
+        ];
+        for before in texts {
+            for after in texts {
+                let rows = wrap_again(before, &wrap(before, every_four), after, every_four);
+                assert_eq!(rows, wrap(after, every_four), "{before:?} to {after:?}");
+            }
+        }
+        let long = "some words here\n".repeat(1000);
+        let rows = wrap(&long, every_four);
+        let more = format!("{long}x");
+        let mut wrapped = 0;
+        wrap_again(&long, &rows, &more, |line| {
+            wrapped += 1;
+            every_four(line)
+        });
+        assert_eq!(wrapped, 1);
     }
 
     #[test]

@@ -336,6 +336,9 @@ fn row(offer: &Offer, old: Option<&Plugin>) -> Item {
 }
 
 pub fn hint(query: &str, installed: &[Plugin]) -> Option<Item> {
+    if crate::search::is_too_long_for_a_name(query) {
+        return None;
+    }
     let typed = plugins::word(query);
     let first = typed.split(' ').next().filter(|word| !word.is_empty())?;
     let store = current();

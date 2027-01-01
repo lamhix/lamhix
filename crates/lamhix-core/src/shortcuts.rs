@@ -111,6 +111,9 @@ pub fn find(id: &str, sources: &Sources) -> Option<Item> {
 }
 
 pub fn named(query: &str, names: &BTreeMap<String, String>, sources: &Sources) -> Vec<Item> {
+    if crate::search::is_too_long_for_a_name(query) {
+        return Vec::new();
+    }
     let query = crate::lang::fold(query);
     if query.is_empty() {
         return Vec::new();

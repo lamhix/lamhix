@@ -1,3 +1,5 @@
+const LONGEST_SUM: usize = 20_000;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Answer {
     pub value: f64,
@@ -5,6 +7,9 @@ pub struct Answer {
 }
 
 pub fn evaluate(query: &str) -> Option<Answer> {
+    if query.len() > LONGEST_SUM {
+        return None;
+    }
     let query = normalize_to(query);
     let query = query.trim();
     if query.is_empty() || !query.chars().any(|c| c.is_ascii_digit()) {
