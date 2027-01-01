@@ -38,6 +38,8 @@ mod file_impl {
     </array>
     <key>RunAtLoad</key>
     <true/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
 </dict>
 </plist>
 "#
@@ -72,7 +74,24 @@ mod file_impl {
         Ok(())
     }
 
-    pub fn refresh() {}
+    pub fn refresh() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let (Some(path), Ok(exe)) = (entry_path(), std::env::current_exe()) else {
+            return;
+        };
+        let Ok(entry) = std::fs::read_to_string(&path) else {
+            return;
+        };
+        let ours = entry.contains(&format!("<string>{}</string>", exe.display()));
+        if ours
+            && !entry.contains("ProcessType")
+            && let Err(err) = set_enabled(true)
+        {
+            log::warn!("autostart: {err:#}");
+        }
+    }
 
     #[cfg(test)]
     mod tests {
