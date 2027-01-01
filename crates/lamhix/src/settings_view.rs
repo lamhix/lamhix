@@ -13,7 +13,7 @@ use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, si
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
 use lamhix_core::find_setting::{self, Texts};
 use lamhix_core::items::Glyph;
-use lamhix_core::placement::{self, Area, Home, Magnet, Slide};
+use lamhix_core::placement::{self, Area, Edge, Frame, Home, Magnet, Side, Slide, Span};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
@@ -150,9 +150,33 @@ struct Placing {
     across: f32,
     up: f32,
     moved: bool,
-    grabbed: Option<Point<Pixels>>,
+    size: Option<(f32, f32)>,
+    grabbed: Option<Grabbed>,
     magnets: (Magnet, Magnet),
     lines: Option<Showing>,
+}
+
+impl Placing {
+    fn home(&self) -> Home {
+        Home {
+            up: Some(self.up),
+            across: Some(self.across),
+            size: self.size,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Grabbed {
+    All {
+        from_the_corner: Point<Pixels>,
+    },
+    Edge {
+        edge: Edge,
+        at: Point<Pixels>,
+        frame: Frame,
+        from_the_middle: (bool, bool),
+    },
 }
 
 struct Recording {
@@ -917,20 +941,23 @@ impl SettingsView {
 
     fn home(&self) -> Home {
         let level = |key| prefs::level(self.doc.as_ref().ok()?, key);
+        let length = |key| prefs::length(self.doc.as_ref().ok()?, key);
         Home {
             up: level("open_at"),
             across: level("open_across"),
+            size: crate::launcher::home_size(length("open_width"), length("open_height")),
         }
     }
 
     fn begin_placing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((across, up)) = crate::launcher::slides_here(window, cx) else {
+        let home = self.home();
+        let Some((across, up)) = crate::launcher::slides_here(home, window, cx) else {
             return;
         };
-        let home = self.home();
         self.placing = Some(Placing {
             across: home.across.unwrap_or(across.usual()),
             up: home.up.unwrap_or(up.usual()),
+            size: home.size,
             moved: false,
             grabbed: None,
             magnets: Default::default(),
@@ -943,12 +970,12 @@ impl SettingsView {
     }
 
     fn on_the_lines(&self, window: &Window, cx: &App) -> (bool, bool) {
-        let slides = crate::launcher::slides_here(window, cx);
-        match (&self.placing, slides) {
-            (Some(placing), Some((across, up))) => {
-                (across.is_middle(placing.across), up.is_middle(placing.up))
-            }
-            _ => (false, false),
+        let Some(placing) = &self.placing else {
+            return (false, false);
+        };
+        match crate::launcher::slides_here(placing.home(), window, cx) {
+            Some((across, up)) => (across.is_middle(placing.across), up.is_middle(placing.up)),
+            None => (false, false),
         }
     }
 
@@ -957,11 +984,7 @@ impl SettingsView {
         let Some(placing) = self.placing.as_mut() else {
             return;
         };
-        let home = Home {
-            up: Some(placing.up),
-            across: Some(placing.across),
-        };
-        let Some(around) = crate::launcher::where_it_opens(home, window, cx) else {
+        let Some(around) = crate::launcher::where_it_opens(placing.home(), window, cx) else {
             return;
         };
         let shown = Shown {
@@ -978,18 +1001,20 @@ impl SettingsView {
         }
     }
 
-    fn place_at(&mut self, across: f32, up: f32, window: &mut Window, cx: &mut Context<Self>) {
+    fn place_at(&mut self, home: Home, window: &mut Window, cx: &mut Context<Self>) {
         let Some(placing) = &mut self.placing else {
             return;
         };
-        let (across, up) = (across.clamp(0., 100.), up.clamp(0., 100.));
-        if (across, up) == (placing.across, placing.up) {
+        let before = placing.home();
+        placing.across = home.across.unwrap_or(placing.across).clamp(0., 100.);
+        placing.up = home.up.unwrap_or(placing.up).clamp(0., 100.);
+        placing.size = home.size;
+        let (home, dragged) = (placing.home(), placing.grabbed.is_some());
+        if home == before {
             return;
         }
-        (placing.across, placing.up, placing.moved) = (across, up, true);
-        let dragged = placing.grabbed.is_some();
-        let (up, across) = (Some(up), Some(across));
-        crate::launcher::show_where_it_opens(Home { up, across }, dragged, window, cx);
+        placing.moved = true;
+        crate::launcher::show_where_it_opens(home, dragged, window, cx);
         self.show_lines(window, cx);
         cx.notify();
     }
@@ -1008,37 +1033,125 @@ impl SettingsView {
             0 => from,
             steps => ((from / Slide::STEP).round() + steps as f32) * Slide::STEP,
         };
-        let (across, up) = (moved(placing.across, right), moved(placing.up, higher));
-        self.place_at(across, up, window, cx);
+        let home = Home {
+            across: Some(moved(placing.across, right)),
+            up: Some(moved(placing.up, higher)),
+            size: placing.size,
+        };
+        self.place_at(home, window, cx);
         true
     }
 
+    fn frame(&self, window: &Window, cx: &App) -> Option<Frame> {
+        let home = self.placing.as_ref()?.home();
+        let (across, up) = crate::launcher::slides_here(home, window, cx)?;
+        let (width, height) = crate::launcher::size_here(home, window, cx);
+        let span = |start, length| Span { start, length };
+        Some(Frame {
+            across: span(across.at(home.across), width),
+            down: span(up.at(home.up), height),
+        })
+    }
+
     fn grab(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let slides = crate::launcher::slides_here(window, cx);
-        let (Some(placing), Some((across, up))) = (&mut self.placing, slides) else {
+        let frame = self.frame(window, cx);
+        let (Some(placing), Some(frame)) = (&mut self.placing, frame) else {
             return;
         };
-        let corner = point(
-            px(across.at(Some(placing.across))),
-            px(up.at(Some(placing.up))),
-        );
-        placing.grabbed = Some(crate::launcher::pointer_on_screen(at, window, cx) - corner);
+        let corner = point(px(frame.across.start), px(frame.down.start));
+        placing.grabbed = Some(Grabbed::All {
+            from_the_corner: crate::launcher::pointer_on_screen(at, window, cx) - corner,
+        });
         cx.notify();
     }
 
+    fn grab_edge(
+        &mut self,
+        edge: Edge,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.on_the_screen(at, window, cx);
+        let from_the_middle = self.on_the_lines(window, cx);
+        let frame = self.frame(window, cx);
+        let (Some(placing), Some(frame), Some(at)) = (&mut self.placing, frame, at) else {
+            return;
+        };
+        placing.grabbed = Some(Grabbed::Edge {
+            edge,
+            at,
+            frame,
+            from_the_middle,
+        });
+        cx.notify();
+    }
+
+    fn on_the_screen(&self, at: Point<Pixels>, window: &Window, cx: &App) -> Option<Point<Pixels>> {
+        if crate::launcher::can_be_dragged() {
+            return Some(crate::launcher::pointer_on_screen(at, window, cx));
+        }
+        let scale = small_screen(Home::default(), window, cx)?.scale;
+        let on_map = at - self.map_at.get().origin;
+        Some(point(on_map.x / scale, on_map.y / scale))
+    }
+
     fn drag_to(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let grabbed = self.placing.as_ref().and_then(|placing| placing.grabbed);
-        let slides = crate::launcher::slides_here(window, cx);
-        let (Some(grabbed), Some((across, up))) = (grabbed, slides) else {
+        let at = self.on_the_screen(at, window, cx);
+        let (Some(placing), Some(at)) = (&mut self.placing, at) else {
             return;
         };
-        let corner = crate::launcher::pointer_on_screen(at, window, cx) - grabbed;
-        let Some(placing) = &mut self.placing else {
+        let size = placing.size;
+        match placing.grabbed {
+            Some(Grabbed::All { from_the_corner }) => {
+                let slides = crate::launcher::slides_here(placing.home(), window, cx);
+                let Some((across, up)) = slides else { return };
+                let corner = at - from_the_corner;
+                let across = placing.magnets.0.pull(&across, corner.x.into(), 1.);
+                let up = placing.magnets.1.pull(&up, corner.y.into(), 1.);
+                let (across, up) = (Some(across), Some(up));
+                self.place_at(Home { up, across, size }, window, cx);
+            }
+            Some(Grabbed::Edge {
+                edge,
+                at: from,
+                frame,
+                from_the_middle,
+            }) => {
+                let Some(room) = crate::launcher::room_here(window, cx) else {
+                    return;
+                };
+                let by = (f32::from(at.x - from.x), f32::from(at.y - from.y));
+                let least = (crate::launcher::WIDTH, crate::launcher::HEIGHT);
+                let frame = frame.stretched(edge, by, room, least, from_the_middle);
+                self.take_frame(frame, from_the_middle, window, cx);
+            }
+            None => {}
+        }
+    }
+
+    fn take_frame(
+        &mut self,
+        frame: Frame,
+        in_the_middle: (bool, bool),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let size = Some((frame.across.length, frame.down.length));
+        let mut home = Home {
+            size,
+            ..Home::default()
+        };
+        let Some((across, up)) = crate::launcher::slides_here(home, window, cx) else {
             return;
         };
-        let across = placing.magnets.0.pull(&across, corner.x.into(), 1.);
-        let up = placing.magnets.1.pull(&up, corner.y.into(), 1.);
-        self.place_at(across, up, window, cx);
+        let percent = |slide: Slide, start: f32, middle: bool| match middle {
+            true => slide.middle(),
+            false => slide.percent(start),
+        };
+        home.across = Some(percent(across, frame.across.start, in_the_middle.0));
+        home.up = Some(percent(up, frame.down.start, in_the_middle.1));
+        self.place_at(home, window, cx);
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
@@ -1054,12 +1167,17 @@ impl SettingsView {
             return;
         };
         if placing.moved {
-            let middle = crate::launcher::slides_here(window, cx).map(|(across, _)| across.usual());
+            let slides = crate::launcher::slides_here(placing.home(), window, cx);
+            let middle = slides.map(|(across, _)| across.usual());
+            let usual = (crate::launcher::WIDTH, crate::launcher::HEIGHT);
+            let size = placing.size.filter(|size| *size != usual);
             let across = Some(placing.across)
                 .filter(|across| middle.is_none_or(|middle| (across - middle).abs() > 0.05));
             self.write(cx, |doc| {
                 prefs::set_level(doc, "open_at", Some(placing.up));
                 prefs::set_level(doc, "open_across", across);
+                prefs::set_length(doc, "open_width", size.map(|size| size.0));
+                prefs::set_length(doc, "open_height", size.map(|size| size.1));
             });
         }
         crate::launcher::back_to_settings(window, cx);
@@ -1071,6 +1189,8 @@ impl SettingsView {
         self.write(cx, |doc| {
             prefs::set_level(doc, "open_at", None);
             prefs::set_level(doc, "open_across", None);
+            prefs::set_length(doc, "open_width", None);
+            prefs::set_length(doc, "open_height", None);
         });
         crate::launcher::back_to_settings(window, cx);
     }
@@ -2341,17 +2461,84 @@ struct SmallScreen {
     scale: f32,
 }
 
-fn small_screen(window: &Window, cx: &App) -> Option<SmallScreen> {
+fn small_screen(home: Home, window: &Window, cx: &App) -> Option<SmallScreen> {
     const WIDTH: f32 = 300.;
     let screen = window.display(cx).or_else(|| cx.primary_display())?;
     let screen = screen.bounds().size;
     let scale = WIDTH / f32::from(screen.width).max(1.);
-    let own = (crate::launcher::WIDTH, crate::launcher::HEIGHT);
+    let own = crate::launcher::size_here(home, window, cx);
     Some(SmallScreen {
         screen: (WIDTH, f32::from(screen.height) * scale),
         launcher: (own.0 * scale, own.1 * scale),
         scale,
     })
+}
+
+const EDGE: f32 = 10.;
+
+fn cursor_on(edge: Edge) -> CursorStyle {
+    match (edge.across, edge.down) {
+        (Side::Neither, _) => CursorStyle::ResizeUpDown,
+        (_, Side::Neither) => CursorStyle::ResizeLeftRight,
+        (across, down) if across == down => CursorStyle::ResizeUpLeftDownRight,
+        _ => CursorStyle::ResizeUpRightDownLeft,
+    }
+}
+
+fn edges(wide: Pixels, cx: &mut Context<SettingsView>) -> Vec<AnyElement> {
+    let strip = |(ix, edge): (usize, Edge)| {
+        let corner = edge.across != Side::Neither && edge.down != Side::Neither;
+        let wide = if corner { wide * 1.6 } else { wide };
+        div()
+            .id(("edge", ix))
+            .absolute()
+            .map(|strip| match edge.across {
+                Side::Start => strip.left_0().w(wide),
+                Side::End => strip.right_0().w(wide),
+                Side::Neither => strip.left_0().w_full(),
+            })
+            .map(|strip| match edge.down {
+                Side::Start => strip.top_0().h(wide),
+                Side::End => strip.bottom_0().h(wide),
+                Side::Neither => strip.top_0().h_full(),
+            })
+            .cursor(cursor_on(edge))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.grab_edge(edge, event.position, window, cx);
+                }),
+            )
+            .into_any_element()
+    };
+    Edge::ALL.into_iter().enumerate().map(strip).collect()
+}
+
+fn grips() -> impl Iterator<Item = gpui::Div> {
+    const LONG: f32 = 44.;
+    const THICK: f32 = 4.;
+    const IN: f32 = 5.;
+    let t = theme::get();
+    let upright = [true, true, false, false];
+    Edge::ALL
+        .into_iter()
+        .zip(upright)
+        .map(move |(edge, upright)| {
+            let bar = div().flex_none().rounded_full().bg(rgb(t.accent));
+            let bar = match upright {
+                true => bar.w(px(THICK)).h(px(LONG)),
+                false => bar.w(px(LONG)).h(px(THICK)),
+            };
+            let all = div().absolute().inset_0().flex().p(px(IN));
+            match (edge.across, edge.down) {
+                (Side::Start, _) => all.justify_start().items_center(),
+                (Side::End, _) => all.justify_end().items_center(),
+                (_, Side::Start) => all.justify_center().items_start(),
+                _ => all.justify_center().items_end(),
+            }
+            .child(bar)
+        })
 }
 
 fn key_button(
@@ -2507,6 +2694,21 @@ impl SettingsView {
             |_, _, _| {},
             move |_, _, window, _| {
                 if !grabbed {
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        let (at, size) = (event.position, window.viewport_size());
+                        let at = (at.x.into(), at.y.into());
+                        let size = (size.width.into(), size.height.into());
+                        let edge = Edge::near(at, size, EDGE);
+                        if let Some(edge) = edge
+                            && phase.capture()
+                            && event.button == MouseButton::Left
+                        {
+                            cx.stop_propagation();
+                            this.update(cx, |this, cx| {
+                                this.grab_edge(edge, event.position, window, cx);
+                            });
+                        }
+                    });
                     return;
                 }
                 let moved = this.clone();
@@ -2532,8 +2734,11 @@ impl SettingsView {
     fn put_on_map(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         const REACH: f32 = 0.4;
         let map = self.map_at.get();
-        let slides = crate::launcher::slides_here(window, cx);
-        let (Some(small), Some(slides)) = (small_screen(window, cx), slides) else {
+        let Some(home) = self.placing.as_ref().map(Placing::home) else {
+            return;
+        };
+        let slides = crate::launcher::slides_here(home, window, cx);
+        let (Some(small), Some(slides)) = (small_screen(home, window, cx), slides) else {
             return;
         };
         let part = |at: Pixels, start: Pixels, all: Pixels, own: f32| {
@@ -2551,13 +2756,18 @@ impl SettingsView {
         };
         let across = pull(&mut placing.magnets.0, slides.0, across);
         let up = pull(&mut placing.magnets.1, slides.1, 100. - down);
-        self.place_at(across, up, window, cx);
+        let home = Home {
+            across: Some(across),
+            up: Some(up),
+            ..home
+        };
+        self.place_at(home, window, cx);
     }
 
     fn render_map(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = theme::get();
         let placing = self.placing.as_ref()?;
-        let small = small_screen(window, cx)?;
+        let small = small_screen(placing.home(), window, cx)?;
         let ((width, height), (own_width, own_height)) = (small.screen, small.launcher);
         let map_at = self.map_at.clone();
         let left = (width - own_width) * placing.across / 100.;
@@ -2585,10 +2795,18 @@ impl SettingsView {
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if event.pressed_button == Some(MouseButton::Left) {
-                    this.put_on_map(event.position, window, cx);
+                let grabbed = this.placing.as_ref().and_then(|placing| placing.grabbed);
+                match (event.pressed_button, grabbed) {
+                    (Some(MouseButton::Left), Some(_)) => this.drag_to(event.position, window, cx),
+                    (Some(MouseButton::Left), None) => this.put_on_map(event.position, window, cx),
+                    (_, Some(_)) => this.let_go(cx),
+                    _ => {}
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.let_go(cx)),
+            )
             .child(
                 canvas(move |bounds, _, _| map_at.set(bounds), |_, _, _, _| {})
                     .absolute()
@@ -2616,7 +2834,8 @@ impl SettingsView {
                     .w(px(own_width))
                     .h(px(own_height))
                     .rounded(px(4.))
-                    .bg(rgb(t.accent)),
+                    .bg(rgb(t.accent))
+                    .children(edges(px(5.), cx)),
             );
         Some(map.into_any_element())
     }
@@ -2624,17 +2843,24 @@ impl SettingsView {
     fn render_placing(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme::get();
         let dragged = crate::launcher::can_be_dragged();
-        let grabbed = matches!(&self.placing, Some(placing) if placing.grabbed.is_some());
+        let grabbed = self.placing.as_ref().and_then(|placing| placing.grabbed);
         let (title, help) = match dragged {
             true => (
                 "Drag Lamhix to where it should open",
-                "Take it with the mouse from anywhere here, or move it with the arrow keys.",
+                "Pull an edge or a corner to make it larger. The arrow keys move it, too.",
             ),
             false => (
                 "Choose where Lamhix opens",
-                "Drag the small window over the screen, or move it with the arrow keys.",
+                "Drag the small window, or pull its edges to make it larger. The arrow keys move \
+                 it, too.",
             ),
         };
+        let size = self.placing.as_ref().map(|placing| {
+            let (width, height) = crate::launcher::size_here(placing.home(), window, cx);
+            div()
+                .text_color(rgb(t.muted))
+                .child(format!("{width:.0} × {height:.0}"))
+        });
         let map = match dragged {
             true => None,
             false => self.render_map(window, cx),
@@ -2642,6 +2868,7 @@ impl SettingsView {
         let stay = |_: &MouseDownEvent, _: &mut Window, cx: &mut App| cx.stop_propagation();
         div()
             .id("placing")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -2650,8 +2877,9 @@ impl SettingsView {
             .gap_5()
             .when(dragged, |all| {
                 all.cursor(match grabbed {
-                    true => CursorStyle::ClosedHand,
-                    false => CursorStyle::OpenHand,
+                    Some(Grabbed::All { .. }) => CursorStyle::ClosedHand,
+                    Some(Grabbed::Edge { edge, .. }) => cursor_on(edge),
+                    None => CursorStyle::OpenHand,
                 })
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2674,7 +2902,8 @@ impl SettingsView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
-                    .child(div().text_color(rgb(t.muted)).child(help)),
+                    .child(div().text_color(rgb(t.muted)).child(help))
+                    .children(size),
             )
             .child(
                 div()
@@ -2702,6 +2931,9 @@ impl SettingsView {
                             })),
                     ),
             )
+            .when(dragged, |all| {
+                all.children(grips()).children(edges(px(EDGE), cx))
+            })
             .into_any_element()
     }
 
