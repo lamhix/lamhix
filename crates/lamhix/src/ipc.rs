@@ -119,7 +119,10 @@ pub fn serve(cx: &mut App) {
                 Command::Show => launcher::show(at, cx),
                 Command::Hide => launcher::hide(cx),
                 Command::Search(text) => launcher::search(text, at, cx),
-                Command::Update => crate::updater::check_now(cx),
+                Command::Update => {
+                    crate::updater::check_now(cx);
+                    launcher::show_updates(cx);
+                }
                 Command::Hotkey(id) => crate::hotkey::run(id, at, cx),
             });
         }

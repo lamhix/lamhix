@@ -81,6 +81,7 @@ enum Row {
     OpenFile,
     ClearClipboard,
     RemoveFfmpeg,
+    Update,
     Device(crate::devices::Paired),
     ShowCode(Option<crate::devices::Code>),
     TypeCode,
@@ -255,6 +256,7 @@ pub struct SettingsView {
     signing_in: Option<(Provider, crate::ai::SigningIn, Task<()>)>,
     scale: f32,
     _installing: Subscription,
+    _update: Subscription,
     _devices: Subscription,
     _config: Subscription,
 }
@@ -361,6 +363,7 @@ impl SettingsView {
             scale: window.scale_factor(),
             opened: lamhix_core::now_secs(),
             _installing: cx.observe_global::<crate::ai::Installing>(|this, cx| this.look_up_ai(cx)),
+            _update: cx.observe_global::<crate::updater::Updater>(|_, cx| cx.notify()),
             _devices: cx.observe_global::<crate::devices::Devices>(|_, cx| cx.notify()),
             _config: cx.observe_global::<crate::config::Config>(|this, cx| {
                 this.read_again();
@@ -440,6 +443,7 @@ impl SettingsView {
             Section::General => {
                 let mut rows = vec![Row::Heading("Starting and updating")];
                 rows.extend(named(&["@autostart", "auto_update"]));
+                rows.push(Row::Update);
                 rows.push(Row::Heading("Searching"));
                 rows.extend(named(&["search_engine", "translate_to"]));
                 rows.extend([Row::Heading("Advanced"), Row::OpenFile]);
@@ -1381,6 +1385,7 @@ impl SettingsView {
             Row::OpenFile => (OPEN_FILE.0, OPEN_FILE.1, "config configuration"),
             Row::ClearClipboard => (CLEAR_CLIPBOARD.0, CLEAR_CLIPBOARD.1, "delete remove"),
             Row::RemoveFfmpeg => (REMOVE_FFMPEG.0, REMOVE_FFMPEG.1, "delete uninstall"),
+            Row::Update => (UPDATE, "", "update upgrade new version latest"),
             Row::ShowCode(_) => (SHOW_CODE.0, SHOW_CODE.1, "pair device sync link show"),
             Row::TypeCode => (TYPE_CODE.0, TYPE_CODE.1, "pair device sync link connect"),
             Row::NotFrom(apps) => {
@@ -1844,6 +1849,7 @@ impl SettingsView {
                 self.notice = Some("Clipboard history cleared. Undo brings it back.".into());
                 cx.notify();
             }
+            Row::Update => crate::updater::go_on(cx),
             Row::RemoveFfmpeg => {
                 self.notice = Some(match crate::convert::ffmpeg::remove() {
                     Ok(()) => "FFmpeg is removed.".into(),
@@ -2358,6 +2364,7 @@ const CLEAR_CLIPBOARD: (&str, &str) = (
     "Clear clipboard history",
     "Forget everything you copied, except what you pinned.",
 );
+const UPDATE: &str = "Check for updates";
 const REMOVE_FFMPEG: (&str, &str) = (
     "Remove FFmpeg",
     "Lamhix got it to convert files, and gets it again when that needs it.",
@@ -3443,6 +3450,18 @@ impl SettingsView {
                 .child(label_block(CLEAR_CLIPBOARD.0, CLEAR_CLIPBOARD.1))
                 .child(div().text_color(rgb(theme::get().muted)).child("Clear"))
                 .into_any_element(),
+            Row::Update => {
+                let t = theme::get();
+                let state = crate::updater::state(cx);
+                let (text, colour) = match (state.verb(), state.part()) {
+                    (Some(verb), _) => (verb.to_string(), t.accent),
+                    (None, Some(part)) => (format!("{:.0}%", part * 100.), t.text),
+                    (None, None) => (String::new(), t.muted),
+                };
+                base.child(label_block(state.title(), state.detail()))
+                    .child(link_text(text, colour))
+                    .into_any_element()
+            }
             Row::RemoveFfmpeg => base
                 .child(label_block(REMOVE_FFMPEG.0, REMOVE_FFMPEG.1))
                 .child(div().text_color(rgb(theme::get().muted)).child("Remove"))

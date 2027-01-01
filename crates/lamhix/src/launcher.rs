@@ -9,6 +9,7 @@ mod panel;
 mod perform;
 mod plugin;
 mod rows;
+mod update_view;
 mod view;
 
 use std::cell::RefCell;
@@ -339,6 +340,14 @@ pub fn show_settings(cx: &mut App) {
             })
             .ok();
     }
+}
+
+pub fn show_updates(cx: &mut App) {
+    show(Instant::now(), cx);
+    with_launcher(cx, |launcher, window, cx| {
+        launcher.uncover_search(window, cx);
+        launcher.open_updates(window, cx);
+    });
 }
 
 pub fn is_visible(cx: &App) -> bool {
@@ -751,6 +760,7 @@ pub struct Launcher {
     script: Option<Task<()>>,
     chat: Option<(Entity<Chat>, Subscription)>,
     conversion: Option<(Entity<Conversion>, Subscription)>,
+    updates: bool,
     copied_files: bool,
     on_text: Option<String>,
     copied_answer: Option<usize>,
@@ -794,6 +804,10 @@ impl Launcher {
                     this.conversion_typed(cx);
                     return;
                 }
+                if this.updates && this.input.read(cx).text().is_empty() {
+                    return;
+                }
+                this.updates = false;
                 this.output = None;
                 this.script = None;
                 this.import = None;
@@ -811,6 +825,7 @@ impl Launcher {
                     this.refresh(cx)
                 }
             }),
+            cx.observe_global::<crate::updater::Updater>(|_, cx| cx.notify()),
             cx.observe_global::<crate::devices::Devices>(|this, cx| {
                 let devices = crate::devices::paired(cx);
                 if !devices.iter().any(|d| Some(&d.id) == this.device.as_ref()) {
@@ -877,6 +892,7 @@ impl Launcher {
             script: None,
             chat: None,
             conversion: None,
+            updates: false,
             copied_files: false,
             on_text: None,
             copied_answer: None,
@@ -946,6 +962,7 @@ impl Launcher {
         self.grid = None;
         self.device = None;
         self.output = None;
+        self.updates = false;
         self.close_chat(cx);
         self.close_conversion(window, cx);
         self.leave_text(cx);
@@ -1176,6 +1193,7 @@ impl Launcher {
             || self.plugin.is_some()
             || self.on_text.is_some()
             || self.conversion.is_some()
+            || self.updates
             || self.chat.is_some();
         let input = self.input.read(cx);
         if other || self.panel.is_some() || !input.at_end() {
@@ -1268,7 +1286,10 @@ impl Launcher {
             }
             return;
         }
-        if self.open_found_chat(window, cx) || self.confirm_conversion(window, cx) {
+        if self.open_found_chat(window, cx)
+            || self.confirm_conversion(window, cx)
+            || self.confirm_updates(cx)
+        {
             return;
         }
         if self.chat.is_some() {
@@ -1423,7 +1444,10 @@ impl Launcher {
         if self.close_panel(window, cx) {
             return;
         }
-        if self.stop_finding(window, cx) || self.leave_chat(cx) || self.close_conversion(window, cx)
+        if self.stop_finding(window, cx)
+            || self.leave_chat(cx)
+            || self.close_conversion(window, cx)
+            || self.close_updates(cx)
         {
             return;
         }
@@ -1433,6 +1457,7 @@ impl Launcher {
     fn is_on_a_page(&self, cx: &App) -> bool {
         self.chat.is_some()
             || self.conversion.is_some()
+            || self.updates
             || self.on_text.is_some()
             || self.output.is_some()
             || self.import.is_some()
@@ -1451,7 +1476,7 @@ impl Launcher {
             (!text.trim().is_empty()).then(|| text.clone())
         });
         log::info!("back with the arrow");
-        if self.close_conversion(window, cx) {
+        if self.close_conversion(window, cx) || self.close_updates(cx) {
             return;
         }
         self.close_chat(cx);

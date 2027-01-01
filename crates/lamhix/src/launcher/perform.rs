@@ -43,7 +43,11 @@ impl Launcher {
     }
 
     pub(super) fn launch(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.is_some() || self.chat.is_some() || self.conversion.is_some() {
+        if self.settings.is_some()
+            || self.chat.is_some()
+            || self.conversion.is_some()
+            || self.updates
+        {
             return;
         }
         let Some(item) = self.items.get(ix).cloned() else {
@@ -603,7 +607,7 @@ impl Launcher {
             Command::WelcomeTour => self.open_intro(Page::Tour(0), window, cx),
             Command::CheckForUpdates => {
                 crate::updater::check_now(cx);
-                self.hide(window, cx);
+                self.open_updates(window, cx);
             }
             other => log::warn!("{other:?} is not available yet"),
         }
