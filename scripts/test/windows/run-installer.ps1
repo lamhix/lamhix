@@ -25,6 +25,7 @@ $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
 
 function Login-Command { (Get-ItemProperty $run -ErrorAction SilentlyContinue).Lamhix }
 function Link-Command { if (Test-Path "$links\shell\open\command") { (Get-Item "$links\shell\open\command").GetValue("") } }
+function Sign-In-Task { Get-ScheduledTask "Lamhix ($env:USERNAME)" -ErrorAction SilentlyContinue | Where-Object { $_.Actions.Execute -eq $exe } }
 function Running { Get-CimInstance Win32_Process -Filter "Name='lamhix.exe'" | Where-Object { $_.ExecutablePath -eq $exe } }
 
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -108,7 +109,9 @@ try {
     Start-Sleep 2
     if (Get-TestLamhix) { Save-LamhixWindow "$Out\installer-lamhix.png" }
 
+    Result "starts first at login" (Wait-For { Sign-In-Task }) "$((Sign-In-Task).Actions.Arguments)"
     Start-Process $exe "autostart", "off" -Wait -WindowStyle Hidden
+    Result "turning it off" (-not (Login-Command) -and -not (Sign-In-Task)) "both ways of starting are gone"
     $before = @(Running).ProcessId
     $setup = Start-Process "$Dist\lamhix-9.0.1-windows-x64-setup.exe" $quiet -PassThru
     $null = $setup.Handle
@@ -132,9 +135,23 @@ try {
     Result "a silent first install" $first "$(@(Running).CommandLine)"
     Start-Process $exe "autostart", "on" -Wait -WindowStyle Hidden
     $on = Login-Command
+    Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Wait-For { -not (Running) } | Out-Null
+    Sign-In-Task | Start-ScheduledTask
+    $early = Wait-For { $now = @(Running); $now.Count -eq 1 -and $now[0].CommandLine -match "--at-sign-in" }
+    Result "starts when you sign in" $early "$(@(Running).CommandLine)"
+    $approved = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+    Running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Wait-For { -not (Running) } | Out-Null
+    if (-not (Test-Path $approved)) { New-Item -Force $approved | Out-Null }
+    Set-ItemProperty $approved Lamhix ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
+    Sign-In-Task | Start-ScheduledTask
+    Start-Sleep 3
+    Result "turned off in Windows" (-not (Running)) "it stays closed"
+    Remove-ItemProperty $approved Lamhix -ErrorAction SilentlyContinue
     Start-Process "$app\unins000.exe" $quiet -Wait
     Wait-For { -not (Test-Path $app) } | Out-Null
-    Result "leaves no login entry" ($on -and -not (Login-Command)) "it was turned on in Lamhix"
+    Result "leaves no login entry" ($on -and -not (Login-Command) -and -not (Sign-In-Task)) "it was turned on in Lamhix"
 }
 finally {
     if (Test-Path "$app\unins000.exe") {
