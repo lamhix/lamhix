@@ -27,6 +27,11 @@ mkdir -p "$seen"; echo '{}' >"$seen/welcome.json"; "$exe" hide
 start_another test-welcome "$tour" LAMHIX_SETTINGS="$own" LAMHIX_WELCOME=1
 hidden=yes
 if $mac; then
+    answers=; for one in control screen files apps nothing; do "$exe" allowed $one; answers+=$?; done
+    [[ $answers =~ ^[01]{4}2$ ]] && result OK "ask for the permissions" "a new start of Lamhix answers for each" \
+        || result FAIL "ask for the permissions" "the answers were $answers"
+fi
+if $mac; then
     capture "$out/welcome-permissions.png" "$tour"
     beside "$tour"; [ "$(shown)" = false ] || hidden=no
 fi
