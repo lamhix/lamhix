@@ -291,7 +291,7 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
     if items.is_empty() || !items.iter().any(|item| item.id.starts_with("web:")) {
         items.extend(web::fallback(query, web::engine(sources.search_engine)));
     }
-    if sources.ai.is_some() && query.trim().eq_ignore_ascii_case("ai") {
+    if sources.ai.is_some() && is_ai(query) {
         items.retain(|item| item.id != crate::ai::commands::CHATS);
         items.insert(0, crate::ai::commands::chats());
     }
@@ -305,6 +305,12 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         items.insert(at, ask);
     }
     items
+}
+
+fn is_ai(query: &str) -> bool {
+    let keyboards = crate::layouts::on_other_keyboards(query);
+    let mut typed = std::iter::once(query.trim()).chain(keyboards.iter().map(String::as_str));
+    typed.any(|typed| typed.eq_ignore_ascii_case("ai"))
 }
 
 fn answers(query: &str) -> Vec<Item> {

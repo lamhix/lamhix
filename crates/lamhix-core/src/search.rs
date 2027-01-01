@@ -1,4 +1,5 @@
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+use nucleo_matcher::chars::{normalize, to_lower_case};
+use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 use crate::apps::AppEntry;
@@ -10,8 +11,36 @@ const PIN_BROWSING: f32 = 100_000.0;
 const PIN_SEARCHING: f32 = 120.0;
 const EXACT: u32 = 40;
 
-fn whole(query: &str) -> [String; 2] {
-    [query.to_lowercase(), crate::lang::fold(query)]
+fn whole(query: &str) -> Vec<String> {
+    let mut names = vec![query.to_lowercase(), crate::lang::fold(query)];
+    names.extend(crate::layouts::on_other_keyboards(query));
+    names
+}
+
+fn is_word_start(text: Utf32Str, at: usize) -> bool {
+    let inside = |c: char| c.is_ascii_alphabetic();
+    at == 0 || !inside(text.get(at as u32 - 1)) || !text.get(at as u32).is_ascii_lowercase()
+}
+
+fn is_scattered(letters: Utf32Str, text: Utf32Str) -> bool {
+    let plain = |c: char| to_lower_case(normalize(c));
+    let same = |a: char, b: char| plain(a) == plain(b);
+    let follows = |at: usize| {
+        let mut rest = text.slice(at..).chars();
+        letters.chars().all(|l| rest.any(|c| same(l, c)))
+    };
+    let together = |at: usize| {
+        let mut rest = text.slice(at..).chars();
+        letters
+            .chars()
+            .all(|l| rest.next().is_some_and(|c| same(l, c)))
+    };
+    let Some(first) = letters.chars().next() else {
+        return false;
+    };
+    !(0..text.len()).any(|at| {
+        same(first, text.get(at as u32)) && (is_word_start(text, at) && follows(at) || together(at))
+    })
 }
 
 fn bonus(frecency: &Frecency, id: &str, now: u64, browsing: bool) -> f32 {
@@ -31,6 +60,14 @@ struct Reading {
 impl Reading {
     fn score(&self, text: Utf32Str, matcher: &mut Matcher) -> Option<u32> {
         Some(self.pattern.score(text, matcher)?.min(self.most))
+    }
+
+    fn score_name(&self, name: Utf32Str, matcher: &mut Matcher) -> Option<u32> {
+        let score = self.score(name, matcher)?;
+        let mut atoms = self.pattern.atoms.iter();
+        let scattered = atoms
+            .any(|atom| atom.kind == AtomKind::Fuzzy && is_scattered(atom.needle_text(), name));
+        (!scattered).then_some(score)
     }
 }
 
@@ -124,7 +161,7 @@ impl Searcher {
                     let haystack = Utf32Str::new(&app.name, &mut self.buf);
                     readings
                         .iter()
-                        .filter_map(|p| p.score(haystack, &mut self.matcher))
+                        .filter_map(|p| p.score_name(haystack, &mut self.matcher))
                         .max()
                         .map(|s| {
                             let named = whole.contains(&app.name.to_lowercase());
@@ -193,7 +230,7 @@ impl Searcher {
             let haystack = Utf32Str::new(text, &mut self.buf);
             let score = readings
                 .iter()
-                .filter_map(|p| p.score(haystack, &mut self.matcher))
+                .filter_map(|p| p.score_name(haystack, &mut self.matcher))
                 .max()
                 .map(|s| s + EXACT * u32::from(exact.contains(&text.to_lowercase())));
             best = best.max(score);
@@ -297,6 +334,46 @@ mod tests {
         let mut s = Searcher::default();
         let got = names(&list, &s.rank("vsc", &list, &Frecency::default(), 0));
         assert_eq!(got, vec!["Visual Studio Code"]);
+    }
+
+    #[test]
+    fn letters_scattered_from_the_middle_of_a_word_are_no_match() {
+        let (mut searcher, frecency) = (Searcher::default(), Frecency::default());
+        let mut finds = |query: &str, name: &str| {
+            let score = searcher.score(query, [name], "it", &frecency, 0);
+            score.is_some()
+        };
+        for (query, name) in [
+            ("ai", "Clipboard History"),
+            ("شه", "Clipboard History"),
+            ("pair", "Clipboard History"),
+        ] {
+            assert!(!finds(query, name), "{query}: {name}");
+        }
+        for (query, name) in [
+            ("ai", "Write with AI"),
+            ("vsc", "Visual Studio Code"),
+            ("code", "VSCode"),
+            ("crome", "Google Chrome"),
+            ("irefox", "Firefox"),
+            ("ch", "Clipboard History"),
+            ("hist", "Clipboard History"),
+            ("reglages", "Réglages"),
+            ("أبا", "حاسبات أبل"),
+        ] {
+            assert!(finds(query, name), "{query}: {name}");
+        }
+    }
+
+    #[test]
+    fn a_name_typed_in_full_on_another_keyboard_counts_as_full() {
+        let list = apps(&["Zed Preview", "Zed"]);
+        let mut searcher = Searcher::default();
+        let mut score = |query: &str| {
+            let found = searcher.rank_scored(query, &list, &Frecency::default(), 0);
+            (list[found[0].0].name.clone(), found[0].1)
+        };
+        assert_eq!(score("ئثي"), score("zed"));
     }
 
     #[test]

@@ -39,19 +39,26 @@ pub fn query_variants(query: &str) -> Vec<String> {
         }
     }
 
-    if !query.is_ascii() {
-        let installed = INSTALLED.read().unwrap_or_else(|err| err.into_inner());
-        let yours = |k: &&Keyboard| !k.rare || k.place_in(&installed).is_some();
-        for keyboard in languages.keyboards.iter().filter(yours) {
-            if let Some(spelled) = respell(query, &keyboard.keys)
-                && spelled != query
-                && !variants.contains(&spelled)
-            {
-                variants.push(spelled);
-            }
+    for spelled in on_other_keyboards(query) {
+        if !variants.contains(&spelled) {
+            variants.push(spelled);
         }
     }
     variants
+}
+
+pub fn on_other_keyboards(query: &str) -> Vec<String> {
+    let query = query.trim();
+    if query.is_ascii() {
+        return Vec::new();
+    }
+    let installed = INSTALLED.read().unwrap_or_else(|err| err.into_inner());
+    let yours = |k: &&Keyboard| !k.rare || k.place_in(&installed).is_some();
+    let keyboards = crate::lang::get().keyboards.iter().filter(yours);
+    keyboards
+        .filter_map(|keyboard| respell(query, &keyboard.keys))
+        .filter(|spelled| spelled != query)
+        .collect()
 }
 
 pub fn app_words(query: &str) -> Vec<(&'static str, &'static str)> {

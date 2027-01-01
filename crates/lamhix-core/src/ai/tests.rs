@@ -478,6 +478,16 @@ fn a_question_comes_first_and_the_rest_last() {
     assert_eq!(after_prefix("قهوة"), None);
     assert_eq!(ids("ai ", &sources), [commands::CHATS]);
     assert_eq!(ids("AI", &sources)[0], commands::CHATS);
+    let mut often = crate::frecency::Frecency::default();
+    let history = ids("clipboard history", &sources)[0].clone();
+    (0..50).for_each(|_| often.record(&history, 0));
+    sources.frecency = &often;
+    for typed in ["ai", "شه", "фш"] {
+        let found = ids(typed, &sources);
+        assert_eq!(found[0], commands::CHATS, "{typed}");
+        assert!(!found.contains(&history), "{typed}: {found:?}");
+    }
+    sources.frecency = &frecency;
     assert_eq!(ids("ai screen", &sources)[0], crate::commands::ASK_SCREEN);
     assert!(!ids("f", &sources).contains(&"ai-ask".into()));
     let fix = crate::shortcuts::find("ai:fix", &sources).unwrap();
