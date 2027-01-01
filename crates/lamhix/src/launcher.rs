@@ -522,6 +522,12 @@ pub fn slides_here(window: &Window, cx: &App) -> Option<(Slide, Slide)> {
     Some(slides(&*display, (WIDTH, HEIGHT)))
 }
 
+pub fn where_it_opens(home: Home, window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+    let display = window.display(cx).or_else(|| cx.primary_display())?;
+    let (place, _) = home_on(Some(display.id()), home, Shows::Search, cx);
+    Some(place - display.bounds().origin)
+}
+
 pub fn pointer_on_screen(in_window: Point<Pixels>, window: &Window, cx: &App) -> Point<Pixels> {
     #[cfg(target_os = "macos")]
     if let Some((x, y)) = native::mouse().1 {

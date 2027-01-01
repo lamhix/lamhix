@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, DisplayId, FontWeight, Global, Pixels,
-    SharedString, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
+    PlatformDisplay, SharedString, Window, WindowBackgroundAppearance, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
 };
 use lamhix_core::placement::Rect;
 
@@ -99,50 +99,63 @@ pub fn hide(cx: &mut App) {
     }
 }
 
-fn open(on: Option<DisplayId>, cx: &mut App) {
-    let Some(display) = cx.displays().into_iter().find(|it| Some(it.id()) == on) else {
-        return;
-    };
-    let turn = cx.default_global::<Shown>().turn;
-    let options = WindowOptions {
+pub fn over_display(display: &dyn PlatformDisplay) -> WindowOptions {
+    WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(display.bounds())),
         titlebar: None,
         kind: WindowKind::PopUp,
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        display_id: on,
+        display_id: Some(display.id()),
         window_background: WindowBackgroundAppearance::Transparent,
         app_id: Some("lamhix".into()),
         focus: false,
         ..Default::default()
+    }
+}
+
+pub fn must_be_cut() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return !native::on_wayland() && !crate::x11_mouse::see_through();
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    false
+}
+
+pub fn cover_display(window: &Window) {
+    #[cfg(target_os = "macos")]
+    if let Some(view) = native::mac_view(window) {
+        unsafe { crate::mac_mouse::cover_display(view) };
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+fn open(on: Option<DisplayId>, cx: &mut App) {
+    let Some(display) = cx.displays().into_iter().find(|it| Some(it.id()) == on) else {
+        return;
     };
+    let turn = cx.default_global::<Shown>().turn;
+    let options = over_display(&*display);
     let Some((part, name)) = cx.default_global::<Shown>().next else {
         return;
     };
     let opening = cx.open_window(options, move |window, cx| {
         native::let_mouse_through(window);
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let cut = !native::on_wayland() && !crate::x11_mouse::see_through();
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        let cut = false;
         let shadow = Shadow {
             from: part,
             to: part,
             since: Instant::now(),
             name: name.into(),
-            cut,
+            cut: must_be_cut(),
         };
         shadow.cut_out(window);
         cx.new(|_| shadow)
     });
     cx.spawn(async move |cx| {
         let opened = opening.await;
-        #[cfg(target_os = "macos")]
-        if let Ok(window) = &opened
-            && let Ok(Some(view)) = window.update(cx, |_, window, _| native::mac_view(window))
-        {
-            unsafe { crate::mac_mouse::cover_display(view) };
+        if let Ok(window) = &opened {
+            window.update(cx, |_, window, _| cover_display(window)).ok();
         }
         cx.update(|cx| {
             let shown = cx.default_global::<Shown>();
