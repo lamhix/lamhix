@@ -90,7 +90,7 @@ begin
   Result := WizardSilent and not Installed;
 end;
 
-// Close Lamhix before its files go. Windows holds on to the program for a moment after it
+// Starting at sign-in goes first. Then close Lamhix before its files go. Windows holds on to the program for a moment after it
 // was closed, and what can't be deleted then would stay.
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
@@ -98,6 +98,7 @@ var
 begin
   if Step <> usUninstall then
     Exit;
+  Exec(ExpandConstant('{app}\lamhix.exe'), 'autostart off', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM lamhix.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
   for Tries := 1 to 50 do
   begin
