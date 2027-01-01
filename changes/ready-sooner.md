@@ -1,1 +1,1 @@
-- **Ready sooner after you sign in.** Windows opens the apps that start with it one after another, and Lamhix waited for its turn. Now it starts first, so its hotkey works as soon as the desktop is there.
+- **Ready sooner after you sign in.** Windows opens the apps that start with it one after another, and Lamhix waited for its turn. Now it starts first, so its hotkey works as soon as the desktop is there. A Mac gives it its full speed from the start.
