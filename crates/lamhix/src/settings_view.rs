@@ -13,11 +13,12 @@ use lamhix_core::ai::{Access, Choice, Model, Provider, commands, effort_name, si
 use lamhix_core::commands::{AI_WRITE, ASK_SCREEN, SELECTED_TEXT};
 use lamhix_core::find_setting::{self, Texts};
 use lamhix_core::items::Glyph;
-use lamhix_core::placement::{self, Area, Home, Slide};
+use lamhix_core::placement::{self, Area, Home, Magnet, Slide};
 use lamhix_core::preferences::{self as prefs, Document, Field, Kind, Section};
 use lamhix_core::shortcuts;
 
 use crate::ai::Ready;
+use crate::center_lines::{self, Showing, Shown};
 use crate::grid_view::{Event as GridEvent, GridView};
 use crate::hotkey::Recorded;
 use crate::launcher::{back_arrow, keycap, link_text};
@@ -150,6 +151,8 @@ struct Placing {
     up: f32,
     moved: bool,
     grabbed: Option<Point<Pixels>>,
+    magnets: (Magnet, Magnet),
+    lines: Option<Showing>,
 }
 
 struct Recording {
@@ -930,10 +933,49 @@ impl SettingsView {
             up: home.up.unwrap_or(up.usual()),
             moved: false,
             grabbed: None,
+            magnets: Default::default(),
+            lines: None,
         });
         crate::launcher::show_where_it_opens(home, false, window, cx);
+        self.show_lines(window, cx);
         log::info!("choosing where to open");
         cx.notify();
+    }
+
+    fn on_the_lines(&self, window: &Window, cx: &App) -> (bool, bool) {
+        let slides = crate::launcher::slides_here(window, cx);
+        match (&self.placing, slides) {
+            (Some(placing), Some((across, up))) => {
+                (across.is_middle(placing.across), up.is_middle(placing.up))
+            }
+            _ => (false, false),
+        }
+    }
+
+    fn show_lines(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let (holds_across, holds_up) = self.on_the_lines(window, cx);
+        let Some(placing) = self.placing.as_mut() else {
+            return;
+        };
+        let home = Home {
+            up: Some(placing.up),
+            across: Some(placing.across),
+        };
+        let Some(around) = crate::launcher::where_it_opens(home, window, cx) else {
+            return;
+        };
+        let shown = Shown {
+            around,
+            holds_across,
+            holds_up,
+        };
+        match placing.lines {
+            Some(_) => center_lines::show(shown, cx),
+            None if crate::launcher::can_be_dragged() => {
+                placing.lines = center_lines::open(shown, window, cx);
+            }
+            None => {}
+        }
     }
 
     fn place_at(&mut self, across: f32, up: f32, window: &mut Window, cx: &mut Context<Self>) {
@@ -948,6 +990,7 @@ impl SettingsView {
         let dragged = placing.grabbed.is_some();
         let (up, across) = (Some(up), Some(across));
         crate::launcher::show_where_it_opens(Home { up, across }, dragged, window, cx);
+        self.show_lines(window, cx);
         cx.notify();
     }
 
@@ -984,25 +1027,24 @@ impl SettingsView {
     }
 
     fn drag_to(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        const PULL_TO_THE_MIDDLE: f32 = 8.;
         let grabbed = self.placing.as_ref().and_then(|placing| placing.grabbed);
         let slides = crate::launcher::slides_here(window, cx);
         let (Some(grabbed), Some((across, up))) = (grabbed, slides) else {
             return;
         };
         let corner = crate::launcher::pointer_on_screen(at, window, cx) - grabbed;
-        let (left, middle) = (f32::from(corner.x), across.at(None));
-        let left = match (left - middle).abs() < PULL_TO_THE_MIDDLE {
-            true => middle,
-            false => left,
+        let Some(placing) = &mut self.placing else {
+            return;
         };
-        let (across, up) = (across.percent(left), up.percent(corner.y.into()));
+        let across = placing.magnets.0.pull(&across, corner.x.into(), 1.);
+        let up = placing.magnets.1.pull(&up, corner.y.into(), 1.);
         self.place_at(across, up, window, cx);
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
         if let Some(placing) = &mut self.placing {
             placing.grabbed = None;
+            placing.magnets = Default::default();
         }
         cx.notify();
     }
@@ -2296,6 +2338,7 @@ pub(crate) fn press_the_keys(first: Option<&str>) -> impl IntoElement {
 struct SmallScreen {
     screen: (f32, f32),
     launcher: (f32, f32),
+    scale: f32,
 }
 
 fn small_screen(window: &Window, cx: &App) -> Option<SmallScreen> {
@@ -2307,6 +2350,7 @@ fn small_screen(window: &Window, cx: &App) -> Option<SmallScreen> {
     Some(SmallScreen {
         screen: (WIDTH, f32::from(screen.height) * scale),
         launcher: (own.0 * scale, own.1 * scale),
+        scale,
     })
 }
 
@@ -2486,8 +2530,10 @@ impl SettingsView {
     }
 
     fn put_on_map(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        const REACH: f32 = 0.4;
         let map = self.map_at.get();
-        let Some(small) = small_screen(window, cx) else {
+        let slides = crate::launcher::slides_here(window, cx);
+        let (Some(small), Some(slides)) = (small_screen(window, cx), slides) else {
             return;
         };
         let part = |at: Pixels, start: Pixels, all: Pixels, own: f32| {
@@ -2496,7 +2542,16 @@ impl SettingsView {
         };
         let across = part(at.x, map.origin.x, map.size.width, small.launcher.0);
         let down = part(at.y, map.origin.y, map.size.height, small.launcher.1);
-        self.place_at(across, 100. - down, window, cx);
+        let reach = REACH / small.scale;
+        let Some(placing) = &mut self.placing else {
+            return;
+        };
+        let pull = |magnet: &mut Magnet, slide: Slide, percent: f32| {
+            magnet.pull(&slide, slide.exactly_at(percent), reach)
+        };
+        let across = pull(&mut placing.magnets.0, slides.0, across);
+        let up = pull(&mut placing.magnets.1, slides.1, 100. - down);
+        self.place_at(across, up, window, cx);
     }
 
     fn render_map(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2507,6 +2562,11 @@ impl SettingsView {
         let map_at = self.map_at.clone();
         let left = (width - own_width) * placing.across / 100.;
         let top = (height - own_height) * (1. - placing.up / 100.);
+        let (holds_across, holds_up) = self.on_the_lines(window, cx);
+        let line = |holds: bool| {
+            let strength = if holds { 0xff } else { 0x80 };
+            div().absolute().bg(rgba(t.accent << 8 | strength))
+        };
         let map = div()
             .id("map")
             .relative()
@@ -2520,6 +2580,7 @@ impl SettingsView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.let_go(cx);
                     this.put_on_map(event.position, window, cx);
                 }),
             )
@@ -2532,6 +2593,20 @@ impl SettingsView {
                 canvas(move |bounds, _, _| map_at.set(bounds), |_, _, _, _| {})
                     .absolute()
                     .size_full(),
+            )
+            .child(
+                line(holds_across)
+                    .left(px(width / 2.))
+                    .top_0()
+                    .w(px(1.))
+                    .h_full(),
+            )
+            .child(
+                line(holds_up)
+                    .top(px(height / 2.))
+                    .left_0()
+                    .h(px(1.))
+                    .w_full(),
             )
             .child(
                 div()

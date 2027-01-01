@@ -7,6 +7,7 @@ mod autostart;
 mod bench;
 mod bookmarks;
 mod catalog;
+mod center_lines;
 mod chat;
 mod clip_images;
 mod clipboard_watch;

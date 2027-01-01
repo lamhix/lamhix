@@ -853,6 +853,7 @@ pub struct Home {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slide {
     usual: f32,
+    middle: f32,
     none: f32,
     full: f32,
 }
@@ -862,18 +863,22 @@ impl Slide {
 
     pub fn up(screen: (f32, f32), visible: (f32, f32), height: f32, margin: f32) -> Self {
         let lowest = (visible.0 + visible.1 - height - margin).max(visible.0);
+        let highest = (visible.0 + margin).min(lowest);
         Self {
             usual: (screen.0 + screen.1 / 2.).min(lowest).max(visible.0),
+            middle: middle_of(screen, height).clamp(highest, lowest),
             none: lowest,
-            full: (visible.0 + margin).min(lowest),
+            full: highest,
         }
     }
 
     pub fn across(screen: (f32, f32), visible: (f32, f32), width: f32, margin: f32) -> Self {
         let rightmost = (visible.0 + visible.1 - width - margin).max(visible.0);
         let leftmost = (visible.0 + margin).min(rightmost);
+        let middle = middle_of(screen, width).clamp(leftmost, rightmost);
         Self {
-            usual: (screen.0 + (screen.1 - width) / 2.).clamp(leftmost, rightmost),
+            usual: middle,
+            middle,
             none: leftmost,
             full: rightmost,
         }
@@ -883,8 +888,15 @@ impl Slide {
         let Some(percent) = percent else {
             return self.usual;
         };
+        if self.is_middle(percent) {
+            return self.middle.round();
+        }
+        self.exactly_at(percent).round()
+    }
+
+    pub fn exactly_at(&self, percent: f32) -> f32 {
         let part = percent.clamp(0., 100.) / 100.;
-        (self.none + (self.full - self.none) * part).round()
+        self.none + (self.full - self.none) * part
     }
 
     pub fn percent(&self, at: f32) -> f32 {
@@ -897,6 +909,40 @@ impl Slide {
 
     pub fn usual(&self) -> f32 {
         self.percent(self.usual)
+    }
+
+    pub fn middle(&self) -> f32 {
+        self.percent(self.middle)
+    }
+
+    pub fn is_middle(&self, percent: f32) -> bool {
+        (percent - self.middle()).abs() <= 0.051
+    }
+}
+
+fn middle_of((start, length): (f32, f32), own: f32) -> f32 {
+    start + (length - own) / 2.
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Magnet {
+    holds: bool,
+}
+
+impl Magnet {
+    const CATCHES_WITHIN: f32 = 12.;
+    const HOLDS_WITHIN: f32 = 32.;
+
+    pub fn pull(&mut self, slide: &Slide, at: f32, reach: f32) -> f32 {
+        let within = match self.holds {
+            true => Self::HOLDS_WITHIN,
+            false => Self::CATCHES_WITHIN,
+        };
+        self.holds = (at - slide.middle).abs() <= within * reach;
+        match self.holds {
+            true => slide.middle(),
+            false => slide.percent(at),
+        }
     }
 }
 
@@ -925,6 +971,27 @@ mod tests {
         assert_eq!(kept(Rect::new(640, 0, 640, 1040), 800, 1040), (560, 0));
         assert_eq!(kept(Rect::new(960, 0, 960, 1040), 951, 1030), (960, 0));
         assert_eq!(kept(Rect::new(1760, 0, 160, 173), 2400, 600), (0, 0));
+    }
+
+    #[test]
+    fn a_magnet_holds_longer_than_it_catches() {
+        let across = Slide::across((0., 1920.), (0., 1920.), 720., 8.);
+        let mut magnet = Magnet::default();
+        assert!(!across.is_middle(magnet.pull(&across, 620., 1.)));
+        assert!(across.is_middle(magnet.pull(&across, 611., 1.)));
+        assert!(across.is_middle(magnet.pull(&across, 570., 1.)));
+        assert!(!across.is_middle(magnet.pull(&across, 560., 1.)));
+        assert!(!across.is_middle(magnet.pull(&across, 580., 1.)));
+        assert!(across.is_middle(magnet.pull(&across, 590., 1.)));
+    }
+
+    #[test]
+    fn the_middle_is_exact_after_it_is_saved() {
+        for (screen, bar) in [(1080., 40.), (1440., 48.), (900., 25.), (2160., 0.)] {
+            let up = Slide::up((0., screen), (0., screen - bar), 468., 8.);
+            let saved = (up.middle() * 10.).round() / 10.;
+            assert_eq!(up.at(Some(saved)), ((screen - 468.) / 2_f32).round());
+        }
     }
 
     const WORK: Rect = Rect {
