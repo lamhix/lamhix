@@ -139,6 +139,9 @@ fn main() {
         eprintln!("Lamhix is not running. Start it with `lamhix --hidden`.");
         std::process::exit(1);
     }
+    if args.first().map(String::as_str) == Some("allowed") {
+        std::process::exit(permissions::command_line(args.get(1).map(String::as_str)));
+    }
     if args.first().map(String::as_str) == Some("autostart") {
         std::process::exit(autostart_command(args.get(1).map(String::as_str)));
     }
@@ -166,6 +169,7 @@ fn main() {
         .then(|| bench::out_path(args.get(1).map(String::as_str)));
     let start_hidden = args.iter().any(|arg| arg == "--hidden");
     let updated = args.iter().any(|arg| arg == "--updated");
+    let tour = args.iter().any(|arg| arg == updater::TOUR);
     if bench.is_none() && ipc::is_running() {
         if !start_hidden {
             ipc::send(ipc::Command::Show);
@@ -174,7 +178,7 @@ fn main() {
     }
 
     let intro = if bench.is_none() {
-        welcome_view::startup(updated)
+        welcome_view::startup(updated, tour)
     } else {
         lamhix_core::welcome::Intro::Nothing
     };

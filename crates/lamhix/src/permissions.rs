@@ -31,6 +31,15 @@ impl Permission {
         }
     }
 
+    fn name(self) -> &'static str {
+        match self {
+            Self::Control => "control",
+            Self::Screen => "screen",
+            Self::Files => "files",
+            Self::Apps => "apps",
+        }
+    }
+
     pub fn is_a_question(self) -> bool {
         self == Self::Apps
     }
@@ -40,8 +49,34 @@ impl Permission {
     }
 }
 
-pub fn allowed() -> [bool; ALL.len()] {
-    ALL.map(is_allowed)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    No,
+    AfterRestart,
+    Yes,
+}
+
+pub fn access(permission: Permission) -> Access {
+    if is_allowed(permission) {
+        return Access::Yes;
+    }
+    match permission.needs_restart() && is_allowed_to_a_new_start(permission) {
+        true => Access::AfterRestart,
+        false => Access::No,
+    }
+}
+
+pub fn all_access() -> [Access; ALL.len()] {
+    ALL.map(access)
+}
+
+pub fn command_line(name: Option<&str>) -> i32 {
+    let asked = ALL.into_iter().find(|one| Some(one.name()) == name);
+    match asked.map(is_allowed) {
+        Some(true) => 0,
+        Some(false) => 1,
+        None => 2,
+    }
 }
 
 static HOLD: AtomicBool = AtomicBool::new(false);
@@ -60,6 +95,11 @@ pub fn is_allowed(_: Permission) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
+fn is_allowed_to_a_new_start(_: Permission) -> bool {
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn ask(_: Permission) {}
 
 #[cfg(not(target_os = "macos"))]
@@ -72,11 +112,13 @@ pub fn is_asking() -> bool {
 static ASKING: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
+use mac::is_allowed_to_a_new_start;
+#[cfg(target_os = "macos")]
 pub use mac::{ask, is_allowed, prepare};
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::ffi::c_void;
+    use std::ffi::{CString, c_char, c_void};
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -133,6 +175,59 @@ mod mac {
                 }
                 APPS.load(Ordering::Relaxed)
             }
+        }
+    }
+
+    pub fn is_allowed_to_a_new_start(permission: Permission) -> bool {
+        use std::os::unix::ffi::OsStrExt as _;
+        let Ok(lamhix) = std::env::current_exe() else {
+            return false;
+        };
+        let words = [
+            lamhix.as_os_str().as_bytes(),
+            b"allowed",
+            permission.name().as_bytes(),
+        ];
+        let Ok(words) = words
+            .map(CString::new)
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return false;
+        };
+        unsafe { run_on_its_own(&words) == Some(0) }
+    }
+
+    unsafe fn run_on_its_own(words: &[CString]) -> Option<i32> {
+        type Disclaim = unsafe extern "C" fn(*mut libc::posix_spawnattr_t, i32) -> i32;
+        let mut args: Vec<*mut c_char> =
+            words.iter().map(|word| word.as_ptr().cast_mut()).collect();
+        args.push(std::ptr::null_mut());
+        unsafe {
+            let mut how: libc::posix_spawnattr_t = std::mem::zeroed();
+            if libc::posix_spawnattr_init(&mut how) != 0 {
+                return None;
+            }
+            let disclaim = libc::dlsym(
+                libc::RTLD_DEFAULT,
+                c"responsibility_spawnattrs_setdisclaim".as_ptr(),
+            );
+            if !disclaim.is_null() {
+                std::mem::transmute::<*mut c_void, Disclaim>(disclaim)(&mut how, 1);
+            }
+            let mut child = 0;
+            let started = libc::posix_spawn(
+                &mut child,
+                args[0],
+                std::ptr::null(),
+                &how,
+                args.as_ptr(),
+                *libc::_NSGetEnviron(),
+            );
+            libc::posix_spawnattr_destroy(&mut how);
+            let mut ended = 0;
+            let done = started == 0 && libc::waitpid(child, &mut ended, 0) == child;
+            (done && libc::WIFEXITED(ended)).then(|| libc::WEXITSTATUS(ended))
         }
     }
 
