@@ -49,6 +49,13 @@ else
             result OK "the centre line holds" "from $usual_left $usual to $to"
         else result FAIL "the centre line holds" "from $usual_left $usual to $to"; fi
         open_setting "place on the screen"; press BackSpace; sleep 0.6
+        open_setting "place on the screen"; press Return; sleep 0.4
+        mouse_in_lamhix "$log" 717 200 757 200; capture "$out/settings-larger.png" "$log"; press Return; sleep 0.6
+        open_with ""; capture "$out/larger.png" "$log"; to="$(left) $(top)"; wide=$(last "window at" | awk '{print int($(NF - 3))}')
+        if [ "$wide" = 800 ] && [ "$to" = "$((usual_left - 40)) $usual" ]; then
+            result OK "larger by an edge" "$wide wide, and still in the middle"
+        else result FAIL "larger by an edge" "$wide wide, from $usual_left $usual to $to"; fi
+        open_setting "place on the screen"; press BackSpace; sleep 0.6
     fi
 fi
 finish
