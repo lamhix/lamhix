@@ -38,4 +38,10 @@ Use-LamhixMouse 200 100 222 60; Send-LamhixKeys "{ENTER}"; Start-Sleep -Millisec
 Open-Lamhix "" ""; $held = Get-Spot
 Result "the centre line holds" ($held[0] -eq $usual[0] -and $held[1] -ne $usual[1]) "from $usual to $held"
 Open-Setting "place on the screen"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -Milliseconds 500
+Open-Setting "place on the screen"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400
+Use-LamhixMouse 717 200 757 200; Save-LamhixWindow "$Out\settings-larger.png"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
+Open-Lamhix "" ""; Save-LamhixWindow "$Out\larger.png"; $larger = Get-Spot
+$wide = if ((Get-Last "window at ") -match "window at \S+ \S+ (\S+)") { [double]$Matches[1] }
+Result "larger by an edge" ($wide -eq 800 -and $larger[0] -eq $usual[0] - 40 -and $larger[1] -eq $usual[1]) "$wide wide, from $usual to $larger"
+Open-Setting "place on the screen"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -Milliseconds 500
 Stop-Part
