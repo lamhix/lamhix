@@ -49,6 +49,8 @@ pub struct Settings {
     pub keep_chats: Option<bool>,
     pub open_at: Option<f32>,
     pub open_across: Option<f32>,
+    pub open_width: Option<f32>,
+    pub open_height: Option<f32>,
     pub auto_update: Option<bool>,
 }
 
@@ -84,6 +86,8 @@ impl Default for Settings {
             keep_chats: None,
             open_at: None,
             open_across: None,
+            open_width: None,
+            open_height: None,
             auto_update: None,
         }
     }
@@ -116,6 +120,10 @@ accent = "olive"
 # the left side, 100 the right. Unset means its usual place, in the middle.
 # open_at = 80
 # open_across = 50
+
+# The size of Lamhix, when you made it larger.
+# open_width = 900
+# open_height = 600
 
 # Keep a history of the text, images and files you copy (type "clip " to search it).
 # Copies that password managers mark as secret are skipped.
