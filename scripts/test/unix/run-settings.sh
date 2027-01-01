@@ -21,7 +21,7 @@ top() { last "window at" | awk '{print int($(NF - 4))}'; }
 if $wayland && [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
     result SKIP "place" "this desktop places every window itself"
 else
-    open_with ""; usual=$(top)
+    open_with ""; usual=$(top); usual_left=$(left)
     open_setting "place on the screen"; press Return; press $(printf 'Up %.0s' $(seq 21)); capture "$out/settings-place.png" "$log"
     press Return; sleep 0.6
     open_with ""; at=$(top)
@@ -41,5 +41,14 @@ else
     open_with ""; at=$(top)
     if ! grep -q '^open_a' "$test_settings" && [ "$at" = "$usual" ]; then result OK "place, the usual" "back to $at"
     else result FAIL "place, the usual" "at $at, not $usual; $(grep open_at "$test_settings")"; fi
+    if ! $wayland; then
+        open_setting "place on the screen"; press Return; sleep 0.4; capture "$out/settings-lines.png" "$log"
+        mouse_in_lamhix "$log" 200 100 222 60; press Return; sleep 0.6
+        open_with ""; to="$(left) $(top)"
+        if [ "${to% *}" = "$usual_left" ] && [ "${to#* }" != "$usual" ]; then
+            result OK "the centre line holds" "from $usual_left $usual to $to"
+        else result FAIL "the centre line holds" "from $usual_left $usual to $to"; fi
+        open_setting "place on the screen"; press BackSpace; sleep 0.6
+    fi
 fi
 finish

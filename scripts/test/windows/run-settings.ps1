@@ -33,4 +33,9 @@ Open-Setting "place on the screen"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -
 $saved = (Get-Settings) -match "(?m)^open_a"
 Open-Lamhix "" ""; $back = Get-Spot
 Result "place, the usual" (-not $saved -and "$back" -eq "$usual") "back to $back"
+Open-Setting "place on the screen"; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 400; Save-LamhixWindow "$Out\settings-lines.png"
+Use-LamhixMouse 200 100 222 60; Send-LamhixKeys "{ENTER}"; Start-Sleep -Milliseconds 500
+Open-Lamhix "" ""; $held = Get-Spot
+Result "the centre line holds" ($held[0] -eq $usual[0] -and $held[1] -ne $usual[1]) "from $usual to $held"
+Open-Setting "place on the screen"; Send-LamhixKeys "{BACKSPACE}"; Start-Sleep -Milliseconds 500
 Stop-Part
