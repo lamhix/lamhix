@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod adjust;
 mod ai;
 mod app_control;
 mod assets;
@@ -57,6 +58,7 @@ mod script_runner;
 mod secrets;
 mod selection;
 mod settings_view;
+mod steps;
 mod store_list;
 mod sync;
 mod text_input;

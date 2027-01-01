@@ -76,6 +76,7 @@ powershell -ExecutionPolicy Bypass -File scripts\test\windows\run-settings.ps1
 | `apps` | Quit, restart, force quit and uninstall, on an app it makes | Windows |
 | `convert` | Converting files: from a terminal, copied and selected files in the window, a size to stay under, stopping. Gets FFmpeg | all |
 | `ai` | Questions, chats, commands on selected text, Claude Code, and two AIs together. The answers are made up by `ai.py`: no account, nothing sent. Needs Python | all |
+| `do` | In your own words: the steps a made-up AI makes of it, shown before they are done, settings and hotkeys, a page, an app at a place, taking it back, its own model, and that no key is sent. Needs Python | all |
 | `transfer` | Export and import of the settings | Windows |
 | `devices` | Two computers, with two copies on this one | all |
 | `welcome` | The welcome tour, and what's new after an update | all |

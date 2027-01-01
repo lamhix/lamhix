@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod adjust;
 pub mod ai;
 pub mod apps;
 pub mod bookmarks;
@@ -34,6 +35,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod snippets;
 pub mod spotlight;
+pub mod steps;
 pub mod store;
 pub mod sync;
 pub mod system_settings;

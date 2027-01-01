@@ -27,6 +27,8 @@ pub struct Sources<'a> {
     pub rates: Option<&'a crate::currency::Rates>,
     pub timers: &'a [crate::timers::Timer],
     pub changes: &'a [crate::undo::Change],
+    pub doing: Option<&'a (String, crate::steps::Plan)>,
+    pub asked: Option<&'a crate::steps::Asked>,
     pub files: &'a [std::sync::Arc<crate::files::FileIndex>],
     pub bookmarks: &'a [crate::bookmarks::Bookmark],
     pub scripts: &'a [crate::script_commands::ScriptCommand],
@@ -63,6 +65,8 @@ impl<'a> Sources<'a> {
             rates: None,
             timers: &[],
             changes: &[],
+            doing: None,
+            asked: None,
             files: &[],
             bookmarks: &[],
             scripts: &[],
@@ -95,6 +99,7 @@ pub fn highlight_query(query: &str) -> &str {
         crate::processes::KILL_PREFIX,
         crate::processes::PORT_PREFIX,
         crate::undo::PREFIX,
+        crate::steps::PREFIX,
         crate::store::PREFIX,
         crate::ai::PREFIX,
     ]
@@ -168,6 +173,18 @@ fn build_rows(searcher: &mut Searcher, typed: &str, sources: &Sources) -> Vec<It
         return items;
     }
     if let Some(items) = crate::undo::search(searcher, query, sources.changes, sources.now) {
+        return items;
+    }
+    if let Some((_, plan)) = sources.doing.filter(|(of, _)| of == typed) {
+        return crate::steps::planned(plan, crate::steps::asked(typed).unwrap_or(typed));
+    }
+    if let Some(mut items) = crate::steps::page(query, sources.ai.is_some(), sources.asked) {
+        if sources.asked.is_none() && !crate::steps::asked(query).unwrap_or_default().is_empty() {
+            let mut pages =
+                crate::system_settings::matching(searcher, query, sources.frecency, sources.now);
+            pages.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+            items.extend(pages.into_iter().map(|(item, _)| item).take(3));
+        }
         return items;
     }
     if let Some(items) = crate::store::search(query, sources.plugins) {

@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ai::{self, Provider};
+use crate::ai::{self, Choice, Provider};
 use crate::items::{Action, Glyph, Item};
 
 pub const HOTKEY: &str = if cfg!(target_os = "macos") {
@@ -41,6 +41,7 @@ pub struct Settings {
     pub workspaces: BTreeMap<String, Vec<crate::workspaces::Spot>>,
     pub ai: Option<String>,
     pub ai_added: Vec<String>,
+    pub ai_do: Option<String>,
     pub ai_models: BTreeMap<String, String>,
     pub ai_efforts: BTreeMap<String, String>,
     pub ai_commands: BTreeMap<String, String>,
@@ -78,6 +79,7 @@ impl Default for Settings {
             ai_models: BTreeMap::new(),
             ai_efforts: BTreeMap::new(),
             ai_added: Vec::new(),
+            ai_do: None,
             ai_commands: BTreeMap::new(),
             ai_command_models: BTreeMap::new(),
             ai_web: None,
@@ -166,9 +168,10 @@ accent = "olive"
 # "claude-code", "gemini" or "ollama". Settings > AI signs in or takes a key; keys are kept
 # in the system's own store, never in this file. Unset means none.
 # ai = "ollama"
-# All that you use, when there are more: their models can be chosen for a question and for
-# each command.
+# All that you use, when there are more: their models can be chosen for a question, for a
+# command and for what you type after "do".
 # ai_added = ["claude-code", "claude", "ollama"]
+# ai_do = "claude-code haiku"
 
 # Let it look things up on the web when a question needs it, and show where from. Unset
 # means off. With a key, a search may cost a little more.
@@ -231,6 +234,11 @@ impl Settings {
             self.ai_provider(),
             self.ai_command_models.values().map(String::as_str),
         )
+    }
+
+    pub fn ai_for_steps(&self) -> Option<Choice> {
+        let choice = Choice::parse(self.ai_do.as_deref()?)?;
+        self.ais().contains(&choice.provider).then_some(choice)
     }
 
     pub fn default_path() -> Option<PathBuf> {

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::commands::Command;
 use crate::items::{Action, Item};
 use crate::results::Sources;
 
@@ -50,6 +51,7 @@ pub const READY_MOUSE: &str = if cfg!(target_os = "macos") {
 
 pub fn allowed(item: &Item) -> bool {
     match &item.action {
+        Action::Run(Command::SetVolume(_)) => false,
         Action::Launch(_) | Action::Script(_) | Action::Run(_) | Action::OpenWorkspace(_) => true,
         Action::AskAbout(_) => true,
         Action::Ask(_) => item.id == crate::ai::commands::CHATS,

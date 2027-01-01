@@ -461,6 +461,7 @@ pub(super) fn mode_label(query: &str) -> Option<&'static str> {
         (processes::KILL_PREFIX, "Processes"),
         (processes::PORT_PREFIX, "Ports"),
         (lamhix_core::undo::PREFIX, "Undo"),
+        (lamhix_core::steps::PREFIX, "Do"),
     ]
     .into_iter()
     .find(|(prefix, _)| query.starts_with(prefix))

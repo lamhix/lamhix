@@ -21,8 +21,10 @@ Sonnet of the Claude API your key. One that you didn't add is never asked for an
 beside one takes it out, with its key or sign-in.
 
 **Model for questions** answers you, and **How long it thinks** is for the models that can be
-told: longer is better at hard questions, shorter answers sooner. A conversation says at the
-top which model answers, and both can be changed below it without going to the settings.
+told: longer is better at hard questions, shorter answers sooner. **Model for do** turns
+[what you want done](../README.md#in-your-own-words) into steps, and may be of another AI. A
+conversation says at the top which model answers, and both can be changed below it without
+going to the settings.
 
 ## A question
 

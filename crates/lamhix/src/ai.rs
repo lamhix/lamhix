@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, AsyncApp, Global, Task};
 use lamhix_core::ai::sign_in::Account;
-use lamhix_core::ai::{Access, Ask, Choice, Model, Provider, Turn, model_name};
+use lamhix_core::ai::{Access, Ask, Choice, Event, Model, Provider, Turn, model_name, smallest};
 
 use crate::secrets;
 
@@ -325,6 +325,57 @@ pub fn set_usual(choice: &Choice, cx: &mut App) -> anyhow::Result<()> {
         match &choice.effort {
             Some(effort) => prefs::set_entry(doc, "ai_efforts", None, id, effort),
             None => prefs::remove_entry(doc, "ai_efforts", id),
+        }
+    })
+}
+
+pub fn for_steps(listed: &[Model], cx: &App) -> Option<Choice> {
+    let settings = crate::config::get(cx);
+    if let Some(theirs) = settings.ai_for_steps() {
+        return Some(theirs);
+    }
+    let provider = settings.ai_provider()?;
+    let small = provider.small_model().map(String::from);
+    let model = small
+        .or_else(|| smallest(listed).map(|model| model.id.clone()))
+        .or_else(|| settings.ai_models.get(provider.id()).cloned());
+    Some(Choice {
+        provider,
+        model,
+        effort: None,
+    })
+}
+
+const ONLY_JSON: &str = "Answer with the JSON object that is asked for and nothing else.";
+
+pub fn answer(instructions: String, question: String, cx: &App) -> Task<Result<String, String>> {
+    let settings = crate::config::get(cx);
+    let theirs = settings.ai_for_steps();
+    let provider = theirs.as_ref().map(|choice| choice.provider);
+    let provider = provider.or(settings.ai_provider());
+    cx.spawn(async move |cx| {
+        let provider = provider.ok_or("Choose an AI first, in Settings › AI.")?;
+        let (instructions, question) = match provider {
+            Provider::ClaudeCode => (ONLY_JSON.into(), format!("{instructions}\n\n{question}")),
+            _ => (instructions, question),
+        };
+        let listed = match provider.small_model().is_some() || theirs.is_some() {
+            true => Vec::new(),
+            false => list_models(provider, cx).await?,
+        };
+        let answer = cx.update(|cx| {
+            let turns = vec![Turn::mine(question)];
+            ask(instructions, turns, for_steps(&listed, cx), false, cx)
+        });
+        let answer = answer.await?;
+        let mut text = String::new();
+        loop {
+            match answer.events.recv().await {
+                Ok(Event::Text(more)) => text.push_str(&more),
+                Ok(Event::Problem(problem)) => return Err(problem),
+                Ok(Event::Done | Event::Cut) | Err(_) => return Ok(text),
+                Ok(_) => {}
+            }
         }
     })
 }

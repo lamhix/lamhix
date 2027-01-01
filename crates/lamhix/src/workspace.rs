@@ -137,6 +137,10 @@ pub fn open(name: &str, cx: &mut App) -> anyhow::Result<()> {
         .get(name)
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("there is no workspace called {name}"))?;
+    open_spots(name, spots, cx)
+}
+
+pub fn open_spots(name: &str, spots: Vec<Spot>, cx: &mut App) -> anyhow::Result<()> {
     if !crate::native::accessibility_allowed() {
         crate::native::notify(
             "Lamhix can't move windows yet".into(),
@@ -145,7 +149,7 @@ pub fn open(name: &str, cx: &mut App) -> anyhow::Result<()> {
         anyhow::bail!("Accessibility is not allowed for Lamhix");
     }
     let opening = Opening::new(spots, &crate::native::displays())
-        .ok_or_else(|| anyhow::anyhow!("the workspace {name} is empty"))?;
+        .ok_or_else(|| anyhow::anyhow!("there is no window to place"))?;
     let mut job = Job {
         opening,
         name: name.to_string(),

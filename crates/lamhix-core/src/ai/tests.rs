@@ -483,3 +483,26 @@ fn a_question_comes_first_and_the_rest_last() {
     let fix = crate::shortcuts::find("ai:fix", &sources).unwrap();
     assert!(crate::shortcuts::allowed(&fix));
 }
+
+#[test]
+fn the_smallest_model_is_found_by_its_name() {
+    let found = |ids: &[&str]| {
+        let model = |id: &&str| Model {
+            id: id.to_string(),
+            title: String::new(),
+            efforts: Vec::new(),
+        };
+        let models: Vec<Model> = ids.iter().map(model).collect();
+        smallest(&models).map(|model| model.id.clone())
+    };
+    assert_eq!(
+        found(&["gpt-6-sol", "gpt-6-luna"]).as_deref(),
+        Some("gpt-6-luna")
+    );
+    assert_eq!(found(&["gemini-4-neon"]), None);
+    for provider in Provider::ALL {
+        if let Some(id) = provider.small_model() {
+            assert_eq!(found(&["gemini-4-neon", id]).as_deref(), Some(id));
+        }
+    }
+}

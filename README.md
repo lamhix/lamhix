@@ -251,6 +251,32 @@ All of it is in `settings.toml` (`%APPDATA%\lamhix`, `~/Library/Application Supp
 `~/.config/lamhix`), which you can also edit by hand; the settings screen keeps your
 comments.
 
+## In your own words
+
+With an AI chosen in **Settings › AI**, type `do` and a space, then what you want, in any language.
+You see the steps before anything happens: Enter on the first row does them all, Enter on one
+of them does only that one. If something is missing, it asks: type your answer and press Enter.
+
+| For example | It shows |
+|---|---|
+| `do put firefox on the left and turn the volume down` | Open Firefox: Left Half, Volume Down |
+| `do dark theme and a blue accent` | Theme: System → Dark, Accent colour: Olive → Blue |
+| `do open the clipboard history with alt v` | Its hotkey, and what had these keys until now |
+| `do mute and lock the screen` | Toggle Mute, Lock Screen |
+| `do start a 20 minute timer called tea` | Start a 20:00 timer |
+| `do set the volume to 30` | Volume: 30% |
+
+It opens and closes apps, puts their windows in place, opens websites and folders, starts
+timers, opens and saves workspaces, runs Lamhix's own commands, and changes everything in the
+settings: hotkeys, short names, snippets, quicklinks, extensions. Ctrl+Z (Cmd+Z) takes changed
+settings back. Restarting, shutting down and emptying the trash ask once more.
+
+A small model does this, because it is quick and costs little: Haiku for Claude, for example.
+**Settings › AI › Model for do** chooses another one; the one that answers your questions stays
+as it is. The AI gets what you typed, the names of your apps and what the options are set to. It
+doesn't get your snippets, what you copied, or what your hotkeys open, and a text with a key in
+it isn't sent at all.
+
 ## Hotkeys and short names
 
 To reach something without searching for it, find it once and press Ctrl+K (Cmd+K):

@@ -40,7 +40,7 @@ use crate::theme;
 use crate::welcome_view::{self, Event as WelcomeEvent, Page, WelcomeView};
 
 use panel::{ActionPanel, PanelMode, input_colours};
-pub(crate) use perform::{keys_released, paste_soon, run_hotkey};
+pub(crate) use perform::{keys_released, paste_soon, run_hotkey, run_item};
 pub(crate) use view::{back_arrow, keycap, link_text, mark};
 
 actions!(
@@ -300,8 +300,22 @@ pub fn find_item(id: &str, cx: &App) -> Option<Item> {
     shortcuts::find(id, &sources(catalog.read(cx), &[], None, cx))
 }
 
+pub fn find_items(name: &str, cx: &App) -> Vec<Item> {
+    let catalog = catalog::get(cx);
+    let sources = sources(catalog.read(cx), &[], None, cx);
+    results::build(&mut Searcher::default(), name, &sources)
+}
+
 pub fn item_title(id: &str, cx: &App) -> String {
     find_item(id, cx).map_or_else(|| id.to_string(), |item| item.title)
+}
+
+pub fn settings_at(part: &'static str, cx: &mut App) {
+    with_launcher(cx, move |launcher, window, cx| {
+        if launcher.visible {
+            launcher.open_settings(Some(part), window, cx);
+        }
+    });
 }
 
 fn typed(cx: &mut App) -> Option<String> {
@@ -704,6 +718,9 @@ pub struct Launcher {
     was_active: bool,
     shown: u64,
     shown_at: u64,
+    doing: Option<(String, lamhix_core::steps::Plan)>,
+    asked: Option<lamhix_core::steps::Asked>,
+    working_out: Option<Task<()>>,
     last_open: Option<Duration>,
     measured: Option<Duration>,
     trim: Option<Task<()>>,
@@ -825,6 +842,9 @@ impl Launcher {
             was_active: false,
             shown: 0,
             shown_at: 0,
+            doing: None,
+            asked: None,
+            working_out: None,
             last_open: None,
             measured: None,
             trim: None,
@@ -1060,6 +1080,12 @@ impl Launcher {
         }
         self.plugin = None;
         crate::undo::gather(cx);
+        if self.doing.as_ref().is_some_and(|(of, _)| *of != query) {
+            (self.doing, self.working_out) = (None, None);
+        }
+        if lamhix_core::steps::asked(&query).is_none() {
+            self.asked = None;
+        }
         if lamhix_core::open_windows::is_mode(&query) {
             if self.windows.is_empty() {
                 self.windows = native::list_windows(&self.catalog.read(cx).apps);
@@ -1086,6 +1112,8 @@ impl Launcher {
         self.icons = catalog.icons.clone();
         let mut sources = results::Sources {
             arrangement: &self.arrangement,
+            doing: self.doing.as_ref(),
+            asked: self.asked.as_ref(),
             ..sources(catalog, &self.windows, self.processes.as_ref(), cx)
         };
         if let Some(device) = &self.device
