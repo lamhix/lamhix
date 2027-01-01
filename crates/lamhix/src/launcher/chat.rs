@@ -88,6 +88,7 @@ impl Launcher {
         self.chat = Some((chat, watch));
         self.on_text = None;
         self.copied_answer = None;
+        self.whole_question = None;
         self.attach_problem = None;
         self.panel = None;
         self.armed = None;

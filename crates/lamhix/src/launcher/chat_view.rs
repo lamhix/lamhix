@@ -3,8 +3,8 @@ use std::sync::OnceLock;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, ClipboardItem, Context, FontStyle, FontWeight,
-    HighlightStyle, InteractiveText, MouseButton, MouseDownEvent, SharedString, StrikethroughStyle,
-    UnderlineStyle, Window, div, img, prelude::*, px, rgb, rgba,
+    HighlightStyle, IndentAdjustment, InteractiveText, LineFragment, MouseButton, MouseDownEvent,
+    SharedString, StrikethroughStyle, UnderlineStyle, Window, div, img, prelude::*, px, rgb, rgba,
 };
 use lamhix_core::Action;
 use lamhix_core::ai::changes::{Change, Changes};
@@ -25,6 +25,31 @@ const KEYS: [&str; 2] = ["⌘N", "⌘F"];
 #[cfg(not(target_os = "macos"))]
 const KEYS: [&str; 2] = ["Ctrl N", "Ctrl F"];
 const MOST_SOURCES: usize = 8;
+const QUESTION_WIDTH: f32 = 400.;
+const QUESTION_PADDING: f32 = 12.;
+
+fn needs_more_rows(text: &str, most: usize, window: &Window) -> bool {
+    const LONGEST_LOOK: usize = 4000;
+    let font = window.text_style().font();
+    let size = window.rem_size() * 0.875;
+    let width = px(QUESTION_WIDTH - 2. * QUESTION_PADDING);
+    let mut wrapper = window.text_system().line_wrapper(font, size);
+    let mut rows = 0;
+    for line in text.split('\n') {
+        let end = line.char_indices().nth(LONGEST_LOOK);
+        let start = [LineFragment::text(
+            &line[..end.map_or(line.len(), |(at, _)| at)],
+        )];
+        rows += 1 + wrapper
+            .wrap_line(&start, width, IndentAdjustment::NoIndent)
+            .take(most)
+            .count();
+        if rows > most {
+            return true;
+        }
+    }
+    false
+}
 
 fn code_font() -> SharedString {
     static FONT: OnceLock<SharedString> = OnceLock::new();
@@ -47,7 +72,11 @@ fn code_font() -> SharedString {
 }
 
 impl Launcher {
-    pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_chat(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let chat = self.chat.as_ref()?.0.clone();
         let list = self.render_chat_list(cx).into_any_element();
         let id = chat.entity_id();
@@ -88,6 +117,24 @@ impl Launcher {
                     }
                     _ => (None, turn.text.as_str()),
                 };
+                let most_rows = match &chat.command {
+                    Some(_) if ix == 0 => 3,
+                    _ => 8,
+                };
+                let whole = self.whole_question == Some(ix);
+                let more = needs_more_rows(text, most_rows, window).then(|| {
+                    div()
+                        .id(("whole-question", ix))
+                        .mt_1()
+                        .text_xs()
+                        .text_color(rgb(t.accent))
+                        .cursor_pointer()
+                        .child(if whole { "Show less" } else { "Show all" })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.whole_question = (!whole).then_some(ix);
+                            cx.notify();
+                        }))
+                });
                 div()
                     .flex()
                     .flex_col()
@@ -96,8 +143,8 @@ impl Launcher {
                     .children(turn.files.iter().map(|file| self.render_file(file)))
                     .child(
                         div()
-                            .max_w(px(400.))
-                            .px_3()
+                            .max_w(px(QUESTION_WIDTH))
+                            .px(px(QUESTION_PADDING))
                             .py_2()
                             .rounded(px(12.))
                             .bg(rgba(t.selected))
@@ -110,11 +157,7 @@ impl Launcher {
                             }))
                             .child(
                                 div()
-                                    .line_clamp(if ix == 0 && chat.command.is_some() {
-                                        3
-                                    } else {
-                                        8
-                                    })
+                                    .when(!whole, |text| text.line_clamp(most_rows))
                                     .when(markdown::right_to_left(text), |text| text.text_right())
                                     .cursor_text()
                                     .child(selection.draw(
@@ -123,7 +166,8 @@ impl Launcher {
                                         text.to_string(),
                                         [],
                                     )),
-                            ),
+                            )
+                            .children(more),
                     )
                     .into_any_element()
             })
