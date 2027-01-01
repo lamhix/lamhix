@@ -77,6 +77,7 @@ const CONTEXT: &str = "Launcher";
 const CHAT_CONTEXT: &str = "Chat";
 pub(crate) const WIDTH: f32 = 720.;
 pub(crate) const HEIGHT: f32 = 468.;
+const MOST_ROWS_TYPED: usize = 6;
 const SETTINGS_WIDTH: f32 = 960.;
 const SETTINGS_HEIGHT: f32 = 660.;
 const MARGIN: f32 = 8.;
@@ -753,6 +754,7 @@ impl Launcher {
         let input = cx.new(|cx| {
             let mut input = TextInput::new(PLACEHOLDER, input_colours, cx);
             input.set_line_break("\n");
+            input.grow_to_rows(MOST_ROWS_TYPED);
             input
         });
         let catalog = catalog::get(cx);

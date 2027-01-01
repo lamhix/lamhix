@@ -83,7 +83,9 @@ impl Render for Launcher {
         let preview = self.render_preview(window, cx);
         let count = self.row_count();
         let query = self.input.read(cx).text().to_owned();
-        let instead = self.render_chat(cx).or_else(|| self.render_conversion(cx));
+        let instead = self
+            .render_chat(window, cx)
+            .or_else(|| self.render_conversion(cx));
         let list = if let Some(instead) = instead {
             instead
         } else if count == 0 {
@@ -155,8 +157,10 @@ impl Render for Launcher {
             });
 
         let header = div()
-            .h(px(60.))
+            .flex_none()
+            .min_h(px(60.))
             .px_4()
+            .py(px(14.))
             .flex()
             .items_center()
             .gap_3()
@@ -176,6 +180,7 @@ impl Render for Launcher {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .text_size(px(19.))
                     .line_height(px(28.))
                     .child(self.input.clone()),
