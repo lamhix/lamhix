@@ -1,0 +1,2 @@
+- **Long texts in sight.** The box you type in grows with the text, up to six lines, and then follows the cursor; nothing runs under the icons any more. What you paste keeps its lines.
+- **Arabic where it belongs.** In a text of more than one line the rows begin on the right, and the cursor and the selection are at the letters they belong to.

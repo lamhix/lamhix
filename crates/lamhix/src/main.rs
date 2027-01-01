@@ -61,6 +61,7 @@ mod settings_view;
 mod store_list;
 mod sync;
 mod text_input;
+mod text_row;
 mod theme;
 mod timers;
 mod tray;
