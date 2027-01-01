@@ -3947,6 +3947,7 @@ dependencies = [
  "lamhix-core",
  "lamhix-js",
  "lamhix-link",
+ "libc",
  "log",
  "notify-rust",
  "png 0.18.1",

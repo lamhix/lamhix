@@ -646,15 +646,21 @@ fn relaunch_after_exit(kind: &Install, args: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn restart(cx: &mut App) {
+pub const TOUR: &str = "--tour";
+
+pub fn restart(cx: &mut App) -> bool {
     let kind = this_install();
     if !matches!(kind, Install::MacBundle(_)) {
-        return;
+        return false;
     }
-    match relaunch_after_exit(&kind, "") {
+    match relaunch_after_exit(&kind, TOUR) {
         Ok(()) => cx.quit(),
-        Err(err) => log::warn!("could not start again: {err:#}"),
+        Err(err) => {
+            log::warn!("could not start again: {err:#}");
+            return false;
+        }
     }
+    true
 }
 
 fn last_installed() -> Option<String> {

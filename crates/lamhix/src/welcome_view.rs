@@ -12,7 +12,7 @@ use lamhix_core::welcome::{self, Intro, Note, Seen};
 
 use crate::hotkey::Recorded;
 use crate::launcher::{keycap, link_text, mark};
-use crate::permissions::{self, Permission};
+use crate::permissions::{self, Access, Permission};
 use crate::settings_view::{hotkey_caps, press_the_keys};
 use crate::theme;
 
@@ -40,7 +40,7 @@ pub enum Page {
 struct Pending(Option<Page>);
 impl Global for Pending {}
 
-pub fn startup(updated: bool) -> Intro {
+pub fn startup(updated: bool, tour: bool) -> Intro {
     let test_copy = std::env::var_os("LAMHIX_INSTANCE").is_some_and(|i| !i.is_empty());
     if test_copy && std::env::var_os("LAMHIX_WELCOME").is_none() {
         return Intro::Nothing;
@@ -56,6 +56,7 @@ pub fn startup(updated: bool) -> Intro {
     {
         log::warn!("could not save {}: {err}", path.display());
     }
+    let intro = if tour { Intro::Tour } else { intro };
     log::info!("welcome: {intro:?}");
     intro
 }
@@ -115,13 +116,22 @@ pub fn come_back(permission: Permission, cx: &mut App) {
         for _ in 0..PATIENCE {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let answered = permission.is_a_question() && !permissions::is_asking();
-            let allowed = !permission.is_a_question() && permissions::is_allowed(permission);
+            let access = match permission.is_a_question() {
+                true => Access::No,
+                false => {
+                    cx.background_executor()
+                        .spawn(async move { permissions::access(permission) })
+                        .await
+                }
+            };
             let done = cx.update(|cx| {
                 if crate::launcher::is_visible(cx) {
                     return true;
                 }
-                let done = answered || allowed;
-                if done {
+                let done = answered || access != Access::No;
+                if access == Access::AfterRestart && crate::updater::restart(cx) {
+                    log::info!("{permission:?} is allowed: starting again to use it");
+                } else if done {
                     crate::launcher::show(Instant::now(), cx);
                 }
                 done
@@ -239,7 +249,7 @@ struct Recording {
 pub struct WelcomeView {
     focus: FocusHandle,
     page: Page,
-    allowed: [bool; permissions::ALL.len()],
+    access: [Access; permissions::ALL.len()],
     recording: Option<Recording>,
     choosing: bool,
     problem: Option<String>,
@@ -265,13 +275,13 @@ impl WelcomeView {
         let watch = cfg!(target_os = "macos").then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
-                    let allowed = cx
+                    let access = cx
                         .background_executor()
-                        .spawn(async { permissions::allowed() })
+                        .spawn(async { permissions::all_access() })
                         .await;
                     let alive = this.update(cx, |this, cx| {
-                        if this.allowed != allowed {
-                            this.allowed = allowed;
+                        if this.access != access {
+                            this.access = access;
                             cx.notify();
                         }
                         if this.recording.is_none() && crate::hotkey::spotlight_has_it(cx) {
@@ -288,8 +298,11 @@ impl WelcomeView {
         Self {
             focus,
             page,
-            allowed: permissions::ALL.map(|permission| {
-                !permission.is_a_question() && permissions::is_allowed(permission)
+            access: permissions::ALL.map(|permission| {
+                match !permission.is_a_question() && permissions::is_allowed(permission) {
+                    true => Access::Yes,
+                    false => Access::No,
+                }
             }),
             recording: None,
             choosing: false,
@@ -693,15 +706,17 @@ impl WelcomeView {
 
     fn permission_list(&self, cx: &mut Context<Self>) -> Div {
         let t = theme::get();
-        let rows = permissions::ALL.into_iter().zip(self.allowed);
+        let rows = permissions::ALL.into_iter().zip(self.access);
+        let waits = self.access.contains(&Access::AfterRestart);
         let restart = rows
             .clone()
-            .any(|(permission, allowed)| !allowed && permission.needs_restart());
+            .any(|(permission, access)| access != Access::Yes && permission.needs_restart());
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .children(rows.enumerate().map(|(ix, (permission, allowed))| {
+            .children(rows.enumerate().map(|(ix, (permission, access))| {
+                let allowed = access != Access::No;
                 let (what_for, name) = permission.text();
                 div()
                     .h(px(40.))
@@ -740,12 +755,16 @@ impl WelcomeView {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(hint(
-                            "On in System Settings and not ticked here? Lamhix has to start again.",
-                        ))
+                        .child(hint(match waits {
+                            true => "Lamhix has to start again to use what you allowed.",
+                            false => {
+                                "On in System Settings and not ticked here? Lamhix has to start \
+                                 again."
+                            }
+                        }))
                         .child(
-                            button("restart", "Start again", false)
-                                .on_click(|_, _, cx| crate::updater::restart(cx)),
+                            button("restart", "Start again", waits)
+                                .on_click(|_, _, cx| _ = crate::updater::restart(cx)),
                         ),
                 )
             })

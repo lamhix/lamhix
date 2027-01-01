@@ -74,6 +74,9 @@ windows = { workspace = true, features = [
 ] }
 tray-icon = "0.21"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "remote_desktop", "screencast", "screenshot"] }
 futures-lite = "2"
