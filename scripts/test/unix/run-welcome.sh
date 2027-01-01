@@ -50,8 +50,12 @@ if command -v python3 >/dev/null; then
     echo '{"tour": true, "version": "0.1.0"}' >"$seen/welcome.json"
     start_another test-welcome "$news" LAMHIX_SETTINGS="$own" LAMHIX_WELCOME=1 LAMHIX_UPDATE_API=http://127.0.0.1:18767
     on_other show; sleep 1; capture "$out/welcome-news.png" "$news"
-    press Return; sleep 0.6; on_other hide; stop "$another"; kill $release
+    press Return; sleep 0.6; on_other search "check for updates"; sleep 1; press Return; sleep 1.5
+    capture "$out/update.png" "$news"; on_other hide; stop "$another"; kill $release
     grep -q "what's new in .*: [1-9][0-9]* notes" "$news" && grep -q "what's new in .* read" "$news" && ! grep -q '"0.1.0"' "$seen/welcome.json" \
         && result OK "what's new" "after an update, once" || result FAIL "what's new" "see welcome-news.png and lamhix-news.log"
+    [ "$(grep -c "update: 99.0.0 is out" "$news")" -ge 2 ] && grep -q "updates opened" "$news" \
+        && result OK "updates" "found at the start, and again when asked: update.png" \
+        || result FAIL "updates" "see update.png and lamhix-news.log"
 fi
 finish
