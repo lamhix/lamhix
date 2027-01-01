@@ -39,7 +39,7 @@ pub fn check(world: &dyn World, version: &str) -> anyhow::Result<()> {
             files::set_version(&toml, version)?;
             files::set_lock(&hub.read(REPO, "Cargo.lock")?, now, version)?;
         }
-        let new = files::take_next(&changelog, version)?;
+        let new = files::add_version(&changelog, version, &hub.changes()?)?;
         world.say(&format!(
             "Not started yet. Its notes:\n\n{}",
             notes(&new, version)?
@@ -219,6 +219,24 @@ impl<'a> Hub<'a> {
         )
     }
 
+    fn changes(&self) -> anyhow::Result<Vec<File>> {
+        let folder = files::CHANGES;
+        let there = found(self.get(&format!("repos/{REPO}/contents/{folder}")))?;
+        let there = there.and_then(|list| list.as_array().cloned());
+        let names = there
+            .iter()
+            .flatten()
+            .filter_map(|file| file["name"].as_str());
+        names
+            .filter(|name| files::is_a_change(name))
+            .map(|name| {
+                let path = format!("{folder}/{name}");
+                let text = self.read(REPO, &path)?;
+                Ok((path, text))
+            })
+            .collect()
+    }
+
     fn latest(&self) -> anyhow::Result<String> {
         let latest = self.get(&format!("repos/{REPO}/releases/latest"))?;
         Ok(text(&latest["tag_name"])?.trim_start_matches('v').into())
@@ -279,16 +297,18 @@ impl<'a> Hub<'a> {
         repo: &str,
         branch: &str,
         files: &[File],
+        gone: &[File],
         message: &str,
     ) -> anyhow::Result<String> {
         let parent = self.head(repo, branch)?;
         let before = self.get(&format!("repos/{repo}/git/commits/{parent}"))?;
-        let tree: Vec<Value> = files
-            .iter()
-            .map(|(path, text)| {
-                json!({ "path": path, "mode": "100644", "type": "blob", "content": text })
-            })
-            .collect();
+        let written = files.iter().map(|(path, text)| {
+            json!({ "path": path, "mode": "100644", "type": "blob", "content": text })
+        });
+        let removed = gone.iter().map(
+            |(path, _)| json!({ "path": path, "mode": "100644", "type": "blob", "sha": null }),
+        );
+        let tree: Vec<Value> = written.chain(removed).collect();
         let tree = self.send(
             "POST",
             &format!("repos/{repo}/git/trees"),
@@ -322,13 +342,20 @@ impl<'a> Hub<'a> {
         Ok(())
     }
 
-    fn change(&self, branch: &str, files: &[File], title: &str, body: &str) -> anyhow::Result<()> {
+    fn change(
+        &self,
+        branch: &str,
+        files: &[File],
+        gone: &[File],
+        title: &str,
+        body: &str,
+    ) -> anyhow::Result<()> {
         let list = [
             "pr", "list", "-R", REPO, "--head", branch, "--state", "open",
         ];
         let open = self.gh(&[&list[..], &["--json", "url", "--jq", ".[0].url"]].concat())?;
         let url = if open.is_empty() {
-            let commit = self.commit(REPO, "main", files, title)?;
+            let commit = self.commit(REPO, "main", files, gone, title)?;
             self.branch(REPO, branch, &commit)?;
             let args = [
                 "pr", "create", "-R", REPO, "-H", branch, "-B", "main", "-t", title,
@@ -426,8 +453,13 @@ impl<'a> Hub<'a> {
         let toml = self.read(REPO, "Cargo.toml")?;
         let now = files::version(&toml)?;
         let changelog = self.read(REPO, "CHANGELOG.md")?;
-        let new = files::take_next(&changelog, version)?;
+        let changes = self.changes()?;
+        let new = files::add_version(&changelog, version, &changes)?;
         if now != version || new != changelog {
+            let gone = match new == changelog {
+                true => &[][..],
+                false => &changes,
+            };
             let mut change = vec![("CHANGELOG.md".into(), new)];
             if now != version {
                 let lock = files::set_lock(&self.read(REPO, "Cargo.lock")?, now, version)?;
@@ -438,6 +470,7 @@ impl<'a> Hub<'a> {
             self.change(
                 &format!("release-{version}"),
                 &change,
+                gone,
                 &title,
                 "The next release.",
             )?;
@@ -466,13 +499,13 @@ impl<'a> Hub<'a> {
         if !changed.is_empty() {
             let title = format!("Give the packages the sums of {version}");
             let body = "The checks install it with winget and Homebrew.";
-            self.change(&format!("packages-{version}"), &changed, &title, body)?;
+            self.change(&format!("packages-{version}"), &changed, &[], &title, body)?;
         }
 
         let cask = files::without_notes(&self.read(REPO, files::CASK)?);
         if self.read(TAP, "Casks/lamhix.rb")? != cask {
             let cask = [("Casks/lamhix.rb".into(), cask)];
-            let commit = self.commit(TAP, "main", &cask, &format!("Lamhix {version}"))?;
+            let commit = self.commit(TAP, "main", &cask, &[], &format!("Lamhix {version}"))?;
             let path = format!("repos/{TAP}/git/refs/heads/main");
             self.send("PATCH", &path, &json!({ "sha": commit, "force": false }))?;
         }
@@ -566,7 +599,7 @@ impl<'a> Hub<'a> {
 
         let what = if new { "New package" } else { "New version" };
         let title = format!("{what}: Lamhix.Lamhix version {version}");
-        let commit = self.commit(&fork, "master", &manifest, &title)?;
+        let commit = self.commit(&fork, "master", &manifest, &[], &title)?;
         let branch = format!("Lamhix.Lamhix-{version}");
         self.branch(&fork, &branch, &commit)?;
         let head = format!("{}:{branch}", self.login);

@@ -11,11 +11,11 @@ cargo run -p release -- 0.3.0
 ```
 
 You need the GitHub CLI (`gh auth login`), your name and email in git, the key that signs
-releases, and lines under **Next** in [CHANGELOG.md](../CHANGELOG.md): they become the notes.
+releases, and what's new as files in [changes](../changes/README.md): they become the notes.
 It asks for the password of the key, and later whether to publish. The rest it does by itself:
 
-1. A pull request with the new version and its notes. When the checks pass, it is merged and
-   tagged.
+1. A pull request with the new version and its notes, which move from `changes` to
+   [CHANGELOG.md](../CHANGELOG.md). When the checks pass, it is merged and tagged.
 2. `.github/workflows/release.yml` builds the Windows installer and zip, the macOS disk image
    and the Linux archive, each with the licenses of everything built in, and drafts the
    release with `SHA256SUMS`. What GitHub cancels because no Mac is free is started again.
@@ -86,8 +86,9 @@ building, run `packaging/macos/disk-image.sh` and open `target/lamhix.dmg`.
 
 ## What's new
 
-After an update, Lamhix shows what's new in it, so write the lines in
-[CHANGELOG.md](../CHANGELOG.md) like this, one for each change with its gist in bold:
+After an update, Lamhix shows what's new in it. Each change has a file of its own in
+[changes](../changes/README.md), with its gist in bold, so two of them never touch the same
+lines:
 
 ```markdown
 - **Faster file search.** Results show while the index is still being built.
