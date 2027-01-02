@@ -15,7 +15,7 @@ Native on Linux, macOS and Windows, written in Rust. No account, no telemetry.
 
 [Install](#install) · [What you can type](#what-you-can-type) · [Docs](https://lamhix.com/docs/) · [Extensions](https://store.lamhix.com) · [What's new](CHANGELOG.md)
 
-<a href="https://youtu.be/_pRmqv6nKw4"><img src="docs/screenshots/demo.jpg" width="640" alt="Play the demo: the weather in Lisbon in Lamhix, beside the icons of nine extensions"></a>
+<a href="https://youtu.be/_pRmqv6nKw4"><img src="https://lamhix.com/img/lamhix.webp" width="720" alt="Lamhix opens with Alt and Space, finds an app, answers a question, fixes a text and brings back four windows"></a>
 
 [Watch the demo](https://youtu.be/_pRmqv6nKw4), two minutes, or [what is new in 0.3](https://youtu.be/cS316th450c), a minute and a quarter
 
