@@ -1,1 +1,0 @@
-- **Permissions on a Mac.** Full Disk Access and Screen Recording get their tick as soon as you turn them on in System Settings, and Lamhix starts again by itself to use them.

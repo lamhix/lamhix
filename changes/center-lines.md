@@ -1,1 +1,0 @@
-- **Exactly in the middle.** While you choose the place of Lamhix, a line goes down the middle of the screen and one across it. Lamhix is pulled to them and holds on, so it slides along a line without drifting away, until you pull it off.
