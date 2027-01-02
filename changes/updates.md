@@ -1,2 +1,0 @@
-- **Updates you can see.** Check for Updates opens a page that says whether there is a newer version, shows it coming down, and has a button to restart into it. Below the search and in Settings › General you see it too.
-- **Up to date from the start.** Lamhix looks for a new version as soon as it starts, and installs it while it is hidden. Without a network it tries again a few minutes later.

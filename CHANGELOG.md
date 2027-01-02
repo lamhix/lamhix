@@ -2,6 +2,18 @@
 
 What comes with the next release is in [changes](changes).
 
+## 0.3.2
+
+- **Exactly in the middle.** While you choose the place of Lamhix, a line goes down the middle of the screen and one across it. Lamhix is pulled to them and holds on, so it slides along a line without drifting away, until you pull it off.
+- **Make Lamhix larger.** On the same page, take it by an edge or a corner. On a middle line it grows to both sides and stays there.
+- **Long texts in sight.** The box you type in grows with the text, up to six lines, and then follows the cursor; nothing runs under the icons any more. What you paste keeps its lines. It stays quick with thousands of lines, and the mouse wheel goes through them. In a chat, **Show all** opens the whole of a long question.
+- **Arabic where it belongs.** In a text of more than one line the rows begin on the right, and the cursor and the selection are at the letters they belong to.
+- **Permissions on a Mac.** Full Disk Access and Screen Recording get their tick as soon as you turn them on in System Settings, and Lamhix starts again by itself to use them.
+- **Ready sooner after you sign in.** Windows opens the apps that start with it one after another, and Lamhix waited for its turn. Now it starts first, so its hotkey works as soon as the desktop is there. A Mac gives it its full speed from the start.
+- **Updates you can see.** Check for Updates opens a page that says whether there is a newer version, shows it coming down, and has a button to restart into it. Below the search and in Settings › General you see it too.
+- **Up to date from the start.** Lamhix looks for a new version as soon as it starts, and installs it while it is hidden. Without a network it tries again a few minutes later.
+- **What you typed comes first.** `ai` finds the AI first also when it was typed with another layout on, such as `شه`, and what you open often no longer comes up for a few letters scattered inside its name.
+
 ## 0.3.1
 
 - **Removing a paired computer.** The other one learns of it also when it is sending something at that moment.

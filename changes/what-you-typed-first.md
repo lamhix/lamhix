@@ -1,1 +1,0 @@
-- **What you typed comes first.** `ai` finds the AI first also when it was typed with another layout on, such as `شه`, and what you open often no longer comes up for a few letters scattered inside its name.
